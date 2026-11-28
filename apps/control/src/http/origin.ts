@@ -2,6 +2,7 @@ import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Option from "effect/Option";
 import type { SettingsShape } from "../settings/service.ts";
+import { trusts } from "./client-address.ts";
 
 const PREFLIGHT_LASTS_SECONDS = 86_400;
 
@@ -17,16 +18,25 @@ export const anyOrigin = (exposedHeaders: ReadonlyArray<string> = []) =>
     maxAge: PREFLIGHT_LASTS_SECONDS,
   });
 
+const first = (header: string | undefined) => header?.split(",")[0]?.trim() || undefined;
+
 /**
  * Where people and apps reach this program, for the addresses it tells them: what the
- * settings say, and without that what the request says it came to.
+ * settings say, and without that what the request says it came to. A forwarded header is
+ * taken from a trusted proxy alone.
  */
 export const originOf = (settings: SettingsShape, request: HttpServerRequest.HttpServerRequest) =>
   Option.match(settings.publicUrl, {
     onSome: (url) => new URL(url).origin,
     onNone: () => {
-      const scheme = request.headers["x-forwarded-proto"] ?? "http";
-      const host = request.headers["x-forwarded-host"] ?? request.headers["host"] ?? "localhost";
+      const trusted =
+        Option.isSome(request.remoteAddress) &&
+        trusts(settings.trustedProxies, request.remoteAddress.value);
+      const scheme = (trusted ? first(request.headers["x-forwarded-proto"]) : undefined) ?? "http";
+      const host =
+        (trusted ? first(request.headers["x-forwarded-host"]) : undefined) ??
+        request.headers["host"] ??
+        "localhost";
       return `${scheme}://${host}`;
     },
   });

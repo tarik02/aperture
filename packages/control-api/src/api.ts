@@ -907,7 +907,13 @@ export class EventsGroup extends HttpApiGroup.make("events")
         /** Events before this moment. */
         until: Schema.optional(Schema.DateTimeUtcFromString),
         /** What a page before said the next is asked for with. */
-        cursor: Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,16}_[0-9a-f-]{36}$/u))),
+        cursor: Schema.optional(
+          Schema.String.check(
+            Schema.isPattern(
+              /^\d{1,16}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+            ),
+          ),
+        ),
         limit: Schema.optional(
           Schema.FiniteFromString.check(
             Schema.isInt(),
@@ -1073,7 +1079,7 @@ const refusedSetting = [Forbidden, WorkspaceNotFound, SessionNotFound, AccountNo
 const changedSetting = [...refusedSetting, SettingInvalid, SettingOutOfBounds] as const;
 const setting = { key: SettingKey };
 /** The workspace the caller's settings are said in, as its member: none for what is their own. */
-const inWorkspace = { workspaceId: Schema.optional(Schema.NonEmptyString) };
+const inWorkspace = { workspaceId: Schema.optional(Id) };
 const person = { accountId: Id };
 const member = { id: Id, accountId: Id };
 

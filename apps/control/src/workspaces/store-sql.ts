@@ -22,7 +22,7 @@ export const makeWorkspacesStore = Effect.fn("WorkspacesStore.make")(function* (
   });
 
   const find = Effect.fn("WorkspacesStore.find")(function* (id: string) {
-    return yield* sql`SELECT * FROM live_workspaces AS workspaces WHERE id = ${id}`.pipe(
+    return yield* sql`SELECT * FROM live_workspaces AS workspaces WHERE id::text = ${id}`.pipe(
       first(Workspace),
     );
   });

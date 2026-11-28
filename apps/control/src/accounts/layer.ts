@@ -35,18 +35,12 @@ import { SharesStore } from "../shares/store.ts";
 import { Settings } from "../settings/service.ts";
 import { V1Credentials } from "../v1-credentials/service.ts";
 import { Vault } from "../vault/service.ts";
-import { after, now } from "../time.ts";
+import { after, ends, now } from "../time.ts";
 import { accountOf, reaches } from "./caller.ts";
 import type { Account, AccountKind, ApiToken } from "./schemas.ts";
 import { Accounts, type Brought } from "./service.ts";
 import { AccountsStore } from "./store.ts";
 import { WorkspacesStore } from "../workspaces/store.ts";
-
-/** When a token ends that is to end at one moment and no later than another; never, where neither is. */
-const ends = (at: Date | null, latest: DateTime.Utc | null) => {
-  const last = latest === null ? null : DateTime.toDate(latest);
-  return at === null || (last !== null && last < at) ? last : at;
-};
 
 /** How long a node gets to put someone out of a session before it is left to their ticket running out. */
 const DISMISSED_WITHIN = Duration.seconds(5);

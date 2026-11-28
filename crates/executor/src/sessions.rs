@@ -489,6 +489,7 @@ impl Sessions {
     }
 
     pub async fn resume(&self, id: &str, takeover: bool) -> Result<Session> {
+        self.store.session(id)?;
         let _busy = self.busy(id).await;
         self.hold(id, takeover).await?;
         self.bring(id).await?;
@@ -636,9 +637,8 @@ impl Sessions {
         // A profile can be large.
         tokio::task::block_in_place(|| self.store.delete_session(id))?;
         remove_dir_all(&runtime)?;
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
         self.activity.lock().expect("not poisoned").remove(id);
+        self.release_busy(id, busy);
         info!(session = %id, "session evicted; it stays where nodes share sessions");
         Ok(())
     }
@@ -679,8 +679,8 @@ impl Sessions {
                 warn!("failed to collect the layers nothing is built on: {err}");
             }
         }
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
+        self.activity.lock().expect("not poisoned").remove(id);
+        self.release_busy(id, busy);
         info!(session = %id, "session deleted");
         metrics::event(Event::Deleted);
         Ok(())
@@ -1057,9 +1057,16 @@ impl Sessions {
             // The lock is held, so the pid in the status is the runner's. A runner that
             // has not written one yet does so right away.
             if let Some(status) = read_status(&runtime).map_err(io)? {
-                let pid = status.pid as libc::pid_t;
+                let Ok(pid) = libc::pid_t::try_from(status.pid) else {
+                    warn!(session = %id, pid = status.pid, "ignoring invalid runner pid");
+                    break;
+                };
+                if pid <= 1 {
+                    warn!(session = %id, pid, "ignoring unsafe runner pid");
+                    break;
+                }
                 if signalled.is_none() {
-                    // Safety: plain signal to a process of this user.
+                    // Safety: plain signal to a validated process of this user.
                     unsafe { libc::kill(pid, libc::SIGTERM) };
                     signalled = Some(pid);
                 } else if Instant::now() >= deadline {
@@ -1141,9 +1148,13 @@ impl Sessions {
             .filter(|(of, _)| of == id)
             .map(|(_, pid)| pid);
         for pid in left {
+            if pid <= 1 {
+                warn!(session = %id, pid, "ignoring unsafe runner pid");
+                continue;
+            }
             warn!(session = %id, pid, "stopping a runner of the session that has no state");
-            // Safety: plain signal to a process of this user, which was just seen to be
-            // the session's runner.
+            // Safety: plain signal to a validated process of this user, which was just seen to
+            // be the session's runner.
             unsafe { libc::kill(pid, libc::SIGTERM) };
             let deadline = Instant::now() + STOP_WITHIN;
             while runner_of(pid, root).as_deref() == Some(id) {
@@ -1167,6 +1178,19 @@ impl Sessions {
             .or_default()
             .clone();
         lock.lock_owned().await
+    }
+
+    fn release_busy(&self, id: &str, guard: tokio::sync::OwnedMutexGuard<()>) {
+        // Remove while the guard is still held and no waiter owns another clone of the Arc.
+        let mut busy = self.busy.lock().expect("not poisoned");
+        if busy
+            .get(id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 2)
+        {
+            busy.remove(id);
+        }
+        drop(busy);
+        drop(guard);
     }
 
     fn runtime_dir(&self, id: &str) -> PathBuf {
