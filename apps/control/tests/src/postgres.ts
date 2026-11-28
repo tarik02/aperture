@@ -117,6 +117,13 @@ let templatePrepared = false;
 const serverLock = Semaphore.makeUnsafe(1);
 const templateLock = Semaphore.makeUnsafe(1);
 
+const quietPool = (connectionString: string, max?: number) => {
+  const pool = new Pool({ connectionString, ...(max === undefined ? {} : { max }) });
+  // Dropping or stopping databases while idle clients remain open emits FATAL 57P01 on the pool.
+  pool.on("error", () => {});
+  return pool;
+};
+
 const ensureServer = serverLock.withPermits(1)(
   Effect.gen(function* () {
     if (sharedServer !== undefined && (yield* sharedServer.server.running)) {
@@ -174,13 +181,7 @@ const ensureServer = serverLock.withPermits(1)(
         "30 seconds",
       );
       const adminPool = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new Pool({
-              connectionString: `postgres://postgres@127.0.0.1:${port}/postgres`,
-              max: 4,
-            }),
-        ),
+        Effect.sync(() => quietPool(`postgres://postgres@127.0.0.1:${port}/postgres`, 4)),
         (pool) => Effect.promise(() => pool.end().catch(() => {})),
       );
       return { port, server, adminPool };
@@ -209,7 +210,7 @@ const ensureTemplate = (server: SharedServer) =>
         Effect.scoped,
       );
       yield* Effect.acquireUseRelease(
-        Effect.sync(() => new Pool({ connectionString: templateUrl })),
+        Effect.sync(() => quietPool(templateUrl)),
         (pool) => Effect.promise(() => migrateAuth(pool)),
         (pool) => Effect.promise(() => pool.end().catch(() => {})),
       );
