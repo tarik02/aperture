@@ -7,6 +7,7 @@ import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -72,6 +73,34 @@ const DISCOVERY_HEADERS = { accept: "application/json" };
 const REDIRECTS_FROM = 300;
 const ERRORS_FROM = 400;
 
+const USER_SCHEMA = {
+  additionalFields: {
+    deletedAt: { type: "date", required: false, input: false },
+    deletedEmail: { type: "string", required: false, input: false },
+  },
+} as const;
+
+const PASSWORD_SCHEMA = {
+  enabled: true,
+  autoSignIn: false,
+  maxPasswordLength: 1024,
+} as const;
+
+export const migrateAuth = async (database: Pool) => {
+  const migrations = await getMigrations({
+    secret: "migration-only-unused",
+    database,
+    user: USER_SCHEMA,
+    emailAndPassword: PASSWORD_SCHEMA,
+    plugins: [
+      twoFactor({ issuer: ISSUER }),
+      passkey({ rpName: ISSUER }),
+      genericOAuth({ config: [] }),
+    ],
+  });
+  await migrations.runMigrations();
+};
+
 /** What someone who signs in with a password sends, of which the address alone is read. */
 const Tried = Schema.fromJsonString(Schema.Struct({ email: Schema.optional(Schema.String) }));
 /** What a route that signs someone in answers, as far as it tells whether it did and whom. */
@@ -135,18 +164,9 @@ export const makeIdentity = Effect.fn("Identity.make")(function* () {
       // A person who is deleted is kept, marked, without what let them in. Their address
       // is told beside the mark and no longer where a person is found by it, which holds
       // one address to one person: it is another's to have.
-      user: {
-        additionalFields: {
-          deletedAt: { type: "date", required: false, input: false },
-          deletedEmail: { type: "string", required: false, input: false },
-        },
-      },
+      user: USER_SCHEMA,
       emailAndPassword: {
-        enabled: true,
-        // A person is made with a password nobody knows, and sets their own.
-        autoSignIn: false,
-        // As long as v1 took them: who moved from it keeps the password they had.
-        maxPasswordLength: 1024,
+        ...PASSWORD_SCHEMA,
         password: {
           verify: async (given) =>
             isV1Password(given.hash)
@@ -305,10 +325,15 @@ export const makeIdentity = Effect.fn("Identity.make")(function* () {
   });
 
   // The tables are the same whichever providers there are.
-  yield* Effect.promise(async () => {
-    const migrations = await getMigrations(optionsFor([]));
-    await migrations.runMigrations();
-  });
+  const assumeMigrated = yield* Config.Boolean("APERTURE_ASSUME_AUTH_MIGRATED").pipe(
+    Config.withDefault(false),
+  );
+  if (!assumeMigrated) {
+    yield* Effect.promise(async () => {
+      const migrations = await getMigrations(optionsFor([]));
+      await migrations.runMigrations();
+    });
+  }
 
   // A provider that does not answer holds nobody up who signs in without one: they are
   // signed in with no providers until all of them answered. No number of changes is -1,

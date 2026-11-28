@@ -219,6 +219,7 @@ export const start = Effect.fn("Executor.start")(function* (options: ExecutorOpt
     keepLogs.pipe(Effect.andThen(client.sessions.list)).pipe(
       Effect.flatMap((sessions) =>
         Effect.forEach(sessions, (session) => Effect.ignore(client.sessions.delete(session.id)), {
+          concurrency: "unbounded",
           discard: true,
         }),
       ),

@@ -140,6 +140,9 @@ struct Arguments {
     /// than their sessions keep them, which are removed.
     #[arg(long, env = "APERTURE_RECORDINGS_CHECK", default_value = "10m", value_parser = limits::stretch)]
     recordings_check: Duration,
+    /// How often sessions are looked at for having sat idle longer than allowed.
+    #[arg(long, env = "APERTURE_IDLE_CHECK", default_value = "10s", value_parser = limits::stretch)]
+    idle_check: Duration,
     /// An origin whose pages may reach the sessions from a browser, such as
     /// `https://app.example.com`, or `*` for any. A browser refuses the pages of every
     /// other origin but the executor's own. May be repeated.
@@ -306,6 +309,7 @@ async fn main() -> anyhow::Result<()> {
             setup,
             limits,
             recordings_check: arguments.recordings_check,
+            idle_check: arguments.idle_check,
             scopes,
         },
     ));

@@ -204,21 +204,14 @@ const CATCH_PEERS = `(() => {
 
 /**
  * Opens a session's workbench as `viewer.open` does, with every WebRTC connection the page
- * makes caught in `window.peers`. The page is at the node's address before it is at the
- * workbench: a script that is in a page before the page runs is added from a page.
+ * makes caught in `window.peers`.
  */
 export const watch = (
   viewer: ViewerService,
   executor: Executor.ExecutorService,
   sessionId: string,
   query: Record<string, string> = {},
-) =>
-  Effect.gen(function* () {
-    const page = yield* viewer.open(`${executor.url}/`);
-    yield* page.cdp.call("Page.addScriptToEvaluateOnNewDocument", { source: CATCH_PEERS });
-    yield* page.cdp.call("Page.navigate", { url: workbench(executor, sessionId, query) });
-    return page;
-  });
+) => viewer.open(workbench(executor, sessionId, query), { initScript: CATCH_PEERS });
 
 /** The width and height of the picture a workbench shows, by the surface that shows it. */
 export const pictureSize = (page: Page, surface: "video" | "canvas") =>

@@ -81,7 +81,7 @@ const serve = Effect.fn("Dex.serve")(function* (dir: string, name: string, confi
       ...config,
     }),
   );
-  const dex = yield* run("dex", ["serve", file]);
+  const dex = yield* run("dex", ["serve", file], {}, "SIGKILL");
   yield* Effect.addFinalizer(() => dex.ends("SIGTERM"));
   const issuer = "issuer" in config && typeof config.issuer === "string" ? config.issuer : "";
   yield* until(
@@ -109,45 +109,50 @@ export const start = Effect.gen(function* () {
   const upstream = `http://127.0.0.1:${at.upstreamPort}/dex`;
   const callback = `${at.issuer}/callback`;
 
-  yield* serve(dir, "upstream", {
-    issuer: upstream,
-    web: { http: `127.0.0.1:${at.upstreamPort}` },
-    // Their names are their addresses: the name is what the provider before it reads.
-    staticPasswords: people(UNVERIFIED.map((email) => ({ email, name: email }))),
-    staticClients: [{ id: "dex", secret: "upstream", name: "Dex", redirectURIs: [callback] }],
-  });
-  yield* serve(dir, "provider", {
-    issuer: at.issuer,
-    web: { http: `127.0.0.1:${at.port}` },
-    staticPasswords: people(VERIFIED),
-    staticClients: [
-      {
-        id: at.clientId,
-        secret: at.clientSecret,
-        name: "Aperture",
-        // People come to the control plane itself, or through the proxy before it.
-        redirectURIs: [control.url, ...Option.toArray(proxy).map((one) => one.url)].flatMap(
-          (origin) => [PROVIDER, ...ADDED].map((id) => `${origin}/api/auth/callback/${id}`),
-        ),
-      },
+  yield* Effect.all(
+    [
+      serve(dir, "upstream", {
+        issuer: upstream,
+        web: { http: `127.0.0.1:${at.upstreamPort}` },
+        // Their names are their addresses: the name is what the provider before it reads.
+        staticPasswords: people(UNVERIFIED.map((email) => ({ email, name: email }))),
+        staticClients: [{ id: "dex", secret: "upstream", name: "Dex", redirectURIs: [callback] }],
+      }),
+      serve(dir, "provider", {
+        issuer: at.issuer,
+        web: { http: `127.0.0.1:${at.port}` },
+        staticPasswords: people(VERIFIED),
+        staticClients: [
+          {
+            id: at.clientId,
+            secret: at.clientSecret,
+            name: "Aperture",
+            // People come to the control plane itself, or through the proxy before it.
+            redirectURIs: [control.url, ...Option.toArray(proxy).map((one) => one.url)].flatMap(
+              (origin) => [PROVIDER, ...ADDED].map((id) => `${origin}/api/auth/callback/${id}`),
+            ),
+          },
+        ],
+        connectors: [
+          {
+            type: "oidc",
+            id: "unverified",
+            name: "Unverified",
+            config: {
+              issuer: upstream,
+              clientID: "dex",
+              clientSecret: "upstream",
+              redirectURI: callback,
+              // No `email`: the address is read from the name, and nothing says it is verified.
+              scopes: ["profile"],
+              claimMapping: { email: "name" },
+            },
+          },
+        ],
+      }),
     ],
-    connectors: [
-      {
-        type: "oidc",
-        id: "unverified",
-        name: "Unverified",
-        config: {
-          issuer: upstream,
-          clientID: "dex",
-          clientSecret: "upstream",
-          redirectURI: callback,
-          // No `email`: the address is read from the name, and nothing says it is verified.
-          scopes: ["profile"],
-          claimMapping: { email: "name" },
-        },
-      },
-    ],
-  });
+    { concurrency: 2, discard: true },
+  );
 });
 
 /** The provider the suite's control plane was told of, started once that is there. */

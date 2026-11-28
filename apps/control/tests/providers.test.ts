@@ -348,7 +348,7 @@ suite(needs({ sso: { unnamed: true } }))(
   },
 );
 
-suite(Hub.layer.pipe(Layer.provideMerge(needs({ sso: { unnamed: true } }))))(
+suite(Hub.layer.pipe(Layer.provideMerge(Control.layer({ sso: { unnamed: true } }))))(
   "a provider that speaks OAuth 2.0 alone, as GitHub does",
   (it) => {
     /** The hub as an admin says it, known by `id`. */
