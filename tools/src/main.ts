@@ -13,6 +13,7 @@ import * as Actions from "./actions/layer.ts";
 import { Actions as ActionsService } from "./actions/service.ts";
 import * as GitHub from "./github/layer.ts";
 import * as Images from "./images.ts";
+import * as Preview from "./preview.ts";
 import * as Programs from "./programs/layer.ts";
 import * as Release from "./release.ts";
 import * as SmokeCompose from "./smoke/compose.ts";
@@ -32,6 +33,7 @@ const outputs = (name: Option.Option<string>, value: string) =>
     onNone: () => Console.log(value),
     onSome: (name) => ActionsService.use((actions) => actions.output(name, value)),
   });
+const pull = Flag.Int("pr").pipe(Flag.withDescription("The pull request's number"));
 const version = Command.make("version").pipe(
   Command.withDescription("The version the tree is built as"),
   Command.withSubcommands([
@@ -45,6 +47,31 @@ const version = Command.make("version").pipe(
     Command.make("nightly", { dryRun }, ({ dryRun }) => Version.nightly(!dryRun)).pipe(
       Command.withDescription(
         "Make the release of a nightly, of GITHUB_SHA and GITHUB_RUN_NUMBER; its version and the short hash are the step's outputs",
+      ),
+    ),
+    Command.make("preview", { pull, dryRun }, ({ pull, dryRun }) =>
+      Preview.make(pull, !dryRun),
+    ).pipe(
+      Command.withDescription(
+        "Make the release of a pull request's preview, of its head and GITHUB_RUN_NUMBER, and delete its older ones; its version and the short hash are the step's outputs",
+      ),
+    ),
+  ]),
+);
+
+const preview = Command.make("preview").pipe(
+  Command.withDescription("The previews of pull requests: their releases and images"),
+  Command.withSubcommands([
+    Command.make("delete", { pull, dryRun }, ({ pull, dryRun }) =>
+      Preview.remove(pull, !dryRun),
+    ).pipe(
+      Command.withDescription(
+        "Delete a pull request's previews: the releases with their tags, the images and their signatures",
+      ),
+    ),
+    Command.make("sweep", { dryRun }, ({ dryRun }) => Preview.sweep(!dryRun)).pipe(
+      Command.withDescription(
+        "Delete the previews of every closed pull request that has some left",
       ),
     ),
   ]),
@@ -157,7 +184,7 @@ const smoke = Command.make("smoke").pipe(
 
 const tools = Command.make("tools").pipe(
   Command.withDescription("What CI and a release run beside the builds"),
-  Command.withSubcommands([version, filesCommand, image, nix, smoke]),
+  Command.withSubcommands([version, preview, filesCommand, image, nix, smoke]),
 );
 
 const services = Layer.mergeAll(Actions.layer, GitHub.layer).pipe(

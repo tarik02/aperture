@@ -9,7 +9,10 @@ import { TreeUnexpected } from "./errors.ts";
 import { GitHub } from "./github/service.ts";
 import { Programs } from "./programs/service.ts";
 
-/** A version as a release or a nightly is built as: `1.0.0`, `1.0.0-beta.2`, `0.0.0-nightly.7.abc`. */
+/**
+ * A version as a release, a nightly or a pull request's preview is built as: `1.0.0`,
+ * `1.0.0-beta.2`, `0.0.0-nightly.7.abc`, `0.0.0-pr.12.40.abc`.
+ */
 export const Version = Schema.String.check(
   Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u),
 );

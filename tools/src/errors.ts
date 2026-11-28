@@ -46,3 +46,12 @@ export class GitHubFailed extends Data.TaggedError("GitHubFailed")<{
     return this.reason;
   }
 }
+
+/** What was asked is not done, for a reason of its own. */
+export class Refused extends Data.TaggedError("Refused")<{
+  readonly reason: string;
+}> {
+  override get message() {
+    return this.reason;
+  }
+}
