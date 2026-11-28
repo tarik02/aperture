@@ -489,7 +489,6 @@ impl Sessions {
     }
 
     pub async fn resume(&self, id: &str, takeover: bool) -> Result<Session> {
-        self.store.session(id)?;
         let _busy = self.busy(id).await;
         self.hold(id, takeover).await?;
         self.bring(id).await?;
@@ -624,7 +623,7 @@ impl Sessions {
             .shared_sessions
             .as_ref()
             .ok_or(Error::SharesNone)?;
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         let runtime = self.runtime_dir(id);
         if is_alive(&runtime).map_err(|err| Error::Io(runtime.clone(), err))? {
             return Err(Error::Runs(id.to_owned()));
@@ -638,7 +637,6 @@ impl Sessions {
         tokio::task::block_in_place(|| self.store.delete_session(id))?;
         remove_dir_all(&runtime)?;
         self.activity.lock().expect("not poisoned").remove(id);
-        self.release_busy(id, busy);
         info!(session = %id, "session evicted; it stays where nodes share sessions");
         Ok(())
     }
@@ -663,7 +661,7 @@ impl Sessions {
             // Says so.
             self.store.session(id)?;
         }
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         if here {
             self.stop(id).await?;
             // A profile can be large.
@@ -680,7 +678,6 @@ impl Sessions {
             }
         }
         self.activity.lock().expect("not poisoned").remove(id);
-        self.release_busy(id, busy);
         info!(session = %id, "session deleted");
         metrics::event(Event::Deleted);
         Ok(())
@@ -1169,7 +1166,7 @@ impl Sessions {
         }
     }
 
-    async fn busy(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    async fn busy(&self, id: &str) -> BusyGuard<'_> {
         let lock = self
             .busy
             .lock()
@@ -1177,24 +1174,39 @@ impl Sessions {
             .entry(id.to_owned())
             .or_default()
             .clone();
-        lock.lock_owned().await
-    }
-
-    fn release_busy(&self, id: &str, guard: tokio::sync::OwnedMutexGuard<()>) {
-        // Remove while the guard is still held and no waiter owns another clone of the Arc.
-        let mut busy = self.busy.lock().expect("not poisoned");
-        if busy
-            .get(id)
-            .is_some_and(|lock| Arc::strong_count(lock) == 2)
-        {
-            busy.remove(id);
+        BusyGuard {
+            sessions: self,
+            id: id.to_owned(),
+            guard: Some(lock.lock_owned().await),
         }
-        drop(busy);
-        drop(guard);
     }
 
     fn runtime_dir(&self, id: &str) -> PathBuf {
         self.config.runtime_root.join(id)
+    }
+}
+
+struct BusyGuard<'a> {
+    sessions: &'a Sessions,
+    id: String,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        // Drop the guard under the map lock so no new caller can observe the removed key
+        // while the mutex is still locked.
+        let mut busy = self.sessions.busy.lock().expect("not poisoned");
+        drop(guard);
+        if busy
+            .get(&self.id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            busy.remove(&self.id);
+        }
     }
 }
 
