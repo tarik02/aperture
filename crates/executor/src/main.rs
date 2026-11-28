@@ -341,11 +341,15 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     // A session is created with a storage state as large as its runner takes one, which
     // is more than a request is let be otherwise.
     let with_state = aperture_runner::STATE_BYTES + 1024 * 1024;
     let connect = connectrpc::Router::new()
-        .add_service(Arc::new(rpc::Executor(sessions.clone())))
+        .add_service(Arc::new(rpc::Executor {
+            sessions: sessions.clone(),
+            shutdown: shutdown_rx,
+        }))
         .with_route_limits(
             "aperture.executor.v1.ExecutorService/CreateSession",
             connectrpc::Limits::default()
@@ -420,7 +424,7 @@ async fn main() -> anyhow::Result<()> {
         });
     }
     listening
-        .serve(app, async {
+        .serve(app, async move {
             // Ended as a terminal ends it, or as whatever runs it as a service does.
             let terminate =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate());
@@ -435,6 +439,7 @@ async fn main() -> anyhow::Result<()> {
                     let _ = tokio::signal::ctrl_c().await;
                 }
             }
+            let _ = shutdown_tx.send(true);
         })
         .await?;
     Ok(())

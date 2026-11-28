@@ -64,9 +64,6 @@ pub(super) struct TabSession {
     target: String,
     session: String,
     presence: Arc<Presence>,
-    /// The member the automation acts as in the tab: whoever called a tool on it last,
-    /// and nobody until a tool is.
-    actor: Mutex<Option<MemberId>>,
     /// Input to the tab waits here for the input before it. A gesture is sent a sample at
     /// a time without waiting for each to arrive, so samples that wait for the tab to be
     /// free would otherwise go once it is in whatever order they wake in, and a press
@@ -75,6 +72,12 @@ pub(super) struct TabSession {
     /// Where the tab's events go; none once the session ended, which closes the streams of
     /// those who listen.
     events: Mutex<Option<broadcast::Sender<CdpEvent>>>,
+}
+
+/// Per-caller view of [`TabSession`] so concurrent callers never overwrite each other's member id.
+pub(super) struct ActingTab {
+    pub tab: Arc<TabSession>,
+    pub actor: MemberId,
 }
 
 impl TabSession {
@@ -107,7 +110,6 @@ impl TabSession {
             target,
             session,
             presence,
-            actor: Mutex::new(None),
             turn: tokio::sync::Mutex::default(),
             events: Mutex::new(Some(events.clone())),
         });
@@ -153,15 +155,6 @@ impl TabSession {
 
     pub fn is_attached(&self) -> bool {
         self.events.lock().expect("not poisoned").is_some()
-    }
-
-    /// What the automation does in the tab from now on is this member's.
-    pub fn acts_as(&self, actor: MemberId) {
-        *self.actor.lock().expect("not poisoned") = Some(actor);
-    }
-
-    fn actor(&self) -> Option<MemberId> {
-        *self.actor.lock().expect("not poisoned")
     }
 
     /// The tab's number.
@@ -226,7 +219,7 @@ impl TabSession {
 
     /// Gives pointer and key commands to the compositor instead of the page. `None` for
     /// what the compositor has no input for, which goes to the page as it is.
-    async fn deliver(&self, method: &str, params: &Value) -> Option<()> {
+    async fn deliver(&self, actor: MemberId, method: &str, params: &Value) -> Option<()> {
         let window = self.window()?;
         // The page's pixels, which a window has more of where the page is narrower than
         // a window gets.
@@ -301,7 +294,7 @@ impl TabSession {
             _ => {}
         }
         let travelled = matches!(input, Input::PointerMotion { .. });
-        self.presence.input(self.actor()?, self.tab()?, input);
+        self.presence.input(actor, self.tab()?, input);
         // A slow pace takes each step of the pointer's way about twice as long.
         if travelled && self.pace() == Some(Pace::Slow) {
             sleep(SLOW_STEP).await;
@@ -323,22 +316,9 @@ impl TabSession {
         }
         Some(())
     }
-}
-
-impl From<cdp::Error> for CdpError {
-    fn from(err: cdp::Error) -> Self {
-        match err {
-            cdp::Error::Refused(message) => Self::Protocol(message),
-            cdp::Error::Detached => Self::Protocol(err.to_string()),
-            cdp::Error::Gone => Self::Disconnected,
-        }
-    }
-}
-
-#[async_trait]
-impl Cdp for TabSession {
-    async fn send(
+    async fn send_as(
         &self,
+        actor: Option<MemberId>,
         method: &str,
         params: Value,
         session_id: Option<&str>,
@@ -354,7 +334,7 @@ impl Cdp for TabSession {
         if let Some(turn) = &mut turn
             && let Some(tab) = self.tab()
         {
-            let Some(actor) = self.actor() else {
+            let Some(actor) = actor else {
                 return Err(CdpError::Protocol(format!("nobody acts in tab {tab}")));
             };
             let waited = Instant::now();
@@ -386,7 +366,11 @@ impl Cdp for TabSession {
             method,
             "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent"
         );
-        if input && session_id.is_none() && self.deliver(method, &params).await.is_some() {
+        if input
+            && session_id.is_none()
+            && let Some(actor) = actor
+            && self.deliver(actor, method, &params).await.is_some()
+        {
             return Ok(json!({}));
         }
         if method == "Input.insertText"
@@ -445,11 +429,55 @@ impl Cdp for TabSession {
         }
     }
 
-    fn events(&self) -> broadcast::Receiver<CdpEvent> {
+    fn events_rx(&self) -> broadcast::Receiver<CdpEvent> {
         match &*self.events.lock().expect("not poisoned") {
             Some(events) => events.subscribe(),
             // Closed from the start.
             None => broadcast::channel(1).1,
         }
+    }
+}
+
+impl From<cdp::Error> for CdpError {
+    fn from(err: cdp::Error) -> Self {
+        match err {
+            cdp::Error::Refused(message) => Self::Protocol(message),
+            cdp::Error::Detached => Self::Protocol(err.to_string()),
+            cdp::Error::Gone => Self::Disconnected,
+        }
+    }
+}
+
+#[async_trait]
+impl Cdp for TabSession {
+    async fn send(
+        &self,
+        method: &str,
+        params: Value,
+        session_id: Option<&str>,
+    ) -> Result<Value, CdpError> {
+        self.send_as(None, method, params, session_id).await
+    }
+
+    fn events(&self) -> broadcast::Receiver<CdpEvent> {
+        self.events_rx()
+    }
+}
+
+#[async_trait]
+impl Cdp for ActingTab {
+    async fn send(
+        &self,
+        method: &str,
+        params: Value,
+        session_id: Option<&str>,
+    ) -> Result<Value, CdpError> {
+        self.tab
+            .send_as(Some(self.actor), method, params, session_id)
+            .await
+    }
+
+    fn events(&self) -> broadcast::Receiver<CdpEvent> {
+        self.tab.events_rx()
     }
 }

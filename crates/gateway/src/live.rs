@@ -148,6 +148,12 @@ async fn forward(
     forward_to(&*sessions, &id, &rest, request).await
 }
 
+fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
+    for name in [SUBJECT_HEADER, NAME_HEADER, ACCESS_HEADER, TAB_HEADER] {
+        headers.remove(name);
+    }
+}
+
 /// Passes the request on to the session's runner, as a request for `path` there.
 async fn forward_to(
     sessions: &dyn Sessions,
@@ -159,6 +165,7 @@ async fn forward_to(
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
+    let here = sessions.present(id);
     // The session knows nothing of these paths or of tokens.
     *request.uri_mut() = match path.parse::<Uri>() {
         Ok(uri) => uri,
@@ -173,11 +180,7 @@ async fn forward_to(
         }
         // Whoever mounted the routes lets anyone in: nobody is vouched for, whatever the
         // request says of itself.
-        None => {
-            for name in [SUBJECT_HEADER, NAME_HEADER, ACCESS_HEADER, TAB_HEADER] {
-                request.headers_mut().remove(name);
-            }
-        }
+        None => strip_caller_headers(request.headers_mut()),
     }
 
     let answered = async {
@@ -192,7 +195,16 @@ async fn forward_to(
         anyhow::Ok(sender.send_request(request).await?)
     };
     match answered.await {
-        Ok(response) => response.map(Body::new),
+        Ok(response) => {
+            response.map(|incoming| {
+                Body::from_stream(futures_util::stream::unfold(
+                    (incoming.into_data_stream(), here),
+                    |(mut data, here)| async move {
+                        data.next().await.map(|chunk| (chunk, (data, here)))
+                    },
+                ))
+            })
+        }
         Err(err) => (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
     }
 }
@@ -201,7 +213,7 @@ async fn forward_to(
 async fn session_socket(
     State(sessions): State<Arc<dyn Sessions>>,
     Which(id): Which,
-    Extension(caller): Extension<Caller>,
+    caller: Option<Extension<Caller>>,
     Extension(dismissals): Extension<Dismissals>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -211,10 +223,14 @@ async fn session_socket(
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
+    let caller = caller.map(|Extension(caller)| caller);
     let runner = async {
         let stream = UnixStream::connect(&live.socket).await?;
         let mut request = "ws://runner/ws".into_client_request()?;
-        caller.name_in(request.headers_mut())?;
+        match &caller {
+            Some(caller) => caller.name_in(request.headers_mut())?,
+            None => strip_caller_headers(request.headers_mut()),
+        }
         let (runner, _) = tokio_tungstenite::client_async(request, stream).await?;
         anyhow::Ok(runner)
     };
@@ -223,7 +239,7 @@ async fn session_socket(
         Err(err) => return (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
     };
     let here = sessions.present(&id);
-    let out = dismissals.out(id, Some(caller));
+    let out = dismissals.out(id, caller);
     upgrade.on_upgrade(move |client| async move {
         let _here = here;
         // A side that fails is done, as one that closes is.

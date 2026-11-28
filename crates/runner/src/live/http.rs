@@ -274,6 +274,8 @@ struct Busy {
     recordings: usize,
     /// Downloads that are not done yet.
     downloads: usize,
+    /// Uploads that are being written now.
+    uploads: usize,
 }
 
 async fn busy(State(live): State<Live>) -> Json<Busy> {
@@ -291,6 +293,7 @@ async fn busy(State(live): State<Live>) -> Json<Busy> {
             .iter()
             .filter(|download| download.state == Progress::Running)
             .count(),
+        uploads: live.uploads.active(),
     })
 }
 

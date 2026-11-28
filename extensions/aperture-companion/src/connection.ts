@@ -334,7 +334,9 @@ export type BaseSnapshot = typeof BaseSnapshot.Type;
 
 /** Every snapshot the connection can start a session from, the newest first. */
 export const listSnapshots = Effect.fn("listSnapshots")(function* (connection: Connection) {
-  const snapshots = yield* asConnection(connection, (api) => api.snapshots.list({ query: {} }));
+  const snapshots = yield* asConnection(connection, (api) =>
+    api.snapshots.list({ query: { workspaceId: inPlace(connection) } }),
+  );
   return snapshots
     .toSorted((one, other) => other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds)
     .map(({ id, name }): BaseSnapshot => ({ id, name: name ?? `Unnamed (${id.slice(0, 8)})` }));

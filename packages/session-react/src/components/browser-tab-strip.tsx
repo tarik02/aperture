@@ -363,9 +363,10 @@ function TabSoundButton({ target }: { target: Target }) {
 
 /** How wide a tab's preview is asked for: twice the popup's width, for sharp screens. */
 const PREVIEW_WIDTH = 640;
+const MAX_PREVIEWS = 64;
 
 /** The preview each tab was last shown with, which is there at once the next time. */
-const lastPreviews = new Map<number, string>();
+const lastPreviews = new Map<string, string>();
 
 /**
  * A tab's preview. One popup serves every tab: it fades in for the first one the pointer
@@ -408,14 +409,16 @@ function TabPreview({ target }: { target: Target }) {
 
 function TabPreviewPicture({ target }: { target: Target }) {
   const session = useSession();
+  const baseUrl = session.screenshotUrl(target.tab, PREVIEW_WIDTH);
+  const previewKey = `${baseUrl}\n${target.url}`;
   // Made when the tab's preview shows, so it is the page as it is then and not a picture
   // the browser kept.
   const [src] = useState(() => {
-    const url = new URL(session.screenshotUrl(target.tab, PREVIEW_WIDTH));
+    const url = new URL(baseUrl);
     url.searchParams.set("at", String(Date.now()));
     return url.toString();
   });
-  const [before] = useState(() => lastPreviews.get(target.tab));
+  const [before] = useState(() => lastPreviews.get(previewKey));
   const [loaded, setLoaded] = useState(false);
   return (
     <div
@@ -427,7 +430,14 @@ function TabPreviewPicture({ target }: { target: Target }) {
         src={src}
         alt=""
         onLoad={() => {
-          lastPreviews.set(target.tab, src);
+          lastPreviews.delete(previewKey);
+          lastPreviews.set(previewKey, src);
+          if (lastPreviews.size > MAX_PREVIEWS) {
+            const oldest = lastPreviews.keys().next().value;
+            if (oldest !== undefined) {
+              lastPreviews.delete(oldest);
+            }
+          }
           setLoaded(true);
         }}
         className={cn(
