@@ -16,6 +16,7 @@ import * as Images from "./images.ts";
 import * as Preview from "./preview.ts";
 import * as Programs from "./programs/layer.ts";
 import * as Release from "./release.ts";
+import * as SmokeBundles from "./smoke/bundles.ts";
 import * as SmokeCompose from "./smoke/compose.ts";
 import * as SmokeImage from "./smoke/image.ts";
 import * as Version from "./version.ts";
@@ -34,6 +35,11 @@ const outputs = (name: Option.Option<string>, value: string) =>
     onSome: (name) => ActionsService.use((actions) => actions.output(name, value)),
   });
 const pull = Flag.Int("pr").pipe(Flag.withDescription("The pull request's number"));
+const files = Flag.String("out").pipe(
+  Flag.withDescription("The directory the files are put in"),
+  Flag.withDefault("files"),
+);
+
 const version = Command.make("version").pipe(
   Command.withDescription("The version the tree is built as"),
   Command.withSubcommands([
@@ -80,6 +86,17 @@ const preview = Command.make("preview").pipe(
 const filesCommand = Command.make("files").pipe(
   Command.withDescription("The files of a release beside its images"),
   Command.withSubcommands([
+    Command.make(
+      "cli",
+      {
+        target: Flag.Literals("target", Object.keys(Release.CLI_TARGETS) as Release.CliTarget[]),
+        out: files,
+      },
+      ({ target, out }) => Release.cli(target, out),
+    ).pipe(Command.withDescription("Build the `aperture` program for a target")),
+    Command.make("bundles", { out: files }, ({ out }) => Release.bundles(out)).pipe(
+      Command.withDescription("Build the runner and the browser as `aperture run` downloads them"),
+    ),
     Command.make("companion", {}, () => Release.companion()).pipe(
       Command.withDescription("Build and zip the Companion extension"),
     ),
@@ -162,6 +179,11 @@ const nix = Command.make("nix").pipe(
 const smoke = Command.make("smoke").pipe(
   Command.withDescription("Start what was built as its users start it, and ask it from outside"),
   Command.withSubcommands([
+    Command.make(
+      "bundles",
+      { runner: Argument.String("runner-bundle"), browser: Argument.String("browser-bundle") },
+      ({ runner, browser }) => SmokeBundles.bundles(runner, browser),
+    ).pipe(Command.withDescription("A session from a release's runner and browser")),
     Command.make(
       "image",
       {

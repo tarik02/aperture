@@ -13,10 +13,12 @@ The version is written in `Cargo.toml` (`[workspace.package]`), in `Cargo.lock` 
 | The control plane's image and the node's, for the same two, signed: what `deploy/compose.yaml` puts together | `ghcr.io/tarik02/aperture-control` and `ghcr.io/tarik02/aperture-node`, with the same tags |
 | The session's image as files for `docker load`, their SBOMs, and `SHA256SUMS` | the GitHub release |
 | The Companion extension, `aperture-companion-<version>.zip`, to load unpacked | the GitHub release |
+| The `aperture` command, `aperture-<version>-<os>-<arch>`, for Linux (static), macOS and Windows | the GitHub release, and a nightly's |
+| The runner and the browser `aperture run` downloads, `aperture-runner-<version>-linux-<arch>.tar.zst` and `aperture-chromium-<version>-linux-<arch>.tar.zst`: each the closure of the store its programs are in | the GitHub release, and a nightly's |
 | The programs, the control plane and the migrator as Nix builds them | the `aperture-browser` Cachix cache |
 | The changes | `CHANGELOG.md` and the GitHub release |
 
-The programs are not release files of their own: they run a browser, a sandbox and encoders that the flake wires to them, so they are installed from the flake (`github:tarik02/aperture/v<version>`), by its NixOS modules, or as the image. The migrator is `nix run github:tarik02/aperture/v<version>#aperture-migrate`.
+A node's programs are installed from the flake (`github:tarik02/aperture/v<version>`), by its NixOS modules, or as the image: they run a browser, a sandbox and encoders that the flake wires to them. The runner's file is the same programs with what they run, for one session started by `aperture run`; `files.yml` builds the files and starts a session from the runner's and the browser's before they are published, and on a pull request that changes what they are made of. The migrator is `nix run github:tarik02/aperture/v<version>#aperture-migrate`.
 
 A prerelease moves the tag it is named as, `beta` for `1.0.0-beta.2`, on the registry and on npm. `latest` is moved by a stable release alone.
 
@@ -42,7 +44,7 @@ Any version can be forced the same way, with `Release-As: x.y.z` in the body of 
 
 ## Nightlies
 
-Every push to `master` that is not a release's commit is published by `nightly.yml` as `v0.0.0-nightly.<run>.<sha>`: a GitHub prerelease, the image as `:nightly` and `:nightly-<sha>`, and the npm packages under the dist-tag `nightly`. A nightly has no files on its release. The tree is not bumped for it; `pnpm tools version set` writes the version into the checkout it is built from.
+Every push to `master` that is not a release's commit is published by `nightly.yml` as `v0.0.0-nightly.<run>.<sha>`: a GitHub prerelease, the image as `:nightly` and `:nightly-<sha>`, and the npm packages under the dist-tag `nightly`. Its release has the `aperture` program, the runner and the browser as files, with their `SHA256SUMS`, and none of a release's other files. The tree is not bumped for it; `pnpm tools version set` writes the version into the checkout it is built from.
 
 Between releases every build from the tree has the last release's version. What the flake builds says the commit beside it: `aperture-runner --version`, a node's version, the MCP servers', `GET /api/control/about` and the console's sidebar. The flake takes its own revision for it, with `-dirty` for a tree with changes; `pnpm tools version set` writes the commit to `.commit` first, which the flake takes instead, as the version it writes leaves the tree with changes. The wrappers set it as `APERTURE_COMMIT`, which a build of the tree's own run without them leaves unset: it tells no commit then.
 
@@ -59,7 +61,7 @@ When the pull request is closed, merged or not, `preview-cleanup.yml` deletes it
 
 ## What the workflows run
 
-What the workflows do beyond checking out, setting up and `nix build` is `pnpm tools <command>`, the private package in `tools/`: writing the version, `SHA256SUMS` of a release's files and putting them on the release, the Companion's zip, the nightly's and a preview's release, deleting previews, pushing and signing the images, and starting the images as their users do. `pnpm tools --help` lists the commands, and `--dry-run` tells what `version nightly`, `version preview` and `files publish` would publish and what `preview delete` and `preview sweep` would delete.
+What the workflows do beyond checking out, setting up and `nix build` is `pnpm tools <command>`, the private package in `tools/`: writing the version, building and naming the files of a release, `SHA256SUMS` and putting them on the release, the nightly's and a preview's release, deleting previews, pushing and signing the images, and starting the images and the runner's and the browser's files as their users do. `pnpm tools --help` lists the commands, and `--dry-run` tells what `version nightly`, `version preview` and `files publish` would publish and what `preview delete` and `preview sweep` would delete. On a pull request `files.yml` runs `version nightly` and `files publish` with `--dry-run` over the programs it built; making the release, uploading to it, pushing and signing are run by a release, a nightly or a preview alone.
 
 ## What the workflows need
 
