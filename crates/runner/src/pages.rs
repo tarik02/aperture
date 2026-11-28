@@ -246,6 +246,8 @@ async fn show(
 pub struct Pages {
     browser: cdp::Client,
     tabs: Tabs,
+    /// Whether pages get the files they ask for.
+    uploads: bool,
     open: watch::Sender<Vec<Open>>,
     menus: broadcast::Sender<Menu>,
     /// The targets' pages by the DevTools session each is attached as.
@@ -280,6 +282,7 @@ impl Pages {
         let pages = Self {
             browser: browser.clone(),
             tabs,
+            uploads,
             open: watch::Sender::new(Vec::new()),
             menus: broadcast::Sender::new(16),
             attached: Arc::new(watch::Sender::new(Vec::new())),
@@ -289,7 +292,6 @@ impl Pages {
             // Before any page is attached, so no event of one is missed.
             events: browser.events(),
             pages: pages.clone(),
-            uploads,
             asked: 0,
             frames: Vec::new(),
             agent: None,
@@ -336,6 +338,17 @@ impl Pages {
             }
         });
         requests
+    }
+
+    /// Whether pages get the files they ask for: without, nobody is asked.
+    pub fn uploads(&self) -> bool {
+        self.uploads
+    }
+
+    /// The requests of pages for files that nobody answered yet, as they are now.
+    pub fn open_requests(&self) -> Vec<Request> {
+        let open = self.open.borrow();
+        open.iter().map(|open| open.request.clone()).collect()
     }
 
     /// The menus pages are asked for, as they are.
@@ -667,8 +680,6 @@ fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
 struct Follower {
     pages: Pages,
     events: cdp::Events,
-    /// Whether pages get the files they ask for.
-    uploads: bool,
     /// How many requests for files there were, which numbers them.
     asked: u64,
     /// The frames of the targets' pages that are pages of their own to the browser, each
@@ -875,7 +886,7 @@ impl Follower {
                 };
                 // The page's request is still taken from the browser, which would show a
                 // dialog of its own, and left without an answer: the page gets no files.
-                if !self.uploads {
+                if !self.pages.uploads {
                     return;
                 }
                 self.asked += 1;
