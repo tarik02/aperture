@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::{
-    files::{self, UPLOADS},
+    files::{self, DOWNLOADS, UPLOADS},
     pages::Pages,
     targets::Target,
 };
@@ -27,15 +27,16 @@ impl ChooserTool {
     pub(super) fn described() -> ToolSpec {
         ToolSpec {
             name: "file_chooser".into(),
-            description: "The file choosers pages opened and nobody answered yet, as a click \
-                on a page's file input or its upload button opens one: the browser shows no \
-                dialog of its own. `list` (the default) gives each open one's `tab` and whether \
-                it takes `multiple` files. `answer` gives `tab`'s chooser the uploads named in \
-                `files` (as `uploads/<name>` from `files`, or the name alone), or none, which \
-                leaves the page without. The browser reads them from the session's files, \
-                so an upload of any size is given, where `upload` copies at most 50 MB into \
-                the page. A chooser opens a moment after the click that opens it: list again \
-                when it is not there yet. A page has one open at a time."
+            description: "The file choosers pages opened and nobody answered yet, as a \
+                click on a page's file input or its upload button opens one: the browser shows \
+                no dialog of its own. `list` (the default) gives each open one's `tab` and \
+                whether it takes `multiple` files. `answer` gives `tab`'s chooser the session's \
+                files named in `files` (`uploads/<name>` or `downloads/<name>` as `files` lists \
+                them; a name alone is an upload's), or none, which leaves the page without. The \
+                browser reads them from the session's files, so a file of any size is given, \
+                where `upload` copies at most 50 MB into the page. A chooser opens a moment \
+                after the click that opens it: list again when it is not there yet. A page has \
+                one open at a time."
                 .into(),
             input_schema: json!({
                 "type": "object",
@@ -48,7 +49,7 @@ impl ChooserTool {
                     "files": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "answer: the uploads to give, none to give nothing.",
+                        "description": "answer: the files to give, none to give nothing.",
                     },
                 },
             }),
@@ -110,20 +111,25 @@ impl Tool for ChooserTool {
                     request.multiple || asked.files.len() <= 1,
                     "tab {tab}'s chooser takes one file"
                 );
-                let uploads = self.files.join(UPLOADS);
                 let chosen = asked.files.iter().map(|given| {
-                    let name = given
-                        .strip_prefix(UPLOADS)
-                        .and_then(|name| name.strip_prefix('/'))
-                        .unwrap_or(given);
-                    files::named(&uploads, name)
+                    let (directory, name) = match given.split_once('/') {
+                        Some((directory, name)) if [UPLOADS, DOWNLOADS].contains(&directory) => {
+                            (directory, name)
+                        }
+                        _ => (UPLOADS, given.as_str()),
+                    };
+                    files::named(&self.files.join(directory), name)
                         .filter(|path| path.is_file())
                         .with_context(|| {
-                            format!("{given} is not among the uploads; `files` lists them")
+                            format!("{given} is not among the session's files; `files` lists them")
                         })
                 });
                 let chosen = chosen.collect::<anyhow::Result<Vec<_>>>()?;
-                self.pages.answer(request.id, chosen).await?;
+                let answered = self.pages.answer(request.id, chosen).await?;
+                ensure!(
+                    answered,
+                    "tab {tab}'s chooser was answered already, or its page has gone"
+                );
                 Ok(ToolOutput::text(
                     json!({ "tab": tab, "given": asked.files }).to_string(),
                 ))

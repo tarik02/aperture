@@ -356,17 +356,21 @@ impl Pages {
         self.menus.subscribe()
     }
 
-    /// Answers a request with files, or with none, which leaves the page without.
-    pub async fn answer(&self, id: u64, files: Vec<PathBuf>) -> Result<(), cdp::Error> {
+    /// Answers a request with files, or with none, which leaves the page without. False
+    /// where the request was answered already, or its page has gone.
+    pub async fn answer(&self, id: u64, files: Vec<PathBuf>) -> Result<bool, cdp::Error> {
         let mut asked = None;
         self.open.send_if_modified(|open| {
             let at = open.iter().position(|open| open.request.id == id);
             asked = at.map(|at| open.remove(at));
             asked.is_some()
         });
-        let Some(asked) = asked.filter(|_| !files.is_empty()) else {
-            return Ok(());
+        let Some(asked) = asked else {
+            return Ok(false);
         };
+        if files.is_empty() {
+            return Ok(true);
+        }
         self.browser
             .call_in(
                 Some(&asked.session),
@@ -374,7 +378,7 @@ impl Pages {
                 json!({ "files": files, "backendNodeId": asked.node }),
             )
             .await?;
-        Ok(())
+        Ok(true)
     }
 
     async fn call(&self, target: &str, method: &str, params: Value) -> anyhow::Result<Value> {

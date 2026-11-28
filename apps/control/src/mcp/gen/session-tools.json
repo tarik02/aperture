@@ -205,7 +205,7 @@
   },
   {
     "name": "file_chooser",
-    "description": "The file choosers pages opened and nobody answered yet, as a click on a page's file input or its upload button opens one: the browser shows no dialog of its own. `list` (the default) gives each open one's `tab` and whether it takes `multiple` files. `answer` gives `tab`'s chooser the uploads named in `files` (as `uploads/<name>` from `files`, or the name alone), or none, which leaves the page without. The browser reads them from the session's files, so an upload of any size is given, where `upload` copies at most 50 MB into the page. A chooser opens a moment after the click that opens it: list again when it is not there yet. A page has one open at a time.",
+    "description": "The file choosers pages opened and nobody answered yet, as a click on a page's file input or its upload button opens one: the browser shows no dialog of its own. `list` (the default) gives each open one's `tab` and whether it takes `multiple` files. `answer` gives `tab`'s chooser the session's files named in `files` (`uploads/<name>` or `downloads/<name>` as `files` lists them; a name alone is an upload's), or none, which leaves the page without. The browser reads them from the session's files, so a file of any size is given, where `upload` copies at most 50 MB into the page. A chooser opens a moment after the click that opens it: list again when it is not there yet. A page has one open at a time.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -228,7 +228,7 @@
           "items": {
             "type": "string"
           },
-          "description": "answer: the uploads to give, none to give nothing."
+          "description": "answer: the files to give, none to give nothing."
         }
       }
     }
