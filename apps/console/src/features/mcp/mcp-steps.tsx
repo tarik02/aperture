@@ -1,26 +1,18 @@
+import { createStoredString } from "@aperture-browser/ui/hooks/use-stored";
 import { Fragment } from "react";
 import { CopyButton } from "#/components/copy-button.tsx";
 import type { McpClient, McpCode, McpSetup } from "#/features/mcp/mcp-clients.ts";
 
-const CLIENT_KEY = "aperture.mcp.client";
+const storedClient = createStoredString("aperture.mcp.client");
 
 /** The client that was set up last here: whoever comes back most likely has the same one. */
 export const rememberedClient = (clients: ReadonlyArray<McpClient>, fallback: string) => {
-  try {
-    const kept = localStorage.getItem(CLIENT_KEY);
-    return clients.some((client) => client.id === kept) && kept !== null ? kept : fallback;
-  } catch {
-    // A browser may keep nothing for a page.
-    return fallback;
-  }
+  const kept = storedClient.get();
+  return kept !== undefined && clients.some((client) => client.id === kept) ? kept : fallback;
 };
 
 export const rememberClient = (id: string) => {
-  try {
-    localStorage.setItem(CLIENT_KEY, id);
-  } catch {
-    // Remembered where the browser lets it be.
-  }
+  storedClient.set(id);
 };
 
 /** What is done to set one client up, in order, with what is pasted where. */

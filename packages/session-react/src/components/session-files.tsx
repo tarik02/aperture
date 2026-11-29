@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useRef, useState, type DragEvent } from "react";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -94,26 +94,32 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
   const busy = running + uploads.inProgress.length;
 
   const { refresh } = uploads;
-  const seen = useRef({ request: request?.id, done });
-  useEffect(() => {
-    const asked = request !== undefined && request.id !== seen.current.request;
-    const finished = done > seen.current.done;
-    seen.current = { request: request?.id, done };
+  const [seen, setSeen] = useState({ request: request?.id, done });
+  const asked = request !== undefined && request.id !== seen.request;
+  const finished = done > seen.done;
+  if (seen.request !== request?.id || seen.done !== done) {
+    setSeen({ request: request?.id, done });
     if (asked || finished) {
-      setOpen(true);
-    }
-  }, [request, done]);
-
-  // Another member may have uploaded since the panel was last open.
-  useEffect(() => {
-    if (open) {
+      if (!open) {
+        setOpen(true);
+      }
       refresh();
     }
-  }, [open, refresh]);
+  }
+  const changeOpen = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      // Another member may have uploaded since the panel was last open.
+      if (next) {
+        refresh();
+      }
+    },
+    [refresh],
+  );
 
   return {
     open,
-    setOpen,
+    setOpen: changeOpen,
     request,
     busy,
     label: request === undefined ? "Files" : "Files: a page asks for one",
@@ -150,11 +156,12 @@ function SessionFiles({
   const session = useSession();
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-
   // A choice made for one request is not one for the next.
   const requestId = request?.id;
-  useEffect(() => setChosen([]), [requestId]);
+  const [picked, setPicked] = useState<{ requestId: number | undefined; names: readonly string[] }>(
+    { requestId, names: [] },
+  );
+  const chosen = picked.requestId === requestId ? picked.names : [];
 
   const failed = (file: File, cause: unknown) =>
     showNotice({
@@ -177,10 +184,13 @@ function SessionFiles({
       return;
     }
     if (!request.multiple) {
-      setChosen(chosen.includes(name) ? [] : [name]);
+      setPicked({ requestId: request.id, names: chosen.includes(name) ? [] : [name] });
       return;
     }
-    setChosen(chosen.includes(name) ? chosen.filter((one) => one !== name) : [...chosen, name]);
+    setPicked({
+      requestId: request.id,
+      names: chosen.includes(name) ? chosen.filter((one) => one !== name) : [...chosen, name],
+    });
   };
 
   const remove = (file: Uploaded) => {

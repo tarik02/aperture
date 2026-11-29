@@ -1,7 +1,9 @@
-import { Link } from "@tanstack/react-router";
+import { useOutsidePress } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
+import { useHotkey } from "@tanstack/react-hotkeys";
+import { Link } from "@tanstack/react-router";
 import { Layers, Pin } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useRef, useState } from "react";
 import { TagList } from "#/components/tag-list.tsx";
 import {
   SessionActionsMenu,
@@ -42,6 +44,7 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
   const [hovered, setHovered] = useState(false);
   /** The tabs were asked for by their button. */
   const [pinned, setPinned] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
   const many = tabs.length > 1;
   const showsTabs = many && (hovered || pinned);
@@ -51,18 +54,25 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
       setHovered(event.type === "pointerenter");
     }
   };
-  const onStripKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.stopPropagation();
+  useHotkey(
+    "Escape",
+    () => {
       setPinned(false);
       tabsButton.current?.focus();
-    }
-  };
+    },
+    { enabled: pinned && many, stopPropagation: true },
+  );
+  useOutsidePress([cardRef], () => setPinned(false), pinned && many);
 
   return (
     <>
       <SessionContextMenu actions={actions}>
-        <div className="aperture:relative" onPointerEnter={onPointer} onPointerLeave={onPointer}>
+        <div
+          ref={cardRef}
+          className="aperture:relative"
+          onPointerEnter={onPointer}
+          onPointerLeave={onPointer}
+        >
           {/* The tabs behind the one it shows, as sheets under the top one. */}
           {Array.from({ length: many ? Math.min(tabs.length - 1, SHEETS_MOST) : 0 }, (_, at) => (
             <div
@@ -187,7 +197,6 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
               <ul
                 data-console-session-strip
                 aria-label={`Tabs of ${title}`}
-                onKeyDown={onStripKey}
                 className="aperture:flex aperture:animate-in aperture:gap-1.5 aperture:overflow-x-auto aperture:rounded-lg aperture:bg-popover aperture:p-1.5 aperture:text-popover-foreground aperture:shadow-md aperture:ring-1 aperture:ring-foreground/10 aperture:duration-150 aperture:fade-in-0 aperture:slide-in-from-top-1"
               >
                 {tabs.map((tab) => (

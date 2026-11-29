@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
+import * as Schema from "effect/Schema";
 import type { Session } from "@aperture-browser/session-client";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useStored } from "./use-stored.ts";
 
 const FIT_KEY = "aperture.session.fit";
 
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+const isBoolean = Schema.is(Schema.Boolean);
 
 /**
  * Has the viewport fit the window, unless that was switched off when this browser was last

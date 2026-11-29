@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -10,6 +11,7 @@ import {
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
 import type { Recording, Session, Target } from "@aperture-browser/session-client";
+import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import {
   resolveSessionFeatures,
   type ResolvedSessionFeatures,
@@ -158,20 +160,21 @@ export function useWorkbench(): Workbench {
  */
 function useClipboardNotices() {
   const session = useSession();
+  // Each is a notice of its own that takes the place of the one before: one that came
+  // under the same name as a notice that is on its way out went out with it.
+  const shown = useRef<string | number | undefined>(undefined);
 
-  useEffect(() => {
-    // Each is a notice of its own that takes the place of the one before: one that came
-    // under the same name as a notice that is on its way out went out with it.
-    let shown: string | number | undefined;
-    return session.onClipboard((event) => {
+  useStream(
+    () => session.effect.clipboard,
+    (event) => {
       if (event.written) {
         return;
       }
       const picture = !event.forms.some((form) => form.type.startsWith("text/"));
-      if (shown !== undefined) {
-        toast.dismiss(shown);
+      if (shown.current !== undefined) {
+        toast.dismiss(shown.current);
       }
-      shown = toast("The session copied something", {
+      shown.current = toast("The session copied something", {
         description: picture
           ? "This browser did not take it. Open the picture to copy it by hand."
           : "This browser did not take it without a click.",
@@ -181,8 +184,9 @@ function useClipboardNotices() {
           onClick: () => copyByHand(session, event.forms),
         },
       });
-    });
-  }, [session]);
+    },
+    [session],
+  );
 }
 
 const NOT_DONE = {
@@ -197,16 +201,16 @@ const NOT_DONE = {
 function useFailureNotices() {
   const session = useSession();
 
-  useEffect(
-    () =>
-      session.onFailure((failure) => {
-        showNotice({
-          level: "error",
-          message:
-            failure.asked === undefined ? "The session did not do that" : NOT_DONE[failure.asked],
-          description: failure.reason,
-        });
-      }),
+  useStream(
+    () => session.effect.failures,
+    (failure) => {
+      showNotice({
+        level: "error",
+        message:
+          failure.asked === undefined ? "The session did not do that" : NOT_DONE[failure.asked],
+        description: failure.reason,
+      });
+    },
     [session],
   );
 }
@@ -228,38 +232,41 @@ function usePageModeNotices() {
   const shown = watched === undefined ? undefined : `${watched.id} ${watched.mobile}`;
   const before = useRef<{ id: string; mobile: boolean; url: string } | undefined>(undefined);
 
-  useEffect(() => {
+  const checkMode = useEffectEvent((current: Target | undefined, holder: boolean) => {
     const was = before.current;
     before.current =
-      watched === undefined
+      current === undefined
         ? undefined
-        : { id: watched.id, mobile: watched.mobile, url: watched.url };
+        : { id: current.id, mobile: current.mobile, url: current.url };
     if (
-      watched === undefined ||
+      current === undefined ||
       was === undefined ||
-      was.id !== watched.id ||
-      was.mobile === watched.mobile ||
-      watched.mode !== "auto" ||
-      !holds ||
+      was.id !== current.id ||
+      was.mobile === current.mobile ||
+      current.mode !== "auto" ||
+      !holder ||
       // Nothing of the web is there to load again.
       !/^https?:/u.test(was.url)
     ) {
       return;
     }
     toast(
-      watched.mobile
+      current.mobile
         ? "This tab is now shown as on a phone"
         : "This tab is now shown as on a desktop",
       {
         id: "aperture-session-page-mode",
-        description: watched.mobile
+        description: current.mobile
           ? "Reload it if the page still has its desktop layout."
           : "Reload it if the page still has its phone layout.",
         duration: 8000,
         action: { label: "Reload", onClick: () => session.go({ along: "reload" }) },
       },
     );
-    // What the tab is shown as is all this goes by.
+  });
+
+  useEffect(() => {
+    checkMode(watched, holds);
   }, [shown]);
 }
 

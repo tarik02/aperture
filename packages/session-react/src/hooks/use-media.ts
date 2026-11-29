@@ -1,18 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { useMediaQuery } from "@aperture-browser/ui/hooks/use-media-query";
 import { useSessionSnapshot } from "../session.tsx";
 
 /** Whether a media query holds, as the window and what points at it change. */
-export function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const media = window.matchMedia(query);
-      media.addEventListener("change", changed);
-      return () => media.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
-}
+export const useMedia = (query: string): boolean => useMediaQuery(query);
 
 /**
  * Whether the session is used from a phone, as the session is told it is: the workbench
@@ -67,6 +58,29 @@ interface Insets {
   readonly right: number;
 }
 
+let insetProbe: HTMLDivElement | undefined;
+
+function readRailSide(): "left" | "right" {
+  if (typeof document === "undefined") {
+    return "right";
+  }
+  if (insetProbe === undefined) {
+    insetProbe = document.createElement("div");
+    insetProbe.style.cssText =
+      "position:fixed;visibility:hidden;pointer-events:none;inset:0 auto auto 0;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)";
+    document.body.append(insetProbe);
+  }
+  const style = getComputedStyle(insetProbe);
+  const insets: Insets = {
+    left: Number.parseFloat(style.paddingLeft) || 0,
+    right: Number.parseFloat(style.paddingRight) || 0,
+  };
+  if (insets.left !== insets.right) {
+    return insets.left > insets.right ? "right" : "left";
+  }
+  return insets.left > 0 && screenTurn() === "landscape-secondary" ? "left" : "right";
+}
+
 /**
  * The side of the window a phone held on its side has the workbench's rail at: the one
  * away from the camera's cutout, which is the one with less of an inset. An iPhone gives
@@ -75,30 +89,5 @@ interface Insets {
  * A screen with no cutout has the rail at the right.
  */
 export function useRailSide(): "left" | "right" {
-  const [side, setSide] = useState<"left" | "right">("right");
-  useEffect(() => {
-    const probe = document.createElement("div");
-    probe.style.cssText =
-      "position:fixed;visibility:hidden;pointer-events:none;inset:0 auto auto 0;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)";
-    document.body.append(probe);
-    const look = () => {
-      const style = getComputedStyle(probe);
-      const insets: Insets = {
-        left: Number.parseFloat(style.paddingLeft) || 0,
-        right: Number.parseFloat(style.paddingRight) || 0,
-      };
-      if (insets.left !== insets.right) {
-        setSide(insets.left > insets.right ? "right" : "left");
-      } else {
-        setSide(insets.left > 0 && screenTurn() === "landscape-secondary" ? "left" : "right");
-      }
-    };
-    look();
-    const stop = turned(look);
-    return () => {
-      stop();
-      probe.remove();
-    };
-  }, []);
-  return side;
+  return useSyncExternalStore(turned, readRailSide, () => "right");
 }

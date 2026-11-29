@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { MousePointer2 } from "lucide-react";
 import type { Member, Target } from "@aperture-browser/session-client";
+import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useShownPointers } from "../hooks/use-pointers.ts";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -51,7 +58,6 @@ export function MemberMarks() {
   const pointed = useRef(0);
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [pointers, setPointers] = useState<ReadonlyMap<number, Point>>(new Map());
   const strokes = useRef<Stroke[]>([]);
   const painting = useRef<number | undefined>(undefined);
@@ -60,23 +66,12 @@ export function MemberMarks() {
 
   const { presence } = snapshot;
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
+  const frame = useElementSize(frameRef, () => repaint());
   const box = watched === undefined ? { width: 0, height: 0 } : pictureBox(frame, watched);
   const members = useRef<readonly Member[]>([]);
   members.current = presence?.members ?? [];
   const shown = useRef<{ box: Size; watched: Target | undefined }>({ box, watched });
   shown.current = { box, watched };
-
-  useEffect(() => {
-    const element = frameRef.current;
-    if (element === null) {
-      return undefined;
-    }
-    const measure = () => setFrame({ width: element.clientWidth, height: element.clientHeight });
-    measure();
-    const sizes = new ResizeObserver(measure);
-    sizes.observe(element);
-    return () => sizes.disconnect();
-  }, []);
 
   const paint = useRef(() => {});
   paint.current = () => {
@@ -88,6 +83,13 @@ export function MemberMarks() {
       return;
     }
     const now = performance.now();
+    const here = new Set(members.current.map((member) => member.id));
+    for (const stroke of strokes.current) {
+      // Whoever left drew their last.
+      if (stroke.endedAt === undefined && !here.has(stroke.member)) {
+        stroke.endedAt = now;
+      }
+    }
     strokes.current = strokes.current.filter(
       (stroke) => stroke.endedAt === undefined || now - stroke.endedAt < STROKE_FADES_MS,
     );
@@ -137,14 +139,21 @@ export function MemberMarks() {
     }
     repaint();
   };
-  const addRef = useRef(add);
-  addRef.current = add;
+  const onStroke = useEffectEvent(
+    (member: number, stroke: number, phase: "start" | "move" | "end", at: Point) =>
+      add(member, stroke, phase, at),
+  );
 
   useEffect(() => {
     const unheard = [
       session.onPointer(({ member, at }) =>
         setPointers((before) => {
           const after = new Map(before);
+          for (const id of after.keys()) {
+            if (!members.current.some((one) => one.id === id)) {
+              after.delete(id);
+            }
+          }
           if (at === undefined) {
             after.delete(member);
           } else {
@@ -153,56 +162,22 @@ export function MemberMarks() {
           return after;
         }),
       ),
-      session.onStroke((point) => addRef.current(point.member, point.stroke, point.phase, point)),
+      session.onStroke((point) => onStroke(point.member, point.stroke, point.phase, point)),
     ];
     return () => {
       for (const unhear of unheard) {
         unhear();
       }
+      if (painting.current !== undefined) {
+        cancelAnimationFrame(painting.current);
+        painting.current = undefined;
+      }
     };
   }, [session]);
 
-  // What was shown over another tab is not shown over this one.
   useEffect(() => {
-    setPointers(new Map());
-    strokes.current = [];
-    own.current = undefined;
     repaint();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only the tab matters
-  }, [snapshot.selected]);
-
-  // Whoever left drew their last, and points nowhere.
-  useEffect(() => {
-    const here = new Set(presence?.members.map((member) => member.id));
-    const now = performance.now();
-    for (const stroke of strokes.current) {
-      if (stroke.endedAt === undefined && !here.has(stroke.member)) {
-        stroke.endedAt = now;
-      }
-    }
-    setPointers((before) => {
-      const gone = [...before.keys()].filter((member) => !here.has(member));
-      if (gone.length === 0) {
-        return before;
-      }
-      const after = new Map(before);
-      for (const member of gone) {
-        after.delete(member);
-      }
-      return after;
-    });
-  }, [presence]);
-
-  useEffect(() => repaint());
-
-  useEffect(
-    () => () => {
-      if (painting.current !== undefined) {
-        cancelAnimationFrame(painting.current);
-      }
-    },
-    [],
-  );
+  }, [box.width, box.height, watched?.width, presence]);
 
   if (watched === undefined || presence === undefined || box.width <= 0) {
     return (

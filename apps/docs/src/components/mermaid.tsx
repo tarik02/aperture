@@ -1,5 +1,5 @@
 import { useTheme } from "next-themes";
-import { use, useEffect, useId, useState } from "react";
+import { use, useId, useSyncExternalStore } from "react";
 
 const drawings = new Map<string, Promise<string>>();
 
@@ -28,9 +28,14 @@ function Drawing({ chart }: { chart: string }) {
   return <div className="my-6 [&_svg]:mx-auto" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
+const idleSubscribe = () => () => undefined;
+
 /** A diagram, drawn in the page: what draws it needs a document to measure its text in. */
 export function Mermaid({ chart }: { chart: string }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    idleSubscribe,
+    () => true,
+    () => false,
+  );
   return mounted ? <Drawing chart={chart} /> : null;
 }

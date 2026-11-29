@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,11 @@ export interface SessionConnection {
   readonly reconnect: () => void;
 }
 
+export interface ConnectedSessionOptions extends ConnectOptions {
+  /** Hears of the session's client when it connects, and of none when it closes. */
+  readonly onSession?: ((session: Session | null) => void) | undefined;
+}
+
 /**
  * Connects to a session for as long as the component is mounted. Another address, name or
  * first way of the picture makes another connection; another first tab is the one a
@@ -37,17 +43,21 @@ export function useConnectedSession({
   name,
   pixels,
   tab,
-}: ConnectOptions): SessionConnection {
+  onSession,
+}: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
   const [attempt, setAttempt] = useState(0);
   const firstTab = useRef(tab);
   firstTab.current = tab;
+  const notifySession = useEffectEvent((connected: Session | null) => onSession?.(connected));
 
   useEffect(() => {
     const connected = connect({ url, token, name, pixels, tab: firstTab.current });
     setSession(connected);
+    notifySession(connected);
     return () => {
       setSession(null);
+      notifySession(null);
       connected.close();
     };
   }, [url, token, name, pixels, attempt]);

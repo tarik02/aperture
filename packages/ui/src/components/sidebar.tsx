@@ -39,13 +39,13 @@ function Sidebar({
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
   const peek = useSidebarPeek(
     peekOnHover && collapsible === "offcanvas" && (isMobile ? !openMobile : state === "collapsed"),
+    // A narrow window has the sidebar as a sheet, which the edge opens like its button does.
+    () => {
+      if (isMobile) {
+        setOpenMobile(true);
+      }
+    },
   );
-  // A narrow window has the sidebar as a sheet, which the edge opens like its button does.
-  React.useEffect(() => {
-    if (isMobile && peek.open) {
-      setOpenMobile(true);
-    }
-  }, [isMobile, peek.open, setOpenMobile]);
 
   if (collapsible === "none") {
     return (
@@ -170,12 +170,13 @@ function Sidebar({
 }
 
 /** Hover state for a collapsed sidebar that slides out from its edge. */
-function useSidebarPeek(enabled: boolean) {
+function useSidebarPeek(enabled: boolean, onOpen: () => void) {
   const [open, setOpen] = React.useState(false);
   const timer = React.useRef<number | null>(null);
   /** Whether it is out, or on its way out. */
   const wanted = React.useRef(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const opened = React.useEffectEvent(onOpen);
 
   const clear = () => {
     if (timer.current !== null) {
@@ -195,6 +196,9 @@ function useSidebarPeek(enabled: boolean) {
           return;
         }
         setOpen(next);
+        if (next) {
+          opened();
+        }
       },
       next ? PEEK_OPEN_DELAY_MS : PEEK_CLOSE_DELAY_MS,
     );

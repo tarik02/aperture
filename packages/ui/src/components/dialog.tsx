@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { useHotkey } from "@tanstack/react-hotkeys";
 
 import { cn } from "../utils.ts";
 import { Button } from "./button.tsx";
@@ -21,27 +22,10 @@ const POPUPS = [
  * the dialog is asked to.
  */
 const forPopup = new WeakSet<Event>();
-if (typeof window !== "undefined") {
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key !== "Escape") {
-        return;
-      }
-      const target = event.composedPath()[0];
-      const root = target instanceof Node ? target.getRootNode() : undefined;
-      if (
-        document.querySelector(POPUPS) !== null ||
-        (root instanceof ShadowRoot && root.querySelector(POPUPS) !== null)
-      ) {
-        forPopup.add(event);
-      }
-    },
-    true,
-  );
-}
 
 function Dialog({
+  open: controlledOpen,
+  defaultOpen = false,
   onOpenChange,
   dismissible = true,
   ...props
@@ -52,12 +36,41 @@ function Dialog({
    */
   dismissible?: boolean;
 }) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolledOpen;
+
+  useHotkey(
+    "Escape",
+    (event) => {
+      const target = event.composedPath()[0];
+      const root = target instanceof Node ? target.getRootNode() : undefined;
+      if (
+        document.querySelector(POPUPS) !== null ||
+        (root instanceof ShadowRoot && root.querySelector(POPUPS) !== null)
+      ) {
+        forPopup.add(event);
+      }
+    },
+    {
+      enabled: open,
+      target: typeof window === "undefined" ? undefined : window,
+      capture: true,
+      ignoreInputs: false,
+      ignoreDefaultPrevented: true,
+      preventDefault: false,
+      stopPropagation: false,
+      conflictBehavior: "allow",
+    },
+  );
+
   return (
     <DialogPrimitive.Root
       data-slot="dialog"
-      onOpenChange={(open, details) => {
+      open={controlledOpen}
+      defaultOpen={defaultOpen}
+      onOpenChange={(nextOpen, details) => {
         if (
-          !open &&
+          !nextOpen &&
           !dismissible &&
           (details.reason === "escape-key" || details.reason === "outside-press")
         ) {
@@ -66,11 +79,12 @@ function Dialog({
         }
         // Escape closes what opened last: a list that is open over the dialog, and not the
         // dialog with what was typed into it.
-        if (!open && details.reason === "escape-key" && forPopup.has(details.event)) {
+        if (!nextOpen && details.reason === "escape-key" && forPopup.has(details.event)) {
           details.cancel();
           return;
         }
-        onOpenChange?.(open, details);
+        setUncontrolledOpen(nextOpen);
+        onOpenChange?.(nextOpen, details);
       }}
       {...props}
     />

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import type { Uploaded } from "@aperture-browser/session-client";
+import { useEffectRun, useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
 /** A file on its way into the session. */
@@ -40,29 +44,33 @@ export function useUploads(enabled = true): UploadsControl {
   const [uploads, setUploads] = useState<readonly Uploaded[]>([]);
   const [inProgress, setInProgress] = useState<readonly UploadInProgress[]>([]);
   const [asked, setAsked] = useState(0);
+  const actions = useFork();
 
-  useEffect(() => {
+  useEffectRun(() => {
     if (!open) {
-      return undefined;
+      return Effect.void;
     }
-    let ended = false;
-    session.uploads().then(
-      (listed) => {
-        if (!ended) {
-          setUploads(listed.toSorted((a, b) => a.name.localeCompare(b.name)));
-        }
-      },
-      () => {
-        // The list stays as it was until it is asked for again.
-      },
+    return session.effect.uploads.pipe(
+      Effect.tap((listed) =>
+        Effect.sync(() => setUploads(listed.toSorted((a, b) => a.name.localeCompare(b.name)))),
+      ),
+      // The list stays as it was until it is asked for again.
+      Effect.ignore,
     );
-    return () => {
-      ended = true;
-    };
   }, [session, open, asked]);
 
   const refresh = useCallback(() => setAsked((current) => current + 1), []);
   const sending = useRef(new Map<string, AbortController>());
+
+  useEffect(() => {
+    const active = sending.current;
+    return () => {
+      for (const aborted of active.values()) {
+        aborted.abort();
+      }
+      active.clear();
+    };
+  }, []);
 
   const upload = useCallback(
     async (files: readonly File[], onFailure?: (file: File, cause: unknown) => void) => {
@@ -121,13 +129,13 @@ export function useUploads(enabled = true): UploadsControl {
 
   const remove = useCallback(
     async (name: string) => {
-      try {
-        await session.removeUpload(name);
-      } finally {
-        refresh();
+      const exit = await actions.run(session.effect.removeUpload(name));
+      refresh();
+      if (Exit.isFailure(exit)) {
+        throw Cause.squash(exit.cause);
       }
     },
-    [session, refresh],
+    [actions, session, refresh],
   );
 
   const cancel = useCallback((name: string) => sending.current.get(name)?.abort(), []);

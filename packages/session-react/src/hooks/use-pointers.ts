@@ -1,8 +1,9 @@
+import * as Schema from "effect/Schema";
 import { useStored } from "./use-stored.ts";
 
 const POINTERS_KEY = "aperture.session.pointers";
 
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+const isBoolean = Schema.is(Schema.Boolean);
 
 /**
  * Whether the other members' pointers are shown over the picture, which they are unless

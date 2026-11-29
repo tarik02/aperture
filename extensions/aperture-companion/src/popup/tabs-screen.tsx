@@ -10,7 +10,7 @@ import {
 import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { cn } from "@aperture-browser/ui/utils";
 import { ArrowLeftIcon, Globe2Icon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { StatusAlert } from "./status.tsx";
 import { tabUrlLabel } from "./tabs.ts";
 import type { Popup } from "./use-popup.ts";
@@ -156,13 +156,9 @@ function TabRow({
 }
 
 function TabFavicon({ tab }: { tab: chrome.tabs.Tab }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
 
-  useEffect(() => {
-    setFailed(false);
-  }, [tab.favIconUrl]);
-
-  if (!tab.favIconUrl || failed) {
+  if (!tab.favIconUrl || failedUrl === tab.favIconUrl) {
     return (
       <Globe2Icon className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
     );
@@ -174,7 +170,7 @@ function TabFavicon({ tab }: { tab: chrome.tabs.Tab }) {
       alt=""
       className="aperture:size-4 aperture:shrink-0 aperture:rounded-sm"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(tab.favIconUrl)}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
@@ -15,8 +16,12 @@ const loaded = (entry: string) =>
     (script) => script.getAttribute("src") === entry,
   );
 
-const deployedEntry = async () => {
-  const response = await fetch("/", { cache: "no-store", headers: { accept: "text/html" } });
+const deployedEntry = async (signal: AbortSignal) => {
+  const response = await fetch("/", {
+    signal,
+    cache: "no-store",
+    headers: { accept: "text/html" },
+  });
   if (!response.ok) {
     return null;
   }
@@ -31,20 +36,22 @@ const deployedEntry = async () => {
 export function useDeployWatch() {
   const router = useRouter();
   const stale = useRef(false);
+  const active =
+    import.meta.env.PROD && typeof document !== "undefined" && built() && !stale.current;
 
-  useEffect(() => {
-    // A development server serves modules without hashes and replaces them itself.
-    if (!import.meta.env.PROD || !built()) {
-      return undefined;
-    }
-
-    const check = async () => {
-      if (stale.current || document.visibilityState !== "visible") {
-        return;
+  useQuery({
+    queryKey: ["deploy-watch"],
+    enabled: active,
+    refetchInterval: CHECK_INTERVAL_MS,
+    refetchOnWindowFocus: true,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (stale.current) {
+        return null;
       }
-      const deployed = await deployedEntry().catch(() => null);
+      const deployed = await deployedEntry(signal).catch(() => null);
       if (deployed === null || loaded(deployed) || stale.current) {
-        return;
+        return deployed;
       }
       stale.current = true;
       toast.info("A new version of Aperture is available", {
@@ -52,20 +59,17 @@ export function useDeployWatch() {
         duration: Infinity,
         action: { label: "Reload", onClick: () => window.location.reload() },
       });
-    };
+      return deployed;
+    },
+  });
 
-    const interval = window.setInterval(() => void check(), CHECK_INTERVAL_MS);
-    const onVisible = () => void check();
-    document.addEventListener("visibilitychange", onVisible);
-    const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-      if (stale.current) {
-        window.location.assign(toLocation.href);
-      }
-    });
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
-      unsubscribe();
-    };
-  }, [router]);
+  useEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+        if (stale.current) {
+          window.location.assign(toLocation.href);
+        }
+      }),
+    [router],
+  );
 }

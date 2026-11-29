@@ -89,7 +89,7 @@ const share = createRoute({
   path: "/share/$shareId",
   component: function Shared() {
     const { shareId } = share.useParams();
-    return <GuestPage shareId={shareId} />;
+    return <GuestPage key={shareId} shareId={shareId} />;
   },
 });
 
@@ -311,9 +311,9 @@ const session = createRoute({
     return (
       <AppShell layout="workbench">
         {isNewSession(sessionId) ? (
-          <NewSessionWorkbench sessionKey={sessionId} />
+          <NewSessionWorkbench key={sessionId} sessionKey={sessionId} />
         ) : (
-          <SessionWorkbench sessionId={sessionId} tab={tab} />
+          <SessionWorkbench key={sessionId} sessionId={sessionId} tab={tab} />
         )}
       </AppShell>
     );

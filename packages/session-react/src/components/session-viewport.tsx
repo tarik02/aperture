@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import * as Effect from "effect/Effect";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
+import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
 export interface SessionViewportProps {
@@ -19,6 +23,8 @@ interface Size {
   readonly height: number;
 }
 
+const ZERO_SIZE: Size = { width: 0, height: 0 };
+
 /**
  * The watched target's picture, and its input: the pointer, the wheel, the keyboard, the
  * clipboard and what is dropped on it. The picture is shown at the target's own size, and
@@ -31,90 +37,26 @@ export function SessionViewport({ className, style, children }: SessionViewportP
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keysRef = useRef<HTMLTextAreaElement>(null);
-  const [stage, setStage] = useState<Size>({ width: 0, height: 0 });
-  /** The size of the picture that is drawn now, in its own pixels. */
-  const [drawn, setDrawn] = useState<Size>({ width: 0, height: 0 });
   /** Whether the room for the picture is being changed, as by dragging the window's edge. */
   const [resizing, setResizing] = useState(false);
+  const finishResize = useDebouncedCallback(() => setResizing(false), RESIZED_AFTER_MS);
+  const stage = useElementSize(stageRef, () => {
+    setResizing(true);
+    finishResize();
+  });
+  const drawn = snapshot.drawn ?? ZERO_SIZE;
   const way = snapshot.picture.way;
 
-  useEffect(() => {
-    const surfaces = {
-      video: videoRef.current,
-      canvas: canvasRef.current,
-      keys: keysRef.current,
-      stage: stageRef.current,
-    };
-    if (
-      surfaces.video === null ||
-      surfaces.canvas === null ||
-      surfaces.keys === null ||
-      surfaces.stage === null
-    ) {
-      return undefined;
-    }
-    return session.attach({
-      video: surfaces.video,
-      canvas: surfaces.canvas,
-      keys: surfaces.keys,
-      stage: surfaces.stage,
-    });
-  }, [session]);
-
-  useEffect(() => {
-    const element = stageRef.current;
-    if (element === null) {
-      return undefined;
-    }
-    let settling: ReturnType<typeof setTimeout> | undefined;
-    const measure = () => {
-      const next = { width: element.clientWidth, height: element.clientHeight };
-      setStage((before) => {
-        // The first measure is no change of size, and neither is one that measures the same.
-        if (before.width > 0 && (before.width !== next.width || before.height !== next.height)) {
-          setResizing(true);
-          clearTimeout(settling);
-          settling = setTimeout(() => setResizing(false), RESIZED_AFTER_MS);
-        }
-        return next;
-      });
-    };
-    measure();
-    const sizes = new ResizeObserver(measure);
-    sizes.observe(element);
-    return () => {
-      sizes.disconnect();
-      clearTimeout(settling);
-    };
-  }, []);
-
-  useEffect(() => {
+  useEffectRun(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (video === null || canvas === null) {
-      return undefined;
+    const keys = keysRef.current;
+    const stageElement = stageRef.current;
+    if (video === null || canvas === null || keys === null || stageElement === null) {
+      return Effect.void;
     }
-    const measure = () => {
-      const size =
-        way === "video"
-          ? { width: video.videoWidth, height: video.videoHeight }
-          : { width: canvas.width, height: canvas.height };
-      setDrawn((before) =>
-        before.width === size.width && before.height === size.height ? before : size,
-      );
-    };
-    measure();
-    video.addEventListener("resize", measure);
-    video.addEventListener("loadedmetadata", measure);
-    // A canvas says nothing when what is drawn into it changes its size.
-    const sizes = new MutationObserver(measure);
-    sizes.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
-    return () => {
-      video.removeEventListener("resize", measure);
-      video.removeEventListener("loadedmetadata", measure);
-      sizes.disconnect();
-    };
-  }, [way]);
+    return session.effect.attach({ video, canvas, keys, stage: stageElement });
+  }, [session]);
 
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
   const shown = watched === undefined ? undefined : way;
@@ -133,12 +75,13 @@ export function SessionViewport({ className, style, children }: SessionViewportP
       : undefined;
   // A picture that does not come is not waited for longer than this.
   const [overdue, setOverdue] = useState<string | undefined>(undefined);
-  useEffect(() => {
+  useEffectRun(() => {
     if (awaited === undefined) {
-      return undefined;
+      return Effect.void;
     }
-    const waiting = setTimeout(() => setOverdue(awaited), PICTURE_WITHIN_MS);
-    return () => clearTimeout(waiting);
+    return Effect.sleep(PICTURE_WITHIN_MS).pipe(
+      Effect.andThen(Effect.sync(() => setOverdue(awaited))),
+    );
   }, [awaited]);
   const settled = awaited === undefined || awaited === overdue;
   const place = watched === undefined ? undefined : pictureBox(stage, watched);

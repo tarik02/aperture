@@ -1,3 +1,4 @@
+import { RadioGroup, RadioGroupButton } from "@aperture-browser/ui/components/radio-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
 import { cn } from "@aperture-browser/ui/utils";
 import { themeOptions, useThemeMode } from "#/components/theme-mode.ts";
@@ -6,21 +7,23 @@ import { themeOptions, useThemeMode } from "#/components/theme-mode.ts";
 export function ThemeToggle() {
   const { mode, changeMode } = useThemeMode();
   return (
-    <div
-      role="radiogroup"
+    <RadioGroup
       aria-label="Theme"
+      value={mode}
+      onValueChange={(next) => {
+        if (typeof next === "string") {
+          changeMode(next);
+        }
+      }}
       className="aperture:flex aperture:gap-0.5 aperture:rounded-lg aperture:bg-sidebar-accent/60 aperture:p-0.5 aperture:group-data-[collapsible=icon]:hidden"
     >
       {themeOptions.map((option) => (
         <Tooltip key={option.value}>
           <TooltipTrigger
             render={
-              <button
-                type="button"
-                role="radio"
-                aria-checked={mode === option.value}
+              <RadioGroupButton
+                value={option.value}
                 aria-label={option.label}
-                onClick={() => changeMode(option.value)}
                 className={cn(
                   "aperture:flex aperture:h-6 aperture:flex-1 aperture:pointer-coarse:h-10 aperture:items-center aperture:justify-center aperture:rounded-md aperture:text-sidebar-foreground/60 aperture:transition-colors aperture:hover:text-sidebar-foreground aperture:[&_svg]:size-3.5",
                   mode === option.value &&
@@ -34,6 +37,6 @@ export function ThemeToggle() {
           <TooltipContent side="top">{option.label}</TooltipContent>
         </Tooltip>
       ))}
-    </div>
+    </RadioGroup>
   );
 }

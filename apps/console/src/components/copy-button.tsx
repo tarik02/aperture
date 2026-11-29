@@ -1,6 +1,7 @@
 import { Button } from "@aperture-browser/ui/components/button";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { Check, Copy } from "lucide-react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { copyText } from "#/lib/copy.ts";
 
 const SHOWN_COPIED_MS = 2400;
@@ -19,18 +20,12 @@ export function CopyButton({
   ...button
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) {
-      return undefined;
-    }
-    const shown = setTimeout(() => setCopied(false), SHOWN_COPIED_MS);
-    return () => clearTimeout(shown);
-  }, [copied]);
+  const reset = useDebouncedCallback(() => setCopied(false), SHOWN_COPIED_MS);
 
   const copy = async () => {
     if (await copyText(value)) {
       setCopied(true);
+      reset();
     }
   };
 

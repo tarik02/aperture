@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment } from "react";
+import * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import {
   Camera,
   Circle,
@@ -28,6 +30,8 @@ import {
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useNow } from "@aperture-browser/ui/hooks/use-now";
 import { keptOf, recordingIsEdited, recordingRuns, type Kept } from "../hooks/use-recordings.ts";
 import { useStored } from "../hooks/use-stored.ts";
 import { failureText, showNotice } from "../notices.ts";
@@ -73,21 +77,16 @@ const CAPTURES = { continuous: "Continuous", bursts: "Bursts" } as const;
 const IDLES = { keep: "Keep", cut: "Cut", speed: "Speed up" } as const;
 const RATES = [30, 60] as const;
 
-const isSettings = (value: unknown): value is RecordingSettings => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const { follow, capture, idle, ripple, fps } = value as Record<string, unknown>;
-  return (
-    typeof follow === "boolean" &&
-    typeof capture === "string" &&
-    capture in CAPTURES &&
-    typeof idle === "string" &&
-    idle in IDLES &&
-    typeof ripple === "boolean" &&
-    RATES.some((rate) => rate === fps)
-  );
-};
+const RecordingSettingsSchema = Schema.Struct({
+  follow: Schema.Boolean,
+  capture: Schema.Literals(["continuous", "bursts"]),
+  idle: Schema.Literals(["keep", "cut", "speed"]),
+  ripple: Schema.Boolean,
+  fps: Schema.Literals([30, 60]),
+});
+
+const isSettings: (value: unknown) => value is RecordingSettings =
+  Schema.is(RecordingSettingsSchema);
 
 export function useRecordingSettings() {
   return useStored(SETTINGS_KEY, DEFAULT_SETTINGS, isSettings);
@@ -189,7 +188,7 @@ export function RunningRecordingItems() {
             <span className="aperture:truncate">{targetName(snapshot.targets, recording.tab)}</span>
           </span>
           <span className="aperture:shrink-0 aperture:tabular-nums">
-            {formatDuration(now - recording.started_at_ms)}
+            {formatDuration(Math.max(0, now - recording.started_at_ms))}
           </span>
         </span>
       </DropdownMenuLabel>
@@ -362,18 +361,20 @@ export function AutomationPaceItem() {
   const { features } = useWorkbench();
   const session = useSession();
   const snapshot = useSessionSnapshot();
+  const { fork } = useFork({
+    onError: (cause) =>
+      showNotice({
+        level: "error",
+        message: "The pace was not set",
+        description: failureText(Cause.squash(cause)),
+      }),
+  });
 
   if (!features.recordings) {
     return null;
   }
   const set = (pace: Pace) => {
-    session.pace.set(pace).catch((cause: unknown) => {
-      showNotice({
-        level: "error",
-        message: "The pace was not set",
-        description: failureText(cause),
-      });
-    });
+    fork(session.effect.pace.set(pace));
   };
   return (
     <DropdownMenuSub>
@@ -529,19 +530,4 @@ function targetName(targets: readonly Target[], tab: number): string {
     return "A closed tab";
   }
   return target.title.trim() === "" ? target.url : target.title;
-}
-
-function useNow(ticking: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!ticking) {
-      return undefined;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [ticking]);
-
-  return now;
 }

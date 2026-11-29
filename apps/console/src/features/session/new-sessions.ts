@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { onSignChange } from "#/lib/sign.ts";
 
 /** How far making a session has come. */
 export type NewSession =
@@ -60,3 +61,11 @@ const subscribe = (listener: () => void) => {
 
 /** A session that is being made, by its key; none for a key of another page's. */
 export const useNewSession = (key: string) => useSyncExternalStore(subscribe, () => asked.get(key));
+
+onSignChange(() => {
+  asked = new Map();
+  makers.clear();
+  for (const listener of listeners) {
+    listener();
+  }
+});

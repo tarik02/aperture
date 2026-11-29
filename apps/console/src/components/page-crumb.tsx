@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useEffectEvent } from "react";
 
 /**
  * Tells the title bar what a page within a page shows: whose it is, after the page's name,
@@ -10,10 +10,12 @@ export const PageCrumb = createContext<(crumb: ReadonlyArray<string> | undefined
 
 export function usePageCrumb(crumb: string | ReadonlyArray<string> | undefined) {
   const tell = useContext(PageCrumb);
-  // Told again only when it says something else, not for each array that says the same.
-  const said = crumb === undefined ? undefined : JSON.stringify([crumb].flat());
+  const parts = crumb === undefined ? undefined : typeof crumb === "string" ? [crumb] : crumb;
+  const key = parts?.join("\0");
+  const update = useEffectEvent(() => tell(parts));
+
   useEffect(() => {
-    tell(said === undefined ? undefined : (JSON.parse(said) as ReadonlyArray<string>));
+    update();
     return () => tell(undefined);
-  }, [tell, said]);
+  }, [tell, key]);
 }

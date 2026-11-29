@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import { focusManager, onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
 import * as Data from "effect/Data";
 import * as HttpClientError from "effect/http/HttpClientError";
 import { useEffect, useSyncExternalStore } from "react";
@@ -105,7 +105,7 @@ const ask = () => {
 /** Asks when the pause is over, and at once after it where nobody looked at the page then. */
 const askShown = () => {
   pause = undefined;
-  if (document.visibilityState === "visible") {
+  if (focusManager.isFocused() && onlineManager.isOnline()) {
     ask();
   }
 };
@@ -146,14 +146,21 @@ export const watchAnswering = (queries: QueryClient) => {
     settle();
   });
   const looked = () => {
-    if (document.visibilityState === "visible" && pause === undefined && waiting().some(rested)) {
+    if (
+      focusManager.isFocused() &&
+      onlineManager.isOnline() &&
+      pause === undefined &&
+      waiting().some(rested)
+    ) {
       ask();
     }
   };
-  document.addEventListener("visibilitychange", looked);
+  const unfocus = focusManager.subscribe(looked);
+  const unonline = onlineManager.subscribe(looked);
   return () => {
     unsubscribe();
-    document.removeEventListener("visibilitychange", looked);
+    unfocus();
+    unonline();
     clearTimeout(pause);
     pause = undefined;
     unanswered.clear();

@@ -13,7 +13,7 @@ import {
 } from "@aperture-browser/ui/components/sidebar";
 import { cn } from "@aperture-browser/ui/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { AppSidebar } from "#/components/app-sidebar.tsx";
 import { SidebarGoesAway } from "#/components/sidebar-goes-away.tsx";
 import { PageCrumb } from "#/components/page-crumb.tsx";
@@ -39,10 +39,25 @@ const INSET =
 const TITLE =
   "aperture:min-w-0 aperture:shrink-0 aperture:truncate aperture:pr-2 aperture:text-sm aperture:font-semibold aperture:max-sm:shrink";
 
+const sameCrumb = (
+  left: ReadonlyArray<string> | undefined,
+  right: ReadonlyArray<string> | undefined,
+) =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    left.length === right.length &&
+    left.every((part, index) => part === right[index]));
+
 export function AppShell({ layout, children }: AppShellProps) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
-  const [crumbs, setCrumb] = useState<ReadonlyArray<string>>();
+  const [crumbs, setCrumbs] = useState<ReadonlyArray<string>>();
+  const setCrumb = useCallback(
+    (next: ReadonlyArray<string> | undefined) =>
+      setCrumbs((before) => (sameCrumb(before, next) ? before : next)),
+    [],
+  );
   const crumb = crumbs?.join(" · ");
   const item = resolveNavItem(pathname);
   const page = item?.title ?? "Sessions";

@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Pencil, Search, X } from "lucide-react";
-import type { Member, Presence } from "@aperture-browser/session-client";
+import type { Member } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   Drawer,
@@ -10,6 +10,9 @@ import {
   DrawerTitle,
   type DrawerSide,
 } from "@aperture-browser/ui/components/drawer";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
+import { useStream } from "@aperture-browser/ui/hooks/use-effect";
+import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
 import { useAddress } from "../hooks/use-address.ts";
@@ -90,46 +93,54 @@ type BarPlace = "shown" | "away" | "gone";
 function useBarPlace(stays: boolean) {
   const session = useSession();
   const watched = useWatchedTarget();
-  const [place, setPlace] = useState<BarPlace>("shown");
+  const page = watched === undefined ? undefined : `${watched.id} ${pageOf(watched.url)}`;
+  const [state, setState] = useState<{ page: string | undefined; stays: boolean; place: BarPlace }>(
+    { page, stays, place: "shown" },
+  );
+  if (state.page !== page || (stays && (!state.stays || state.place !== "shown"))) {
+    setState({ page, stays, place: "shown" });
+  } else if (state.stays !== stays) {
+    setState({ page, stays, place: state.place });
+  }
+
   const staying = useRef(stays);
   staying.current = stays;
+  const drag = useRef({ moved: 0, last: 0 });
 
-  useEffect(() => {
-    let moved = 0;
-    let last = 0;
-    return session.onDragged((by) => {
+  useStream(
+    () => session.effect.dragged,
+    (by) => {
       // Along the page's width is no scrolling of it.
       if (Math.abs(by.y) <= Math.abs(by.x)) {
         return;
       }
       const now = performance.now();
-      if (now - last > DRAG_RESTS_MS || Math.sign(by.y) !== Math.sign(moved)) {
-        moved = 0;
+      if (
+        now - drag.current.last > DRAG_RESTS_MS ||
+        Math.sign(by.y) !== Math.sign(drag.current.moved)
+      ) {
+        drag.current.moved = 0;
       }
-      last = now;
-      moved += by.y;
+      drag.current.last = now;
+      drag.current.moved += by.y;
       if (staying.current) {
         return;
       }
-      if (moved > HIDES_AFTER) {
+      if (drag.current.moved > HIDES_AFTER) {
         // What was put out of the way altogether stays so.
-        setPlace((before) => (before === "shown" ? "away" : before));
-      } else if (moved < -SHOWS_AFTER) {
-        setPlace("shown");
+        setState((before) => (before.place === "shown" ? { ...before, place: "away" } : before));
+      } else if (drag.current.moved < -SHOWS_AFTER) {
+        setState((before) => (before.place === "shown" ? before : { ...before, place: "shown" }));
       }
-    });
-  }, [session]);
+    },
+    [session],
+  );
 
-  const page = watched === undefined ? undefined : `${watched.id} ${pageOf(watched.url)}`;
-  useEffect(() => setPlace("shown"), [page]);
-  // What it was shown for leaves it shown, and what put it away meanwhile is done.
-  useEffect(() => {
-    if (stays) {
-      setPlace("shown");
-    }
-  }, [stays]);
+  const setPlace = useCallback((place: BarPlace) => {
+    setState((before) => (before.place === place ? before : { ...before, place }));
+  }, []);
 
-  return [stays ? "shown" : place, setPlace] as const;
+  return [stays ? "shown" : state.place, setPlace] as const;
 }
 
 /**
@@ -237,9 +248,8 @@ export function PhoneWorkbench() {
   const stage = useRef<HTMLDivElement>(null);
   // The height the picture keeps while the address is typed: the keyboard that comes for
   // it covers the picture's foot, and is no reason to give the page another size.
-  const [kept, setKept] = useState<number | string>();
-  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(leaving.current), []);
+  const [kept, setKept] = useState<{ readonly lay: BarLay; readonly height: number | string }>();
+  const clearKept = useDebouncedCallback(() => setKept(undefined), KEYBOARD_LEAVES_MS);
   const [editing, setEditing] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [people, setPeople] = useState(false);
@@ -264,21 +274,16 @@ export function PhoneWorkbench() {
   const [place, setPlace] = useBarPlace(stays);
 
   // A phone that is turned while the address is typed has another height to keep.
-  const turned = useRef(lay);
-  useEffect(() => {
-    if (turned.current !== lay) {
-      turned.current = lay;
-      setKept((before) => (before === undefined ? undefined : UNDER_KEYBOARD));
-    }
-  }, [lay]);
+  const stageHeight = kept === undefined ? "100%" : kept.lay === lay ? kept.height : UNDER_KEYBOARD;
 
   const edit = (now: boolean) => {
-    clearTimeout(leaving.current);
+    clearKept.cancel();
     setEditing(now);
     if (now) {
-      setKept(stage.current?.clientHeight);
+      const height = stage.current?.clientHeight;
+      setKept(height === undefined ? undefined : { lay, height });
     } else {
-      leaving.current = setTimeout(() => setKept(undefined), KEYBOARD_LEAVES_MS);
+      clearKept();
     }
   };
 
@@ -300,7 +305,7 @@ export function PhoneWorkbench() {
           <div
             ref={stage}
             className="aperture:absolute aperture:inset-x-0 aperture:top-0 aperture:flex aperture:flex-col aperture:overflow-hidden"
-            style={{ height: kept ?? "100%" }}
+            style={{ height: stageHeight }}
           >
             <BrowserViewport />
           </div>
@@ -626,9 +631,12 @@ function AddressField({ onDone }: { onDone: () => void }) {
   const field = useRef<HTMLInputElement>(null);
 
   // Within the tap that asked for it: a phone's keyboard comes for nothing later.
-  useEffect(() => {
-    field.current?.focus();
-    field.current?.select();
+  const mountField = useCallback((node: HTMLInputElement | null) => {
+    field.current = node;
+    if (node !== null) {
+      node.focus();
+      node.select();
+    }
   }, []);
 
   const leave = () => {
@@ -639,7 +647,7 @@ function AddressField({ onDone }: { onDone: () => void }) {
   return (
     <>
       <input
-        ref={field}
+        ref={mountField}
         data-workbench-address=""
         aria-label="Address"
         value={address.value}
@@ -734,11 +742,7 @@ function PeopleSheet({
   // Whom one follows goes to other tabs, which a workbench of one tab has none of.
   const follows = useWorkbench().features.tabs;
   // Who was there stays while the sheet closes.
-  const last = useRef<Presence | undefined>(presence);
-  if (presence !== undefined) {
-    last.current = presence;
-  }
-  const told = presence ?? last.current;
+  const told = useLast(presence);
   const you = told?.members.find((member) => member.id === told.you);
   const members = (told?.members ?? []).toSorted(
     (left, right) => Number(right.id === told?.you) - Number(left.id === told?.you),
@@ -824,13 +828,18 @@ function FilesSheet({
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const [height, setHeight] = useState<number | string | null>(FILES_HEIGHTS[0] ?? null);
+  const [drawer, setDrawer] = useState<{ open: boolean; height: number | string | null }>({
+    open,
+    height: FILES_HEIGHTS[0] ?? null,
+  });
   // Each time it opens it is part of the way up again.
-  useEffect(() => {
-    if (open) {
-      setHeight(FILES_HEIGHTS[0] ?? null);
-    }
-  }, [open]);
+  if (open && !drawer.open) {
+    setDrawer({ open: true, height: FILES_HEIGHTS[0] ?? null });
+  } else if (!open && drawer.open) {
+    setDrawer({ open: false, height: drawer.height });
+  }
+  const height = drawer.height;
+  const setHeight = (next: number | string | null) => setDrawer({ open, height: next });
   const snaps = side === "bottom";
 
   return (

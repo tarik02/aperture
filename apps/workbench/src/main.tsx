@@ -4,6 +4,7 @@ import type { PictureWay, Session } from "@aperture-browser/session-client";
 import {
   ApertureSession,
   type ApertureTheme,
+  createStoredString,
   useKeyboardInset,
 } from "@aperture-browser/session-react";
 import "./styles.css";
@@ -36,31 +37,20 @@ const tab = Number.parseInt(query.get("tab") ?? "", 10);
 // `fit=0` leaves targets the size they have, for whoever watches without changing them.
 const fit = !["0", "off", "false"].includes(query.get("fit") ?? "");
 
-function storedTheme(): ApertureTheme {
-  const given = query.get("theme");
-  if (isTheme(given)) {
-    return given;
-  }
-  try {
-    const stored = localStorage.getItem(THEME_KEY);
-    return isTheme(stored) ? stored : "system";
-  } catch {
-    // Storage that is unavailable leaves the system's choice.
-    return "system";
-  }
-}
+const storedTheme = createStoredString(THEME_KEY);
+const queryTheme = query.get("theme");
+const initialTheme = isTheme(queryTheme) ? queryTheme : undefined;
 
 function Workbench() {
-  const [theme, setTheme] = useState(storedTheme);
+  const [override, setOverride] = useState<ApertureTheme | undefined>(initialTheme);
+  const remembered = storedTheme.use();
+  const theme: ApertureTheme =
+    override ?? (remembered !== undefined && isTheme(remembered) ? remembered : "system");
   useKeyboardInset();
 
   const changeTheme = useCallback((next: ApertureTheme) => {
-    setTheme(next);
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Kept for this page only.
-    }
+    setOverride(undefined);
+    storedTheme.set(next);
   }, []);
 
   const expose = useCallback((session: Session | null) => {

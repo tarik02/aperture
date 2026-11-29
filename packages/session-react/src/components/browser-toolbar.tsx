@@ -1,13 +1,5 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { createContext, useContext, useRef, type ComponentProps, type ReactNode } from "react";
+import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { ArrowLeft, ArrowRight, Check, Layers2, Loader2, Plus, RefreshCw, X } from "lucide-react";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
@@ -86,7 +78,8 @@ function useOneRow(): boolean {
  */
 export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const compact = useNarrowerThan(toolbarRef, COMPACT_BELOW);
+  const { width: toolbarWidth } = useElementSize(toolbarRef);
+  const compact = toolbarWidth > 0 && toolbarWidth < COMPACT_BELOW;
   const { features, contributions } = useWorkbench();
   const open = useSessionSnapshot().connection.state === "open";
   const connecting = useSessionSnapshot().connection.state === "connecting";
@@ -297,24 +290,6 @@ export function ToolbarActions() {
       <WorkbenchSlot name="toolbar.actions" />
     </div>
   );
-}
-
-function useNarrowerThan(ref: RefObject<HTMLElement | null>, width: number): boolean {
-  const [narrower, setNarrower] = useState(false);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) {
-      return undefined;
-    }
-    const measure = () => setNarrower(element.clientWidth < width);
-    measure();
-    const sizes = new ResizeObserver(measure);
-    sizes.observe(element);
-    return () => sizes.disconnect();
-  }, [ref, width]);
-
-  return narrower;
 }
 
 /** A button of the toolbar, with its name as a tooltip. */

@@ -1,40 +1,33 @@
-import { useSyncExternalStore } from "react";
+import { createStoredString } from "@aperture-browser/ui/hooks/use-stored";
+import * as Schema from "effect/Schema";
+import { useMemo } from "react";
 
-const KEY = "aperture.console.recent-sessions";
 const KEPT = 5;
+const StringList = Schema.Array(Schema.String);
+const stored = createStoredString("aperture.console.recent-sessions");
 
-const listeners = new Set<() => void>();
-
-const read = (): ReadonlyArray<string> => {
+const parse = (raw: string | undefined): ReadonlyArray<string> => {
+  if (raw === undefined) {
+    return [];
+  }
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((id) => typeof id === "string") : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Schema.is(StringList)(parsed) ? parsed : [];
   } catch {
     return [];
   }
 };
 
-let recent = read();
-
 /** Notes that a session was opened in this browser: the last few are kept at hand. */
 export const noteOpened = (id: string) => {
+  const recent = parse(stored.get());
   if (recent[0] === id) {
     return;
   }
-  recent = [id, ...recent.filter((one) => one !== id)].slice(0, KEPT);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(recent));
-  } catch {
-    // Kept for this page only.
-  }
-  for (const listener of listeners) {
-    listener();
-  }
+  stored.set(JSON.stringify([id, ...recent.filter((one) => one !== id)].slice(0, KEPT)));
 };
 
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export const useRecentSessions = () => {
+  const raw = stored.use();
+  return useMemo(() => parse(raw), [raw]);
 };
-
-export const useRecentSessions = () => useSyncExternalStore(subscribe, () => recent);

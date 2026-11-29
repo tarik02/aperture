@@ -1,55 +1,20 @@
-import { useSyncExternalStore } from "react";
+import { createStoredString } from "@aperture-browser/ui/hooks/use-stored";
 
-/** A setting this browser keeps for the console, and tells whoever shows it of each change. */
-const kept = (key: string) => {
-  const listeners = new Set<() => void>();
-  const read = () => {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  };
-  let value = read();
-  return {
-    get: () => value,
-    set: (next: string | null) => {
-      value = next;
-      try {
-        if (next === null) {
-          localStorage.removeItem(key);
-        } else {
-          localStorage.setItem(key, next);
-        }
-      } catch {
-        // Kept for this page only.
-      }
-      for (const listener of listeners) {
-        listener();
-      }
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-};
-
-const workspace = kept("aperture.console.workspace");
-const everyWorkspace = kept("aperture.console.workspaces.all");
+const workspace = createStoredString("aperture.console.workspace");
+const everyWorkspace = createStoredString("aperture.console.workspaces.all");
 
 /** The workspace whose sessions and snapshots are shown; none for the account's own. */
-export const selectedWorkspace = workspace.get;
+export const selectedWorkspace = (): string | null => workspace.get() ?? null;
 
 /** What is asked before another workspace is selected: whether what was not saved goes. */
 let guard: ((go: () => void) => void) | undefined;
 
 export const selectWorkspace = (id: string | null) => {
-  if (id === workspace.get() || guard === undefined) {
-    workspace.set(id);
+  if (id === selectedWorkspace() || guard === undefined) {
+    workspace.set(id ?? undefined);
     return;
   }
-  guard(() => workspace.set(id));
+  guard(() => workspace.set(id ?? undefined));
 };
 
 /** Has another workspace selected only once `ask` lets it go; until what it gives back is called. */
@@ -62,11 +27,10 @@ export const guardWorkspace = (ask: (go: () => void) => void) => {
   };
 };
 
-export const useSelectedWorkspaceId = () =>
-  useSyncExternalStore(workspace.subscribe, workspace.get);
+export const useSelectedWorkspaceId = () => workspace.use() ?? null;
 
 /** Whether an admin is shown the workspaces they are not in as well as their own. */
-export const useShowsEveryWorkspace = () =>
-  useSyncExternalStore(everyWorkspace.subscribe, everyWorkspace.get) === "true";
+export const useShowsEveryWorkspace = () => everyWorkspace.use() === "true";
 
-export const showEveryWorkspace = (shown: boolean) => everyWorkspace.set(shown ? "true" : null);
+export const showEveryWorkspace = (shown: boolean) =>
+  everyWorkspace.set(shown ? "true" : undefined);
