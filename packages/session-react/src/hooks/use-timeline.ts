@@ -1,5 +1,8 @@
 import { useState } from "react";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import type { Recording } from "@aperture-browser/session-client";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
@@ -61,13 +64,10 @@ export function useRecordingTimeline(
     if (file === undefined) {
       return undefined;
     }
-    return Effect.tryPromise({
-      try: async (signal) => {
-        const answer = await fetch(session.fileUrl(file), { signal, cache: "no-store" });
-        return answer.ok ? ((await answer.json()) as unknown) : undefined;
-      },
-      catch: () => undefined,
-    }).pipe(
+    return HttpClient.get(session.fileUrl(file)).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) => answer.json),
       Effect.tap((timeline) =>
         Effect.sync(() => {
           if (isTimeline(timeline)) {

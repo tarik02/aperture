@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schedule from "effect/Schedule";
 import { Plus, Smartphone, X } from "lucide-react";
 import type { Presence, Session, Target } from "@aperture-browser/session-client";
@@ -300,28 +303,30 @@ function useTabPicture(session: Session, target: Target, asked: boolean): string
     if (!asked) {
       return undefined;
     }
-    const look = Effect.tryPromise(async (signal) => {
-      const answer = await fetch(session.previewUrl(tab), { signal, cache: "no-cache" });
-      if (!answer.ok) {
-        return;
-      }
-      const tag = answer.headers.get("etag");
-      const before = lastPictures.get(key);
-      if (before !== undefined && tag !== null && before.tag === tag) {
-        return;
-      }
-      const blob = await answer.blob();
-      if (signal.aborted) {
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      rememberPicture(key, { tag, url });
-      setSrc(url);
-      if (before !== undefined) {
-        // After the picture that replaces it is shown.
-        setTimeout(() => URL.revokeObjectURL(before.url), 1000);
-      }
-    }).pipe(
+    const look = HttpClient.get(session.previewUrl(tab)).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-cache" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) => {
+        const tag = answer.headers.etag ?? null;
+        const before = lastPictures.get(key);
+        if (before !== undefined && tag !== null && before.tag === tag) {
+          return Effect.void;
+        }
+        return answer.arrayBuffer.pipe(
+          Effect.tap((bytes) =>
+            Effect.sync(() => {
+              const blob = new Blob([bytes], { type: answer.headers["content-type"] ?? "" });
+              const url = URL.createObjectURL(blob);
+              rememberPicture(key, { tag, url });
+              setSrc(url);
+              if (before !== undefined) {
+                // After the picture that replaces it is shown.
+                setTimeout(() => URL.revokeObjectURL(before.url), 1000);
+              }
+            }),
+          ),
+        );
+      }),
       // A picture that does not come leaves the one there is, or none.
       Effect.ignore,
     );

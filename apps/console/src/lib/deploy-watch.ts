@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { consoleRuntime } from "#/lib/api.ts";
 
 const CHECK_INTERVAL_MS = 5 * 60_000;
 const ENTRY_SCRIPT = /<script[^>]*type="module"[^>]*src="([^"]+)"/u;
@@ -16,17 +21,17 @@ const loaded = (entry: string) =>
     (script) => script.getAttribute("src") === entry,
   );
 
-const deployedEntry = async (signal: AbortSignal) => {
-  const response = await fetch("/", {
-    signal,
-    cache: "no-store",
-    headers: { accept: "text/html" },
-  });
-  if (!response.ok) {
-    return null;
-  }
-  return ENTRY_SCRIPT.exec(await response.text())?.[1] ?? null;
-};
+const deployedEntry = (signal: AbortSignal) =>
+  consoleRuntime.runPromise(
+    HttpClient.get("/", { headers: { accept: "text/html" } }).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((response) => response.text),
+      Effect.map((html) => ENTRY_SCRIPT.exec(html)?.[1] ?? null),
+      Effect.orElseSucceed(() => null),
+    ),
+    { signal },
+  );
 
 /**
  * A window keeps the build it loaded, while the server answers with whatever was deployed
@@ -49,7 +54,7 @@ export function useDeployWatch() {
       if (stale.current) {
         return null;
       }
-      const deployed = await deployedEntry(signal).catch(() => null);
+      const deployed = await deployedEntry(signal);
       if (deployed === null || loaded(deployed) || stale.current) {
         return deployed;
       }

@@ -25,17 +25,18 @@ export function useElementSize<E extends HTMLElement>(
     if (element === null) {
       return undefined;
     }
+    let current: ElementSize = { width: 0, height: 0 };
     const measure = () => {
       const next = { width: element.clientWidth, height: element.clientHeight };
-      setSize((before) => {
-        if (before.width === next.width && before.height === next.height) {
-          return before;
-        }
-        if (before.width > 0) {
-          resized(next);
-        }
-        return next;
-      });
+      if (current.width === next.width && current.height === next.height) {
+        return;
+      }
+      const hadSize = current.width > 0;
+      current = next;
+      setSize(next);
+      if (hadSize) {
+        resized(next);
+      }
     };
     measure();
     if (typeof ResizeObserver === "undefined") {

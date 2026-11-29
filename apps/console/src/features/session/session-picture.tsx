@@ -1,6 +1,8 @@
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { cn } from "@aperture-browser/ui/utils";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { AppWindow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -94,18 +96,16 @@ function useLoaded(source: string | undefined) {
     }
     // Fetched in place of preloaded: a picture its session will not have kept is asked for
     // anew when an image is pointed at it, and blinks out all the same.
-    return Effect.tryPromise({
-      try: async (signal) => {
-        const answer = await fetch(source, { signal });
-        return answer.ok ? await answer.blob() : undefined;
-      },
-      catch: () => undefined,
-    }).pipe(
+    return HttpClient.get(source).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) =>
+        Effect.map(
+          answer.arrayBuffer,
+          (bytes) => new Blob([bytes], { type: answer.headers["content-type"] ?? "" }),
+        ),
+      ),
       Effect.tap((picture) =>
         Effect.sync(() => {
-          if (picture === undefined) {
-            return;
-          }
           const before = shown.current;
           shown.current = URL.createObjectURL(picture);
           setLoaded(shown.current);

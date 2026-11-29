@@ -2,6 +2,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scope from "effect/Scope";
@@ -20,21 +22,27 @@ import {
   useState,
 } from "react";
 
-const defaultRuntime: ManagedRuntime.ManagedRuntime<never, never> = ManagedRuntime.make(
-  Layer.empty,
+export type DefaultServices = HttpClient.HttpClient;
+
+const defaultRuntime: ManagedRuntime.ManagedRuntime<DefaultServices, never> = ManagedRuntime.make(
+  Layer.mergeAll(FetchHttpClient.layer, Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
 );
 // Warm cachedContext synchronously so the first runFork runs immediately within user gestures.
 defaultRuntime.runSync(Effect.void);
 
-const RuntimeContext = createContext<ManagedRuntime.ManagedRuntime<never, never>>(defaultRuntime);
+const RuntimeContext =
+  createContext<ManagedRuntime.ManagedRuntime<DefaultServices, never>>(defaultRuntime);
 
-export interface RuntimeProviderProps<R = never> {
+export interface RuntimeProviderProps<R = DefaultServices> {
   readonly runtime: ManagedRuntime.ManagedRuntime<R, never>;
   readonly children?: ReactNode;
 }
 
 /** Provides a `ManagedRuntime` for `useFork`, `useStream`, and `useEffectCallback` below. */
-export function RuntimeProvider<R = never>({ runtime, children }: RuntimeProviderProps<R>) {
+export function RuntimeProvider<R = DefaultServices>({
+  runtime,
+  children,
+}: RuntimeProviderProps<R>) {
   useEffect(() => {
     if (runtime.cachedContext === undefined) {
       const fiber = Effect.runFork(runtime.contextEffect);
@@ -45,13 +53,13 @@ export function RuntimeProvider<R = never>({ runtime, children }: RuntimeProvide
 
   return createElement(
     RuntimeContext.Provider,
-    { value: runtime as unknown as ManagedRuntime.ManagedRuntime<never, never> },
+    { value: runtime as unknown as ManagedRuntime.ManagedRuntime<DefaultServices, never> },
     children,
   );
 }
 
-/** Returns the nearest `ManagedRuntime`, falling back to an empty runtime when unprovided. */
-export function useRuntime<R = never>(): ManagedRuntime.ManagedRuntime<R, never> {
+/** Returns the nearest `ManagedRuntime`, falling back to a default fetch runtime when unprovided. */
+export function useRuntime<R = DefaultServices>(): ManagedRuntime.ManagedRuntime<R, never> {
   return useContext(RuntimeContext) as unknown as ManagedRuntime.ManagedRuntime<R, never>;
 }
 
@@ -60,7 +68,7 @@ export function useRuntime<R = never>(): ManagedRuntime.ManagedRuntime<R, never>
  * restarting when `deps` change and returning `undefined` to skip. Interrupts the fiber and
  * closes its scope on cleanup.
  */
-export function useFork<R = never>(
+export function useFork<R = DefaultServices>(
   effect: () => Effect.Effect<unknown, never, R | Scope.Scope> | undefined,
   deps: DependencyList,
 ): void {
@@ -83,7 +91,7 @@ export function useFork<R = never>(
 }
 
 /** Subscribes to an Effect Stream for the component's lifetime, using the latest handler. */
-export function useStream<A, E, R = never>(
+export function useStream<A, E, R = DefaultServices>(
   make: () => Stream.Stream<A, E, R> | undefined,
   onValue: (value: A) => void,
   deps: DependencyList,
@@ -103,7 +111,7 @@ export interface UseEffectCallbackOptions<E = unknown> {
   readonly onError?: (cause: Cause.Cause<E>) => void;
 }
 
-export interface ForkControl<E = unknown, R = never> {
+export interface ForkControl<E = unknown, R = DefaultServices> {
   readonly pending: boolean;
   readonly fork: <A, E2 extends E>(effect: Effect.Effect<A, E2, R>) => Fiber.Fiber<A, E2>;
   readonly run: <A, E2 extends E>(effect: Effect.Effect<A, E2, R>) => Promise<Exit.Exit<A, E2>>;
@@ -123,7 +131,7 @@ export type EffectCallback<Args extends readonly unknown[], A = unknown, E = unk
  * fiber starts synchronously (preserving user gestures before the first yield) and is
  * interrupted on unmount.
  */
-export function useForkCallback<E = unknown, R = never>(
+export function useForkCallback<E = unknown, R = DefaultServices>(
   options: UseEffectCallbackOptions<E> = {},
 ): ForkControl<E, R> {
   const runtime = useRuntime<R>();
@@ -206,7 +214,12 @@ export function useForkCallback<E = unknown, R = never>(
  * Returns a callback that forks the Effect `callback` builds on the nearest `ManagedRuntime`,
  * exposing `pending`, `run` (resolving to `Exit`), and `cancel`.
  */
-export function useEffectCallback<Args extends readonly unknown[], A, E = never, R = never>(
+export function useEffectCallback<
+  Args extends readonly unknown[],
+  A,
+  E = never,
+  R = DefaultServices,
+>(
   callback: (...args: Args) => Effect.Effect<A, E, R>,
   options: UseEffectCallbackOptions<E> = {},
 ): EffectCallback<Args, A, E> {

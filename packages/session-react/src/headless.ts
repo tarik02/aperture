@@ -16,6 +16,7 @@ export {
   useForkCallback,
   useRuntime,
   useStream,
+  type DefaultServices,
   type EffectCallback,
   type ForkControl,
   type RuntimeProviderProps,
