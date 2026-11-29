@@ -223,7 +223,7 @@ pub async fn attach(
                         aperture_tunnel::serve(aperture_tunnel::bytes(socket)).await;
                         warn!("the tunnel ended; attaching it again");
                     }
-                    Err(err) if for_good(&err) => return Err(err),
+                    Err(err) if for_good_connect(target, &err) => return Err(err),
                     Err(err) => warn!("failed to attach: {err:#}"),
                 },
                 Ok(None) => info!("the session is on no node; waiting for it"),
@@ -238,24 +238,20 @@ pub async fn attach(
         outcome = kept => outcome,
         () = stop => Ok(()),
     };
-    if let Some(before) = before
-        && let Err(err) = target.unroute(before).await
-    {
-        warn!("failed to take the routes away: {err:#}");
+    if let Some(before) = before {
+        match tokio::time::timeout(Duration::from_secs(10), target.unroute(before)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => warn!("failed to take the routes away: {err:#}"),
+            Err(_) => warn!("timed out taking the routes away"),
+        }
     }
     outcome
 }
 
-/// Whether trying again changes nothing: the session is not there, takes no tunnels, or
-/// not from this token.
+/// Whether trying again changes nothing: the session is not there, or not for this token.
 fn for_good(err: &anyhow::Error) -> bool {
-    let status = match (
-        err.downcast_ref::<Refused>(),
-        err.downcast_ref::<tungstenite::Error>(),
-    ) {
-        (Some(refused), _) => refused.status.as_u16(),
-        (_, Some(tungstenite::Error::Http(response))) => response.status().as_u16(),
-        _ => return false,
+    let Some(refused) = err.downcast_ref::<Refused>() else {
+        return false;
     };
     [
         StatusCode::UNAUTHORIZED,
@@ -263,7 +259,31 @@ fn for_good(err: &anyhow::Error) -> bool {
         StatusCode::NOT_FOUND,
     ]
     .iter()
-    .any(|refusal| refusal.as_u16() == status)
+    .any(|refusal| refusal.as_u16() == refused.status.as_u16())
+}
+
+/// Whether a failed tunnel handshake will not succeed on retry.
+///
+/// For a control-plane session, a 404 on the node's WebSocket route can be transient while the
+/// session moves to another node or the proxy updates its routes; only an explicit refusal that
+/// the session takes no tunnels is final there, whereas a deleted session returns 404 from
+/// `target.endpoint()` on the next check.
+fn for_good_connect(target: &Target<'_>, err: &anyhow::Error) -> bool {
+    let Some(tungstenite::Error::Http(response)) = err.downcast_ref::<tungstenite::Error>() else {
+        return false;
+    };
+    match response.status() {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => true,
+        StatusCode::NOT_FOUND => match target {
+            Target::Endpoint { .. } => true,
+            Target::Session { .. } => response
+                .body()
+                .as_deref()
+                .and_then(|body| std::str::from_utf8(body).ok())
+                .is_some_and(|body| body.contains("takes no tunnels")),
+        },
+        _ => false,
+    }
 }
 
 async fn connect(
@@ -302,7 +322,8 @@ pub fn websocket(url: &str) -> String {
 
 /// Sets the routing of the session whose tunnel endpoint is `url`, at its own `/proxy`.
 async fn put_endpoint_proxy(url: &str, token: &str, config: &Value) -> anyhow::Result<()> {
-    let session = url.strip_suffix("/tunnel").unwrap_or(url);
+    let session = url.trim_end_matches('/');
+    let session = session.strip_suffix("/tunnel").unwrap_or(session);
     let session = match session.split_once("://") {
         Some(("wss", rest)) => format!("https://{rest}"),
         Some(("ws", rest)) => format!("http://{rest}"),

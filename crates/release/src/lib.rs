@@ -60,12 +60,69 @@ pub async fn resolve(client: &Client, asked: &str) -> anyhow::Result<String> {
         .await?;
     let newest = releases.as_array().and_then(|releases| {
         releases.iter().find_map(|release| {
+            if release.get("draft").and_then(serde_json::Value::as_bool) == Some(true) {
+                return None;
+            }
+            // Skip nightlies whose build has not finished uploading files yet.
+            let has_sums = release
+                .get("assets")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|assets| {
+                    assets.iter().any(|asset| {
+                        asset.get("name").and_then(serde_json::Value::as_str) == Some("SHA256SUMS")
+                    })
+                });
+            if !has_sums {
+                return None;
+            }
             let tag = release.get("tag_name")?.as_str()?;
             tag.starts_with("v0.0.0-nightly.")
                 .then(|| tag[1..].to_owned())
         })
     });
     newest.context("no nightly release found")
+}
+
+/// Removes a partial download or unpack directory if the work ends early.
+struct Cleanup {
+    path: PathBuf,
+    dir: bool,
+    active: bool,
+}
+
+impl Cleanup {
+    fn file(path: PathBuf) -> Self {
+        Self {
+            path,
+            dir: false,
+            active: true,
+        }
+    }
+
+    fn dir(path: PathBuf) -> Self {
+        Self {
+            path,
+            dir: true,
+            active: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if self.dir {
+            let _ = std::fs::remove_dir_all(&self.path);
+        } else {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Fetches the file `name` of release `version`, and unpacks the `.tar.zst` it is into
@@ -110,6 +167,7 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
         into.display(),
         std::process::id()
     ));
+    let _download_cleanup = Cleanup::file(download.clone());
     let mut file = std::fs::File::create(&download)
         .with_context(|| format!("failed to write {}", download.display()))?;
     let mut hasher = Sha256::new();
@@ -120,11 +178,11 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
     drop(file);
     let got = format!("{:x}", hasher.finalize());
     if got != expected {
-        let _ = std::fs::remove_file(&download);
         bail!("{name} is not what SHA256SUMS says: {got} instead of {expected}");
     }
 
     let unpacking = PathBuf::from(format!("{}.{}.partial", into.display(), std::process::id()));
+    let mut unpacking_cleanup = Cleanup::dir(unpacking.clone());
     let unpacked = {
         let (download, unpacking) = (download.clone(), unpacking.clone());
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
@@ -136,18 +194,17 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
         })
         .await?
     };
-    let _ = std::fs::remove_file(&download);
+    drop(_download_cleanup);
     if let Err(err) = unpacked {
-        let _ = std::fs::remove_dir_all(&unpacking);
         return Err(err.context(format!("failed to unpack {name}")));
     }
     match std::fs::rename(&unpacking, into) {
-        Ok(()) => Ok(()),
-        // Another unpacked it in the meantime.
-        Err(_) if into.exists() => {
-            let _ = std::fs::remove_dir_all(&unpacking);
+        Ok(()) => {
+            unpacking_cleanup.disarm();
             Ok(())
         }
+        // Another unpacked it in the meantime.
+        Err(_) if into.exists() => Ok(()),
         Err(err) => Err(err).with_context(|| format!("failed to move to {}", into.display())),
     }
 }

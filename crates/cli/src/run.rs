@@ -76,12 +76,7 @@ impl Started {
     async fn stop(&mut self) -> anyhow::Result<std::process::ExitStatus> {
         match &self.stop {
             #[cfg(target_os = "linux")]
-            Stop::Group => {
-                if let Some(pid) = self.child.id() {
-                    // SAFETY: a signal to the group the child leads, which nothing else is in.
-                    unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGTERM) };
-                }
-            }
+            Stop::Group => stop_group(&mut self.child).await,
             Stop::Container { runtime, name } => {
                 let mut command = Command::new(runtime);
                 command.arg("stop");
@@ -89,13 +84,42 @@ impl Started {
                     command.args(["--time", "30"]);
                 }
                 let stopped = command.arg(name).status().await;
-                if let Err(err) = stopped {
-                    warn!("failed to stop the container {name}: {err}");
+                let failed = match stopped {
+                    Ok(status) => !status.success(),
+                    Err(err) => {
+                        warn!("failed to stop the container {name}: {err}");
+                        true
+                    }
+                };
+                if failed {
+                    // Ctrl-C during image pull before the container exists leaves no named
+                    // container to stop; terminate the runtime CLI so waiting does not hang.
+                    let _ = self.child.start_kill();
                 }
+                Ok(self.child.wait().await?)
             }
         }
-        Ok(self.child.wait().await?)
     }
+}
+
+/// Stops a runner process group cleanly with SIGTERM, escalating to SIGKILL on a second
+/// interrupt or after the shutdown grace period.
+#[cfg(target_os = "linux")]
+async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatus> {
+    if let Some(pid) = child.id() {
+        // SAFETY: a signal to the group the child leads, which nothing else is in.
+        unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGTERM) };
+    }
+    let escalate = tokio::select! {
+        status = child.wait() => return Ok(status?),
+        () = interrupted() => true,
+        () = tokio::time::sleep(Duration::from_secs(30)) => true,
+    };
+    if escalate && let Some(pid) = child.id() {
+        // SAFETY: force-stop the same process group if it did not exit in time.
+        unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+    }
+    Ok(child.wait().await?)
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
@@ -104,9 +128,13 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
         features.push("tunnel".to_owned());
     }
-    let mut started = match run.container {
+    let in_container = run.container || run.runtime.is_some() || run.image.is_some();
+    let mut started = match in_container {
         #[cfg(target_os = "linux")]
-        false => local(&run, &features).await?,
+        false => match local(&run, &features).await? {
+            Some(started) => started,
+            None => return Ok(ExitCode::SUCCESS),
+        },
         _ => container(&run, &features).await?,
     };
     let url = format!("http://{}", started.address);
@@ -172,8 +200,16 @@ async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> 
             .bearer_auth(token)
             .send()
             .await;
-        if answer.is_ok_and(|answer| answer.status().is_success()) {
-            return Ok(());
+        if let Ok(answer) = answer {
+            let status = answer.status();
+            if status.is_success() {
+                return Ok(());
+            }
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                anyhow::bail!("the session refused its token: {status}");
+            }
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -182,19 +218,25 @@ async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> 
 /// The release's runner, downloaded into the cache, serving a session at a port the
 /// system chooses.
 #[cfg(target_os = "linux")]
-async fn local(run: &Run, features: &[String]) -> anyhow::Result<Started> {
+async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>> {
     let client = aperture_release::client()?;
     let asked = run
         .runner_version
         .as_deref()
         .unwrap_or(aperture_release::VERSION);
-    let version = aperture_release::resolve(&client, asked).await?;
+    let version = tokio::select! {
+        version = aperture_release::resolve(&client, asked) => version?,
+        () = interrupted() => return Ok(None),
+    };
     let bundle = aperture_release::cache_dir()?.join("runner").join(&version);
     let name = format!(
         "aperture-runner-{version}-linux-{}.tar.zst",
         aperture_release::arch()?
     );
-    aperture_release::unpack(&client, &version, &name, &bundle).await?;
+    tokio::select! {
+        unpacked = aperture_release::unpack(&client, &version, &name, &bundle) => unpacked?,
+        () = interrupted() => return Ok(None),
+    }
 
     let data = match &run.data {
         Some(data) => std::path::absolute(data)?,
@@ -234,15 +276,36 @@ async fn local(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         if let Some(status) = child.try_wait()? {
             anyhow::bail!("the runner ended: {status}");
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(200)) => {}
+            () = interrupted() => {
+                let _ = stop_group(&mut child).await;
+                return Ok(None);
+            }
+        }
     };
-    let token = read(&data.join("token")).context("the runner wrote no token")?;
-    Ok(Started {
+    let Some(token) = read(&data.join("token")) else {
+        let _ = stop_group(&mut child).await;
+        anyhow::bail!("the runner wrote no token");
+    };
+    Ok(Some(Started {
         child,
         address,
         token,
         stop: Stop::Group,
-    })
+    }))
+}
+
+/// The image tag on GHCR for `version`: nightlies are tagged `nightly-<sha>` rather than
+/// their full `0.0.0-nightly.<run>.<sha>` version.
+fn image_tag(version: &str) -> String {
+    let version = version.trim_start_matches('v');
+    if let Some(rest) = version.strip_prefix("0.0.0-nightly.")
+        && let Some((_, sha)) = rest.rsplit_once('.')
+    {
+        return format!("nightly-{sha}");
+    }
+    version.to_owned()
 }
 
 /// The session's image in a container, published on this machine's loopback.
@@ -254,8 +317,8 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
     let kind = runtime_kind(&runtime);
     let image = match (&run.image, run.runner_version.as_deref()) {
         (Some(image), _) => image.clone(),
-        (None, None) => format!("{IMAGE}:{}", env!("CARGO_PKG_VERSION")),
-        (None, Some(version)) => format!("{IMAGE}:{}", version.trim_start_matches('v')),
+        (None, None) => format!("{IMAGE}:{}", image_tag(env!("CARGO_PKG_VERSION"))),
+        (None, Some(version)) => format!("{IMAGE}:{}", image_tag(version)),
     };
 
     // The token is made here, so that it is known here: the image has no shell to read the
@@ -271,11 +334,21 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
                 uuid::Uuid::new_v4().simple(),
                 uuid::Uuid::new_v4().simple()
             );
+            let mut making = token_file.as_os_str().to_owned();
+            making.push(format!(".{}", std::process::id()));
+            let making = PathBuf::from(making);
             let mut options = std::fs::OpenOptions::new();
             options.write(true).create(true).truncate(true);
             #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            std::io::Write::write_all(&mut options.open(&token_file)?, token.as_bytes())?;
+            let written = options
+                .open(&making)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, token.as_bytes()))
+                .and_then(|()| std::fs::rename(&making, &token_file));
+            if let Err(err) = written {
+                let _ = std::fs::remove_file(&making);
+                return Err(err.into());
+            }
             token
         }
     };
@@ -297,6 +370,8 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
     match kind {
         "podman" => {
             command.args(["--security-opt", "unmask=ALL"]);
+            #[cfg(target_os = "linux")]
+            command.args(["--security-opt", "label=disable"]);
         }
         "docker" => {
             command.args([
@@ -314,7 +389,7 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         .arg("--volume")
         .arg(format!("{data}:/data"))
         .arg("--volume")
-        .arg(format!("{}:/secrets", secrets.display()))
+        .arg(format!("{}:/secrets:ro", secrets.display()))
         .args(["--env", "APERTURE_TOKEN_FILE=/secrets/token"])
         .arg("--publish")
         .arg(format!("127.0.0.1:{port}:7900"));
@@ -374,21 +449,35 @@ async fn found_runtime() -> anyhow::Result<String> {
 
 /// Opens `url` in the browser of whoever runs this.
 fn open(url: &str) {
-    let mut command = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
+    let openers: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+        &[("open", &[])]
     } else if cfg!(windows) {
-        let mut command = std::process::Command::new("rundll32");
-        command.arg("url.dll,FileProtocolHandler");
-        command
+        &[("rundll32", &["url.dll,FileProtocolHandler"])]
+    } else if std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::env::var_os("WSL_INTEROP").is_some()
+    {
+        &[
+            ("wslview", &[]),
+            ("rundll32.exe", &["url.dll,FileProtocolHandler"]),
+            ("xdg-open", &[]),
+        ]
     } else {
-        std::process::Command::new("xdg-open")
+        &[("xdg-open", &[])]
     };
-    let opened = command
-        .arg(url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    if let Err(err) = opened {
+    let mut last = None;
+    for (program, args) in openers {
+        match std::process::Command::new(program)
+            .args(*args)
+            .arg(url)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(_) => return,
+            Err(err) => last = Some(err),
+        }
+    }
+    if let Some(err) = last {
         warn!("failed to open a browser: {err}");
     }
 }

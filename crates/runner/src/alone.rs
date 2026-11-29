@@ -184,7 +184,11 @@ impl Front {
             .await
             .with_context(|| format!("failed to listen on {}", self.listen))?;
         if let Some(address) = listening.address() {
-            fs::write(&self.address_file, format!("{address}\n"))
+            let mut making = self.address_file.as_os_str().to_owned();
+            making.push(format!(".{}", std::process::id()));
+            let making = PathBuf::from(making);
+            fs::write(&making, format!("{address}\n"))
+                .and_then(|()| fs::rename(&making, &self.address_file))
                 .with_context(|| format!("failed to write {}", self.address_file.display()))?;
         }
         *self.listening.lock().expect("not poisoned") = Some(listening);

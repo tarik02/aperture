@@ -617,9 +617,12 @@
                   mkdir -p $out/bin
                   # A GPU's drivers are the machine's, built against its own C library and
                   # not this one: sessions draw on the CPU.
+                  # Replacing /nix/store breaks host CA symlinks into the host store (such as
+                  # on NixOS), so fall back to the bundled CA bundle when none is readable.
                   makeWrapper ${apertureUnwrapped}/bin/aperture-runner $out/bin/aperture-runner \
                     ${lib.escapeShellArgs runnerTools} \
-                    --set-default APERTURE_NO_GPU true
+                    --set-default APERTURE_NO_GPU true \
+                    --run 'if [ -n "''${SSL_CERT_FILE:-}" ]; then [ -r "$SSL_CERT_FILE" ] || export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt; elif [ ! -r /etc/ssl/certs/ca-certificates.crt ] && [ ! -r /etc/pki/tls/certs/ca-bundle.crt ] && [ ! -r /etc/ssl/ca-bundle.pem ] && [ ! -r /etc/ssl/cert.pem ]; then export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt; fi'
                 '';
             bwrap = pkgs.closureInfo { rootPaths = [ pkgs.bubblewrap ]; };
           in

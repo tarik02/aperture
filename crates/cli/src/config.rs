@@ -44,13 +44,20 @@ pub fn write(config: &Config) -> anyhow::Result<PathBuf> {
     let path = path()?;
     let dir = path.parent().expect("the file is in a directory");
     fs::create_dir_all(dir).with_context(|| format!("failed to make {}", dir.display()))?;
+    let mut making = path.as_os_str().to_owned();
+    making.push(format!(".{}", std::process::id()));
+    let making = PathBuf::from(making);
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options
-        .open(&path)
+    let written = options
+        .open(&making)
         .and_then(|mut file| file.write_all(&serde_json::to_vec_pretty(config)?))
-        .with_context(|| format!("failed to write {}", path.display()))?;
+        .and_then(|()| fs::rename(&making, &path));
+    if let Err(err) = written {
+        let _ = fs::remove_file(&making);
+        return Err(err).with_context(|| format!("failed to write {}", path.display()));
+    }
     Ok(path)
 }
