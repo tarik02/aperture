@@ -30,7 +30,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
-import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useNow } from "@aperture-browser/ui/hooks/use-now";
 import { keptOf, recordingIsEdited, recordingRuns, type Kept } from "../hooks/use-recordings.ts";
 import { useStored } from "../hooks/use-stored.ts";
@@ -361,7 +361,7 @@ export function AutomationPaceItem() {
   const { features } = useWorkbench();
   const session = useSession();
   const snapshot = useSessionSnapshot();
-  const { fork } = useFork({
+  const set = useEffectCallback((pace: Pace) => session.effect.pace.set(pace), {
     onError: (cause) =>
       showNotice({
         level: "error",
@@ -373,9 +373,6 @@ export function AutomationPaceItem() {
   if (!features.recordings) {
     return null;
   }
-  const set = (pace: Pace) => {
-    fork(session.effect.pace.set(pace));
-  };
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger disabled={!snapshot.features.recordings.write}>

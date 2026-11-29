@@ -1,4 +1,4 @@
-import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { cn } from "@aperture-browser/ui/utils";
 import * as Effect from "effect/Effect";
 import { AppWindow } from "lucide-react";
@@ -88,9 +88,9 @@ type SessionPictureProps = {
 function useLoaded(source: string | undefined) {
   const [loaded, setLoaded] = useState<string>();
   const shown = useRef<string>(undefined);
-  useEffectRun(() => {
+  useFork(() => {
     if (source === undefined) {
-      return Effect.void;
+      return undefined;
     }
     // Fetched in place of preloaded: a picture its session will not have kept is asked for
     // anew when an image is pointed at it, and blinks out all the same.

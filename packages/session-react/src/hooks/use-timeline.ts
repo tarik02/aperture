@@ -2,7 +2,7 @@ import { useState } from "react";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Recording } from "@aperture-browser/session-client";
-import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession } from "../session.tsx";
 
 /** A stretch of the raw video the edit kept, and how much faster it plays there. */
@@ -57,9 +57,9 @@ export function useRecordingTimeline(
     { file: string; made: number; timeline: RecordingTimeline } | undefined
   >();
 
-  useEffectRun(() => {
+  useFork(() => {
     if (file === undefined) {
-      return Effect.void;
+      return undefined;
     }
     return Effect.tryPromise({
       try: async (signal) => {

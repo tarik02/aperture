@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as Effect from "effect/Effect";
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
-import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
@@ -47,13 +47,13 @@ export function SessionViewport({ className, style, children }: SessionViewportP
   const drawn = snapshot.drawn ?? ZERO_SIZE;
   const way = snapshot.picture.way;
 
-  useEffectRun(() => {
+  useFork(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const keys = keysRef.current;
     const stageElement = stageRef.current;
     if (video === null || canvas === null || keys === null || stageElement === null) {
-      return Effect.void;
+      return undefined;
     }
     return session.effect.attach({ video, canvas, keys, stage: stageElement });
   }, [session]);
@@ -75,9 +75,9 @@ export function SessionViewport({ className, style, children }: SessionViewportP
       : undefined;
   // A picture that does not come is not waited for longer than this.
   const [overdue, setOverdue] = useState<string | undefined>(undefined);
-  useEffectRun(() => {
+  useFork(() => {
     if (awaited === undefined) {
-      return Effect.void;
+      return undefined;
     }
     return Effect.sleep(PICTURE_WITHIN_MS).pipe(
       Effect.andThen(Effect.sync(() => setOverdue(awaited))),

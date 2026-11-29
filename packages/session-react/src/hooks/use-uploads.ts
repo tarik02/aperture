@@ -3,7 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type { Uploaded } from "@aperture-browser/session-client";
-import { useEffectRun, useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork, useForkCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
 /** A file on its way into the session. */
@@ -44,11 +44,11 @@ export function useUploads(enabled = true): UploadsControl {
   const [uploads, setUploads] = useState<readonly Uploaded[]>([]);
   const [inProgress, setInProgress] = useState<readonly UploadInProgress[]>([]);
   const [asked, setAsked] = useState(0);
-  const actions = useFork();
+  const actions = useForkCallback();
 
-  useEffectRun(() => {
+  useFork(() => {
     if (!open) {
-      return Effect.void;
+      return undefined;
     }
     return session.effect.uploads.pipe(
       Effect.tap((listed) =>

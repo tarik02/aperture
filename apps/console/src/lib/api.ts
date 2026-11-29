@@ -4,6 +4,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { refusedHere, signChanged } from "#/lib/sign.ts";
 import { keepToken, token } from "#/lib/token.ts";
 import { sentence } from "#/lib/words.ts";
@@ -29,6 +30,9 @@ export interface Failure {
 export const isFailure = (error: unknown): error is Failure =>
   typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string";
 
+export const consoleRuntime = ManagedRuntime.make(FetchHttpClient.layer);
+consoleRuntime.runSync(Effect.void);
+
 /**
  * One call of the API with a token, for what React waits on: it resolves with the answer
  * and rejects with what the API said instead.
@@ -39,7 +43,6 @@ export const callAs = <A, E>(
 ) =>
   client(bearer).pipe(
     Effect.flatMap(use),
-    Effect.provide(FetchHttpClient.layer),
     Effect.tapError((error) =>
       Effect.sync(() => {
         if (!isFailure(error) || error._tag !== "Unauthorized" || bearer !== token()) {
@@ -56,7 +59,7 @@ export const callAs = <A, E>(
         }
       }),
     ),
-    Effect.runPromise,
+    (effect) => consoleRuntime.runPromise(effect),
   );
 
 /** One call with the token that is signed in with. */

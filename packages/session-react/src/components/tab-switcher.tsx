@@ -12,7 +12,7 @@ import {
   DrawerTitle,
   type DrawerSide,
 } from "@aperture-browser/ui/components/drawer";
-import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
@@ -296,9 +296,9 @@ function useTabPicture(session: Session, target: Target, asked: boolean): string
   const [src, setSrc] = useState(() => lastPictures.get(key)?.url);
   const tab = target.tab;
 
-  useEffectRun(() => {
+  useFork(() => {
     if (!asked) {
-      return Effect.void;
+      return undefined;
     }
     const look = Effect.tryPromise(async (signal) => {
       const answer = await fetch(session.previewUrl(tab), { signal, cache: "no-cache" });

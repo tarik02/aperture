@@ -7,7 +7,7 @@ import {
 import { Button } from "@aperture-browser/ui/components/button";
 import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
-import { useEffectRun } from "@aperture-browser/ui/hooks/use-effect";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { PanelLeft } from "lucide-react";
@@ -428,9 +428,9 @@ function Running({ session, kept, watch, tab }: RunningProps) {
     session,
     () => void navigate({ to: "/-/sessions" }),
   );
-  useEffectRun(() => {
+  useFork(() => {
     if (drawn) {
-      return Effect.void;
+      return undefined;
     }
     return Effect.sleep(DRAWN_WITHIN_MS).pipe(
       Effect.andThen(Effect.sync(() => setDrawnPath(session.path))),

@@ -1,9 +1,11 @@
 import { Toaster } from "@aperture-browser/ui/components/sonner";
 import { TooltipProvider } from "@aperture-browser/ui/components/tooltip";
+import { RuntimeProvider } from "@aperture-browser/ui/hooks/use-effect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
 import { NotAnsweringNotice } from "#/components/not-answering.tsx";
+import { consoleRuntime } from "#/lib/api.ts";
 import { notAnswering, watchAnswering } from "#/lib/answering.ts";
 import { onSignChange } from "#/lib/sign.ts";
 
@@ -37,20 +39,22 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <ThemeProvider
-      attribute="class"
-      value={{ dark: "aperture-dark" }}
-      defaultTheme="system"
-      enableSystem
-      disableTransitionOnChange
-    >
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          {children}
-          <NotAnsweringNotice />
-          <Toaster richColors closeButton position="bottom-center" />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <RuntimeProvider runtime={consoleRuntime}>
+      <ThemeProvider
+        attribute="class"
+        value={{ dark: "aperture-dark" }}
+        defaultTheme="system"
+        enableSystem
+        disableTransitionOnChange
+      >
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            {children}
+            <NotAnsweringNotice />
+            <Toaster richColors closeButton position="bottom-center" />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </RuntimeProvider>
   );
 }

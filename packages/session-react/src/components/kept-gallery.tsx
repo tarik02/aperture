@@ -40,7 +40,7 @@ import {
   SliderTrack,
 } from "@aperture-browser/ui/components/slider";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
-import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { cn } from "@aperture-browser/ui/utils";
 import { keptOf, recordingIsEdited, type Kept } from "../hooks/use-recordings.ts";
@@ -536,28 +536,27 @@ function EditAgain({ recording }: { recording: Recording }) {
   const [chosen, setChosen] = useState<EditSettings | undefined>(undefined);
   const settings = chosen ?? editSettings(recording.edit?.options);
   const editing = recordingIsEdited(recording);
-  const { fork, pending: making } = useFork({
-    onError: (cause) =>
-      showNotice({
-        level: "error",
-        message: "The recording was not edited again",
-        description: failureText(Cause.squash(cause)),
-      }),
-  });
+  const edit = useEffectCallback(
+    () =>
+      session.effect.recordings.edit(recording.id, editOptions(settings)).pipe(
+        Effect.tap(() => Effect.sync(() => setChosen(undefined))),
+        Effect.ensuring(Effect.sync(() => recordings.refresh())),
+      ),
+    {
+      onError: (cause) =>
+        showNotice({
+          level: "error",
+          message: "The recording was not edited again",
+          description: failureText(Cause.squash(cause)),
+        }),
+    },
+  );
 
   // A session that makes no edits has none to make again, and a recording that failed has
   // no video to make one of.
   if (recording.edit === null || recording.state !== "finished") {
     return null;
   }
-  const edit = () => {
-    fork(
-      session.effect.recordings.edit(recording.id, editOptions(settings)).pipe(
-        Effect.tap(() => Effect.sync(() => setChosen(undefined))),
-        Effect.ensuring(Effect.sync(() => recordings.refresh())),
-      ),
-    );
-  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -569,7 +568,7 @@ function EditAgain({ recording }: { recording: Recording }) {
             aria-label="Edit again…"
             title={editing ? "The edit is being made" : "Edit again…"}
             data-kept-edit-again=""
-            disabled={editing || making || !allowed}
+            disabled={editing || edit.pending || !allowed}
           />
         }
       >
@@ -579,7 +578,7 @@ function EditAgain({ recording }: { recording: Recording }) {
         <DropdownMenuLabel>Edit again</DropdownMenuLabel>
         <EditSettingsItems settings={settings} onChange={setChosen} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem data-kept-edit-make="" onClick={edit}>
+        <DropdownMenuItem data-kept-edit-make="" onClick={() => edit()}>
           <Scissors />
           Make the edit
         </DropdownMenuItem>

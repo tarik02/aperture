@@ -9,7 +9,7 @@ import type {
   Screenshot,
   StartRecording,
 } from "@aperture-browser/session-client";
-import { useEffectRun, useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { type ForkControl, useFork, useForkCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
 /** How often the recordings are asked for while one is being made or edited. */
@@ -50,12 +50,12 @@ export function useRecordings(enabled = true): RecordingsControl {
   const [screenshots, setScreenshots] = useState<readonly Screenshot[]>([]);
   const [asked, setAsked] = useState(0);
   const active = recordings.some((one) => recordingRuns(one) || recordingIsEdited(one));
-  const lifecycle = useFork();
-  const edits = useFork();
+  const lifecycle = useForkCallback();
+  const edits = useForkCallback();
 
-  useEffectRun(() => {
+  useFork(() => {
     if (!open) {
-      return Effect.void;
+      return undefined;
     }
     const ask = Effect.all(
       [
@@ -82,7 +82,7 @@ export function useRecordings(enabled = true): RecordingsControl {
   const refresh = useCallback(() => setAsked((current) => current + 1), []);
 
   const runAction = useCallback(
-    async <A, E>(forker: ReturnType<typeof useFork>, effect: Effect.Effect<A, E>): Promise<A> => {
+    async <A, E>(forker: ForkControl, effect: Effect.Effect<A, E>): Promise<A> => {
       const exit = await forker.run(effect);
       refresh();
       if (Exit.isFailure(exit)) {
