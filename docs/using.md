@@ -60,15 +60,20 @@ aperture login "$APERTURE_URL"            # asks for an API token, or takes APER
 aperture sessions new --label demo        # says the new session's id
 aperture sessions ls
 aperture tunnel <session-id> --route localhost:3000
+aperture upload <session-id> ./archive.zip
 aperture sessions rm <session-id>
 ```
 
-`login` keeps the address and the token in the user's configuration directory (`~/.config/aperture/config.json` on Linux); `APERTURE_URL` and `APERTURE_TOKEN` are taken over what is kept. `new`, `rm` and `tunnel` take a token with `sessions:write`.
+`login` keeps the address and the token in the user's configuration directory (`~/.config/aperture/config.json` on Linux); `APERTURE_URL` and `APERTURE_TOKEN` are taken over what is kept. `new`, `rm`, `tunnel` and `upload` take a token with `sessions:write`.
 
 **`aperture tunnel <session-id>`** attaches the session's local tunnel, and attaches it again when it drops: a session that moved to another node is found at its new `path`. What the session's rules route `via: local` is connected to from this machine. `--route MATCH[=TO]` puts such a rule before the session's own for as long as the tunnel runs, and takes it away on Ctrl-C: `--route localhost:3000`, or `--route app.test:80=localhost:3000`. The session needs the `tunnel` [feature](configuration.md#session-features).
 
 - `aperture tunnel --url wss://…/tunnel --token …` attaches to a session's tunnel endpoint itself, such as that of `aperture-runner serve`. `--route` replaces such a session's routing, and empties it on Ctrl-C.
 - `aperture tunnel listen 0.0.0.0:7000 --auth SECRET` is the other end of the other kind of tunnel: an operator's, which sessions dial as the upstream `ws+yamux+socks5://<host>:7000/` with `auth` `SECRET`.
+
+**`aperture upload <session-id> <file>…`** puts one or more files into the session's uploads over [tus 1.0](https://tus.io/protocols/resumable-upload), in 64 MiB chunks (`--chunk-size` changes it), and prints `uploads/<name>` for each. Dropped requests are retried, and running the command again after an interruption resumes where it left off (`--no-resume` starts fresh; `--name` renames a single file). The session needs the `uploads` [feature](configuration.md#session-features).
+
+- `aperture upload --url http://… --token … <file>…` uploads straight to a session's own address, such as the workbench URL `aperture run` prints (`?token=` in `--url` is read when `--token` is omitted).
 
 **`aperture run`** runs one session on this machine, with no control plane, and opens its workbench in the browser; `--no-open` says its address alone. Ctrl-C stops it.
 
@@ -105,6 +110,7 @@ How automation moves the pointer in a recorded tab is not a recording's but the 
 A file is put among a session's uploads for a page to take: from the workbench's files panel, by dropping it onto the session, or with `uploads:w` over HTTP.
 
 - **In the workbench** a file goes a piece of 64 MiB at a time, as [tus 1.0](https://tus.io/protocols/resumable-upload) has it. A piece that fails is sent again, and a file whose connection dropped, or that is picked again after the page was loaded again, goes on where it left off. The panel shows how far it is, and its cancel button gives it up.
+- **With the CLI**, `aperture upload <session-id> <file>` sends the same resumable chunks over tus 1.0 and prints `uploads/<name>`.
 - **Over HTTP**, `PUT /uploads/{name}` takes the body as the file, or `POST /uploads` and then `PATCH` send it in pieces with any tus client.
 
 A file larger than [`uploadMaxSize`](configuration.md#settings), 1 GiB unless an admin says more, is refused before it is sent, and so is one the node's disk has no room for.

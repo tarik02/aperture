@@ -1,11 +1,12 @@
 //! `aperture`, a client of Aperture: keeps a control plane's address and a token, lists,
-//! makes and deletes its sessions, attaches a tunnel to a session, and runs a session on
-//! this machine.
+//! makes and deletes its sessions, attaches a tunnel to a session, uploads files into a
+//! session, and runs a session on this machine.
 
 mod config;
 mod control;
 mod run;
 mod tunnel;
+mod upload;
 
 use std::{io::IsTerminal, process::ExitCode};
 
@@ -33,6 +34,7 @@ enum Command {
     #[command(subcommand)]
     Sessions(control::Sessions),
     Tunnel(tunnel::Tunnel),
+    Upload(upload::Upload),
     Run(run::Run),
 }
 
@@ -84,6 +86,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         }
         Command::Sessions(command) => control::sessions(command).await?,
         Command::Tunnel(tunnel) => tunnel::run(tunnel).await?,
+        Command::Upload(upload) => return upload::run(upload).await,
         Command::Run(run) => return run::run(run).await,
     }
     Ok(ExitCode::SUCCESS)
