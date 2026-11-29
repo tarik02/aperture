@@ -4,7 +4,8 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Failures from "./failures.ts";
 
-const EVERY = Duration.millis(100);
+const FIRST_POLL = Duration.millis(10);
+const MAX_POLL_MS = 50;
 
 /** A check that did not come true in time. */
 export class TimedOut extends Schema.TaggedError<TimedOut>()("TimedOut", {
@@ -31,7 +32,14 @@ const looked = <A, E, R>(
         ? Effect.succeed(seen)
         : Effect.fail(new NothingYet()),
     ),
-    Effect.retry(Schedule.spaced(EVERY).pipe(Schedule.upTo({ duration: within }))),
+    Effect.retry(
+      Schedule.exponential(FIRST_POLL).pipe(
+        Schedule.modifyDelay(({ duration }) =>
+          Effect.succeed(Duration.millis(Math.min(Duration.toMillis(duration), MAX_POLL_MS))),
+        ),
+        Schedule.upTo({ duration: within }),
+      ),
+    ),
     Effect.mapError(
       () => new TimedOut({ what, within: Duration.format(Duration.fromInputUnsafe(within)) }),
     ),

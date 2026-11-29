@@ -152,13 +152,24 @@ export const iceCandidates = (server: string) => `
   new Promise((done) => {
     const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:${server}:19302" }] });
     const kinds = [];
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      peer.close();
+      done(kinds.join(","));
+    };
     peer.createDataChannel("x");
     peer.onicecandidate = (event) => {
-      if (event.candidate) kinds.push(event.candidate.type);
-      else done(kinds.join(","));
+      if (event.candidate) {
+        kinds.push(event.candidate.type);
+        if (event.candidate.type === "srflx") finish();
+      } else {
+        finish();
+      }
     };
     peer.createOffer().then((offer) => peer.setLocalDescription(offer));
-    setTimeout(() => done(kinds.join(",")), 8000);
+    setTimeout(finish, 1500);
   })
 `;
 

@@ -176,14 +176,6 @@ export const pressUntil = (page: Viewer.Page, selector: string, done: string) =>
     yield* page.until(`!!(${done})`, "30 seconds");
   });
 
-/**
- * How long a select's list takes no press of what it offers after it opened: the press
- * that opened it may still be held, and is not to choose what came under the pointer. It
- * is a clock of the select's own (400 ms in Base UI) that nothing on the page tells of,
- * so it is waited out, and what was pressed is seen to be chosen afterwards.
- */
-export const SELECT_TAKES_PRESSES_AFTER = "600 millis";
-
 /** Chooses among what a select offers. */
 export const pick = (page: Viewer.Page, trigger: string, says: string) =>
   Effect.gen(function* () {
@@ -191,25 +183,13 @@ export const pick = (page: Viewer.Page, trigger: string, says: string) =>
       `void document.querySelector(${JSON.stringify(trigger)}).scrollIntoView({ block: "nearest" })`,
     );
     const chosen = `document.querySelector(${JSON.stringify(trigger)}).textContent.includes(${JSON.stringify(says)}) && !document.querySelector('[data-slot="select-content"][data-open]')`;
-    // What it stands in may still be settling into place, and a press beside it opens
-    // nothing; and a press that came before the list took any closes it and chooses
-    // nothing. So it is opened, and what it offers is pressed, until it says what was chosen.
-    yield* until(
-      `${says} being chosen`,
-      Effect.gen(function* () {
-        // A list that is closing is still there for a while, and offers nothing.
-        const open = `!!document.querySelector('[data-slot="select-content"][data-open]') && !!document.querySelector('[data-slot="select-item"]')`;
-        if (!(yield* page.evaluate(open, Schema.Boolean))) {
-          yield* page.click(trigger);
-          yield* page.until(open, "2 seconds");
-        }
-        yield* Effect.sleep(SELECT_TAKES_PRESSES_AFTER);
-        yield* choose(page, `[data-slot="select-item"]`, says);
-        yield* page.until(chosen, "2 seconds");
-        return true;
-      }),
-      "30 seconds",
-    );
+    const open = `!!document.querySelector('[data-slot="select-content"][data-open]') && !!document.querySelector('[data-slot="select-item"]')`;
+    if (!(yield* page.evaluate(open, Schema.Boolean))) {
+      yield* page.click(trigger);
+      yield* page.until(open, "5 seconds");
+    }
+    yield* choose(page, `[data-slot="select-item"]`, says);
+    yield* page.until(chosen, "5 seconds");
   });
 
 /**
@@ -349,12 +329,15 @@ export const node = Layer.effect(
 );
 
 // The provider after the proxy: people come back from it to the proxy's address.
-export const needs = Dex.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(Proxy.layer, Viewer.layer)),
-  Layer.provideMerge(node),
-  Layer.provideMerge(Control.layer({ console: true, sso: {} })),
-  Layer.provideMerge(Dex.address),
-);
+export const needsWith = (controlOptions: Control.ControlOptions = {}) =>
+  Dex.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(Proxy.layer, Viewer.layer)),
+    Layer.provideMerge(node),
+    Layer.provideMerge(Control.layer({ console: true, sso: {}, ...controlOptions })),
+    Layer.provideMerge(Dex.address),
+  );
+
+export const needs = needsWith();
 
 /** Signs a page that shows the console's sign-in in with a token. */
 export const signInWithToken = (page: Viewer.Page, token: string) =>

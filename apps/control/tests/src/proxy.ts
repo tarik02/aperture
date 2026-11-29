@@ -17,15 +17,20 @@ export interface ProxyService {
 export const start = Effect.gen(function* () {
   const control = yield* Control;
   const port = yield* freePort;
-  const traefik = yield* run("traefik", [
-    `--entryPoints.web.address=127.0.0.1:${port}`,
-    `--providers.http.endpoint=${control.url}/api/control/route/traefik`,
-    `--providers.http.headers.Authorization=Bearer ${control.bootstrapToken}`,
-    // A node that registers is routed to this soon after.
-    "--providers.http.pollInterval=1s",
-    "--global.checkNewVersion=false",
-    "--global.sendAnonymousUsage=false",
-  ]);
+  const traefik = yield* run(
+    "traefik",
+    [
+      `--entryPoints.web.address=127.0.0.1:${port}`,
+      `--providers.http.endpoint=${control.url}/api/control/route/traefik`,
+      `--providers.http.headers.Authorization=Bearer ${control.bootstrapToken}`,
+      // A node that registers is routed to this soon after.
+      "--providers.http.pollInterval=100ms",
+      "--global.checkNewVersion=false",
+      "--global.sendAnonymousUsage=false",
+    ],
+    {},
+    "SIGKILL",
+  );
   yield* Effect.addFinalizer(() => traefik.ends("SIGTERM"));
   return { url: `http://127.0.0.1:${port}`, said: traefik.said } satisfies ProxyService;
 });

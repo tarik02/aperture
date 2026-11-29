@@ -260,11 +260,16 @@ pub(super) fn working(format: Format, quality: Quality) -> Arc<[&'static Candida
                 .iter()
                 .filter(|candidate| candidate.format == format)
                 .filter(|candidate| gst::ElementFactory::find(candidate.name).is_some())
-                .filter(|candidate| match probe(candidate, quality) {
-                    Ok(()) => true,
-                    Err(err) => {
-                        debug!(encoder = candidate.name, "encoder does not work: {err:#}");
-                        false
+                .filter(|candidate| {
+                    if !candidate.name.starts_with("va") && !candidate.name.starts_with("nv") {
+                        return true;
+                    }
+                    match probe(candidate, quality) {
+                        Ok(()) => true,
+                        Err(err) => {
+                            debug!(encoder = candidate.name, "encoder does not work: {err:#}");
+                            false
+                        }
                     }
                 })
                 .collect();

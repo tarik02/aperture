@@ -13,6 +13,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    setupFiles: ["../../e2e/src/worker-setup.ts"],
     // The end-to-end file starts a database, a control plane and a node with a session.
     testTimeout: 180_000,
     hookTimeout: 180_000,

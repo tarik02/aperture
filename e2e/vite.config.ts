@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     globalSetup: ["src/failures-setup.ts"],
+    setupFiles: ["src/worker-setup.ts"],
     // Sessions take seconds to start, and each file starts its own.
     testTimeout: 120_000,
     hookTimeout: 120_000,

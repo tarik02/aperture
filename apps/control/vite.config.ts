@@ -19,6 +19,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     globalSetup: ["../../e2e/src/failures-setup.ts"],
+    setupFiles: ["../../e2e/src/worker-setup.ts"],
     // Each file starts a database of its own, and one of them a node with a session.
     testTimeout: 120_000,
     hookTimeout: 120_000,

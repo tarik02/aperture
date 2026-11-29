@@ -2,7 +2,7 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Mcp from "./mcp.ts";
-import { Box, NoElement, type Page, ready, snapshot } from "./viewer.ts";
+import { Box, KEEP_WHAT_IS_SAID, NoElement, type Page, ready, snapshot } from "./viewer.ts";
 import { happens } from "./wait.ts";
 
 /** Everything a session offers, as the checks of the whole workbench need it. */
@@ -207,6 +207,7 @@ const Node = Schema.Struct({ nodeId: Schema.Number });
 /** Gives the page's file input the files at these paths, as a person choosing them does. */
 export const chooseFiles = (page: Page, input: string, paths: readonly string[]) =>
   Effect.gen(function* () {
+    yield* page.cdp.call("DOM.enable");
     const { root } = yield* page.cdp.call("DOM.getDocument", {}, Schema.Struct({ root: Node }));
     const { nodeId } = yield* page.cdp.call(
       "DOM.querySelector",
@@ -242,25 +243,19 @@ export const inTab = (mcp: Mcp.Mcp, tab: number, expression: string) =>
 export const tabsOfAutomation = (mcp: Mcp.Mcp) =>
   mcp.call("tabs").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Tabs)));
 
-const KEEP_WHAT_IS_SAID = `(() => {
-  window.__said = { errors: [] };
-  const error = console.error;
-  console.error = (...said) => {
-    window.__said.errors.push(said.map(String).join(" "));
-    error.apply(console, said);
-  };
-  performance.setResourceTimingBufferSize(5000);
-})()`;
-
 /**
  * Has the page keep what it logs as errors, from its first script on: the viewer's pages
- * keep what they throw and nothing of their console. The page is loaded anew for it.
+ * keep what they throw and nothing of their console. The page is loaded anew only if it was
+ * opened before `KEEP_WHAT_IS_SAID` was installed.
  */
 export const keepErrors = (page: Page, members = 1) =>
   Effect.gen(function* () {
-    yield* page.cdp.call("Page.addScriptToEvaluateOnNewDocument", { source: KEEP_WHAT_IS_SAID });
-    yield* page.cdp.call("Page.reload", {});
-    yield* page.until("window.__said !== undefined", "30 seconds");
+    const kept = yield* page.evaluate("window.__said !== undefined", Schema.Boolean);
+    if (!kept) {
+      yield* page.cdp.call("Page.addScriptToEvaluateOnNewDocument", { source: KEEP_WHAT_IS_SAID });
+      yield* page.cdp.call("Page.reload", {});
+      yield* page.until("window.__said !== undefined", "30 seconds");
+    }
     yield* ready(page, members);
   });
 

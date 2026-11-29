@@ -2,6 +2,7 @@ import { expect } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import {
   addressOf,
   aroundProxy,
@@ -227,6 +228,112 @@ suite(sessionWith(["--network-tcp", "direct"]))("names, for a browser with direc
     Effect.gen(function* () {
       yield* open("https://example.com/");
       expect(yield* inPage(reachesAroundProxy)).toBe("reached");
+    }),
+  );
+});
+
+/** A session whose browser has the network these arguments say. */
+const networkWith = (network: readonly string[]) =>
+  Runner.layer({ features: ["cdp"], args: [...network, aroundProxy] });
+
+/** Whether a page of a site comes through the session's proxy. */
+const pageLoads = Effect.gen(function* () {
+  const tab = yield* firstTab(yield* Runner.Runner);
+  return yield* tab.reaches("https://example.com/");
+});
+
+/** The kinds of ICE candidates the page gathers; `srflx` where a STUN server answered. */
+const candidates = Effect.gen(function* () {
+  const tab = yield* firstTab(yield* Runner.Runner);
+  return yield* tab.evaluate(iceCandidates(STUN), Schema.String);
+});
+
+/** Whether the page reaches a site its browser was told not to ask the proxy for. */
+const aroundTheProxy = Effect.gen(function* () {
+  const tab = yield* firstTab(yield* Runner.Runner);
+  return yield* tab.evaluate(reachesAroundProxy, Schema.String);
+});
+
+suite(networkWith([]))("a browser with proxied TCP and no UDP, as sessions have it", (it) => {
+  it.effect("pages load", () =>
+    Effect.gen(function* () {
+      expect(yield* pageLoads).toBe(true);
+    }),
+  );
+
+  it.effect("no TCP goes around the proxy", () =>
+    Effect.gen(function* () {
+      expect(yield* aroundTheProxy).toBe("refused");
+    }),
+  );
+
+  it.effect("nothing goes out over UDP", () =>
+    Effect.gen(function* () {
+      expect(yield* candidates).not.toContain("srflx");
+    }),
+  );
+});
+
+suite(networkWith(["--network-tcp", "direct", "--network-udp", "direct"]))(
+  "a browser with direct TCP and direct UDP",
+  (it) => {
+    it.effect.skipIf(withoutOwnNetwork)(
+      "the session starts and pages load, through the proxy",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* pageLoads).toBe(true);
+        }),
+    );
+
+    it.effect.skipIf(withoutOwnNetwork)("a STUN server answers over UDP", () =>
+      Effect.gen(function* () {
+        expect(yield* candidates).toContain("srflx");
+      }),
+    );
+
+    it.effect.skipIf(withoutOwnNetwork)("TCP goes around the proxy", () =>
+      Effect.gen(function* () {
+        expect(yield* aroundTheProxy).toBe("reached");
+      }),
+    );
+  },
+);
+
+suite(networkWith(["--network-udp", "direct"]))(
+  "a browser with proxied TCP and direct UDP",
+  (it) => {
+    it.effect.skipIf(withoutOwnNetwork)(
+      "the session starts and pages load, through the proxy",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* pageLoads).toBe(true);
+        }),
+    );
+
+    it.effect.skipIf(withoutOwnNetwork)("a STUN server answers over UDP", () =>
+      Effect.gen(function* () {
+        expect(yield* candidates).toContain("srflx");
+      }),
+    );
+
+    it.effect.skipIf(withoutOwnNetwork)("no TCP goes around the proxy", () =>
+      Effect.gen(function* () {
+        expect(yield* aroundTheProxy).toBe("refused");
+      }),
+    );
+  },
+);
+
+suite(networkWith(["--network-tcp", "direct"]))("a browser with direct TCP and no UDP", (it) => {
+  it.effect.skipIf(withoutOwnNetwork)("pages load, through the proxy", () =>
+    Effect.gen(function* () {
+      expect(yield* pageLoads).toBe(true);
+    }),
+  );
+
+  it.effect.skipIf(withoutOwnNetwork)("nothing goes out over UDP", () =>
+    Effect.gen(function* () {
+      expect(yield* candidates).not.toContain("srflx");
     }),
   );
 });
