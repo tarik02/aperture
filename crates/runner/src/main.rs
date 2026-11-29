@@ -202,6 +202,7 @@ async fn run(spec: &Spec, status: &mut Status, front: Option<&Front>) -> anyhow:
     let certificate_key = certificates.key_hash();
     let egress = egress::Egress::new(policy, &spec.proxy, certificates)?;
     let names_socket = sockets.join("names.sock");
+    let resolves_names = spec.network.reaches_out();
     let ways_out = [
         tokio::spawn({
             let (egress, socket) = (egress.clone(), egress_socket.clone());
@@ -209,7 +210,17 @@ async fn run(spec: &Spec, status: &mut Status, front: Option<&Front>) -> anyhow:
         }),
         tokio::spawn({
             let (egress, socket) = (egress.clone(), names_socket.clone());
-            async move { egress.serve_names(&socket).await }
+            async move {
+                if resolves_names {
+                    return egress.serve_names(&socket).await;
+                }
+                match fs::remove_file(&socket) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(err) => return Err(err),
+                }
+                std::future::pending().await
+            }
         }),
         tokio::spawn({
             let (egress, socket) = (egress.clone(), tunnel_socket(spec));
@@ -230,7 +241,12 @@ async fn run(spec: &Spec, status: &mut Status, front: Option<&Front>) -> anyhow:
         }),
     ];
     // The sandbox is given these sockets as it starts: they have to be there by then.
-    for socket in [&egress_socket, &names_socket] {
+    let awaited: &[&Path] = if resolves_names {
+        &[&egress_socket, &names_socket]
+    } else {
+        &[&egress_socket]
+    };
+    for socket in awaited {
         let bound = async {
             while !socket.exists() {
                 tokio::time::sleep(Duration::from_millis(5)).await;

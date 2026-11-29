@@ -37,7 +37,7 @@ const plain = (address: string) =>
   });
 
 /** Whether an address is one of the proxies whose word is taken. */
-const trusts = (trusted: ReadonlyArray<IpNetwork.IpNetwork>, address: string) =>
+export const trusts = (trusted: ReadonlyArray<IpNetwork.IpNetwork>, address: string) =>
   Option.exists(read(address), (asked) => trusted.some(IpNetwork.contains(asked)));
 
 /**

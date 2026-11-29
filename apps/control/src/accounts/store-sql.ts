@@ -66,7 +66,7 @@ export const makeAccountsStore = Effect.fn("AccountsStore.make")(function* () {
   });
 
   const find = Effect.fn("AccountsStore.find")(function* (id: string) {
-    return yield* sql`SELECT * FROM live_accounts AS accounts WHERE id = ${id}`.pipe(
+    return yield* sql`SELECT * FROM live_accounts AS accounts WHERE id::text = ${id}`.pipe(
       first(Account),
     );
   });

@@ -103,6 +103,7 @@ export const makeRouting = Effect.fn("Routing.make")(function* () {
         actsOn(caller, session, { kind: "sessions", id: session.id })
           ? EVERYTHING
           : {},
+      until: caller.expiresAt,
     });
     return issued.ticket;
   });

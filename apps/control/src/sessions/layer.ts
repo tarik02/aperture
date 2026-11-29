@@ -6,12 +6,7 @@ import {
   ProxyConfig,
   type SettingSource,
 } from "@aperture-browser/control-api";
-import {
-  type ExecutorError,
-  type LimitsInit,
-  proto,
-  type ProxyConfigInit,
-} from "@aperture-browser/executor-client";
+import { type LimitsInit, proto, type ProxyConfigInit } from "@aperture-browser/executor-client";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -26,7 +21,6 @@ import {
   Forbidden,
   QuotaExceeded,
   type NodeRefused,
-  type NodeUnreachable,
   NoNode,
   SessionHasNoNode,
   SessionNotFound,
@@ -210,14 +204,6 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         }),
       ),
     );
-
-  /** Asks the session's node, then reads again what the node says of the session. */
-  const through = <A>(
-    node: Node,
-    id: string,
-    call: Effect.Effect<A, ExecutorError>,
-  ): Effect.Effect<void, NodeUnreachable | NodeRefused> =>
-    call.pipe(Effect.andThen(refresh(node, id)), asked(node));
 
   /** The nodes a session of the snapshot may go to, among those a session may go to at all. */
   const having = Effect.fn(function* (
@@ -521,8 +507,15 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   const suspend = Effect.fn("Sessions.suspend")(function* (caller: Caller, id: string) {
     const { session, node } = yield* placed(caller, id, "act");
     forget(id);
-    yield* store.desire(id, "suspended");
-    yield* through(node, id, nodes.executor(node).sessions.suspend(id));
+    yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* store.desire(id, "suspended");
+        yield* restore(nodes.executor(node).sessions.suspend(id).pipe(asked(node))).pipe(
+          Effect.onError(() => Effect.ignore(store.desire(id, session.desiredState))),
+        );
+      }),
+    );
+    yield* Effect.ignore(refresh(node, id));
     yield* events.record({ kind: "session.suspended", ...about(session) });
     return yield* current(id);
   }, Metrics.sessionRequest("suspend"));
@@ -536,21 +529,30 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       sessionId: session.id,
       pinned: session.pinned,
     });
-    yield* store.alone(
-      session,
+    yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const fresh = yield* current(id);
-        // One that is to run is counted already, but where its node lost it or it failed.
-        if (!countsAsRunning(fresh)) {
-          yield* withinQuotas(effective, fresh.workspaceId, fresh.accountId, {
-            creating: false,
-            running: true,
-          });
-        }
-        yield* store.desire(id, "running");
+        yield* restore(
+          store.alone(
+            session,
+            Effect.gen(function* () {
+              const fresh = yield* current(id);
+              // One that is to run is counted already, but where its node lost it or it failed.
+              if (!countsAsRunning(fresh)) {
+                yield* withinQuotas(effective, fresh.workspaceId, fresh.accountId, {
+                  creating: false,
+                  running: true,
+                });
+              }
+              yield* store.desire(id, "running");
+            }),
+          ),
+        );
+        yield* restore(nodes.executor(node).sessions.resume(id).pipe(asked(node))).pipe(
+          Effect.onError(() => Effect.ignore(store.desire(id, session.desiredState))),
+        );
       }),
     );
-    yield* through(node, id, nodes.executor(node).sessions.resume(id));
+    yield* Effect.ignore(refresh(node, id));
     yield* events.record({ kind: "session.resumed", ...about(session) });
     return yield* current(id);
   }, Metrics.sessionRequest("resume"));
@@ -610,6 +612,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       return false;
     }
     const session = expired.value;
+    forget(id);
     const aged =
       due.createdBefore !== null &&
       DateTime.toEpochMillis(session.createdAt) <= due.createdBefore.getTime();
@@ -637,8 +640,10 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     const who = effective.pinning.value;
     const administers =
       session.workspaceId === null
-        ? Option.exists(caller.account, (account) => account.id === session.accountId)
-        : caller.workspaces.some((one) => one.id === session.workspaceId && one.role === "admin");
+        ? caller.admin ||
+          Option.exists(caller.account, (account) => account.id === session.accountId)
+        : caller.admin ||
+          caller.workspaces.some((one) => one.id === session.workspaceId && one.role === "admin");
     // Whoever acts on a session unpins it, whoever its settings say pins it.
     if (pinned && (who === "nobody" || (who === "admins" && !administers))) {
       return yield* new Forbidden({
@@ -716,6 +721,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       subject: account.id,
       name: options.name ?? account.name,
       access: options.access,
+      until: caller.expiresAt,
     });
     return {
       ...issued,
@@ -735,7 +741,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   ) {
     const account = yield* accountOf(caller);
     // A file the session has is read by whoever sees it; one is put into it by whoever acts.
-    const { node } = yield* placed(caller, id, asked.write ? "act" : "read");
+    const { session, node } = yield* placed(caller, id, asked.write ? "act" : "read");
     const [directory = "", ...below] = asked.path.split("/");
     const area = FILE_AREAS[directory];
     if (area === undefined || below.length === 0) {
@@ -747,7 +753,6 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         message: `a file is put at ${UPLOADS}/<name>, and nowhere else`,
       });
     }
-    const { session } = yield* placed(caller, id, "read");
     const effective = yield* policy.of({
       workspaceId: session.workspaceId,
       accountId: session.accountId,
@@ -776,6 +781,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       access: { [area]: asked.write ? "w" : "r" },
       path: route,
       lasts: asked.lasts ?? FILE_LINK_LASTS,
+      until: caller.expiresAt,
     });
     return {
       url: `${reachedAt(node, id, origin)}${route}?token=${issued.ticket}`,

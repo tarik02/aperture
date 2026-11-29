@@ -623,7 +623,7 @@ impl Sessions {
             .shared_sessions
             .as_ref()
             .ok_or(Error::SharesNone)?;
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         let runtime = self.runtime_dir(id);
         if is_alive(&runtime).map_err(|err| Error::Io(runtime.clone(), err))? {
             return Err(Error::Runs(id.to_owned()));
@@ -636,8 +636,6 @@ impl Sessions {
         // A profile can be large.
         tokio::task::block_in_place(|| self.store.delete_session(id))?;
         remove_dir_all(&runtime)?;
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
         self.activity.lock().expect("not poisoned").remove(id);
         info!(session = %id, "session evicted; it stays where nodes share sessions");
         Ok(())
@@ -663,7 +661,7 @@ impl Sessions {
             // Says so.
             self.store.session(id)?;
         }
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         if here {
             self.stop(id).await?;
             // A profile can be large.
@@ -679,8 +677,7 @@ impl Sessions {
                 warn!("failed to collect the layers nothing is built on: {err}");
             }
         }
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
+        self.activity.lock().expect("not poisoned").remove(id);
         info!(session = %id, "session deleted");
         metrics::event(Event::Deleted);
         Ok(())
@@ -1057,9 +1054,16 @@ impl Sessions {
             // The lock is held, so the pid in the status is the runner's. A runner that
             // has not written one yet does so right away.
             if let Some(status) = read_status(&runtime).map_err(io)? {
-                let pid = status.pid as libc::pid_t;
+                let Ok(pid) = libc::pid_t::try_from(status.pid) else {
+                    warn!(session = %id, pid = status.pid, "ignoring invalid runner pid");
+                    break;
+                };
+                if pid <= 1 {
+                    warn!(session = %id, pid, "ignoring unsafe runner pid");
+                    break;
+                }
                 if signalled.is_none() {
-                    // Safety: plain signal to a process of this user.
+                    // Safety: plain signal to a validated process of this user.
                     unsafe { libc::kill(pid, libc::SIGTERM) };
                     signalled = Some(pid);
                 } else if Instant::now() >= deadline {
@@ -1141,9 +1145,13 @@ impl Sessions {
             .filter(|(of, _)| of == id)
             .map(|(_, pid)| pid);
         for pid in left {
+            if pid <= 1 {
+                warn!(session = %id, pid, "ignoring unsafe runner pid");
+                continue;
+            }
             warn!(session = %id, pid, "stopping a runner of the session that has no state");
-            // Safety: plain signal to a process of this user, which was just seen to be
-            // the session's runner.
+            // Safety: plain signal to a validated process of this user, which was just seen to
+            // be the session's runner.
             unsafe { libc::kill(pid, libc::SIGTERM) };
             let deadline = Instant::now() + STOP_WITHIN;
             while runner_of(pid, root).as_deref() == Some(id) {
@@ -1158,7 +1166,7 @@ impl Sessions {
         }
     }
 
-    async fn busy(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    async fn busy(&self, id: &str) -> BusyGuard<'_> {
         let lock = self
             .busy
             .lock()
@@ -1166,11 +1174,39 @@ impl Sessions {
             .entry(id.to_owned())
             .or_default()
             .clone();
-        lock.lock_owned().await
+        BusyGuard {
+            sessions: self,
+            id: id.to_owned(),
+            guard: Some(lock.lock_owned().await),
+        }
     }
 
     fn runtime_dir(&self, id: &str) -> PathBuf {
         self.config.runtime_root.join(id)
+    }
+}
+
+struct BusyGuard<'a> {
+    sessions: &'a Sessions,
+    id: String,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        // Drop the guard under the map lock so no new caller can observe the removed key
+        // while the mutex is still locked.
+        let mut busy = self.sessions.busy.lock().expect("not poisoned");
+        drop(guard);
+        if busy
+            .get(&self.id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            busy.remove(&self.id);
+        }
     }
 }
 

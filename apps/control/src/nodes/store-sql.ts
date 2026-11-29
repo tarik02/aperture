@@ -120,7 +120,9 @@ export const makeNodesStore = Effect.fn("NodesStore.make")(function* () {
   });
 
   const find = Effect.fn("NodesStore.find")(function* (id: string) {
-    return yield* sql`SELECT * FROM live_nodes AS nodes WHERE id = ${id}`.pipe(first(NodeRecord));
+    return yield* sql`SELECT * FROM live_nodes AS nodes WHERE id::text = ${id}`.pipe(
+      first(NodeRecord),
+    );
   });
 
   const findByName = Effect.fn("NodesStore.findByName")(function* (name: string) {

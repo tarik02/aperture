@@ -173,6 +173,7 @@ export const SETTINGS = {
     levels: ["instance", "workspace"],
     fallback: null,
     variable: "APERTURE_CONTROL_SESSIONS_PER_WORKSPACE",
+    quota: true,
   },
   /**
    * How many sessions of a workspace, or of a user's own, run at once at most; said of a
@@ -233,6 +234,7 @@ export const SETTINGS = {
     levels: LEVELS,
     fallback: 1024 ** 3,
     variable: "APERTURE_CONTROL_UPLOAD_MAX_SIZE",
+    quota: true,
   },
   /** Whether a session's browser downloads files, and they are taken out of it. */
   downloads: {
@@ -266,6 +268,7 @@ export const SETTINGS = {
     levels: LEVELS,
     fallback: null,
     variable: "APERTURE_CONTROL_SHARE_LINK_MAX_LIFETIME",
+    quota: true,
   },
   /** How long an API token is good for at most; one that never runs out is refused. */
   apiTokenMaxLifetime: {
@@ -274,6 +277,7 @@ export const SETTINGS = {
     levels: ["instance", "account"],
     fallback: null,
     variable: "APERTURE_CONTROL_API_TOKEN_MAX_LIFETIME",
+    quota: true,
   },
 } as const satisfies Record<string, SettingDefinition>;
 

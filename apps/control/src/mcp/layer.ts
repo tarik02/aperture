@@ -167,6 +167,7 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
       subject: account.id,
       name: account.name,
       access: { mcp: "rw" },
+      until: caller.expiresAt,
     });
     return { node, sessionId, bearer: issued.ticket } satisfies At;
   });

@@ -286,10 +286,11 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         .arg(&spec.tools.native_host)
         .arg("--bind")
         .arg(egress_socket)
-        .arg(egress_socket)
-        .arg("--bind")
-        .arg(names_socket)
-        .arg(names_socket)
+        .arg(egress_socket);
+    if spec.network.reaches_out() {
+        command.arg("--bind").arg(names_socket).arg(names_socket);
+    }
+    command
         .arg("--bind")
         .arg(shared)
         .arg(shared)

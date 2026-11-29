@@ -124,6 +124,9 @@ export const makeGrants = Effect.fn("Grants.make")(function* () {
     if (caller.resources !== null) {
       return yield* new Forbidden({ message: "a token held to resources gives no grants" });
     }
+    if (caller.expiresAt !== null) {
+      return yield* new Forbidden({ message: "a token that runs out gives no grants" });
+    }
     const beyond = asked.scopes.find((scope) => !covers(caller.scopes, scope));
     if (beyond !== undefined) {
       return yield* new Forbidden({ message: `this token is not for ${beyond} itself` });
