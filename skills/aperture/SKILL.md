@@ -67,9 +67,8 @@ Out:
 3. `curl -fsSLo out.mp4 "<url>"`. The URL needs no other credentials.
 
 In:
-1. `sessions.file_link` with `path: "uploads/<name>"` and `write: true`.
-2. `curl -fsS -T ./report.pdf "<url>"`.
-3. `files` with `directory: "uploads"` gives the file's `absolute` path; pass it as `files` to `upload` with the `tab` and the input's `ref` or `selector`.
+1. For large files (resumable over tus 1.0): `aperture upload <session_id> ./archive.zip`, with `APERTURE_URL` and `APERTURE_TOKEN` set. For smaller files without the CLI: `sessions.file_link` with `path: "uploads/<name>"` and `write: true`, then `curl -fsS -T ./report.pdf "<url>"`.
+2. Pass `uploads/<name>` to `file_chooser` (`action: "answer"`, works for any file size after clicking the page's upload control), or get `absolute` from `files` (`directory: "uploads"`) and pass it to `upload` (up to 50 MB).
 
 ### Hand a session to a person
 

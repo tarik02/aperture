@@ -11,8 +11,10 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 aperture-tunnel.workspace = true
+base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
+parse-size = "1.1.0"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rpassword = "7"
 # ring, which builds for every target the program is released for with no more than a C
@@ -21,11 +23,13 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-platform-verifier = "0.7"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url = "2"
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
