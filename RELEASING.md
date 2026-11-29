@@ -42,14 +42,24 @@ Any version can be forced the same way, with `Release-As: x.y.z` in the body of 
 
 ## Nightlies
 
-Every push to `master` that is not a release's commit is published by `nightly.yml` as `v0.0.0-nightly.<run>.<sha>`: a GitHub prerelease, the image as `:nightly` and `:nightly-<sha>`, and the npm packages under the dist-tag `nightly`. A nightly has no files on its release. The tree is not bumped for it; `.github/scripts/set-version.sh` writes the version into the checkout it is built from.
+Every push to `master` that is not a release's commit is published by `nightly.yml` as `v0.0.0-nightly.<run>.<sha>`: a GitHub prerelease, the image as `:nightly` and `:nightly-<sha>`, and the npm packages under the dist-tag `nightly`. A nightly has no files on its release. The tree is not bumped for it; `pnpm tools version set` writes the version into the checkout it is built from.
 
-Between releases every build from the tree has the last release's version. What the flake builds says the commit beside it: `aperture-runner --version`, a node's version, the MCP servers', `GET /api/control/about` and the console's sidebar. The flake takes its own revision for it, with `-dirty` for a tree with changes; `set-version.sh` writes the commit to `.commit` first, which the flake takes instead, as the version it writes leaves the tree with changes. The wrappers set it as `APERTURE_COMMIT`, which a build of the tree's own run without them leaves unset: it tells no commit then.
+Between releases every build from the tree has the last release's version. What the flake builds says the commit beside it: `aperture-runner --version`, a node's version, the MCP servers', `GET /api/control/about` and the console's sidebar. The flake takes its own revision for it, with `-dirty` for a tree with changes; `pnpm tools version set` writes the commit to `.commit` first, which the flake takes instead, as the version it writes leaves the tree with changes. The wrappers set it as `APERTURE_COMMIT`, which a build of the tree's own run without them leaves unset: it tells no commit then.
+
+## Previews of a pull request
+
+A pull request of this repository labelled `build-artifacts` is published by `preview.yml` as `v0.0.0-pr.<n>.<run>.<sha>`, of its head, again with each push to it: a GitHub prerelease with the files a release has, and the images as `:pr-<n>` and `:<version>`. Nothing goes to npm or the Cachix cache. Each new one deletes the pull request's older releases; `:pr-<n>` is moved to it. `gh workflow run preview.yml -f pr=<n>` makes one by hand. A fork's pull request has none.
+
+When the pull request is closed, merged or not, `preview-cleanup.yml` deletes its releases with their tags and the versions of `aperture-session`, `aperture-control` and `aperture-node` tagged as its alone, with the signatures tagged by their digests; the attestations, which have no tag, stay. Once a day it does the same for each closed pull request that has some left. `pnpm tools preview delete --pr <n> --dry-run` and `pnpm tools preview sweep --dry-run` tell what would go. `prune-nightlies.yml` leaves previews alone.
 
 ## What is checked
 
 - `checks.yml`, on every pull request and on pushes to `master`: formatting, lint, types, the builds, the Rust checks, the generated code, and `nix packages`, which builds what the flake installs and fetches the pnpm dependencies again, so that a `workspacePnpmDeps` hash left behind by a change of `pnpm-lock.yaml` fails. What it builds goes to the Cachix cache, so the next run builds only what changed: the crates the programs take from elsewhere are built apart from the programs' own, and a change of the programs' source takes them from the cache; `session image` and `deployment images` then start the images as their users do.
 - `e2e.yml`, which `checks.yml` runs after `nix packages` for pushes to `master`, for a release's pull request and for a pull request labelled `e2e`, and `release-please.yml` runs before anything of a release is published: real sessions end to end, and the NixOS modules on a machine of their own, on the programs `nix packages` put into the cache. A label given after the checks began starts it by itself.
+
+## What the workflows run
+
+What the workflows do beyond checking out, setting up and `nix build` is `pnpm tools <command>`, the private package in `tools/`: writing the version, `SHA256SUMS` of a release's files and putting them on the release, the Companion's zip, the nightly's and a preview's release, deleting previews, pushing and signing the images, and starting the images as their users do. `pnpm tools --help` lists the commands, and `--dry-run` tells what `version nightly`, `version preview` and `files publish` would publish and what `preview delete` and `preview sweep` would delete.
 
 ## What the workflows need
 
@@ -61,7 +71,7 @@ Set once, in the repository's settings:
 | `APP_PRIVATE_KEY` | secret | That App's private key. The App needs read and write access to contents and pull requests |
 | `CACHIX_AUTH_TOKEN` | secret | Pushing a release's programs to the `aperture-browser` cache. Without it a release is published and nothing is pushed |
 
-The registry needs no secret: the image is pushed with `GITHUB_TOKEN`. After the first push, make the package `aperture-session` public in its settings.
+The registry needs no secret: the image is pushed with `GITHUB_TOKEN`. After the first push, make the package `aperture-session` public in its settings. For `preview-cleanup.yml` to delete versions with `GITHUB_TOKEN`, the repository needs the Admin role in each of `aperture-session`, `aperture-control` and `aperture-node`'s settings, under **Manage Actions access**; with Write alone it can push them and not delete them.
 
 npm needs no secret either. Each of the five packages has a trusted publisher on npmjs.com: repository `tarik02/aperture`, workflow `npm.yml`, no environment. A package has to exist before it can have one, so a new name is published once by hand as `0.0.0-init.0` under the dist-tag `init`, as the others were. npm keeps a trusted publisher that has published nothing for two days, "pending validation", and drops it then: add one within two days of the release that first uses it.
 

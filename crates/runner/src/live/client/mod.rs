@@ -692,6 +692,8 @@ impl Client {
                 .with_context(|| format!("{name} is not among the uploads"))
         });
         let files = files.collect::<anyhow::Result<_>>()?;
+        // One answered already, by someone else watching or by automation, leaves the
+        // person nothing to be told: their chooser goes as the request does.
         self.live.pages.answer(chosen.id, files).await?;
         Ok(())
     }

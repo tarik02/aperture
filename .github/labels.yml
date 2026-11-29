@@ -36,7 +36,7 @@
 
 - name: build-artifacts
   color: d73a4a
-  description: Build the container image and the packages of this pull request
+  description: Publish this pull request as a preview release and images, until it is closed
 
 - name: e2e
   color: d73a4a
