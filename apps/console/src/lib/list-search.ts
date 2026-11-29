@@ -1,5 +1,6 @@
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 /**
  * What a list is narrowed and ordered by, as its page's address keeps it: each either one
@@ -92,27 +93,38 @@ export function useSearchText(said: string, say: (text: string) => void) {
   const [seen, setSeen] = useState(said);
   /** What this field last had the address say: anything else there came from elsewhere. */
   const sent = useRef(said);
+  const latest = useRef(said);
 
   if (said !== seen) {
     setSeen(said);
     if (said !== sent.current) {
       sent.current = said;
+      latest.current = said;
       setTyped(said);
     }
   }
 
-  useEffect(() => {
-    if (typed.trim() === sent.current) {
-      return undefined;
+  const scheduleSay = useDebouncedCallback((text: string) => {
+    if (text !== latest.current) {
+      return;
     }
-    const waited = setTimeout(() => {
-      sent.current = typed.trim();
-      say(sent.current);
-    }, SAID_AFTER);
-    return () => clearTimeout(waited);
-    // Whatever says it is made anew with each render, and says the same.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed]);
+    const trimmed = text.trim();
+    if (trimmed === sent.current) {
+      return;
+    }
+    sent.current = trimmed;
+    say(trimmed);
+  }, SAID_AFTER);
 
-  return [typed, setTyped] as const;
+  const change = (next: string) => {
+    latest.current = next;
+    setTyped(next);
+    if (next.trim() === sent.current) {
+      scheduleSay.cancel();
+      return;
+    }
+    scheduleSay(next);
+  };
+
+  return [typed, change] as const;
 }

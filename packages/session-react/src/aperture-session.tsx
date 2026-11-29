@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import type { ConnectOptions, Session } from "@aperture-browser/session-client";
 import { Toaster } from "@aperture-browser/ui/components/sonner";
@@ -35,16 +34,14 @@ export function ApertureSession({
   onSession,
   ...workbench
 }: ApertureSessionProps) {
-  const { session, reconnect } = useConnectedSession({ url, token, name, pixels, tab });
-
-  useEffect(() => {
-    if (session === null || onSession === undefined) {
-      return undefined;
-    }
-    onSession(session);
-    // Also when the component is unmounted, which no later render tells.
-    return () => onSession(null);
-  }, [onSession, session]);
+  const { session, reconnect } = useConnectedSession({
+    url,
+    token,
+    name,
+    pixels,
+    tab,
+    onSession,
+  });
 
   return (
     <ApertureUIRoot theme={theme} className={className}>

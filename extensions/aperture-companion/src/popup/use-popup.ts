@@ -3,13 +3,20 @@ import {
   tagsToEntries,
   type TagEntry,
 } from "@aperture-browser/ui/components/tag-editor";
+import {
+  useEffectCallback,
+  useFork,
+  useForkCallback,
+  useRuntime,
+  useStream,
+} from "@aperture-browser/ui/hooks/use-effect";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { requestCapturePermissions } from "../capture.ts";
 import {
   chromeCall,
@@ -175,6 +182,16 @@ export function usePopup() {
   const busy = pendingAction !== null || teleportRunning || connectionRunning;
   const canCreateSnapshot = connection !== null && hasScope(connection, "snapshots:write");
 
+  const runtime = useRuntime();
+  const actionFork = useForkCallback();
+  const saveConnectionDraft = useEffectCallback(
+    (next: ConnectionDraft) => storedConnectionDraft.set(next),
+    {
+      mode: "latest",
+      onError: (cause) => setStatus(failureStatus(cause)),
+    },
+  );
+
   // The service worker reports teleport progress through storage, also for teleports that
   // started before this popup opened.
   function showTeleportOperation(operation: TeleportOperation | null) {
@@ -182,59 +199,61 @@ export function usePopup() {
     const operationStatus = statusFromTeleportOperation(operation);
     if (operationStatus !== null) setStatus(operationStatus);
     if (operation !== null && !isTeleportRunning(operation)) {
-      Effect.runFork(Effect.ignore(clearCompletedTeleportOperation(operation.id)));
+      runtime.runFork(Effect.ignore(clearCompletedTeleportOperation(operation.id)));
     }
   }
 
-  useEffect(() => {
-    const updates = Effect.runFork(
-      Stream.runForEach(storedTeleportOperation.changes, (operation) =>
-        Effect.sync(() => showTeleportOperation(Option.getOrNull(operation))),
-      ),
-    );
-    const connectionUpdates = Effect.runFork(
+  useStream(
+    () => storedTeleportOperation.changes,
+    (operation) => showTeleportOperation(Option.getOrNull(operation)),
+    [],
+  );
+
+  useFork(
+    () =>
       Stream.runForEach(storedConnectionOperation.changes, (operation) =>
         showConnectionOperation(Option.getOrNull(operation)).pipe(
           Effect.catchCause((cause) => Effect.sync(() => setStatus(failureStatus(cause)))),
         ),
       ),
-    );
-    void Effect.runPromiseExit(initialize).then((exit) => {
-      if (Exit.isFailure(exit)) setStatus(failureStatus(exit.cause));
-      setInitialized(true);
-    });
-    return () => {
-      Effect.runFork(Fiber.interrupt(updates));
-      Effect.runFork(Fiber.interrupt(connectionUpdates));
-    };
-  }, []);
+    [],
+  );
 
-  useEffect(() => {
-    if (!initialized) return;
-    void Effect.runPromiseExit(
-      popupState.set({ connectionId: connection?.id ?? null, screen, ...draft }),
-    ).then((exit) => {
-      if (Exit.isFailure(exit)) setStatus(failureStatus(exit.cause));
-    });
-  }, [initialized, connection?.id, screen, draft]);
+  useFork(
+    () =>
+      initialize.pipe(
+        Effect.catchCause((cause) => Effect.sync(() => setStatus(failureStatus(cause)))),
+        Effect.ensuring(Effect.sync(() => setInitialized(true))),
+      ),
+    [],
+  );
+
+  useFork(
+    () =>
+      initialized
+        ? popupState
+            .set({ connectionId: connection?.id ?? null, screen, ...draft })
+            .pipe(Effect.catchCause((cause) => Effect.sync(() => setStatus(failureStatus(cause)))))
+        : undefined,
+    [initialized, connection?.id, screen, draft],
+  );
 
   // A command of an earlier popup may still wait in the worker for sites nobody is asked
   // for any more: the prompt was dismissed, or the popup closed over it. While this popup
   // asks itself, the prompt is its own, and there is nothing to offer.
-  useEffect(() => {
+  useFork(() => {
     // What is offered stays while the person's own answer to it is on its way.
-    if (pendingAction === "access") return;
+    if (pendingAction === "access") return undefined;
     if (!initialized || pendingAction !== null) {
       setAwaiting(null);
-      return;
+      return undefined;
     }
-    let current = true;
-    void Effect.runPromiseExit(awaitingAccess).then((exit) => {
-      if (current) setAwaiting(Exit.isSuccess(exit) ? exit.value : null);
-    });
-    return () => {
-      current = false;
-    };
+    return awaitingAccess.pipe(
+      Effect.matchEffect({
+        onFailure: () => Effect.sync(() => setAwaiting(null)),
+        onSuccess: (value) => Effect.sync(() => setAwaiting(value)),
+      }),
+    );
   }, [
     initialized,
     pendingAction,
@@ -372,10 +391,12 @@ export function usePopup() {
   function run(pending: PendingAction, action: Effect.Effect<void, unknown>): Promise<boolean> {
     setPendingAction(pending);
     setStatus(null);
-    return Effect.runPromiseExit(action).then((exit) => {
+    return actionFork.run(action).then((exit) => {
       setPendingAction(null);
       if (Exit.isSuccess(exit)) return true;
-      setStatus(failureStatus(exit.cause));
+      if (!Cause.hasInterruptsOnly(exit.cause)) {
+        setStatus(failureStatus(exit.cause));
+      }
       return false;
     });
   }
@@ -413,9 +434,7 @@ export function usePopup() {
 
     updateConnectionDraft: (next: ConnectionDraft) => {
       setConnectionDraft(next);
-      void Effect.runPromiseExit(storedConnectionDraft.set(next)).then((exit) => {
-        if (Exit.isFailure(exit)) setStatus(failureStatus(exit.cause));
-      });
+      saveConnectionDraft(next);
     },
 
     connect: async (event: FormEvent<HTMLFormElement>) => {

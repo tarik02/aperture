@@ -7,7 +7,9 @@ import {
 import { Button } from "@aperture-browser/ui/components/button";
 import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
 import { PanelLeft } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
@@ -15,7 +17,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -175,15 +176,10 @@ const isTheme = (theme: string | undefined): theme is ApertureTheme =>
  */
 export function NewSessionWorkbench({ sessionKey }: { sessionKey: string }) {
   const asked = useNewSession(sessionKey);
-  const navigate = useNavigate();
-  const made = asked?.state === "made" ? asked.id : undefined;
 
-  useEffect(() => {
-    if (made !== undefined) {
-      void navigate({ to: "/-/sessions/$sessionId", params: { sessionId: made }, replace: true });
-    }
-  }, [made, navigate]);
-
+  if (asked?.state === "made") {
+    return <Navigate to="/-/sessions/$sessionId" params={{ sessionId: asked.id }} replace />;
+  }
   if (asked === undefined) {
     return <State>This session was asked for on a page that is gone.</State>;
   }
@@ -212,40 +208,6 @@ const idle = () => () => undefined;
 const DRAWN_WITHIN_MS = 15_000;
 
 /**
- * Whether the workbench below has a picture of the session, or has said why it has none:
- * then nothing stands in for it any more. Asked anew for each place the session is at.
- */
-function useDrawn(workbench: React.RefObject<HTMLElement | null>, path: string) {
-  const [drawn, setDrawn] = useState<string | null>(null);
-  useEffect(() => {
-    const element = workbench.current;
-    if (element === null) {
-      return undefined;
-    }
-    const look = () => {
-      if (element.querySelector("[data-aperture-drawn], [data-session-closed]") !== null) {
-        setDrawn(path);
-      }
-    };
-    look();
-    const changes = new MutationObserver(look);
-    changes.observe(element, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["data-aperture-drawn", "data-session-closed"],
-    });
-    const late = setTimeout(() => setDrawn(path), DRAWN_WITHIN_MS);
-    return () => {
-      changes.disconnect();
-      clearTimeout(late);
-    };
-    // Asked where the workbench is mounted, which has the element from its first effect on.
-  }, [workbench, path]);
-  return drawn === path;
-}
-
-/**
  * One session, opened: its workbench, connected at the session's path. The browser
  * carries what lets it in, and the proxy before the nodes turns that into a ticket.
  */
@@ -253,10 +215,7 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
   const session = useSessionQuery(sessionId);
   // The tab asked for is the one watched first, and no more: the address says it no
   // longer, and the session's own choice is what a reload comes back to.
-  const [asked, setAsked] = useState({ id: sessionId, tab });
-  if (asked.id !== sessionId) {
-    setAsked({ id: sessionId, tab });
-  }
+  const [firstTab, setFirstTab] = useState(tab);
   const navigate = useNavigate();
   useEffect(() => {
     if (tab !== undefined) {
@@ -268,9 +227,9 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
   const onlooks = useOnlooks()(session.data?.workspaceId ?? null);
   const mayResume = useMay("sessions:write") && !onlooks;
   // Opening a session that rests resumes it, once: one suspended while it is open stays so.
-  const [onOpen, setOnOpen] = useState<{ id: string; resumes: boolean }>();
-  if (session.data !== undefined && onOpen?.id !== sessionId) {
-    setOnOpen({ id: sessionId, resumes: session.data.desiredState === "suspended" });
+  const [resumesOnInitialOpen, setResumesOnInitialOpen] = useState<boolean>();
+  if (session.data !== undefined && resumesOnInitialOpen === undefined) {
+    setResumesOnInitialOpen(session.data.desiredState === "suspended");
   }
   const [client, setClient] = useState<Session | null>(null);
   const watch = useCallback((opened: Session | null) => {
@@ -290,8 +249,8 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
     client?.subscribe ?? idle,
     () => client?.getSnapshot().selected,
   );
-  if (selected !== undefined && asked.tab !== undefined) {
-    setAsked({ id: sessionId, tab: undefined });
+  if (selected !== undefined && firstTab !== undefined) {
+    setFirstTab(undefined);
   }
   const unanswered = useUnanswered(session);
 
@@ -312,11 +271,10 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
   }, [runs, resume.reset]);
 
   const rests = session.data?.desiredState === "suspended";
-  const resumesOnOpen =
-    rests && onOpen?.id === sessionId && onOpen.resumes && mayResume && resume.isIdle;
+  const resumesOnOpen = rests && resumesOnInitialOpen === true && mayResume && resume.isIdle;
   useEffect(() => {
     if (resumesOnOpen) {
-      setOnOpen({ id: sessionId, resumes: false });
+      setResumesOnInitialOpen(false);
       resume.mutate(sessionId);
     }
   }, [resumesOnOpen, resume.mutate, sessionId]);
@@ -449,7 +407,7 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
       </WorkbenchSkeleton>
     );
   }
-  return <Running session={{ ...session.data, path }} kept={kept} watch={watch} tab={asked.tab} />;
+  return <Running session={{ ...session.data, path }} kept={kept} watch={watch} tab={firstTab} />;
 }
 
 type RunningProps = {
@@ -462,20 +420,26 @@ type RunningProps = {
 
 /** The session's workbench, with what is done with the session in its menu. */
 function Running({ session, kept, watch, tab }: RunningProps) {
-  const workbench = useRef<HTMLDivElement>(null);
-  const drawn = useDrawn(workbench, session.path);
+  const [drawnPath, setDrawnPath] = useState<string>();
+  const drawn = drawnPath === session.path;
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
   );
+  useFork(() => {
+    if (drawn) {
+      return undefined;
+    }
+    return Effect.sleep(DRAWN_WITHIN_MS).pipe(
+      Effect.andThen(Effect.sync(() => setDrawnPath(session.path))),
+    );
+  }, [drawn, session.path]);
+
   // Connected anew when the session moves: its path is another then.
   return (
-    <div
-      ref={workbench}
-      className="aperture:relative aperture:flex aperture:min-h-0 aperture:flex-1 aperture:flex-col"
-    >
+    <div className="aperture:relative aperture:flex aperture:min-h-0 aperture:flex-1 aperture:flex-col">
       <Actions.Provider value={actions}>
         <ApertureSession
           key={session.path}
@@ -484,6 +448,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
           theme={isTheme(theme) ? theme : "system"}
           onThemeChange={setTheme}
           onSession={watch}
+          onDrawn={() => setDrawnPath(session.path)}
           contributions={CONTRIBUTIONS}
         />
       </Actions.Provider>

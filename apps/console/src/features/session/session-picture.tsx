@@ -1,4 +1,8 @@
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { cn } from "@aperture-browser/ui/utils";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { AppWindow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -86,29 +90,33 @@ type SessionPictureProps = {
 function useLoaded(source: string | undefined) {
   const [loaded, setLoaded] = useState<string>();
   const shown = useRef<string>(undefined);
-  useEffect(() => {
+  useFork(() => {
     if (source === undefined) {
       return undefined;
     }
     // Fetched in place of preloaded: a picture its session will not have kept is asked for
     // anew when an image is pointed at it, and blinks out all the same.
-    const asking = new AbortController();
-    void fetch(source, { signal: asking.signal })
-      .then((answer) => (answer.ok ? answer.blob() : undefined))
-      .then((picture) => {
-        if (picture === undefined || asking.signal.aborted) {
-          return;
-        }
-        const before = shown.current;
-        shown.current = URL.createObjectURL(picture);
-        setLoaded(shown.current);
-        // Let go once the new one is drawn in its place.
-        if (before !== undefined) {
-          requestAnimationFrame(() => requestAnimationFrame(() => URL.revokeObjectURL(before)));
-        }
-      })
-      .catch(() => undefined);
-    return () => asking.abort();
+    return HttpClient.get(source).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) =>
+        Effect.map(
+          answer.arrayBuffer,
+          (bytes) => new Blob([bytes], { type: answer.headers["content-type"] ?? "" }),
+        ),
+      ),
+      Effect.tap((picture) =>
+        Effect.sync(() => {
+          const before = shown.current;
+          shown.current = URL.createObjectURL(picture);
+          setLoaded(shown.current);
+          // Let go once the new one is drawn in its place.
+          if (before !== undefined) {
+            requestAnimationFrame(() => requestAnimationFrame(() => URL.revokeObjectURL(before)));
+          }
+        }),
+      ),
+      Effect.ignore,
+    );
   }, [source]);
   useEffect(
     () => () => {
@@ -118,7 +126,7 @@ function useLoaded(source: string | undefined) {
     },
     [],
   );
-  return loaded;
+  return source === undefined ? undefined : loaded;
 }
 
 /** A session's picture, and a mark in its place where it has none. */

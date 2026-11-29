@@ -6,8 +6,8 @@
     "paths": {
       "@aperture-browser/ui/components": ["./src/components"],
       "@aperture-browser/ui/components/*": ["./src/components/*"],
-      "@aperture-browser/ui/hooks": ["./src"],
-      "@aperture-browser/ui/hooks/*": ["./src/*"],
+      "@aperture-browser/ui/hooks": ["./src/hooks"],
+      "@aperture-browser/ui/hooks/*": ["./src/hooks/*"],
       "@aperture-browser/ui/lib": ["./src"],
       "@aperture-browser/ui/lib/*": ["./src/*"],
       "@aperture-browser/ui/utils": ["./src/utils.ts"]

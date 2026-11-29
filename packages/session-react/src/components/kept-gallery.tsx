@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import type { Recording } from "@aperture-browser/session-client";
 import {
   Camera,
@@ -29,6 +32,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@aperture-browser/ui/components/slider";
+import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
+import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
+import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { cn } from "@aperture-browser/ui/utils";
 import { keptOf, recordingIsEdited, type Kept } from "../hooks/use-recordings.ts";
 import {
@@ -63,6 +76,24 @@ const BARS_STAY_MS = 2500;
 const BAR =
   "aperture:absolute aperture:inset-x-0 aperture:z-10 aperture:flex aperture:items-center aperture:gap-2 aperture:bg-background/70 aperture:backdrop-blur-md aperture:transition-opacity aperture:duration-200";
 
+function useIdleHide(stayMs: number) {
+  const [awake, setAwake] = useState(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const wake = useCallback(() => {
+    setAwake(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setAwake(false), stayMs);
+  }, [stayMs]);
+
+  useEffect(() => {
+    timer.current = setTimeout(() => setAwake(false), stayMs);
+    return () => clearTimeout(timer.current);
+  }, [stayMs]);
+
+  return [awake, wake] as const;
+}
+
 /**
  * One of the session's recordings or screenshots, as large as the window lets it be and no
  * larger than it is: a screenshot as the picture it is, a recording in a player that shows
@@ -73,11 +104,7 @@ export function KeptGallery() {
   const session = useSession();
   const kept = keptOf(recordings);
   // What was shown stays while the dialog closes: it leaves as it was, not emptied.
-  const last = useRef(viewed);
-  if (viewed !== undefined) {
-    last.current = viewed;
-  }
-  const showing = viewed ?? last.current;
+  const showing = useLast(viewed);
   const at = kept.findIndex((one) => one.id === showing);
   const shown = kept[at];
   const [listed, setListed] = useState(false);
@@ -86,17 +113,11 @@ export function KeptGallery() {
     (size !== undefined && size.id === shown?.id ? size.size : undefined) ?? sizeOf(shown);
 
   // The bars show while the pointer moves, and while it rests on one of them.
-  const [moved, setMoved] = useState(0);
-  const [awake, setAwake] = useState(true);
+  const [awake, wake] = useIdleHide(BARS_STAY_MS);
   const [onBar, setOnBar] = useState(false);
-  const [resting, setResting] = useState(true);
-  useEffect(() => {
-    setAwake(true);
-    const sleeping = setTimeout(() => setAwake(false), BARS_STAY_MS);
-    return () => clearTimeout(sleeping);
-  }, [moved, showing]);
-  const bars =
-    awake || onBar || listed || shown === undefined || (shown.kind === "recording" && resting);
+  const [playingId, setPlayingId] = useState<string | undefined>(undefined);
+  const resting = shown === undefined || shown.kind !== "recording" || playingId !== shown.id;
+  const bars = awake || onBar || listed || resting;
   const bar = {
     "data-kept-bars": bars ? "shown" : "hidden",
     onPointerEnter: () => setOnBar(true),
@@ -107,6 +128,7 @@ export function KeptGallery() {
   const step = (by: number) => {
     const next = kept[at + by];
     if (next !== undefined) {
+      wake();
       view(next.id);
     }
   };
@@ -115,9 +137,12 @@ export function KeptGallery() {
     <Dialog
       open={viewed !== undefined}
       onOpenChange={(open) => {
-        if (!open) {
+        if (open) {
+          wake();
+        } else {
           view(undefined);
           setListed(false);
+          setPlayingId(undefined);
         }
       }}
     >
@@ -129,8 +154,8 @@ export function KeptGallery() {
           // As wide as the picture, and as the window's width and height leave it.
           width: `min(${content.width}px, calc(100vw - 2rem), calc((100svh - 2rem) * ${content.width / content.height}))`,
         }}
-        onPointerMove={() => setMoved((count) => count + 1)}
-        onKeyDown={() => setMoved((count) => count + 1)}
+        onPointerMove={wake}
+        onKeyDown={wake}
       >
         <div
           className={cn("aperture:relative aperture:w-full", !bars && "aperture:cursor-none")}
@@ -151,11 +176,13 @@ export function KeptGallery() {
           ) : (
             <RecordingView
               key={shown.id}
+              active={viewed === shown.id}
               kept={shown}
               bar={bar}
               hidden={hidden}
               onSize={(told) => setSize({ id: shown.id, size: told })}
-              onResting={setResting}
+              onPlayingChange={(playing) => setPlayingId(playing ? shown.id : undefined)}
+              onActivity={wake}
             />
           )}
           <header
@@ -210,6 +237,7 @@ export function KeptGallery() {
               kept={kept}
               viewed={showing}
               onView={(id) => {
+                wake();
                 view(id);
                 setListed(false);
               }}
@@ -280,20 +308,24 @@ function FileLinks({ href, file }: { href: string; file: string }) {
 }
 
 function RecordingView({
+  active,
   kept,
   bar,
   hidden,
   onSize,
-  onResting,
+  onPlayingChange,
+  onActivity,
 }: {
+  active: boolean;
   kept: Kept & { kind: "recording" };
   /** What makes the player's bar one of the bars over the picture. */
   bar: Record<string, unknown>;
   /** The classes that hide the bars, while they are hidden. */
   hidden: string | undefined;
   onSize: (size: Size) => void;
-  /** Tells whether the video rests, which keeps the bars in sight. */
-  onResting: (resting: boolean) => void;
+  /** Tells whether the video plays, which lets the bars hide while resting. */
+  onPlayingChange: (playing: boolean) => void;
+  onActivity: () => void;
 }) {
   const session = useSession();
   const { recording } = kept;
@@ -315,11 +347,6 @@ function RecordingView({
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
   const [failed, setFailed] = useState<string | undefined>(undefined);
-
-  useEffect(() => {
-    onResting(!playing);
-    return () => onResting(true);
-  }, [playing, onResting]);
 
   // The playhead moves with the picture, which says where it is less often than it is drawn.
   useEffect(() => {
@@ -356,22 +383,12 @@ function RecordingView({
     }
   };
 
+  useHotkey("Space", toggle, { enabled: active });
+  useHotkey("ArrowLeft", () => seek(time - 5), { enabled: active });
+  useHotkey("ArrowRight", () => seek(time + 5), { enabled: active });
+
   return (
-    <div
-      className="aperture:flex aperture:size-full aperture:items-center aperture:justify-center"
-      onKeyDown={(event) => {
-        if (event.key === " " && !(event.target instanceof HTMLButtonElement)) {
-          event.preventDefault();
-          toggle();
-        }
-        if (event.key === "ArrowLeft") {
-          seek(time - 5);
-        }
-        if (event.key === "ArrowRight") {
-          seek(time + 5);
-        }
-      }}
-    >
+    <div className="aperture:flex aperture:size-full aperture:items-center aperture:justify-center">
       {failed === undefined ? (
         <video
           key={src}
@@ -383,9 +400,18 @@ function RecordingView({
           preload="metadata"
           muted={muted}
           onClick={toggle}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
+          onPlay={() => {
+            setPlaying(true);
+            onPlayingChange(true);
+          }}
+          onPause={() => {
+            setPlaying(false);
+            onPlayingChange(false);
+          }}
+          onEnded={() => {
+            setPlaying(false);
+            onPlayingChange(false);
+          }}
           onLoadedMetadata={(event) => {
             const video = event.currentTarget;
             setLength(Number.isFinite(video.duration) ? video.duration : 0);
@@ -428,31 +454,57 @@ function RecordingView({
         <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
           {formatDuration(time * 1000)} / {formatDuration(duration * 1000)}
         </span>
-        <Track duration={duration} time={time} timeline={timeline} raw={playsRaw} onSeek={seek} />
+        <Track
+          duration={duration}
+          time={time}
+          timeline={timeline}
+          raw={playsRaw}
+          onSeek={(seconds) => {
+            onActivity();
+            seek(seconds);
+          }}
+        />
         {edited === undefined ? null : (
-          <div className="aperture:flex aperture:shrink-0 aperture:rounded-md aperture:bg-foreground/10 aperture:p-0.5">
-            {[false, true].map((one) => (
-              <button
-                key={String(one)}
-                type="button"
-                aria-pressed={raw === one}
-                title={one ? "The video as it was recorded" : "With the cuts and marks of its edit"}
-                className={cn(
-                  "aperture:rounded aperture:px-1.5 aperture:text-xs aperture:leading-5 aperture:outline-none aperture:focus-visible:ring-2 aperture:focus-visible:ring-ring",
-                  raw === one
-                    ? "aperture:bg-background aperture:shadow-xs"
-                    : "aperture:text-muted-foreground aperture:hover:text-foreground",
-                )}
-                onClick={() => {
-                  setRaw(one);
-                  setFailed(undefined);
-                  setPlaying(false);
-                }}
-              >
-                {one ? "Raw" : "Edit"}
-              </button>
-            ))}
-          </div>
+          <ToggleGroup
+            value={[raw ? "raw" : "edit"]}
+            spacing={0}
+            className="aperture:shrink-0 aperture:rounded-md aperture:bg-foreground/10 aperture:p-0.5"
+            onValueChange={(next) => {
+              const picked = next.at(-1);
+              if (picked !== "raw" && picked !== "edit") {
+                return;
+              }
+              setRaw(picked === "raw");
+              setFailed(undefined);
+              setPlaying(false);
+              onPlayingChange(false);
+            }}
+          >
+            <ToggleGroupItem
+              value="edit"
+              title="With the cuts and marks of its edit"
+              className={cn(
+                "aperture:h-5 aperture:min-w-0 aperture:rounded aperture:px-1.5 aperture:text-xs aperture:leading-5 aperture:aria-pressed:bg-background",
+                !raw
+                  ? "aperture:bg-background aperture:shadow-xs"
+                  : "aperture:text-muted-foreground aperture:hover:bg-transparent aperture:hover:text-foreground",
+              )}
+            >
+              Edit
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="raw"
+              title="The video as it was recorded"
+              className={cn(
+                "aperture:h-5 aperture:min-w-0 aperture:rounded aperture:px-1.5 aperture:text-xs aperture:leading-5 aperture:aria-pressed:bg-background",
+                raw
+                  ? "aperture:bg-background aperture:shadow-xs"
+                  : "aperture:text-muted-foreground aperture:hover:bg-transparent aperture:hover:text-foreground",
+              )}
+            >
+              Raw
+            </ToggleGroupItem>
+          </ToggleGroup>
         )}
         <div className="aperture:flex aperture:shrink-0 aperture:items-center">
           <EditAgain recording={recording} />
@@ -478,28 +530,33 @@ function RecordingView({
  * edit there is was made with, until something else is. The new edit takes its place.
  */
 function EditAgain({ recording }: { recording: Recording }) {
+  const session = useSession();
   const { recordings } = useWorkbench();
   const allowed = useSessionSnapshot().features.recordings.write;
   const [chosen, setChosen] = useState<EditSettings | undefined>(undefined);
   const settings = chosen ?? editSettings(recording.edit?.options);
   const editing = recordingIsEdited(recording);
+  const edit = useEffectCallback(
+    () =>
+      session.effect.recordings.edit(recording.id, editOptions(settings)).pipe(
+        Effect.tap(() => Effect.sync(() => setChosen(undefined))),
+        Effect.ensuring(Effect.sync(() => recordings.refresh())),
+      ),
+    {
+      onError: (cause) =>
+        showNotice({
+          level: "error",
+          message: "The recording was not edited again",
+          description: failureText(Cause.squash(cause)),
+        }),
+    },
+  );
 
   // A session that makes no edits has none to make again, and a recording that failed has
   // no video to make one of.
   if (recording.edit === null || recording.state !== "finished") {
     return null;
   }
-  const edit = () => {
-    recordings.edit(recording.id, editOptions(settings)).then(
-      () => setChosen(undefined),
-      (cause: unknown) =>
-        showNotice({
-          level: "error",
-          message: "The recording was not edited again",
-          description: failureText(cause),
-        }),
-    );
-  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -511,7 +568,7 @@ function EditAgain({ recording }: { recording: Recording }) {
             aria-label="Edit again…"
             title={editing ? "The edit is being made" : "Edit again…"}
             data-kept-edit-again=""
-            disabled={editing || !allowed}
+            disabled={editing || edit.pending || !allowed}
           />
         }
       >
@@ -521,7 +578,7 @@ function EditAgain({ recording }: { recording: Recording }) {
         <DropdownMenuLabel>Edit again</DropdownMenuLabel>
         <EditSettingsItems settings={settings} onChange={setChosen} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem data-kept-edit-make="" onClick={edit}>
+        <DropdownMenuItem data-kept-edit-make="" onClick={() => edit()}>
           <Scissors />
           Make the edit
         </DropdownMenuItem>
@@ -624,6 +681,7 @@ function Track({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<number | undefined>(undefined);
+  const max = Math.max(duration, 0.001);
   const total = Math.max(duration * 1000, 1);
   const share = (ms: number) => `${Math.min(Math.max(ms / total, 0), 1) * 100}%`;
   const span = (event: TimelineEvent) =>
@@ -688,119 +746,112 @@ function Track({
   );
 
   return (
-    <div
-      ref={trackRef}
-      data-kept-track=""
-      role="slider"
-      tabIndex={0}
-      aria-label="Position in the recording"
-      aria-valuemin={0}
-      aria-valuemax={Math.round(duration)}
-      aria-valuenow={Math.round(time)}
-      aria-valuetext={formatDuration(time * 1000)}
-      className="aperture:relative aperture:h-9 aperture:min-w-0 aperture:flex-1 aperture:cursor-pointer aperture:touch-none aperture:outline-none"
-      onPointerDown={(event) => {
-        onSeek(msAt(event.clientX) / 1000);
-        // The drag goes on outside the track; a pointer that cannot be held still seeks.
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // Followed while it is over the track.
-        }
-      }}
-      onPointerMove={(event) => {
-        setPointed(msAt(event.clientX));
-        if (event.buttons === 1) {
-          onSeek(msAt(event.clientX) / 1000);
-        }
-      }}
-      onPointerLeave={() => setPointed(undefined)}
+    <Slider
+      min={0}
+      max={max}
+      step={0.05}
+      largeStep={5}
+      thumbAlignment="center"
+      value={Math.min(Math.max(time, 0), max)}
+      className="aperture:min-w-0 aperture:flex-1"
+      onValueChange={(value) => onSeek(typeof value === "number" ? value : (value[0] ?? 0))}
     >
-      {moves.map((run, index) => (
-        <span
-          key={index}
-          data-kept-run={run.label}
-          className="aperture:absolute aperture:top-1.5 aperture:h-0.5 aperture:min-w-0.5 aperture:rounded-full aperture:bg-foreground/35"
-          style={{ left: share(run.start), width: `calc(${share(run.end)} - ${share(run.start)})` }}
-        />
-      ))}
-      {calls.map((event, index) => (
-        <span
-          key={index}
-          data-kept-call=""
-          className={cn(
-            "aperture:absolute aperture:top-2.5 aperture:h-1 aperture:min-w-1 aperture:rounded-full",
-            event.ok === false ? "aperture:bg-destructive" : "aperture:bg-sky-500",
-          )}
-          style={{
-            left: share(span(event)[0]),
-            width: `calc(${share(span(event)[1])} - ${share(span(event)[0])})`,
-          }}
-        />
-      ))}
-      <span className="aperture:absolute aperture:inset-x-0 aperture:top-5 aperture:h-1 aperture:overflow-hidden aperture:rounded-full aperture:bg-foreground/15">
-        {marked.map((one, index) => (
+      <SliderControl
+        ref={trackRef}
+        data-kept-track=""
+        className="aperture:block aperture:h-9 aperture:min-w-0 aperture:cursor-pointer aperture:outline-none"
+        onPointerMove={(event) => setPointed(msAt(event.clientX))}
+        onPointerLeave={() => setPointed(undefined)}
+      >
+        {moves.map((run, index) => (
           <span
             key={index}
-            className={cn(
-              "aperture:absolute aperture:inset-y-0",
-              one.cut ? "aperture:bg-foreground/35" : "aperture:bg-amber-500/60",
-            )}
+            data-kept-run={run.label}
+            className="aperture:absolute aperture:top-1.5 aperture:h-0.5 aperture:min-w-0.5 aperture:rounded-full aperture:bg-foreground/35"
             style={{
-              left: share(one.start),
-              width: `calc(${share(one.end)} - ${share(one.start)})`,
+              left: share(run.start),
+              width: `calc(${share(run.end)} - ${share(run.start)})`,
             }}
           />
         ))}
-        <span
-          className="aperture:absolute aperture:inset-y-0 aperture:left-0 aperture:bg-primary/70"
-          style={{ width: share(time * 1000) }}
-        />
-      </span>
-      {marks.map((event, index) => (
-        <span
-          key={index}
-          data-kept-mark={event.kind}
-          className={cn(
-            "aperture:absolute aperture:top-4.5 aperture:size-2 aperture:-translate-x-1/2 aperture:rounded-full aperture:ring-1 aperture:ring-background",
-            event.kind === "caption" ? "aperture:bg-amber-500" : "aperture:bg-foreground/70",
-          )}
-          style={{ left: share(span(event)[0]) }}
-        />
-      ))}
-      <span
-        className="aperture:absolute aperture:top-3.5 aperture:h-4 aperture:w-0.5 aperture:-translate-x-1/2 aperture:rounded-full aperture:bg-primary"
-        style={{ left: share(time * 1000) }}
-      />
-      {pointed === undefined ? null : (
-        <span
-          data-kept-track-tip=""
-          className="aperture:pointer-events-none aperture:absolute aperture:bottom-full aperture:z-10 aperture:mb-1 aperture:flex aperture:w-max aperture:max-w-64 aperture:-translate-x-1/2 aperture:flex-col aperture:gap-0.5 aperture:rounded-md aperture:bg-popover aperture:px-2 aperture:py-1 aperture:text-xs aperture:text-popover-foreground aperture:shadow-md aperture:ring-1 aperture:ring-foreground/10"
-          style={{ left: `clamp(4rem, ${share(pointed)}, calc(100% - 4rem))` }}
-        >
-          <span className="aperture:text-muted-foreground aperture:tabular-nums">
-            {formatDuration(pointed)}
+        {calls.map((event, index) => (
+          <span
+            key={index}
+            data-kept-call=""
+            className={cn(
+              "aperture:absolute aperture:top-2.5 aperture:h-1 aperture:min-w-1 aperture:rounded-full",
+              event.ok === false ? "aperture:bg-destructive" : "aperture:bg-sky-500",
+            )}
+            style={{
+              left: share(span(event)[0]),
+              width: `calc(${share(span(event)[1])} - ${share(span(event)[0])})`,
+            }}
+          />
+        ))}
+        <SliderTrack className="aperture:absolute aperture:inset-x-0 aperture:top-5 aperture:h-1 aperture:overflow-visible">
+          <span className="aperture:pointer-events-none aperture:absolute aperture:inset-0 aperture:overflow-hidden aperture:rounded-full">
+            {marked.map((one, index) => (
+              <span
+                key={index}
+                className={cn(
+                  "aperture:absolute aperture:inset-y-0",
+                  one.cut ? "aperture:bg-foreground/35" : "aperture:bg-amber-500/60",
+                )}
+                style={{
+                  left: share(one.start),
+                  width: `calc(${share(one.end)} - ${share(one.start)})`,
+                }}
+              />
+            ))}
+            <SliderIndicator />
           </span>
-          {there.slice(0, 4).map((event, index) => (
-            <span key={index} className="aperture:truncate">
-              {eventLabel(event)}
-              {span(event)[1] - span(event)[0] >= 100 ? (
-                <span className="aperture:text-muted-foreground">
-                  {" "}
-                  · {((span(event)[1] - span(event)[0]) / 1000).toFixed(1)} s
-                </span>
-              ) : null}
+          <SliderThumb
+            aria-label="Position in the recording"
+            aria-valuetext={formatDuration(time * 1000)}
+            className="aperture:h-4 aperture:w-0.5 aperture:rounded-full aperture:bg-primary aperture:opacity-100"
+          />
+        </SliderTrack>
+        {marks.map((event, index) => (
+          <span
+            key={index}
+            data-kept-mark={event.kind}
+            className={cn(
+              "aperture:absolute aperture:top-4.5 aperture:size-2 aperture:-translate-x-1/2 aperture:rounded-full aperture:ring-1 aperture:ring-background",
+              event.kind === "caption" ? "aperture:bg-amber-500" : "aperture:bg-foreground/70",
+            )}
+            style={{ left: share(span(event)[0]) }}
+          />
+        ))}
+        {pointed === undefined ? null : (
+          <span
+            data-kept-track-tip=""
+            className="aperture:pointer-events-none aperture:absolute aperture:bottom-full aperture:z-10 aperture:mb-1 aperture:flex aperture:w-max aperture:max-w-64 aperture:-translate-x-1/2 aperture:flex-col aperture:gap-0.5 aperture:rounded-md aperture:bg-popover aperture:px-2 aperture:py-1 aperture:text-xs aperture:text-popover-foreground aperture:shadow-md aperture:ring-1 aperture:ring-foreground/10"
+            style={{ left: `clamp(4rem, ${share(pointed)}, calc(100% - 4rem))` }}
+          >
+            <span className="aperture:text-muted-foreground aperture:tabular-nums">
+              {formatDuration(pointed)}
             </span>
-          ))}
-          {there.length === 0
-            ? moving.slice(0, 2).map((run, index) => <span key={index}>{run.label}</span>)
-            : null}
-          {stretch === undefined ? null : (
-            <span className="aperture:text-muted-foreground">{stretch.note}</span>
-          )}
-        </span>
-      )}
-    </div>
+            {there.slice(0, 4).map((event, index) => (
+              <span key={index} className="aperture:truncate">
+                {eventLabel(event)}
+                {span(event)[1] - span(event)[0] >= 100 ? (
+                  <span className="aperture:text-muted-foreground">
+                    {" "}
+                    · {((span(event)[1] - span(event)[0]) / 1000).toFixed(1)} s
+                  </span>
+                ) : null}
+              </span>
+            ))}
+            {there.length === 0
+              ? moving.slice(0, 2).map((run, index) => <span key={index}>{run.label}</span>)
+              : null}
+            {stretch === undefined ? null : (
+              <span className="aperture:text-muted-foreground">{stretch.note}</span>
+            )}
+          </span>
+        )}
+      </SliderControl>
+    </Slider>
   );
 }
 

@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Schema from "effect/Schema";
 import type { Recording } from "@aperture-browser/session-client";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession } from "../session.tsx";
 
 /** A stretch of the raw video the edit kept, and how much faster it plays there. */
@@ -33,13 +39,14 @@ export interface RecordingTimeline {
   readonly events_dropped: number;
 }
 
-const isTimeline = (value: unknown): value is RecordingTimeline => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const { duration_ms, map, events } = value as Record<string, unknown>;
-  return typeof duration_ms === "number" && Array.isArray(map) && Array.isArray(events);
-};
+const RawTimelineSchema = Schema.Struct({
+  duration_ms: Schema.Number,
+  map: Schema.Array(Schema.Unknown),
+  events: Schema.Array(Schema.Unknown),
+});
+
+const isTimeline = (value: unknown): value is RecordingTimeline =>
+  Schema.is(RawTimelineSchema)(value);
 
 /** The timeline of a recording whose edit is made; none before, and where there is no edit. */
 export function useRecordingTimeline(
@@ -53,24 +60,24 @@ export function useRecordingTimeline(
     { file: string; made: number; timeline: RecordingTimeline } | undefined
   >();
 
-  useEffect(() => {
+  useFork(() => {
     if (file === undefined) {
       return undefined;
     }
-    const asking = new AbortController();
-    fetch(session.fileUrl(file), { signal: asking.signal, cache: "no-store" })
-      .then((answer) => (answer.ok ? answer.json() : undefined))
-      .then(
-        (timeline: unknown) => {
+    return HttpClient.get(session.fileUrl(file)).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) => answer.json),
+      Effect.tap((timeline) =>
+        Effect.sync(() => {
           if (isTimeline(timeline)) {
             setRead({ file, made, timeline });
           }
-        },
-        () => {
-          // Shown without a timeline.
-        },
-      );
-    return () => asking.abort();
+        }),
+      ),
+      // Shown without a timeline.
+      Effect.ignore,
+    );
   }, [session, file, made]);
 
   return read?.file === file && read?.made === made ? read?.timeline : undefined;

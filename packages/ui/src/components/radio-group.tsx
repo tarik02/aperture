@@ -35,4 +35,16 @@ function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
   );
 }
 
-export { RadioGroup, RadioGroupItem };
+function RadioGroupButton({ className, ...props }: RadioPrimitive.Root.Props) {
+  return (
+    <RadioPrimitive.Root
+      data-slot="radio-group-button"
+      nativeButton
+      render={<button type="button" />}
+      className={cn("aperture:outline-none", className)}
+      {...props}
+    />
+  );
+}
+
+export { RadioGroup, RadioGroupButton, RadioGroupItem };

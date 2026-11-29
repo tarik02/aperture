@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Schedule from "effect/Schedule";
 import { Plus, Smartphone, X } from "lucide-react";
 import type { Presence, Session, Target } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
@@ -10,6 +15,8 @@ import {
   DrawerTitle,
   type DrawerSide,
 } from "@aperture-browser/ui/components/drawer";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
@@ -22,9 +29,25 @@ const HEIGHTS = [0.5, 1];
 
 /** How often the picture of a tab that is in view is asked for again. */
 const PICTURE_EVERY_MS = 4000;
+const MAX_PICTURES = 64;
 
 /** The picture each tab was last shown with, which is there at once the next time. */
 const lastPictures = new Map<string, { readonly tag: string | null; readonly url: string }>();
+
+function rememberPicture(key: string, next: { readonly tag: string | null; readonly url: string }) {
+  lastPictures.delete(key);
+  lastPictures.set(key, next);
+  if (lastPictures.size > MAX_PICTURES) {
+    const oldest = lastPictures.keys().next().value;
+    if (oldest !== undefined) {
+      const evicted = lastPictures.get(oldest);
+      lastPictures.delete(oldest);
+      if (evicted !== undefined) {
+        URL.revokeObjectURL(evicted.url);
+      }
+    }
+  }
+}
 
 export interface TabSwitcherProps {
   /** The edge of the window it comes in from: a side's where the phone is held on its side. */
@@ -47,13 +70,18 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
   const { changes } = useInputState();
   const snaps = side === "bottom";
   const { targets, presence } = snapshot;
-  const [height, setHeight] = useState<number | string | null>(HEIGHTS[0] ?? null);
+  const [drawer, setDrawer] = useState<{ open: boolean; height: number | string | null }>({
+    open,
+    height: HEIGHTS[0] ?? null,
+  });
   // Each time it opens it is part of the way up again.
-  useEffect(() => {
-    if (open) {
-      setHeight(HEIGHTS[0] ?? null);
-    }
-  }, [open]);
+  if (open && !drawer.open) {
+    setDrawer({ open: true, height: HEIGHTS[0] ?? null });
+  } else if (!open && drawer.open) {
+    setDrawer({ open: false, height: drawer.height });
+  }
+  const height = drawer.height;
+  const setHeight = (next: number | string | null) => setDrawer({ open, height: next });
 
   return (
     <Drawer
@@ -271,63 +299,40 @@ function useTabPicture(session: Session, target: Target, asked: boolean): string
   const [src, setSrc] = useState(() => lastPictures.get(key)?.url);
   const tab = target.tab;
 
-  useEffect(() => {
+  useFork(() => {
     if (!asked) {
       return undefined;
     }
-    let ended = false;
-    const look = async () => {
-      const answer = await fetch(session.previewUrl(tab), { cache: "no-cache" });
-      if (!answer.ok || ended) {
-        return;
-      }
-      const tag = answer.headers.get("etag");
-      const before = lastPictures.get(key);
-      if (before !== undefined && tag !== null && before.tag === tag) {
-        return;
-      }
-      const url = URL.createObjectURL(await answer.blob());
-      if (ended) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      lastPictures.set(key, { tag, url });
-      setSrc(url);
-      if (before !== undefined) {
-        // After the picture that replaces it is shown.
-        setTimeout(() => URL.revokeObjectURL(before.url), 1000);
-      }
-    };
-    // A picture that does not come leaves the one there is, or none.
-    const again = () => void look().catch(() => undefined);
-    again();
-    const timer = setInterval(again, PICTURE_EVERY_MS);
-    return () => {
-      ended = true;
-      clearInterval(timer);
-    };
+    const look = HttpClient.get(session.previewUrl(tab)).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-cache" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((answer) => {
+        const tag = answer.headers.etag ?? null;
+        const before = lastPictures.get(key);
+        if (before !== undefined && tag !== null && before.tag === tag) {
+          return Effect.void;
+        }
+        return answer.arrayBuffer.pipe(
+          Effect.tap((bytes) =>
+            Effect.sync(() => {
+              const blob = new Blob([bytes], { type: answer.headers["content-type"] ?? "" });
+              const url = URL.createObjectURL(blob);
+              rememberPicture(key, { tag, url });
+              setSrc(url);
+              if (before !== undefined) {
+                // After the picture that replaces it is shown.
+                setTimeout(() => URL.revokeObjectURL(before.url), 1000);
+              }
+            }),
+          ),
+        );
+      }),
+      // A picture that does not come leaves the one there is, or none.
+      Effect.ignore,
+    );
+
+    return look.pipe(Effect.repeat(Schedule.spaced(PICTURE_EVERY_MS)), Effect.asVoid);
   }, [session, tab, key, asked]);
 
   return src;
-}
-
-/** Whether an element is where it can be seen. */
-function useInView(ref: React.RefObject<HTMLElement | null>): boolean {
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) {
-      return undefined;
-    }
-    if (typeof IntersectionObserver === "undefined") {
-      setInView(true);
-      return undefined;
-    }
-    const seen = new IntersectionObserver((entries) => {
-      setInView(entries.some((entry) => entry.isIntersecting));
-    });
-    seen.observe(element);
-    return () => seen.disconnect();
-  }, [ref]);
-  return inView;
 }

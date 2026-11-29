@@ -6,7 +6,7 @@ import {
   dropTargetForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { GripVerticalIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { connectionLabel, type Connection, type Placement } from "../connection.ts";
 
 const connectionDragKind = "aperture-connection";
@@ -45,6 +45,7 @@ export function ConnectionRow({
   const [dragging, setDragging] = useState(false);
   const [dropPlacement, setDropPlacement] = useState<Placement | null>(null);
   const label = connectionLabel(connection);
+  const handleReorder = useEffectEvent(onReorder);
 
   useEffect(() => {
     const element = rowRef.current;
@@ -81,7 +82,7 @@ export function ConnectionRow({
           if (!isConnectionDragData(source.data)) {
             return;
           }
-          void onReorder(
+          void handleReorder(
             source.data.connectionId,
             connection.id,
             dropPlacementFromClientY(self.element, location.current.input.clientY),
@@ -89,7 +90,7 @@ export function ConnectionRow({
         },
       }),
     );
-  }, [connection.id, disabled, onReorder]);
+  }, [connection.id, disabled]);
 
   return (
     <div className="aperture:flex aperture:flex-col aperture:gap-1">

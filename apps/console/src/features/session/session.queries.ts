@@ -1,8 +1,11 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import { useMay } from "#/features/auth/access.ts";
 import { every } from "#/lib/answering.ts";
-import { call } from "#/lib/api.ts";
+import { call, consoleRuntime } from "#/lib/api.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 export type Session = Awaited<ReturnType<typeof listSessions>>[number];
@@ -51,8 +54,6 @@ const Target = Schema.Struct({
 });
 export type Target = typeof Target.Type;
 
-const decodeTargets = Schema.decodeUnknownPromise(Schema.Array(Target));
-
 /**
  * The pages a running session has open, asked of the session itself at its path: the
  * browser carries what lets it in.
@@ -61,13 +62,18 @@ export function useSessionTargetsQuery(session: Session) {
   const path = session.path;
   return useQuery({
     queryKey: queryKeys.targets(session.id),
-    queryFn: async () => {
-      const answer = await fetch(`${path}/targets`);
-      if (!answer.ok) {
-        throw new Error(`the session answered ${answer.status}`);
-      }
-      return { targets: await decodeTargets(await answer.json()), at: Date.now() };
-    },
+    queryFn: ({ signal }) =>
+      consoleRuntime.runPromise(
+        HttpClient.get(`${path}/targets`).pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))),
+          Effect.map((targets) => ({ targets, at: Date.now() })),
+          Effect.mapError(
+            (error) => new Error(error instanceof Error ? error.message : String(error)),
+          ),
+        ),
+        { signal },
+      ),
     enabled:
       path !== null &&
       (session.observedState === "running" || session.observedState === "restoring"),
@@ -93,8 +99,6 @@ const KeptTabs = Schema.Struct({
 });
 export type KeptTabs = typeof KeptTabs.Type;
 
-const decodeKeptTabs = Schema.decodeUnknownPromise(KeptTabs);
-
 /**
  * The tabs a session that rests had as it was last suspended; none where its node kept
  * none of them, as for one suspended before nodes did. Asked again as it rests anew.
@@ -104,16 +108,22 @@ export function useSessionKeptTabsQuery(session: Session) {
   const at = restedAt(session);
   return useQuery({
     queryKey: queryKeys.keptTabs(session.id, at),
-    queryFn: async () => {
-      const answer = await fetch(`${path}/previews`);
-      if (answer.status === 404) {
-        return null;
-      }
-      if (!answer.ok) {
-        throw new Error(`the node answered ${answer.status}`);
-      }
-      return decodeKeptTabs(await answer.json());
-    },
+    queryFn: ({ signal }) =>
+      consoleRuntime.runPromise(
+        HttpClient.get(`${path}/previews`).pipe(
+          Effect.flatMap(
+            HttpClientResponse.matchStatus({
+              404: () => Effect.succeed(null),
+              "2xx": HttpClientResponse.schemaBodyJson(KeptTabs),
+              orElse: (answer) => Effect.fail(new Error(`the node answered ${answer.status}`)),
+            }),
+          ),
+          Effect.mapError(
+            (error) => new Error(error instanceof Error ? error.message : String(error)),
+          ),
+        ),
+        { signal },
+      ),
     enabled: path !== null && session.observedState === "suspended",
     staleTime: Number.POSITIVE_INFINITY,
     // What it kept as it rested before stays while what it kept now is asked for.

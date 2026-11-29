@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schedule from "effect/Schedule";
 import type {
   EditRecording,
   Recording,
   Screenshot,
   StartRecording,
 } from "@aperture-browser/session-client";
+import { type ForkControl, useFork, useForkCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 
 /** How often the recordings are asked for while one is being made or edited. */
@@ -43,98 +48,83 @@ export function useRecordings(enabled = true): RecordingsControl {
   const open = useSessionSnapshot().connection.state === "open" && enabled;
   const [recordings, setRecordings] = useState<readonly Recording[]>([]);
   const [screenshots, setScreenshots] = useState<readonly Screenshot[]>([]);
-  const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState(0);
   const active = recordings.some((one) => recordingRuns(one) || recordingIsEdited(one));
-  const latest = useRef(0);
+  const lifecycle = useForkCallback();
+  const edits = useForkCallback();
 
-  useEffect(() => {
+  useFork(() => {
     if (!open) {
       return undefined;
     }
-    let ended = false;
-    const ask = () => {
-      latest.current += 1;
-      const turn = latest.current;
-      session.recordings.list().then(
-        (listed) => {
-          // An answer that was overtaken by a later one tells what is no longer so.
-          if (!ended && turn === latest.current) {
-            setRecordings(listed.toSorted((a, b) => b.started_at_ms - a.started_at_ms));
-          }
-        },
-        () => {
+    const ask = Effect.all(
+      [
+        session.effect.recordings.list.pipe(
+          Effect.tap((listed) =>
+            Effect.sync(() =>
+              setRecordings(listed.toSorted((a, b) => b.started_at_ms - a.started_at_ms)),
+            ),
+          ),
           // The list stays as it was: the next turn asks again.
-        },
-      );
-      session.screenshots.list().then(
-        (listed) => {
-          if (!ended && turn === latest.current) {
-            setScreenshots(listed);
-          }
-        },
-        () => {},
-      );
-    };
-    ask();
-    const timer = setInterval(ask, active ? BUSY_EVERY_MS : IDLE_EVERY_MS);
-    return () => {
-      ended = true;
-      clearInterval(timer);
-    };
+          Effect.ignore,
+        ),
+        session.effect.screenshots.list.pipe(
+          Effect.tap((listed) => Effect.sync(() => setScreenshots(listed))),
+          Effect.ignore,
+        ),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(Effect.asVoid);
+
+    return ask.pipe(Effect.repeat(Schedule.spaced(active ? BUSY_EVERY_MS : IDLE_EVERY_MS)));
   }, [session, open, active, asked]);
 
   const refresh = useCallback(() => setAsked((current) => current + 1), []);
 
-  const start = useCallback(
-    async (options?: StartRecording) => {
-      setBusy(true);
-      try {
-        return await session.recordings.start(options);
-      } finally {
-        setBusy(false);
-        refresh();
+  const runAction = useCallback(
+    async <A, E>(forker: ForkControl, effect: Effect.Effect<A, E>): Promise<A> => {
+      const exit = await forker.run(effect);
+      refresh();
+      if (Exit.isFailure(exit)) {
+        throw Cause.squash(exit.cause);
       }
+      return exit.value;
     },
-    [session, refresh],
+    [refresh],
+  );
+
+  const start = useCallback(
+    (options?: StartRecording) => runAction(lifecycle, session.effect.recordings.start(options)),
+    [lifecycle, runAction, session],
   );
 
   const stop = useCallback(
-    async (id: string, options?: EditRecording) => {
-      setBusy(true);
-      try {
-        return await session.recordings.stop(id, options);
-      } finally {
-        setBusy(false);
-        refresh();
-      }
-    },
-    [session, refresh],
+    (id: string, options?: EditRecording) =>
+      runAction(lifecycle, session.effect.recordings.stop(id, options)),
+    [lifecycle, runAction, session],
   );
 
   const edit = useCallback(
-    async (id: string, options?: EditRecording) => {
-      try {
-        return await session.recordings.edit(id, options);
-      } finally {
-        refresh();
-      }
-    },
-    [session, refresh],
+    (id: string, options?: EditRecording) =>
+      runAction(edits, session.effect.recordings.edit(id, options)),
+    [edits, runAction, session],
   );
 
   const takeScreenshot = useCallback(
-    async (tab: number) => {
-      try {
-        return await session.screenshots.take(tab);
-      } finally {
-        refresh();
-      }
-    },
-    [session, refresh],
+    (tab: number) => runAction(edits, session.effect.screenshots.take(tab)),
+    [edits, runAction, session],
   );
 
-  return { recordings, screenshots, busy, refresh, start, stop, edit, takeScreenshot };
+  return {
+    recordings,
+    screenshots,
+    busy: lifecycle.pending,
+    refresh,
+    start,
+    stop,
+    edit,
+    takeScreenshot,
+  };
 }
 
 /** Something the session kept of a tab: a recording that ended, or a screenshot. */

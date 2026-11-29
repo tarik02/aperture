@@ -1,6 +1,6 @@
 import { useSidebar } from "@aperture-browser/ui/components/sidebar";
+import { useOutsidePress } from "@aperture-browser/ui/hooks/use-element-size";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useEffect } from "react";
 
 /** What is open over the page and has an Escape of its own: a menu, a list, a dialog. */
 const OWN_ESCAPE = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -43,23 +43,14 @@ export function SidebarGoesAway() {
     },
   );
 
-  useEffect(() => {
-    if (!shown) {
-      return undefined;
-    }
-    const pressed = (event: PointerEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest('[data-slot="sidebar-inset"]') !== null &&
-        target.closest('[data-sidebar="trigger"]') === null
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", pressed, true);
-    return () => document.removeEventListener("pointerdown", pressed, true);
-  }, [shown, setOpen]);
+  useOutsidePress(
+    (event) =>
+      !(event.target instanceof Element) ||
+      event.target.closest('[data-slot="sidebar-inset"]') === null ||
+      event.target.closest('[data-sidebar="trigger"]') !== null,
+    () => setOpen(false),
+    shown,
+  );
 
   return null;
 }

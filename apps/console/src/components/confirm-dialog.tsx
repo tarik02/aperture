@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@aperture-browser/ui/components/dialog";
-import { type ComponentProps, useEffect, useRef } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -32,12 +32,11 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   // Once is enough: a second press comes before what the first did is known here, so
   // nothing that is told later holds it back. It is taken again once that is done with.
-  const confirmed = useRef(false);
-  useEffect(() => {
-    if (!pending) {
-      confirmed.current = false;
-    }
-  }, [pending, open]);
+  const [cycle, setCycle] = useState({ open, pending, id: 0 });
+  if (cycle.open !== open || cycle.pending !== pending) {
+    setCycle({ open, pending, id: cycle.id + 1 });
+  }
+  const confirmedFor = useRef<number | undefined>(undefined);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -57,10 +56,10 @@ export function ConfirmDialog({
             pending={pending}
             disabled={!open}
             onClick={() => {
-              if (pending || !open || confirmed.current) {
+              if (pending || !open || confirmedFor.current === cycle.id) {
                 return;
               }
-              confirmed.current = true;
+              confirmedFor.current = cycle.id;
               onConfirm();
             }}
           >

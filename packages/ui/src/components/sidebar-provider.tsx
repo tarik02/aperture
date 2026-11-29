@@ -4,8 +4,6 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import * as React from "react";
 import { useIsMobile } from "../use-mobile.ts";
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state";
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "Mod+B";
@@ -61,8 +59,6 @@ export function SidebarProvider({
       } else {
         _setOpen(openState);
       }
-
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
     [setOpenProp, open],
   );

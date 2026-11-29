@@ -1,6 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
+import { consoleRuntime } from "#/lib/api.ts";
 
 const CHECK_INTERVAL_MS = 5 * 60_000;
 const ENTRY_SCRIPT = /<script[^>]*type="module"[^>]*src="([^"]+)"/u;
@@ -15,13 +21,17 @@ const loaded = (entry: string) =>
     (script) => script.getAttribute("src") === entry,
   );
 
-const deployedEntry = async () => {
-  const response = await fetch("/", { cache: "no-store", headers: { accept: "text/html" } });
-  if (!response.ok) {
-    return null;
-  }
-  return ENTRY_SCRIPT.exec(await response.text())?.[1] ?? null;
-};
+const deployedEntry = (signal: AbortSignal) =>
+  consoleRuntime.runPromise(
+    HttpClient.get("/", { headers: { accept: "text/html" } }).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((response) => response.text),
+      Effect.map((html) => ENTRY_SCRIPT.exec(html)?.[1] ?? null),
+      Effect.orElseSucceed(() => null),
+    ),
+    { signal },
+  );
 
 /**
  * A window keeps the build it loaded, while the server answers with whatever was deployed
@@ -31,20 +41,22 @@ const deployedEntry = async () => {
 export function useDeployWatch() {
   const router = useRouter();
   const stale = useRef(false);
+  const active =
+    import.meta.env.PROD && typeof document !== "undefined" && built() && !stale.current;
 
-  useEffect(() => {
-    // A development server serves modules without hashes and replaces them itself.
-    if (!import.meta.env.PROD || !built()) {
-      return undefined;
-    }
-
-    const check = async () => {
-      if (stale.current || document.visibilityState !== "visible") {
-        return;
+  useQuery({
+    queryKey: ["deploy-watch"],
+    enabled: active,
+    refetchInterval: CHECK_INTERVAL_MS,
+    refetchOnWindowFocus: true,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (stale.current) {
+        return null;
       }
-      const deployed = await deployedEntry().catch(() => null);
+      const deployed = await deployedEntry(signal);
       if (deployed === null || loaded(deployed) || stale.current) {
-        return;
+        return deployed;
       }
       stale.current = true;
       toast.info("A new version of Aperture is available", {
@@ -52,20 +64,17 @@ export function useDeployWatch() {
         duration: Infinity,
         action: { label: "Reload", onClick: () => window.location.reload() },
       });
-    };
+      return deployed;
+    },
+  });
 
-    const interval = window.setInterval(() => void check(), CHECK_INTERVAL_MS);
-    const onVisible = () => void check();
-    document.addEventListener("visibilitychange", onVisible);
-    const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-      if (stale.current) {
-        window.location.assign(toLocation.href);
-      }
-    });
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
-      unsubscribe();
-    };
-  }, [router]);
+  useEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+        if (stale.current) {
+          window.location.assign(toLocation.href);
+        }
+      }),
+    [router],
+  );
 }

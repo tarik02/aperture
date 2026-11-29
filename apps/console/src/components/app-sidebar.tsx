@@ -16,7 +16,7 @@ import { Button } from "@aperture-browser/ui/components/button";
 import { X } from "lucide-react";
 import { useEffect } from "react";
 import { useCloseDrawer } from "#/lib/drawer.ts";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { ApertureMark } from "#/components/aperture-mark.tsx";
 import { AuthMenu } from "#/components/auth-menu.tsx";
 import { ThemeToggle } from "#/components/theme-toggle.tsx";
@@ -32,13 +32,22 @@ import { type NavItem, primaryNavItems, resolveNavItem } from "#/lib/navigation.
  * edge, so a full-width page can still reach it.
  */
 export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" }) {
+  const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const access = useAccess();
   const activeItem = resolveNavItem(pathname);
   const { isMobile } = useSidebar();
   const closeDrawer = useCloseDrawer();
   // Wherever the page went, the drawer is not left over it.
-  useEffect(closeDrawer, [pathname, closeDrawer]);
+  useEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
+        if (fromLocation?.pathname !== toLocation.pathname) {
+          closeDrawer();
+        }
+      }),
+    [router, closeDrawer],
+  );
 
   return (
     <Sidebar collapsible={collapsible} peekOnHover={collapsible === "offcanvas"}>

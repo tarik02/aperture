@@ -4,6 +4,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import { refusedHere, signChanged } from "#/lib/sign.ts";
 import { keepToken, token } from "#/lib/token.ts";
 import { sentence } from "#/lib/words.ts";
@@ -29,6 +31,11 @@ export interface Failure {
 export const isFailure = (error: unknown): error is Failure =>
   typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string";
 
+export const consoleRuntime = ManagedRuntime.make(
+  Layer.mergeAll(FetchHttpClient.layer, Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
+);
+consoleRuntime.runSync(Effect.void);
+
 /**
  * One call of the API with a token, for what React waits on: it resolves with the answer
  * and rejects with what the API said instead.
@@ -39,7 +46,6 @@ export const callAs = <A, E>(
 ) =>
   client(bearer).pipe(
     Effect.flatMap(use),
-    Effect.provide(FetchHttpClient.layer),
     Effect.tapError((error) =>
       Effect.sync(() => {
         if (!isFailure(error) || error._tag !== "Unauthorized" || bearer !== token()) {
@@ -56,7 +62,7 @@ export const callAs = <A, E>(
         }
       }),
     ),
-    Effect.runPromise,
+    (effect) => consoleRuntime.runPromise(effect),
   );
 
 /** One call with the token that is signed in with. */
@@ -68,13 +74,12 @@ const COOKIE = "/api/control/route/cookie";
  * Has the browser carry the token to sessions' paths by itself, where a page cannot put
  * it on a request: the session's socket, a picture.
  */
-export const carry = async (bearer: string) => {
-  await fetch(COOKIE, { method: "POST", headers: { Authorization: `Bearer ${bearer}` } });
-};
+export const carry = (bearer: string) =>
+  consoleRuntime.runPromise(
+    HttpClient.post(COOKIE, { headers: { Authorization: `Bearer ${bearer}` } }).pipe(Effect.asVoid),
+  );
 
-export const forget = async () => {
-  await fetch(COOKIE, { method: "DELETE" });
-};
+export const forget = () => consoleRuntime.runPromise(HttpClient.del(COOKIE).pipe(Effect.asVoid));
 
 /** What each failure says where the API gave it no words of its own. */
 const SAID: Readonly<Record<string, string>> = {

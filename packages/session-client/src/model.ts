@@ -292,6 +292,8 @@ export interface Snapshot {
   readonly fileRequests: readonly FileRequest[];
   /** A CSS cursor value. */
   readonly cursor: string;
+  /** Dimensions of the latest picture drawn onto an attached surface; null until drawn. */
+  readonly drawn: { readonly width: number; readonly height: number } | null;
   readonly picture: Picture;
   /** Nothing is granted until the session has told. */
   readonly features: Features;

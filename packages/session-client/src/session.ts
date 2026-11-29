@@ -125,6 +125,7 @@ export interface SessionService {
    * down the page where `y` is more than nothing. It tells what the finger did, whether
    * or not the page had anywhere to go.
    */
+  readonly dragged: Stream.Stream<{ readonly x: number; readonly y: number }>;
   readonly onDragged: (
     listener: (by: { readonly x: number; readonly y: number }) => void,
   ) => () => void;
@@ -323,6 +324,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     downloads: [],
     fileRequests: [],
     cursor: "default",
+    drawn: null,
     picture: { way, ways, status: undefined, formats: [], settings, rtc: undefined },
     features: NO_FEATURES,
     pace: "fast",
@@ -333,7 +335,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     phone: onPhone(),
   };
   const listeners = new Set<() => void>();
-  const clipboardListeners = new Set<(event: ClipboardEvent) => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
 
   // What the session tells again as it was leaves the snapshot the one it is.
   const update = (change: Partial<Snapshot>) => {
@@ -348,25 +355,51 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       listener();
     }
   };
-  const updatePicture = (change: Partial<Picture>) => {
-    update({ picture: { ...snapshot.picture, ...change } });
-  };
-  const listening =
-    <A>(listeners: Set<(value: A) => void>) =>
-    (listener: (value: A) => void) => {
-      listeners.add(listener);
+  const makeTopic = <A>() => {
+    const set = new Set<(value: A) => void>();
+    const listen = (listener: (value: A) => void) => {
+      set.add(listener);
       return () => {
-        listeners.delete(listener);
+        set.delete(listener);
       };
     };
-  const subscribe = listening(listeners);
-  const onClipboard = listening(clipboardListeners);
-  const draggedListeners = new Set<(by: { readonly x: number; readonly y: number }) => void>();
-  const onDragged = listening(draggedListeners);
-  const failureListeners = new Set<(failure: Failure) => void>();
-  const onFailure = listening(failureListeners);
-  const pointerListeners = new Set<(pointer: PointerMark) => void>();
-  const strokeListeners = new Set<(point: StrokePoint) => void>();
+    const emit = (value: A) => {
+      for (const listener of set) {
+        listener(value);
+      }
+    };
+    const stream = Stream.callback<A>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => listen((value) => Queue.offerUnsafe(queue, value))),
+        (unsubscribe) => Effect.sync(unsubscribe),
+      ),
+    );
+    return { listen, emit, stream };
+  };
+  const clipboard = makeTopic<ClipboardEvent>();
+  const dragged = makeTopic<{ readonly x: number; readonly y: number }>();
+  const failures = makeTopic<Failure>();
+  const pointer = makeTopic<PointerMark>();
+  const stroke = makeTopic<StrokePoint>();
+  const syncDrawn = () => {
+    const size =
+      attached === undefined
+        ? null
+        : way === "video"
+          ? { width: attached.video.videoWidth, height: attached.video.videoHeight }
+          : surface.size();
+    const next = size !== null && size.width > 0 && size.height > 0 ? size : null;
+    if (snapshot.drawn?.width === next?.width && snapshot.drawn?.height === next?.height) {
+      return;
+    }
+    update({ drawn: next });
+  };
+  const updatePicture = (change: Partial<Picture>) => {
+    update({ picture: { ...snapshot.picture, ...change } });
+    if (change.way !== undefined) {
+      syncDrawn();
+    }
+  };
   const watched = () => snapshot.targets.find((target) => target.tab === snapshot.selected);
 
   const socket = yield* Socket.open(socketUrl(address), {
@@ -609,6 +642,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       const made = new VideoDecoder({
         output: (picture) => {
           surface.draw(picture, 0, 0, picture.displayWidth, picture.displayHeight);
+          syncDrawn();
           shown(BigInt(picture.timestamp));
           picture.close();
         },
@@ -652,6 +686,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     }
     if (tile.tab === snapshot.selected && way === "tiles") {
       surface.draw(image, tile.x, tile.y, tile.width, tile.height);
+      syncDrawn();
     }
     image.close();
   });
@@ -664,13 +699,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     }
     runFork(
       Effect.promise(() => Clipboard.write(forms)).pipe(
-        Effect.andThen((written) =>
-          Effect.sync(() => {
-            for (const listener of clipboardListeners) {
-              listener({ forms, written });
-            }
-          }),
-        ),
+        Effect.andThen((written) => Effect.sync(() => clipboard.emit({ forms, written }))),
       ),
     );
   };
@@ -720,25 +749,17 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "failed": {
-        const failure = failureOf(message.value);
-        for (const listener of failureListeners) {
-          listener(failure);
-        }
+        failures.emit(failureOf(message.value));
         break;
       }
       case "pointer": {
-        const pointer = pointerOf(message.value);
-        for (const listener of pointerListeners) {
-          listener(pointer);
-        }
+        pointer.emit(pointerOf(message.value));
         break;
       }
       case "stroke": {
         const point = strokeOf(message.value);
         if (point !== undefined) {
-          for (const listener of strokeListeners) {
-            listener(point);
-          }
+          stroke.emit(point);
         }
         break;
       }
@@ -915,11 +936,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       menuAt = at;
     },
     dismissMenu: () => update({ menu: undefined }),
-    dragged: (by) => {
-      for (const listener of draggedListeners) {
-        listener(by);
-      }
-    },
+    dragged: dragged.emit,
     resized: () => fit(true),
     failed: (what, cause) => {
       runFork(Effect.logWarning(`${what} did not reach the session`, cause));
@@ -929,6 +946,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const attach = Effect.fn("Session.attach")(function* (surfaces: Input.Surfaces) {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
+        const events = new AbortController();
         attached = surfaces;
         surface.attach(surfaces.canvas);
         // The sound plays apart from the picture, and a video with sound waits for a click.
@@ -936,13 +954,19 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         surfaces.video.autoplay = true;
         surfaces.video.playsInline = true;
         surfaces.video.srcObject = stream ?? null;
+        surfaces.video.addEventListener("resize", syncDrawn, { signal: events.signal });
+        surfaces.video.addEventListener("loadedmetadata", syncDrawn, { signal: events.signal });
+        syncDrawn();
+        return events;
       }),
-      () =>
+      (events) =>
         Effect.sync(() => {
+          events.abort();
           surfaces.video.srcObject = null;
           if (attached === surfaces) {
             attached = undefined;
             surface.detach();
+            update({ drawn: null });
           }
         }),
     );
@@ -1035,23 +1059,14 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         (unsubscribe) => Effect.sync(unsubscribe),
       ),
     ),
-    clipboard: Stream.callback<ClipboardEvent>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() => onClipboard((event) => Queue.offerUnsafe(queue, event))),
-        (unsubscribe) => Effect.sync(unsubscribe),
-      ),
-    ),
-    onClipboard,
-    failures: Stream.callback<Failure>((queue) =>
-      Effect.acquireRelease(
-        Effect.sync(() => onFailure((failure) => Queue.offerUnsafe(queue, failure))),
-        (unsubscribe) => Effect.sync(unsubscribe),
-      ),
-    ),
-    onFailure,
-    onDragged,
-    onPointer: listening(pointerListeners),
-    onStroke: listening(strokeListeners),
+    clipboard: clipboard.stream,
+    onClipboard: clipboard.listen,
+    failures: failures.stream,
+    onFailure: failures.listen,
+    dragged: dragged.stream,
+    onDragged: dragged.listen,
+    onPointer: pointer.listen,
+    onStroke: stroke.listen,
     follow: (member) =>
       Effect.sync(() =>
         send({

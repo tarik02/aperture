@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Bot, Hand, Hourglass, Radio } from "lucide-react";
 import type { Member, Presence } from "@aperture-browser/session-client";
 import { Avatar, AvatarBadge, AvatarFallback } from "@aperture-browser/ui/components/avatar";
@@ -10,6 +10,7 @@ import {
   PopoverTrigger,
 } from "@aperture-browser/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
+import { useNow } from "@aperture-browser/ui/hooks/use-now";
 import { cn } from "@aperture-browser/ui/utils";
 import { useLease, useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -284,17 +285,14 @@ function LeaseRequest({
   onAllow: () => void;
   onKeep: () => void;
 }) {
-  const [left, setLeft] = useState(ANSWER_WITHIN_SECONDS);
-
-  useEffect(() => {
-    const timer = setInterval(() => setLeft((current) => Math.max(0, current - 1)), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(true, 250);
+  const [startedAt] = useState(() => now || Date.now());
+  const left = Math.max(0, ANSWER_WITHIN_SECONDS - Math.floor(Math.max(0, now - startedAt) / 1000));
 
   return (
     <div
       data-session-lease="asked-of-you"
-      role="alertdialog"
+      role="region"
       aria-label="Someone asks for this tab"
       className="aperture:absolute aperture:top-3 aperture:left-1/2 aperture:z-40 aperture:w-88 aperture:max-w-[calc(100%-1rem)] aperture:-translate-x-1/2 aperture:animate-in aperture:overflow-hidden aperture:rounded-xl aperture:border aperture:border-amber-500/60 aperture:bg-popover aperture:text-popover-foreground aperture:shadow-xl aperture:ring-4 aperture:ring-amber-500/25 aperture:duration-200 aperture:fade-in-0 aperture:slide-in-from-top-4"
     >

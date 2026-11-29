@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./components/*": "./src/components/*.tsx",
+    "./hooks/*": "./src/hooks/*.ts",
     "./keyboard-inset": "./src/keyboard-inset.ts",
     "./portal": "./src/portal.tsx",
     "./styles.css": "./src/styles.css",
@@ -33,10 +34,12 @@
   "devDependencies": {
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "peerDependencies": {
+    "effect": "catalog:peers",
     "react": "catalog:peers",
     "react-dom": "catalog:peers"
   }

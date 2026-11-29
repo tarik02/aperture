@@ -34,6 +34,7 @@ import {
   type GoOptions,
   make,
   type PictureChange,
+  type SessionService,
 } from "./session.ts";
 
 export { SessionError } from "./errors.ts";
@@ -99,6 +100,8 @@ export type {
  * over the session socket is not answered, and shows in the snapshot when it took effect.
  */
 export interface Session {
+  /** Effect service backing this session for structured concurrency and streams. */
+  readonly effect: SessionService;
   /** Referentially stable until something changes. */
   readonly getSnapshot: () => Snapshot;
   readonly subscribe: (listener: () => void) => () => void;
@@ -261,6 +264,7 @@ export const connect = (options: ConnectOptions): Session => {
   const session = Effect.runSync(Scope.provide(make(options), scope));
 
   return {
+    effect: session,
     getSnapshot: session.store.get,
     subscribe: session.store.subscribe,
     select: (tab) => Effect.runSync(session.select(tab)),
