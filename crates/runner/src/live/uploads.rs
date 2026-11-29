@@ -339,8 +339,8 @@ async fn put_whole(
     let declared = bytes(&headers, &header::CONTENT_LENGTH)?.unwrap_or_default();
     room(&uploads, most, declared, declared)?;
     let _active = live.uploads.begin();
-    // Under a name no listing shows until the file is whole, and unique per writer.
-    let partial = format!(".{name}.{}.part", uuid::Uuid::new_v4().simple());
+    // Under a hidden name independent of `name` length, unique per writer.
+    let partial = format!(".{}.part", uuid::Uuid::new_v4().simple());
     let written = async {
         let mut file = tokio::fs::File::from_std(uploads.create(&partial)?);
         let mut chunks = body.into_data_stream();

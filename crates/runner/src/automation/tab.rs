@@ -64,6 +64,11 @@ pub(super) struct TabSession {
     target: String,
     session: String,
     presence: Arc<Presence>,
+    /// The member the automation acts as in the tab during a mutating call.
+    actor: Mutex<Option<MemberId>>,
+    /// Serializes callers whose tool calls may act in this tab so one finishes before
+    /// another changes who acts in it.
+    acting: Arc<tokio::sync::Mutex<()>>,
     /// Input to the tab waits here for the input before it. A gesture is sent a sample at
     /// a time without waiting for each to arrive, so samples that wait for the tab to be
     /// free would otherwise go once it is in whatever order they wake in, and a press
@@ -72,12 +77,6 @@ pub(super) struct TabSession {
     /// Where the tab's events go; none once the session ended, which closes the streams of
     /// those who listen.
     events: Mutex<Option<broadcast::Sender<CdpEvent>>>,
-}
-
-/// Per-caller view of [`TabSession`] so concurrent callers never overwrite each other's member id.
-pub(super) struct ActingTab {
-    pub tab: Arc<TabSession>,
-    pub actor: MemberId,
 }
 
 impl TabSession {
@@ -110,6 +109,8 @@ impl TabSession {
             target,
             session,
             presence,
+            actor: Mutex::new(None),
+            acting: Arc::default(),
             turn: tokio::sync::Mutex::default(),
             events: Mutex::new(Some(events.clone())),
         });
@@ -155,6 +156,21 @@ impl TabSession {
 
     pub fn is_attached(&self) -> bool {
         self.events.lock().expect("not poisoned").is_some()
+    }
+
+    /// Serializes callers whose tool calls may send input to this tab so one finishes
+    /// before another sets who acts in it.
+    pub fn acting(&self) -> &Arc<tokio::sync::Mutex<()>> {
+        &self.acting
+    }
+
+    /// What the automation does in the tab during this call is this member's.
+    pub fn acts_as(&self, actor: MemberId) {
+        *self.actor.lock().expect("not poisoned") = Some(actor);
+    }
+
+    fn actor(&self) -> Option<MemberId> {
+        *self.actor.lock().expect("not poisoned")
     }
 
     /// The tab's number.
@@ -316,13 +332,27 @@ impl TabSession {
         }
         Some(())
     }
-    async fn send_as(
+}
+
+impl From<cdp::Error> for CdpError {
+    fn from(err: cdp::Error) -> Self {
+        match err {
+            cdp::Error::Refused(message) => Self::Protocol(message),
+            cdp::Error::Detached => Self::Protocol(err.to_string()),
+            cdp::Error::Gone => Self::Disconnected,
+        }
+    }
+}
+
+#[async_trait]
+impl Cdp for TabSession {
+    async fn send(
         &self,
-        actor: Option<MemberId>,
         method: &str,
         params: Value,
         session_id: Option<&str>,
     ) -> Result<Value, CdpError> {
+        let actor = self.actor();
         let came = Instant::now();
         let mut turn = if method.starts_with("Input.") && session_id.is_none() {
             Some(self.turn.lock().await)
@@ -429,55 +459,11 @@ impl TabSession {
         }
     }
 
-    fn events_rx(&self) -> broadcast::Receiver<CdpEvent> {
+    fn events(&self) -> broadcast::Receiver<CdpEvent> {
         match &*self.events.lock().expect("not poisoned") {
             Some(events) => events.subscribe(),
             // Closed from the start.
             None => broadcast::channel(1).1,
         }
-    }
-}
-
-impl From<cdp::Error> for CdpError {
-    fn from(err: cdp::Error) -> Self {
-        match err {
-            cdp::Error::Refused(message) => Self::Protocol(message),
-            cdp::Error::Detached => Self::Protocol(err.to_string()),
-            cdp::Error::Gone => Self::Disconnected,
-        }
-    }
-}
-
-#[async_trait]
-impl Cdp for TabSession {
-    async fn send(
-        &self,
-        method: &str,
-        params: Value,
-        session_id: Option<&str>,
-    ) -> Result<Value, CdpError> {
-        self.send_as(None, method, params, session_id).await
-    }
-
-    fn events(&self) -> broadcast::Receiver<CdpEvent> {
-        self.events_rx()
-    }
-}
-
-#[async_trait]
-impl Cdp for ActingTab {
-    async fn send(
-        &self,
-        method: &str,
-        params: Value,
-        session_id: Option<&str>,
-    ) -> Result<Value, CdpError> {
-        self.tab
-            .send_as(Some(self.actor), method, params, session_id)
-            .await
-    }
-
-    fn events(&self) -> broadcast::Receiver<CdpEvent> {
-        self.tab.events_rx()
     }
 }
