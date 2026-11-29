@@ -515,6 +515,7 @@ impl Session {
             recordings.clone(),
             pace.clone(),
             spec.files_dir.clone(),
+            pages.clone(),
             &presence,
         ));
         let icons = Arc::new(live::icons::Icons::default());
