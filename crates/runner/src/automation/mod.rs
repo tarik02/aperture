@@ -31,7 +31,7 @@ use browse_core::{
 };
 use serde_json::{Value, json};
 use tokio::{
-    sync::watch,
+    sync::{OwnedMutexGuard, watch},
     time::{Instant, sleep, timeout},
 };
 use tracing::warn;
@@ -189,37 +189,27 @@ impl Automation {
     /// once they have called nothing for a while: nobody is shown in a session that no
     /// automation uses.
     fn member(&self, caller: Option<&Identity>) -> Arc<Membership> {
-        let itself = Identity {
-            subject: "agent".to_owned(),
-            name: "Agent".to_owned(),
-            access: acting(),
-            tab: None,
-        };
-        let caller = caller
-            .filter(|caller| !caller.is_operator())
-            .unwrap_or(&itself);
+        let (subject, name) = effective_identity(caller);
         let mut callers = self.callers.lock().expect("not poisoned");
-        let known = callers
-            .get_mut(&caller.subject)
-            .filter(|known| known.name == caller.name);
+        let known = callers.get_mut(subject).filter(|known| known.name == name);
         if let Some(known) = known {
             known.called = Instant::now();
             return known.member.clone();
         }
         let identity = Identity {
-            subject: caller.subject.clone(),
-            name: caller.name.clone(),
+            subject: subject.to_owned(),
+            name: name.to_owned(),
             access: acting(),
             tab: None,
         };
         let member = Arc::new(self.session.presence.join(identity, true));
         let calling = Calling {
-            name: caller.name.clone(),
+            name: name.to_owned(),
             member: member.clone(),
             called: Instant::now(),
         };
         // One who was here under another name leaves with it.
-        callers.insert(caller.subject.clone(), calling);
+        callers.insert(subject.to_owned(), calling);
         member
     }
 
@@ -284,9 +274,12 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
+        let acts = !READS_ONLY.contains(&name);
         let browser = Arc::new(Acting {
             session: self.session.clone(),
             member: self.member(caller),
+            acts,
+            held: tokio::sync::Mutex::new(None),
         });
         let context = ToolContext {
             browser: browser.clone(),
@@ -301,7 +294,7 @@ impl Automation {
         }
         let tab = arguments.get("tab").cloned();
         let acted_on = tab.as_ref().and_then(Value::as_u64);
-        if let Some(tab) = acted_on.filter(|_| !READS_ONLY.contains(&name)) {
+        if let Some(tab) = acted_on.filter(|_| acts) {
             self.session.shown.watch(tab as u32);
             self.recordings.follow(tab as u32).await;
         }
@@ -320,20 +313,22 @@ impl Automation {
             Err(err) => ToolOutput::error(format!("{err:#}")),
         };
         // A call that took long is no silence of its caller's.
-        if let Some(caller) = caller
-            && let Some(known) = self
-                .callers
-                .lock()
-                .expect("not poisoned")
-                .get_mut(&caller.subject)
-        {
+        let (subject, _) = effective_identity(caller);
+        if let Some(known) = self.callers.lock().expect("not poisoned").get_mut(subject) {
             known.called = Instant::now();
         }
-        if !READS_ONLY.contains(&name) {
+        if acts {
             let fields = json!({ "tool": name, "ok": !output.is_error, "tab": tab });
             self.recordings.note(None, "call", started, fields);
         }
         output
+    }
+}
+
+fn effective_identity(caller: Option<&Identity>) -> (&str, &str) {
+    match caller.filter(|caller| !caller.is_operator()) {
+        Some(caller) => (caller.subject.as_str(), caller.name.as_str()),
+        None => ("agent", "Agent"),
     }
 }
 
@@ -374,6 +369,8 @@ struct Session {
 struct Acting {
     session: Arc<Session>,
     member: Arc<Membership>,
+    acts: bool,
+    held: tokio::sync::Mutex<Option<(Arc<TabSession>, OwnedMutexGuard<()>)>>,
 }
 
 #[derive(Default)]
@@ -618,12 +615,23 @@ impl Browser for Acting {
         self.session.close_tab(tab).await
     }
 
-    /// The tab's one DevTools session, which whoever asks for it acts in from then on: a
-    /// tool asks for it before it does anything in the tab. Two who call tools on one tab
-    /// at once are told apart no further than that, and get in each other's way anyhow.
+    /// The tab's one DevTools session, which `browse` keeps its page model and snapshot
+    /// refs against by handle identity. Read-only calls leave who acts in the tab alone;
+    /// calls that act hold the tab's automation turn until the call ends.
     async fn cdp(&self, tab: TabId) -> anyhow::Result<Arc<dyn Cdp>> {
         let attached = self.session.attached(tab).await?;
-        attached.acts_as(self.member.id);
+        if self.acts {
+            let mut held = self.held.lock().await;
+            let same = held
+                .as_ref()
+                .is_some_and(|(current, _)| Arc::ptr_eq(current, &attached));
+            if !same {
+                *held = None;
+                let guard = attached.acting().clone().lock_owned().await;
+                *held = Some((attached.clone(), guard));
+            }
+            attached.acts_as(self.member.id);
+        }
         Ok(attached)
     }
 

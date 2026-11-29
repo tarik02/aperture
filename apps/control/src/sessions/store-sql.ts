@@ -233,6 +233,13 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
           WHEN ${seen.state} = 'suspended' THEN COALESCE(suspended_since, ${now})
         END
       WHERE id = ${seen.id} AND node_id = ${nodeId}
+        AND (
+          observed_state IS DISTINCT FROM ${seen.state}
+          OR failure IS DISTINCT FROM ${seen.failure}
+          OR asleep IS DISTINCT FROM ${seen.asleep}
+          OR unreachable_since IS NOT NULL
+          OR (observed_state = 'suspended' AND suspended_since IS NULL)
+        )
     `.pipe(done);
   });
 

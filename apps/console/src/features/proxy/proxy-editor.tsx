@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "@aperture-browser/ui/components/select";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   DEFAULT_UPSTREAM_NAME,
   isDraftEmpty,
@@ -74,6 +74,11 @@ export function ProxyEditor({ draft, onChange, errors, disabled = false }: Proxy
   const others = draft.upstreams.filter((upstream) => upstream !== primary);
   const showQuickField = primary !== undefined || draft.upstreams.length === 0;
   const [advancedOpen, setAdvancedOpen] = useState(others.length > 0);
+  useEffect(() => {
+    if (others.length > 0 || !showQuickField) {
+      setAdvancedOpen(true);
+    }
+  }, [others.length, showQuickField]);
   const upstreamsVisible = advancedOpen || others.length > 0 || !showQuickField;
   const defaultVia = draft.upstreams[0]?.name.trim() || "direct";
 

@@ -285,22 +285,37 @@ impl Listening {
         }
     }
 
-    /// Serves the routes until `stopped` is.
+    /// Serves the routes until `stopped` is, giving open streams a brief drain to close.
     pub async fn serve<F>(self, routes: Router, stopped: F) -> io::Result<()>
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        match self {
-            Self::Address(listener) => {
-                axum::serve(listener, routes)
-                    .with_graceful_shutdown(stopped)
-                    .await
+        let (shutdown, mut drained) = tokio::sync::watch::channel(false);
+        let signal = async move {
+            stopped.await;
+            let _ = shutdown.send(true);
+        };
+        let serve = async {
+            match self {
+                Self::Address(listener) => {
+                    axum::serve(listener, routes)
+                        .with_graceful_shutdown(signal)
+                        .await
+                }
+                Self::Socket(listener) => {
+                    axum::serve(listener, routes)
+                        .with_graceful_shutdown(signal)
+                        .await
+                }
             }
-            Self::Socket(listener) => {
-                axum::serve(listener, routes)
-                    .with_graceful_shutdown(stopped)
-                    .await
-            }
+        };
+        let drain = async {
+            let _ = drained.wait_for(|&stopped| stopped).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        };
+        tokio::select! {
+            served = serve => served,
+            () = drain => Ok(()),
         }
     }
 }

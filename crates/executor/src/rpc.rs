@@ -26,7 +26,10 @@ use crate::{
 /// about a session is what its runner says, which nobody is told of as it happens.
 const WATCHED_EVERY: Every = Every::from_millis(500);
 
-pub struct Executor(pub Arc<Sessions>);
+pub struct Executor {
+    pub sessions: Arc<Sessions>,
+    pub shutdown: tokio::sync::watch::Receiver<bool>,
+}
 
 impl ExecutorService for Executor {
     async fn get_executor(
@@ -34,7 +37,7 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, pb::GetExecutorRequest>,
     ) -> ServiceResult<pb::GetExecutorResponse> {
-        let config = self.0.config();
+        let config = self.sessions.config();
         Response::ok(pb::GetExecutorResponse {
             executor: MessageField::some(pb::Executor {
                 version: aperture_runner::VERSION.clone(),
@@ -59,7 +62,7 @@ impl ExecutorService for Executor {
         let limits = request.limits.as_option().map(limits).unwrap_or_default();
         let options = options(&request)?;
         let session = self
-            .0
+            .sessions
             .create(
                 request.snapshot_id.as_deref(),
                 request.suspended,
@@ -81,7 +84,7 @@ impl ExecutorService for Executor {
         request: ServiceRequest<'_, pb::GetSessionRequest>,
     ) -> ServiceResult<pb::GetSessionResponse> {
         Response::ok(pb::GetSessionResponse {
-            session: MessageField::some(self.0.get(request.id)?.into()),
+            session: MessageField::some(self.sessions.get(request.id)?.into()),
             ..Default::default()
         })
     }
@@ -92,7 +95,7 @@ impl ExecutorService for Executor {
         _request: ServiceRequest<'_, pb::ListSessionsRequest>,
     ) -> ServiceResult<pb::ListSessionsResponse> {
         Response::ok(pb::ListSessionsResponse {
-            sessions: self.0.list()?.into_iter().map(Into::into).collect(),
+            sessions: self.sessions.list()?.into_iter().map(Into::into).collect(),
             ..Default::default()
         })
     }
@@ -103,7 +106,7 @@ impl ExecutorService for Executor {
         request: ServiceRequest<'_, pb::SuspendSessionRequest>,
     ) -> ServiceResult<pb::SuspendSessionResponse> {
         Response::ok(pb::SuspendSessionResponse {
-            session: MessageField::some(self.0.suspend(request.id).await?.into()),
+            session: MessageField::some(self.sessions.suspend(request.id).await?.into()),
             ..Default::default()
         })
     }
@@ -114,7 +117,12 @@ impl ExecutorService for Executor {
         request: ServiceRequest<'_, pb::ResumeSessionRequest>,
     ) -> ServiceResult<pb::ResumeSessionResponse> {
         Response::ok(pb::ResumeSessionResponse {
-            session: MessageField::some(self.0.resume(request.id, request.takeover).await?.into()),
+            session: MessageField::some(
+                self.sessions
+                    .resume(request.id, request.takeover)
+                    .await?
+                    .into(),
+            ),
             ..Default::default()
         })
     }
@@ -126,7 +134,7 @@ impl ExecutorService for Executor {
     ) -> ServiceResult<pb::UpdateSessionProxyResponse> {
         let request = request.to_owned_message();
         let proxy = request.proxy.as_option().map(proxy_config);
-        self.0.set_proxy(&request.id, proxy).await?;
+        self.sessions.set_proxy(&request.id, proxy).await?;
         Response::ok(pb::UpdateSessionProxyResponse::default())
     }
 
@@ -137,7 +145,7 @@ impl ExecutorService for Executor {
     ) -> ServiceResult<pb::UpdateSessionLimitsResponse> {
         let request = request.to_owned_message();
         let limits = request.limits.as_option().map(limits).unwrap_or_default();
-        self.0.set_limits(&request.id, limits).await?;
+        self.sessions.set_limits(&request.id, limits).await?;
         Response::ok(pb::UpdateSessionLimitsResponse::default())
     }
 
@@ -148,7 +156,7 @@ impl ExecutorService for Executor {
     ) -> ServiceResult<pb::UpdateSessionFeaturesResponse> {
         let request = request.to_owned_message();
         let features = features_asked(request.features.as_option())?;
-        self.0.set_features(&request.id, features).await?;
+        self.sessions.set_features(&request.id, features).await?;
         Response::ok(pb::UpdateSessionFeaturesResponse::default())
     }
 
@@ -157,7 +165,7 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         request: ServiceRequest<'_, pb::DeleteSessionRequest>,
     ) -> ServiceResult<pb::DeleteSessionResponse> {
-        self.0.delete(request.id).await?;
+        self.sessions.delete(request.id).await?;
         Response::ok(pb::DeleteSessionResponse::default())
     }
 
@@ -166,55 +174,67 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, pb::WatchSessionsRequest>,
     ) -> ServiceResult<ServiceStream<pb::WatchSessionsResponse>> {
-        let sessions = self.0.clone();
+        let sessions = self.sessions.clone();
+        let shutdown = self.shutdown.clone();
         // What was last told of each session, and what is yet to be told.
         let told: HashMap<String, pb::Session> = HashMap::new();
         let waiting: VecDeque<pb::WatchSessionsResponse> = VecDeque::new();
-        let state = (told, waiting, false);
-        let events = stream::unfold(state, move |(mut told, mut waiting, mut looked)| {
-            let sessions = sessions.clone();
-            async move {
-                loop {
-                    if let Some(event) = waiting.pop_front() {
-                        return Some((Ok(event), (told, waiting, looked)));
+        let state = (told, waiting, false, shutdown);
+        let events = stream::unfold(
+            state,
+            move |(mut told, mut waiting, mut looked, mut shutdown)| {
+                let sessions = sessions.clone();
+                async move {
+                    loop {
+                        if let Some(event) = waiting.pop_front() {
+                            return Some((Ok(event), (told, waiting, looked, shutdown)));
+                        }
+                        if *shutdown.borrow() {
+                            return None;
+                        }
+                        // Everything there is is told at once; what changes, as it is seen to.
+                        if looked {
+                            tokio::select! {
+                                _ = tokio::time::sleep(WATCHED_EVERY) => {}
+                                _ = shutdown.changed() => return None,
+                            }
+                        }
+                        looked = true;
+                        let now = match sessions.list() {
+                            Ok(now) => now,
+                            Err(err) => {
+                                return Some((Err(err.into()), (told, waiting, looked, shutdown)));
+                            }
+                        };
+                        let now: HashMap<String, pb::Session> = now
+                            .into_iter()
+                            .map(|session| {
+                                let mut session = pb::Session::from(session);
+                                // What it uses is another number every time it is looked at.
+                                session.usage = MessageField::none();
+                                (session.id.clone(), session)
+                            })
+                            .collect();
+                        let event = |event| pb::WatchSessionsResponse {
+                            event: Some(event),
+                            ..Default::default()
+                        };
+                        for id in told.keys().filter(|id| !now.contains_key(*id)) {
+                            waiting.push_back(event(Event::Gone(id.clone())));
+                        }
+                        let mut changed: Vec<&pb::Session> = now
+                            .values()
+                            .filter(|session| told.get(&session.id) != Some(*session))
+                            .collect();
+                        changed.sort_by(|a, b| a.id.cmp(&b.id));
+                        for session in changed {
+                            waiting.push_back(event(Event::Session(Box::new(session.clone()))));
+                        }
+                        told = now;
                     }
-                    // Everything there is is told at once; what changes, as it is seen to.
-                    if looked {
-                        tokio::time::sleep(WATCHED_EVERY).await;
-                    }
-                    looked = true;
-                    let now = match sessions.list() {
-                        Ok(now) => now,
-                        Err(err) => return Some((Err(err.into()), (told, waiting, looked))),
-                    };
-                    let now: HashMap<String, pb::Session> = now
-                        .into_iter()
-                        .map(|session| {
-                            let mut session = pb::Session::from(session);
-                            // What it uses is another number every time it is looked at.
-                            session.usage = MessageField::none();
-                            (session.id.clone(), session)
-                        })
-                        .collect();
-                    let event = |event| pb::WatchSessionsResponse {
-                        event: Some(event),
-                        ..Default::default()
-                    };
-                    for id in told.keys().filter(|id| !now.contains_key(*id)) {
-                        waiting.push_back(event(Event::Gone(id.clone())));
-                    }
-                    let mut changed: Vec<&pb::Session> = now
-                        .values()
-                        .filter(|session| told.get(&session.id) != Some(*session))
-                        .collect();
-                    changed.sort_by(|a, b| a.id.cmp(&b.id));
-                    for session in changed {
-                        waiting.push_back(event(Event::Session(Box::new(session.clone()))));
-                    }
-                    told = now;
                 }
-            }
-        });
+            },
+        );
         Response::ok(Box::pin(events) as ServiceStream<_>)
     }
 
@@ -223,7 +243,7 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         request: ServiceRequest<'_, pb::EvictSessionRequest>,
     ) -> ServiceResult<pb::EvictSessionResponse> {
-        self.0.evict(request.id).await?;
+        self.sessions.evict(request.id).await?;
         Response::ok(pb::EvictSessionResponse::default())
     }
 
@@ -232,7 +252,7 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, pb::ListStoredSessionsRequest>,
     ) -> ServiceResult<pb::ListStoredSessionsResponse> {
-        let sessions = self.0.stored().await?.into_iter();
+        let sessions = self.sessions.stored().await?.into_iter();
         Response::ok(pb::ListStoredSessionsResponse {
             sessions: sessions
                 .map(|(session, held_by)| pb::StoredSession {
@@ -252,7 +272,10 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         request: ServiceRequest<'_, pb::CreateSnapshotRequest>,
     ) -> ServiceResult<pb::CreateSnapshotResponse> {
-        let snapshot = self.0.snapshot(request.session_id, request.name).await?;
+        let snapshot = self
+            .sessions
+            .snapshot(request.session_id, request.name)
+            .await?;
         Response::ok(pb::CreateSnapshotResponse {
             snapshot: MessageField::some(snapshot_message(snapshot)),
             ..Default::default()
@@ -265,7 +288,9 @@ impl ExecutorService for Executor {
         request: ServiceRequest<'_, pb::GetSnapshotRequest>,
     ) -> ServiceResult<pb::GetSnapshotResponse> {
         Response::ok(pb::GetSnapshotResponse {
-            snapshot: MessageField::some(snapshot_message(self.0.get_snapshot(request.id).await?)),
+            snapshot: MessageField::some(snapshot_message(
+                self.sessions.get_snapshot(request.id).await?,
+            )),
             ..Default::default()
         })
     }
@@ -277,7 +302,7 @@ impl ExecutorService for Executor {
     ) -> ServiceResult<pb::ListSnapshotsResponse> {
         Response::ok(pb::ListSnapshotsResponse {
             snapshots: self
-                .0
+                .sessions
                 .snapshots()
                 .await?
                 .into_iter()
@@ -292,7 +317,7 @@ impl ExecutorService for Executor {
         _ctx: RequestContext,
         request: ServiceRequest<'_, pb::DeleteSnapshotRequest>,
     ) -> ServiceResult<pb::DeleteSnapshotResponse> {
-        self.0.delete_snapshot(request.id).await?;
+        self.sessions.delete_snapshot(request.id).await?;
         Response::ok(pb::DeleteSnapshotResponse::default())
     }
 }

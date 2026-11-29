@@ -131,12 +131,20 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
 
   const focus = () => keys.focus({ preventScroll: true });
 
+  const capturePointer = (surface: HTMLElement, pointerId: number) => {
+    try {
+      surface.setPointerCapture(pointerId);
+    } catch {
+      // Synthetic pointer events have no active pointer to capture.
+    }
+  };
+
   const button = (surface: HTMLElement, pressed: boolean) => (event: PointerEvent) => {
     focus();
     keyboard.settle(event);
     if (pressed) {
       wiring.dismissMenu();
-      surface.setPointerCapture(event.pointerId);
+      capturePointer(surface, event.pointerId);
     }
     if (event.button === 2) {
       wiring.menuAt({ x: event.clientX, y: event.clientY });
@@ -229,7 +237,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       event.preventDefault();
       still();
       wiring.dismissMenu();
-      surface.setPointerCapture(event.pointerId);
+      capturePointer(surface, event.pointerId);
       fingers.set(event.pointerId, event);
       const at = position(event);
       if (fingers.size > 1 || at === undefined) {

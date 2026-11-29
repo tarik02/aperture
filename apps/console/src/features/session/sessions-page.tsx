@@ -364,11 +364,18 @@ export function SessionsPage() {
               </ListEmpty>
             )
           ) : view === "tabs" ? (
-            <div data-console-tabs className="aperture:grid aperture:gap-3">
-              {ordered.map((session) => (
-                <SessionTabs key={session.id} session={session} sought={sought} />
-              ))}
-            </div>
+            <>
+              <div data-console-tabs className="aperture:peer aperture:grid aperture:gap-3">
+                {ordered.map((session) => (
+                  <SessionTabs key={session.id} session={session} sought={sought} />
+                ))}
+              </div>
+              {sought !== "" ? (
+                <div className="aperture:peer-has-[[data-console-session-tabs-group]]:hidden">
+                  <ListNoMatch title="No matching tabs" onClear={clearFilters} />
+                </div>
+              ) : null}
+            </>
           ) : (
             <div className={CARD_GRID}>
               {shown.map((session) => (

@@ -19,7 +19,10 @@ use std::{
     collections::{HashMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -69,6 +72,7 @@ pub struct Uploads {
     /// A request writes to an upload alone: what another one sent at the same offset would
     /// go in after it.
     writing: Mutex<HashSet<String>>,
+    active: AtomicUsize,
 }
 
 impl Uploads {
@@ -77,7 +81,12 @@ impl Uploads {
         Self {
             most: watch::channel(most).0,
             writing: Mutex::default(),
+            active: AtomicUsize::new(0),
         }
+    }
+
+    pub fn active(&self) -> usize {
+        self.active.load(Ordering::Relaxed)
     }
 
     pub fn most(&self) -> Option<u64> {
@@ -93,6 +102,11 @@ impl Uploads {
         self.most.subscribe()
     }
 
+    fn begin(self: &Arc<Self>) -> ActiveUpload {
+        self.active.fetch_add(1, Ordering::Relaxed);
+        ActiveUpload(self.clone())
+    }
+
     fn hold(self: &Arc<Self>, id: &str) -> Result<Held, Refusal> {
         let taken = self
             .writing
@@ -103,6 +117,7 @@ impl Uploads {
             true => Ok(Held {
                 uploads: self.clone(),
                 id: id.to_owned(),
+                _active: self.begin(),
             }),
             false => Err(Refusal(
                 StatusCode::LOCKED,
@@ -112,10 +127,19 @@ impl Uploads {
     }
 }
 
+struct ActiveUpload(Arc<Uploads>);
+
+impl Drop for ActiveUpload {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// An upload a request writes to, until it is dropped.
 struct Held {
     uploads: Arc<Uploads>,
     id: String,
+    _active: ActiveUpload,
 }
 
 impl Drop for Held {
@@ -314,8 +338,9 @@ async fn put_whole(
     // Before a byte of it is read: one past the most is refused while it is on its way.
     let declared = bytes(&headers, &header::CONTENT_LENGTH)?.unwrap_or_default();
     room(&uploads, most, declared, declared)?;
-    // Under a name no listing shows until the file is whole.
-    let partial = format!(".{name}.part");
+    let _active = live.uploads.begin();
+    // Under a hidden name independent of `name` length, unique per writer.
+    let partial = format!(".{}.part", uuid::Uuid::new_v4().simple());
     let written = async {
         let mut file = tokio::fs::File::from_std(uploads.create(&partial)?);
         let mut chunks = body.into_data_stream();

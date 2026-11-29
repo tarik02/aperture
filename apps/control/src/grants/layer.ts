@@ -232,7 +232,11 @@ export const makeGrants = Effect.fn("Grants.make")(function* () {
     readonly refreshToken: string;
   }) {
     const at = yield* now;
-    const presented = yield* store.takeRefreshToken(yield* Secrets.hash(asked.refreshToken), at);
+    const presented = yield* store.takeRefreshToken(
+      yield* Secrets.hash(asked.refreshToken),
+      asked.clientId,
+      at,
+    );
     if (Option.isNone(presented)) {
       return yield* new GrantRefused({ message: "the refresh token is none that is good" });
     }

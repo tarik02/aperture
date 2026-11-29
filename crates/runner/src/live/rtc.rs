@@ -58,6 +58,8 @@ fn codec_of(format: Format) -> Option<(Codec, Option<u32>)> {
 const STATS_EVERY: Duration = Duration::from_secs(1);
 /// How often the link is looked at.
 const SETTLE_EVERY: Duration = Duration::from_millis(250);
+/// How long an unanswered offer waits before giving up and releasing sockets.
+const CONNECT_WITHIN: Duration = Duration::from_secs(15);
 
 /// What a client's connection tells its session.
 pub enum FromPeer {
@@ -217,7 +219,11 @@ struct Peer {
 impl Peer {
     async fn run(&mut self) -> Result<(), RtcError> {
         let mut settle = tokio::time::interval(SETTLE_EVERY);
+        let connect_deadline = Instant::now() + CONNECT_WITHIN;
         loop {
+            if !self.connected && Instant::now() >= connect_deadline {
+                return Ok(());
+            }
             let deadline = self.drive().await?;
             if !self.rtc.is_alive() {
                 return Ok(());
@@ -234,8 +240,16 @@ impl Peer {
                     self.report();
                 }
             }
+            let wait_until = if self.connected {
+                deadline
+            } else {
+                deadline.min(connect_deadline)
+            };
             tokio::select! {
-                () = tokio::time::sleep_until(deadline.into()) => {
+                () = tokio::time::sleep_until(wait_until.into()) => {
+                    if !self.connected && Instant::now() >= connect_deadline {
+                        return Ok(());
+                    }
                     self.rtc.handle_input(RtcInput::Timeout(Instant::now()))?;
                 }
                 datagram = self.sockets.recv() => {
