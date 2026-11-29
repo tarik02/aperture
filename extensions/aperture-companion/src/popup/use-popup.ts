@@ -502,6 +502,16 @@ export function usePopup() {
           setConnections((current) =>
             current.map((candidate) => (candidate.id === updated.id ? updated : candidate)),
           );
+          const loadedSnapshots = hasScope(updated, "snapshots:read")
+            ? yield* loadSnapshots(updated.id).pipe(Effect.orElseSucceed(() => null))
+            : null;
+          setSnapshots(loadedSnapshots === null ? null : [...loadedSnapshots]);
+          setDraft((current) => {
+            const snapshotAvailable =
+              current.selectedSnapshot === blankSnapshot ||
+              loadedSnapshots?.some(({ id }) => id === current.selectedSnapshot) === true;
+            return snapshotAvailable ? current : { ...current, selectedSnapshot: blankSnapshot };
+          });
         }),
       );
     },

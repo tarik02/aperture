@@ -7,7 +7,7 @@ import { cookiesLeft, leaveCookie } from "../src/profile.ts";
 import { suite } from "../src/suite.ts";
 import { happens, until } from "../src/wait.ts";
 
-const node = Node.layer({ features: ["cdp"] });
+const node = Node.layer({ features: ["cdp"], env: { APERTURE_IDLE_CHECK: "200ms" } });
 
 suite(node)("snapshots, and the sessions of a node over its executor's restart", (it) => {
   let original: string;

@@ -36,11 +36,32 @@
           pkgs.roboto
         ];
 
+        browserFontsCache =
+          pkgs.runCommand "aperture-fontconfig-cache"
+            {
+              nativeBuildInputs = [ pkgs.fontconfig ];
+            }
+            ''
+              mkdir -p "$out"
+              conf="$(mktemp)"
+              cat > "$conf" <<EOF
+              <?xml version="1.0" encoding="UTF-8"?>
+              <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+              <fontconfig>
+              ${lib.concatMapStringsSep "\n" (font: "<dir>${font}</dir>") browserFonts}
+              <cachedir>$out</cachedir>
+              <include>${lib.getOutput "out" pkgs.fontconfig}/etc/fonts/conf.d</include>
+              </fontconfig>
+              EOF
+              FONTCONFIG_FILE="$conf" fc-cache -f
+            '';
+
         browserFontsConf = pkgs.writeText "aperture-fonts.conf" ''
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
           <fontconfig>
             ${lib.concatMapStringsSep "\n" (font: "<dir>${font}</dir>") browserFonts}
+            <cachedir>${browserFontsCache}</cachedir>
             <cachedir prefix="xdg">fontconfig</cachedir>
             <config>
               <rescan>

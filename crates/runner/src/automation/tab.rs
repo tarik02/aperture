@@ -64,9 +64,11 @@ pub(super) struct TabSession {
     target: String,
     session: String,
     presence: Arc<Presence>,
-    /// The member the automation acts as in the tab: whoever called a tool on it last,
-    /// and nobody until a tool is.
+    /// The member the automation acts as in the tab during a mutating call.
     actor: Mutex<Option<MemberId>>,
+    /// Serializes callers whose tool calls may act in this tab so one finishes before
+    /// another changes who acts in it.
+    acting: Arc<tokio::sync::Mutex<()>>,
     /// Input to the tab waits here for the input before it. A gesture is sent a sample at
     /// a time without waiting for each to arrive, so samples that wait for the tab to be
     /// free would otherwise go once it is in whatever order they wake in, and a press
@@ -108,6 +110,7 @@ impl TabSession {
             session,
             presence,
             actor: Mutex::new(None),
+            acting: Arc::default(),
             turn: tokio::sync::Mutex::default(),
             events: Mutex::new(Some(events.clone())),
         });
@@ -155,7 +158,13 @@ impl TabSession {
         self.events.lock().expect("not poisoned").is_some()
     }
 
-    /// What the automation does in the tab from now on is this member's.
+    /// Serializes callers whose tool calls may send input to this tab so one finishes
+    /// before another sets who acts in it.
+    pub fn acting(&self) -> &Arc<tokio::sync::Mutex<()>> {
+        &self.acting
+    }
+
+    /// What the automation does in the tab during this call is this member's.
     pub fn acts_as(&self, actor: MemberId) {
         *self.actor.lock().expect("not poisoned") = Some(actor);
     }
@@ -226,7 +235,7 @@ impl TabSession {
 
     /// Gives pointer and key commands to the compositor instead of the page. `None` for
     /// what the compositor has no input for, which goes to the page as it is.
-    async fn deliver(&self, method: &str, params: &Value) -> Option<()> {
+    async fn deliver(&self, actor: MemberId, method: &str, params: &Value) -> Option<()> {
         let window = self.window()?;
         // The page's pixels, which a window has more of where the page is narrower than
         // a window gets.
@@ -301,7 +310,7 @@ impl TabSession {
             _ => {}
         }
         let travelled = matches!(input, Input::PointerMotion { .. });
-        self.presence.input(self.actor()?, self.tab()?, input);
+        self.presence.input(actor, self.tab()?, input);
         // A slow pace takes each step of the pointer's way about twice as long.
         if travelled && self.pace() == Some(Pace::Slow) {
             sleep(SLOW_STEP).await;
@@ -343,6 +352,7 @@ impl Cdp for TabSession {
         params: Value,
         session_id: Option<&str>,
     ) -> Result<Value, CdpError> {
+        let actor = self.actor();
         let came = Instant::now();
         let mut turn = if method.starts_with("Input.") && session_id.is_none() {
             Some(self.turn.lock().await)
@@ -354,7 +364,7 @@ impl Cdp for TabSession {
         if let Some(turn) = &mut turn
             && let Some(tab) = self.tab()
         {
-            let Some(actor) = self.actor() else {
+            let Some(actor) = actor else {
                 return Err(CdpError::Protocol(format!("nobody acts in tab {tab}")));
             };
             let waited = Instant::now();
@@ -386,7 +396,11 @@ impl Cdp for TabSession {
             method,
             "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent"
         );
-        if input && session_id.is_none() && self.deliver(method, &params).await.is_some() {
+        if input
+            && session_id.is_none()
+            && let Some(actor) = actor
+            && self.deliver(actor, method, &params).await.is_some()
+        {
             return Ok(json!({}));
         }
         if method == "Input.insertText"

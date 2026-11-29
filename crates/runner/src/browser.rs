@@ -300,10 +300,11 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         .arg(&spec.tools.native_host)
         .arg("--bind")
         .arg(egress_socket)
-        .arg(egress_socket)
-        .arg("--bind")
-        .arg(names_socket)
-        .arg(names_socket)
+        .arg(egress_socket);
+    if spec.network.reaches_out() {
+        command.arg("--bind").arg(names_socket).arg(names_socket);
+    }
+    command
         .arg("--bind")
         .arg(shared)
         .arg(shared)
@@ -491,6 +492,11 @@ fn arguments(spec: &Spec, given: &Given) -> Vec<String> {
         "--disable-search-engine-choice-screen",
         "--hide-crash-restore-bubble",
         "--disable-breakpad",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-domain-reliability",
+        "--disable-client-side-phishing-detection",
+        "--no-pings",
         "--use-gl=angle",
     ];
     let drawn = match given.render_node {
@@ -532,10 +538,20 @@ fn arguments(spec: &Spec, given: &Given) -> Vec<String> {
         .collect()
 }
 
+fn endpoint_poll_step(attempt: u32) -> Duration {
+    match attempt {
+        0..=3 => Duration::from_millis(5),
+        4..=7 => Duration::from_millis(10),
+        8..=11 => Duration::from_millis(25),
+        _ => POLL,
+    }
+}
+
 /// Waits for the browser to serve DevTools, and asks it for the path of the browser
 /// target's WebSocket.
 pub async fn endpoint(socket: &Path) -> anyhow::Result<Cdp> {
     let deadline = Instant::now() + READY_WITHIN;
+    let mut attempt = 0;
     loop {
         // Refused until the browser listens.
         let said = aperture_gateway::ask_as(socket, DEVTOOLS_AUTHORITY, "/json/version");
@@ -559,7 +575,8 @@ pub async fn endpoint(socket: &Path) -> anyhow::Result<Cdp> {
         if Instant::now() >= deadline {
             return Err(refused.context("the browser did not open its DevTools endpoint in time"));
         }
-        sleep(POLL).await;
+        sleep(endpoint_poll_step(attempt)).await;
+        attempt += 1;
     }
 }
 

@@ -139,22 +139,30 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
 
   const takeRefreshToken = Effect.fn("GrantsStore.takeRefreshToken")(function* (
     tokenHash: string,
+    clientId: string,
     now: Date,
   ) {
-    // One statement: the second half reads the table as it was before the first half
-    // wrote, so a token answers as fresh or as spent, and never as both.
+    // Lock the token row before marking spent_at so concurrent presentations serialize and
+    // a token belonging to another client is never burned.
     const taken = yield* sql`
-      WITH fresh AS (
-        UPDATE oauth_tokens SET spent_at = ${now}
-        WHERE token_hash = ${tokenHash} AND kind = 'refresh' AND expires_at > ${now}
-          AND spent_at IS NULL
-        RETURNING grant_id
+      WITH prior AS (
+        SELECT oauth_tokens.token_hash, oauth_tokens.grant_id, oauth_tokens.spent_at
+        FROM oauth_tokens
+        JOIN live_oauth_grants AS oauth_grants ON oauth_grants.id = oauth_tokens.grant_id
+        WHERE oauth_tokens.token_hash = ${tokenHash}
+          AND oauth_tokens.kind = 'refresh'
+          AND oauth_tokens.expires_at > ${now}
+          AND oauth_grants.client_id::text = ${clientId}
+        FOR UPDATE OF oauth_tokens
+      ),
+      marked AS (
+        UPDATE oauth_tokens
+        SET spent_at = COALESCE(oauth_tokens.spent_at, ${now})
+        FROM prior
+        WHERE oauth_tokens.token_hash = prior.token_hash
+          AND oauth_tokens.spent_at IS NULL
       )
-      SELECT grant_id AS id, NULL::timestamptz AS spent_at FROM fresh
-      UNION ALL
-      SELECT grant_id, spent_at FROM oauth_tokens
-      WHERE token_hash = ${tokenHash} AND kind = 'refresh' AND expires_at > ${now}
-        AND spent_at IS NOT NULL
+      SELECT grant_id AS id, spent_at FROM prior
     `.pipe(first(Spent));
     if (Option.isNone(taken)) {
       return Option.none();

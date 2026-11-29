@@ -21,6 +21,7 @@ export interface Program {
   readonly pid: number;
   /** The end of what it wrote to its error output. */
   readonly said: () => string;
+  readonly running: Effect.Effect<boolean>;
   /**
    * Asks it to end with a signal and waits until it has; one that has not ended in time
    * is killed. A program that ended already is left alone.
@@ -43,6 +44,7 @@ export const run = Effect.fn("run")(function* (
   program: string,
   args: readonly string[],
   env: Record<string, string> = {},
+  killSignal: Signal = "SIGTERM",
 ) {
   const handle = yield* ChildProcess.make(program, args, {
     env,
@@ -52,7 +54,7 @@ export const run = Effect.fn("run")(function* (
     stderr: "pipe",
     // The signal is for the program alone: what it started ends as the program has it end.
     detached: false,
-    killSignal: "SIGTERM",
+    killSignal,
     forceKillAfter: ENDS_WITHIN,
   });
   let said = "";
@@ -84,7 +86,12 @@ export const run = Effect.fn("run")(function* (
       ),
       Effect.ignore,
     );
-  return { pid: handle.pid, said: () => said, ends } satisfies Program;
+  return {
+    pid: handle.pid,
+    said: () => said,
+    running: handle.isRunning.pipe(Effect.orElseSucceed(() => false)),
+    ends,
+  } satisfies Program;
 });
 
 /** A program that did not come to do what it was started for; what it said tells why. */

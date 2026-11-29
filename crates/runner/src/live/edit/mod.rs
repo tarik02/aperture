@@ -316,7 +316,7 @@ async fn finish(job: &Job, mut command: Command) -> anyhow::Result<()> {
         .with_context(|| format!("the edit took longer than {allowed:?}"))??;
     if !status.success() {
         let said = said.trim();
-        let tail = &said[said.len().saturating_sub(1000)..];
+        let tail = &said[said.floor_char_boundary(said.len().saturating_sub(1000))..];
         bail!("ffmpeg failed ({status}): {tail}");
     }
     Ok(())

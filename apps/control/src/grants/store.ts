@@ -77,6 +77,7 @@ export interface GrantsStoreShape {
    */
   readonly takeRefreshToken: (
     tokenHash: string,
+    clientId: string,
     now: Date,
   ) => Effect.Effect<Option.Option<Presented>>;
   /** The grant of an access token that is still good. */

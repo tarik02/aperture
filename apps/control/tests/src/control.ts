@@ -54,6 +54,8 @@ export interface ControlOptions {
   readonly beside?: ControlService;
   /** Serve Prometheus metrics on an address of their own. */
   readonly metrics?: boolean;
+  /** Run on a dedicated PostgreSQL server so `database.stops` and `database.starts` work. */
+  readonly isolatedDatabase?: boolean;
 }
 
 /** What a node says of itself in a keepalive, as JSON has it. */
@@ -143,19 +145,23 @@ export const start = Effect.fn("Control.start")(function* (options: ControlOptio
       Base64.encode(crypto.getRandomValues(new Uint8Array(MASTER_KEY_BYTES))),
     );
   }
-  const database = options.beside?.database ?? (yield* Postgres.start);
+  const database =
+    options.beside?.database ??
+    (options.isolatedDatabase === true ? yield* Postgres.isolated : yield* Postgres.migrated);
   const shared =
     options.beside === undefined
       ? {
           APERTURE_CONTROL_MASTER_KEY: masterKey,
           APERTURE_CONTROL_DATABASE_URL: database.url,
           APERTURE_CONTROL_TICKET_KEY: signingKey,
+          ...(database.migrated === true ? { APERTURE_ASSUME_AUTH_MIGRATED: "true" } : {}),
         }
       : {
           APERTURE_CONTROL_MASTER_KEY: options.beside.settings["APERTURE_CONTROL_MASTER_KEY"] ?? "",
           APERTURE_CONTROL_DATABASE_URL:
             options.beside.settings["APERTURE_CONTROL_DATABASE_URL"] ?? "",
           APERTURE_CONTROL_TICKET_KEY: options.beside.settings["APERTURE_CONTROL_TICKET_KEY"] ?? "",
+          ...(database.migrated === true ? { APERTURE_ASSUME_AUTH_MIGRATED: "true" } : {}),
         };
 
   const provider =
@@ -179,7 +185,7 @@ export const start = Effect.fn("Control.start")(function* (options: ControlOptio
     APERTURE_CONTROL_BOOTSTRAP_TOKEN: BOOTSTRAP,
     ...(options.console === true ? { APERTURE_CONTROL_CONSOLE_DIR: CONSOLE } : {}),
     // The suite's provider is on this machine, and speaks no TLS.
-    ...(Option.isNone(provider) ? {} : { APERTURE_CONTROL_SSO_LOOPBACK_HTTP: "true" }),
+    ...(options.sso === undefined ? {} : { APERTURE_CONTROL_SSO_LOOPBACK_HTTP: "true" }),
     ...(Option.isNone(provider) || options.sso?.unnamed === true
       ? {}
       : {

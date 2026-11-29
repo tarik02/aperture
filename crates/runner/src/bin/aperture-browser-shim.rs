@@ -12,15 +12,19 @@
 
 use hickory_resolver::proto::op::Message;
 use std::{
-    io::{self, Read, Write},
-    net::{Shutdown, TcpListener, TcpStream, UdpSocket},
-    os::unix::{
-        net::{UnixListener, UnixStream},
-        process::CommandExt,
-    },
+    io,
+    net::{TcpListener, UdpSocket},
+    os::unix::{net::UnixListener, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::{TcpStream, UnixStream},
+    runtime::Builder,
+    time::timeout,
 };
 
 const USAGE: &str = "usage: aperture-browser-shim PROXY_PORT EGRESS_SOCKET DEVTOOLS_SOCKET \
@@ -29,6 +33,8 @@ const USAGE: &str = "usage: aperture-browser-shim PROXY_PORT EGRESS_SOCKET DEVTO
 const DNS_PORT: u16 = 53;
 /// What a DNS message over UDP may be long when whoever asks says nothing of it.
 const DATAGRAM: usize = 512;
+const DNS_TIMEOUT: Duration = Duration::from_secs(5);
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -51,9 +57,13 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let opened = relay(proxy_port, egress.into(), devtools.into(), devtools_port)
-        .and_then(|()| names.first().map_or(Ok(()), |names| resolve(names.into())));
-    if let Err(err) = opened {
+    if let Err(err) = start_relays(
+        proxy_port,
+        egress.into(),
+        devtools.into(),
+        devtools_port,
+        names.first().map(PathBuf::from),
+    ) {
         eprintln!("failed to open the browser's ways out: {err}");
         return ExitCode::FAILURE;
     }
@@ -77,100 +87,163 @@ fn main() -> ExitCode {
     }
 }
 
-/// Starts both relays; they run for as long as the shim does.
-fn relay(
+struct Listeners {
+    outbound: TcpListener,
+    inbound: UnixListener,
+    dns: Option<(TcpListener, UdpSocket, PathBuf)>,
+    egress: PathBuf,
+    devtools_port: u16,
+}
+
+/// Binds all relay listeners before the browser starts, then drives them on a single
+/// current-thread runtime thread for as long as the shim runs.
+fn start_relays(
     proxy_port: u16,
     egress: PathBuf,
     devtools: PathBuf,
     devtools_port: u16,
+    names: Option<PathBuf>,
 ) -> io::Result<()> {
     let outbound = TcpListener::bind(("127.0.0.1", proxy_port))?;
-    std::thread::spawn(move || {
-        for connection in outbound.incoming() {
-            let Some(connection) = accepted(connection) else {
-                continue;
-            };
-            let egress = egress.clone();
-            std::thread::spawn(move || match UnixStream::connect(egress) {
-                Ok(out) => {
-                    // Without it the connection is only slower.
-                    let _ = connection.set_nodelay(true);
-                    join(connection, out);
-                }
-                Err(err) => eprintln!("the browser has no way out: {err}"),
-            });
-        }
-    });
+    outbound.set_nonblocking(true)?;
 
     // The socket an earlier run left; binding says what else is in the way.
     let _ = std::fs::remove_file(&devtools);
     let inbound = UnixListener::bind(devtools)?;
+    inbound.set_nonblocking(true)?;
+
+    let dns = match names {
+        Some(names) => {
+            let streams = TcpListener::bind(("127.0.0.1", DNS_PORT))?;
+            streams.set_nonblocking(true)?;
+            let datagrams = UdpSocket::bind(("127.0.0.1", DNS_PORT))?;
+            datagrams.set_nonblocking(true)?;
+            Some((streams, datagrams, names))
+        }
+        None => None,
+    };
+
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    let listeners = Listeners {
+        outbound,
+        inbound,
+        dns,
+        egress,
+        devtools_port,
+    };
     std::thread::spawn(move || {
-        for connection in inbound.incoming() {
-            let Some(connection) = accepted(connection) else {
+        runtime.block_on(serve(listeners));
+    });
+    Ok(())
+}
+
+async fn serve(listeners: Listeners) {
+    let Listeners {
+        outbound,
+        inbound,
+        dns,
+        egress,
+        devtools_port,
+    } = listeners;
+    let Ok(outbound) = tokio::net::TcpListener::from_std(outbound) else {
+        return;
+    };
+    let Ok(inbound) = tokio::net::UnixListener::from_std(inbound) else {
+        return;
+    };
+    tokio::spawn(async move {
+        loop {
+            let Some((mut connection, _)) = accepted(outbound.accept().await).await else {
                 continue;
             };
-            std::thread::spawn(move || {
-                // Refused until the browser listens; whoever connects tries again.
-                if let Ok(browser) = TcpStream::connect(("127.0.0.1", devtools_port)) {
-                    let _ = browser.set_nodelay(true);
-                    join(browser, connection);
+            let egress = egress.clone();
+            tokio::spawn(async move {
+                match UnixStream::connect(egress).await {
+                    Ok(mut out) => {
+                        // Without it the connection is only slower.
+                        let _ = connection.set_nodelay(true);
+                        let _ = copy_both(&mut connection, &mut out).await;
+                    }
+                    Err(err) => eprintln!("the browser has no way out: {err}"),
                 }
             });
         }
     });
-    Ok(())
-}
-
-/// Takes the names asked for on the loopback to the session's socket for them, which
-/// speaks DNS as it is over a stream: each message after its length. A stream is passed
-/// on as it is, and a datagram becomes a stream of one question.
-fn resolve(names: PathBuf) -> io::Result<()> {
-    let streams = TcpListener::bind(("127.0.0.1", DNS_PORT))?;
-    let datagrams = Arc::new(UdpSocket::bind(("127.0.0.1", DNS_PORT))?);
-    let asked_of = names.clone();
-    std::thread::spawn(move || {
-        for connection in streams.incoming() {
-            let Some(connection) = accepted(connection) else {
-                continue;
-            };
-            let names = asked_of.clone();
-            std::thread::spawn(move || match UnixStream::connect(names) {
-                Ok(session) => join(connection, session),
-                Err(err) => eprintln!("the browser's names have nowhere to go: {err}"),
-            });
-        }
-    });
-    std::thread::spawn(move || {
-        // As long as a DNS message gets.
-        let mut question = [0; u16::MAX as usize];
+    tokio::spawn(async move {
         loop {
-            let Some((length, asker)) = accepted(datagrams.recv_from(&mut question)) else {
+            let Some((mut connection, _)) = accepted(inbound.accept().await).await else {
                 continue;
             };
-            let question = question[..length].to_vec();
-            let (names, datagrams) = (names.clone(), datagrams.clone());
-            std::thread::spawn(move || match answer(&names, &question) {
-                // Whoever asked may be gone by now, and asks again when not.
-                Ok(answer) => drop(datagrams.send_to(&answer, asker)),
-                Err(err) => eprintln!("a name was not asked for: {err}"),
+            tokio::spawn(async move {
+                // Refused until the browser listens; whoever connects tries again.
+                if let Ok(mut browser) = TcpStream::connect(("127.0.0.1", devtools_port)).await {
+                    let _ = browser.set_nodelay(true);
+                    let _ = copy_both(&mut browser, &mut connection).await;
+                }
             });
         }
     });
-    Ok(())
+    if let Some((streams, datagrams, names)) = dns {
+        if let Ok(streams) = tokio::net::TcpListener::from_std(streams) {
+            let asked_of = names.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Some((mut connection, _)) = accepted(streams.accept().await).await else {
+                        continue;
+                    };
+                    let names = asked_of.clone();
+                    tokio::spawn(async move {
+                        match UnixStream::connect(names).await {
+                            Ok(mut session) => {
+                                let _ = copy_both(&mut connection, &mut session).await;
+                            }
+                            Err(err) => {
+                                eprintln!("the browser's names have nowhere to go: {err}");
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        if let Ok(datagrams) = tokio::net::UdpSocket::from_std(datagrams) {
+            let datagrams = Arc::new(datagrams);
+            tokio::spawn(async move {
+                // As long as a DNS message gets.
+                let mut question = vec![0; u16::MAX as usize];
+                loop {
+                    let Some((length, asker)) =
+                        accepted(datagrams.recv_from(&mut question).await).await
+                    else {
+                        continue;
+                    };
+                    let asked = question[..length].to_vec();
+                    let (names, datagrams) = (names.clone(), datagrams.clone());
+                    tokio::spawn(async move {
+                        match timeout(DNS_TIMEOUT, answer(&names, &asked)).await {
+                            // Whoever asked may be gone by now, and asks again when not.
+                            Ok(Ok(reply)) => drop(datagrams.send_to(&reply, asker).await),
+                            Ok(Err(err)) => eprintln!("a name was not asked for: {err}"),
+                            Err(_) => eprintln!("a name timed out"),
+                        }
+                    });
+                }
+            });
+        }
+    }
+    std::future::pending::<()>().await;
 }
 
 /// The session's answer to one question, as fits a datagram: one that does not is cut
 /// down to its question and says so, and whoever asked asks again over a stream.
-fn answer(names: &Path, question: &[u8]) -> io::Result<Vec<u8>> {
-    let mut session = UnixStream::connect(names)?;
+async fn answer(names: &Path, question: &[u8]) -> io::Result<Vec<u8>> {
+    let mut session = UnixStream::connect(names).await?;
     let length = u16::try_from(question.len()).map_err(io::Error::other)?;
-    session.write_all(&length.to_be_bytes())?;
-    session.write_all(question)?;
+    session.write_all(&length.to_be_bytes()).await?;
+    session.write_all(question).await?;
     let mut length = [0; 2];
-    session.read_exact(&mut length)?;
+    session.read_exact(&mut length).await?;
     let mut answer = vec![0; u16::from_be_bytes(length).into()];
-    session.read_exact(&mut answer)?;
+    session.read_exact(&mut answer).await?;
     if answer.len() > DATAGRAM {
         let whole = Message::from_vec(&answer).map_err(io::Error::other)?;
         answer = whole.truncate().to_vec().map_err(io::Error::other)?;
@@ -178,36 +251,21 @@ fn answer(names: &Path, question: &[u8]) -> io::Result<Vec<u8>> {
     Ok(answer)
 }
 
-/// A connection a listener took; none, and a word of why, for one it failed to take. The
-/// wait keeps a listener that fails over and over from spinning.
-fn accepted<T>(connection: io::Result<T>) -> Option<T> {
+async fn accepted<T>(connection: io::Result<T>) -> Option<T> {
     match connection {
         Ok(connection) => Some(connection),
         Err(err) => {
             eprintln!("a connection was not taken: {err}");
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            tokio::time::sleep(ACCEPT_BACKOFF).await;
             None
         }
     }
 }
 
-/// Passes bytes both ways until both sides are done; one side being done is passed on as
-/// such, so that the other may still finish what it sends.
-fn join(tcp: TcpStream, unix: UnixStream) {
-    let (mut tcp_read, mut unix_read) = match (tcp.try_clone(), unix.try_clone()) {
-        (Ok(tcp_read), Ok(unix_read)) => (tcp_read, unix_read),
-        (Err(err), _) | (_, Err(err)) => {
-            eprintln!("a connection was not passed on: {err}");
-            return;
-        }
-    };
-    let (mut tcp_write, mut unix_write) = (tcp, unix);
-    // A side that fails is done: the other is told so, as when it ends.
-    let up = std::thread::spawn(move || {
-        let _ = io::copy(&mut tcp_read, &mut unix_write);
-        let _ = unix_write.shutdown(Shutdown::Write);
-    });
-    let _ = io::copy(&mut unix_read, &mut tcp_write);
-    let _ = tcp_write.shutdown(Shutdown::Write);
-    let _ = up.join();
+async fn copy_both<A, B>(a: &mut A, b: &mut B) -> io::Result<()>
+where
+    A: AsyncRead + AsyncWrite + Unpin + ?Sized,
+    B: AsyncRead + AsyncWrite + Unpin + ?Sized,
+{
+    tokio::io::copy_bidirectional(a, b).await.map(|_| ())
 }

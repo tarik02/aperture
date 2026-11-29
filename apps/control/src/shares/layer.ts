@@ -27,7 +27,7 @@ import { SessionsStore } from "../sessions/store.ts";
 import * as Secrets from "../secrets.ts";
 import { Settings } from "../settings/service.ts";
 import { Tickets } from "../tickets/service.ts";
-import { after, ago, now } from "../time.ts";
+import { after, ago, ends, now } from "../time.ts";
 import { type Entered, type Guest, guestsOf, type Share } from "./schemas.ts";
 import { Shares } from "./service.ts";
 import { SharesStore } from "./store.ts";
@@ -206,7 +206,7 @@ export const makeShares = Effect.fn("Shares.make")(function* () {
       tab: link.tab ?? null,
       tokenHash: yield* Secrets.hash(secret),
       createdAt: yield* now,
-      expiresAt: link.lasts === undefined ? null : yield* after(link.lasts),
+      expiresAt: ends(link.lasts === undefined ? null : yield* after(link.lasts), caller.expiresAt),
     });
     yield* events.record({
       kind: "share.created",

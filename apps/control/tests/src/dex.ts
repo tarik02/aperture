@@ -81,7 +81,7 @@ const serve = Effect.fn("Dex.serve")(function* (dir: string, name: string, confi
       ...config,
     }),
   );
-  const dex = yield* run("dex", ["serve", file]);
+  const dex = yield* run("dex", ["serve", file], {}, "SIGKILL");
   yield* Effect.addFinalizer(() => dex.ends("SIGTERM"));
   const issuer = "issuer" in config && typeof config.issuer === "string" ? config.issuer : "";
   yield* until(

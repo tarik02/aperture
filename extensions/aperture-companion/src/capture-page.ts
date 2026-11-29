@@ -55,8 +55,16 @@ export async function capturePageState(
     }
   }
 
-  const entries = (storage: Storage): StorageEntry[] =>
-    Object.keys(storage).map((name) => ({ name, value: storage.getItem(name) ?? "" }));
+  const entries = (storage: Storage): StorageEntry[] => {
+    const read: StorageEntry[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const name = storage.key(i);
+      if (name !== null) {
+        read.push({ name, value: storage.getItem(name) ?? "" });
+      }
+    }
+    return read;
+  };
 
   const indexedDB = includeProfileStorage
     ? await kind("IndexedDB", codec.stored.databases.read)

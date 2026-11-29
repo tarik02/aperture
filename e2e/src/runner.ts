@@ -78,19 +78,24 @@ export const start = Effect.fn("Runner.start")(function* (options: RunnerOptions
   const webSockets = yield* Socket.WebSocketConstructor;
   const dir = options.dir ?? (yield* directory);
   const features = (options.features ?? []).flatMap((feature) => ["--feature", feature]);
-  const runner = yield* run(yield* program("aperture-runner"), [
-    "serve",
-    "--data",
-    `${dir}/session`,
-    // A port the system chooses as the runner listens: one found free here before may be
-    // another's by then, as another file's checks start sessions of their own.
-    "--listen",
-    "127.0.0.1:0",
-    "--runtime-dir",
-    `${dir}/run`,
-    ...features,
-    ...(options.args ?? []),
-  ]);
+  const runner = yield* run(
+    yield* program("aperture-runner"),
+    [
+      "serve",
+      "--data",
+      `${dir}/session`,
+      // A port the system chooses as the runner listens: one found free here before may be
+      // another's by then, as another file's checks start sessions of their own.
+      "--listen",
+      "127.0.0.1:0",
+      "--runtime-dir",
+      `${dir}/run`,
+      ...features,
+      ...(options.args ?? []),
+    ],
+    {},
+    options.dir === undefined ? "SIGKILL" : "SIGTERM",
+  );
   const token = yield* until(
     "the runner writing its token",
     fs

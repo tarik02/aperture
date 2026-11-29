@@ -6,12 +6,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Cdp from "./cdp.ts";
 import * as Failures from "./failures.ts";
-import { directory, run } from "./process.ts";
+import { directory, type Program, run } from "./process.ts";
 import { chromium } from "./programs.ts";
 import { type TimedOut, until } from "./wait.ts";
+import * as Worker from "./worker.ts";
 
 export interface OpenOptions {
   readonly width?: number;
@@ -19,7 +21,72 @@ export interface OpenOptions {
   /** A phone: touch, and no pointer that hovers. */
   readonly mobile?: boolean;
   readonly scheme?: "light" | "dark";
+  readonly initScript?: string;
 }
+
+export const KEEP_WHAT_IS_SAID = `(() => {
+  window.__said = { errors: [] };
+  const error = console.error;
+  console.error = (...said) => {
+    window.__said.errors.push(said.map(String).join(" "));
+    error.apply(console, said);
+  };
+  performance.setResourceTimingBufferSize(5000);
+})()`;
+
+const VIEWER_FLAGS = [
+  "--headless=new",
+  "--no-sandbox",
+  "--remote-debugging-port=0",
+  "--use-gl=angle",
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+  "--autoplay-policy=no-user-gesture-required",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--disable-background-networking",
+  "--disable-component-update",
+  "--disable-sync",
+  "--metrics-recording-only",
+] as const;
+
+const DEVTOOLS_URL = /DevTools listening on (ws:\/\/\S+)/u;
+
+let sharedBrowser: { readonly endpoint: string; readonly browser: Program } | undefined;
+const sharedLock = Semaphore.makeUnsafe(1);
+
+const getSharedBrowser = (binary: string) =>
+  sharedLock.withPermits(1)(
+    Effect.gen(function* () {
+      if (sharedBrowser !== undefined && (yield* sharedBrowser.browser.running)) {
+        return sharedBrowser;
+      }
+      sharedBrowser = undefined;
+      const workerScope = yield* Worker.scope;
+      const started = yield* Effect.gen(function* () {
+        yield* Scope.addFinalizerExit(workerScope, () =>
+          Effect.sync(() => {
+            sharedBrowser = undefined;
+          }),
+        );
+        const profile = yield* directory;
+        const browser = yield* run(
+          binary,
+          [...VIEWER_FLAGS, `--user-data-dir=${profile}`, "about:blank"],
+          { TMPDIR: profile },
+          "SIGKILL",
+        );
+        const endpoint = yield* until(
+          "the watching browser serving DevTools",
+          Effect.sync(() => DEVTOOLS_URL.exec(browser.said())?.[1]),
+          "30 seconds",
+        );
+        return { endpoint, browser };
+      }).pipe(Scope.provide(workerScope));
+      sharedBrowser = started;
+      return started;
+    }),
+  );
 
 /** How a phone with a screen of this shape is held, as the browser is told it is. */
 export const held = (width: number, height: number) =>
@@ -202,6 +269,7 @@ const virtualOf = (letter: string) =>
   /[a-z0-9 ]/iu.test(letter) ? letter.toUpperCase().charCodeAt(0) : (VIRTUAL[letter] ?? 0);
 
 const Created = Schema.Struct({ targetId: Schema.String });
+const CreatedContext = Schema.Struct({ browserContextId: Schema.String });
 const Shot = Schema.Struct({ data: Schema.String });
 
 /** Where a page is, how large, what has the keyboard, and what it knows of its session. */
@@ -227,25 +295,43 @@ const thrownOf = Schema.decodeUnknownOption(Thrown);
 /** Starts the browser, with what else it is to be started with. */
 export const startWith = Effect.fn("Viewer.start")(function* (more: readonly string[] = []) {
   const lasting = yield* Effect.scope;
-  const profile = yield* directory;
-  const browser = yield* run(yield* chromium, [
-    "--headless=new",
-    "--no-sandbox",
-    `--user-data-dir=${profile}`,
-    "--remote-debugging-port=0",
-    "--use-gl=angle",
-    "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader",
-    "--autoplay-policy=no-user-gesture-required",
-    ...more,
-    "about:blank",
-  ]);
-  const endpoint = yield* until(
-    "the watching browser serving DevTools",
-    Effect.sync(() => /DevTools listening on (ws:\/\/\S+)/u.exec(browser.said())?.[1]),
-    "30 seconds",
-  );
-  const cdp = yield* Cdp.connect(endpoint);
+  const binary = yield* chromium;
+  let cdp: Cdp.Cdp;
+  let browserContextId: string | undefined;
+
+  if (more.length === 0) {
+    const shared = yield* getSharedBrowser(binary);
+    yield* Failures.witness(
+      Effect.sync(() => [
+        { name: `chromium-${shared.browser.pid}.log`, content: shared.browser.said() },
+      ]),
+    );
+    cdp = yield* Cdp.connect(shared.endpoint);
+    const created = yield* Effect.acquireRelease(
+      cdp.call("Target.createBrowserContext", { disposeOnDetach: true }, CreatedContext),
+      (context) =>
+        Effect.ignore(
+          cdp.call("Target.disposeBrowserContext", {
+            browserContextId: context.browserContextId,
+          }),
+        ),
+    );
+    browserContextId = created.browserContextId;
+  } else {
+    const profile = yield* directory;
+    const browser = yield* run(
+      binary,
+      [...VIEWER_FLAGS, `--user-data-dir=${profile}`, ...more, "about:blank"],
+      { TMPDIR: profile },
+      "SIGKILL",
+    );
+    const endpoint = yield* until(
+      "the watching browser serving DevTools",
+      Effect.sync(() => DEVTOOLS_URL.exec(browser.said())?.[1]),
+      "30 seconds",
+    );
+    cdp = yield* Cdp.connect(endpoint);
+  }
 
   // The pages that are open, in the order they were opened, for telling of a check that fails.
   const pages = new Map<number, { readonly page: Cdp.Attached; readonly errors: string[] }>();
@@ -311,7 +397,7 @@ export const startWith = Effect.fn("Viewer.start")(function* (more: readonly str
         ),
         Effect.forkIn(lasting),
       );
-      for (const domain of ["Runtime", "Page", "Log", "Network", "DOM"]) {
+      for (const domain of ["Runtime", "Page"]) {
         yield* page.call(`${domain}.enable`);
       }
       yield* page.call("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -346,7 +432,14 @@ export const startWith = Effect.fn("Viewer.start")(function* (more: readonly str
         yield* cdp.call("Browser.grantPermissions", {
           origin: new URL(url).origin,
           permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+          ...(browserContextId === undefined ? {} : { browserContextId }),
         });
+        yield* page.call("Page.addScriptToEvaluateOnNewDocument", { source: KEEP_WHAT_IS_SAID });
+        if (options.initScript !== undefined) {
+          yield* page.call("Page.addScriptToEvaluateOnNewDocument", {
+            source: options.initScript,
+          });
+        }
         yield* page.call("Page.navigate", { url });
       }
 
@@ -500,7 +593,15 @@ export const startWith = Effect.fn("Viewer.start")(function* (more: readonly str
 
   const open: ViewerService["open"] = (url, options = {}) =>
     cdp
-      .call("Target.createTarget", { url: "about:blank", newWindow: true }, Created)
+      .call(
+        "Target.createTarget",
+        {
+          url: "about:blank",
+          newWindow: true,
+          ...(browserContextId === undefined ? {} : { browserContextId }),
+        },
+        Created,
+      )
       .pipe(Effect.flatMap(({ targetId }) => drive(targetId, url, options)));
 
   return { open, adopt: (targetId) => drive(targetId, undefined), cdp } satisfies ViewerService;

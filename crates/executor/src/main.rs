@@ -140,6 +140,9 @@ struct Arguments {
     /// than their sessions keep them, which are removed.
     #[arg(long, env = "APERTURE_RECORDINGS_CHECK", default_value = "10m", value_parser = limits::stretch)]
     recordings_check: Duration,
+    /// How often sessions are looked at for having sat idle longer than allowed.
+    #[arg(long, env = "APERTURE_IDLE_CHECK", default_value = "10s", value_parser = limits::stretch)]
+    idle_check: Duration,
     /// An origin whose pages may reach the sessions from a browser, such as
     /// `https://app.example.com`, or `*` for any. A browser refuses the pages of every
     /// other origin but the executor's own. May be repeated.
@@ -306,6 +309,7 @@ async fn main() -> anyhow::Result<()> {
             setup,
             limits,
             recordings_check: arguments.recordings_check,
+            idle_check: arguments.idle_check,
             scopes,
         },
     ));
@@ -337,11 +341,15 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     // A session is created with a storage state as large as its runner takes one, which
     // is more than a request is let be otherwise.
     let with_state = aperture_runner::STATE_BYTES + 1024 * 1024;
     let connect = connectrpc::Router::new()
-        .add_service(Arc::new(rpc::Executor(sessions.clone())))
+        .add_service(Arc::new(rpc::Executor {
+            sessions: sessions.clone(),
+            shutdown: shutdown_rx,
+        }))
         .with_route_limits(
             "aperture.executor.v1.ExecutorService/CreateSession",
             connectrpc::Limits::default()
@@ -416,7 +424,7 @@ async fn main() -> anyhow::Result<()> {
         });
     }
     listening
-        .serve(app, async {
+        .serve(app, async move {
             // Ended as a terminal ends it, or as whatever runs it as a service does.
             let terminate =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate());
@@ -431,6 +439,7 @@ async fn main() -> anyhow::Result<()> {
                     let _ = tokio::signal::ctrl_c().await;
                 }
             }
+            let _ = shutdown_tx.send(true);
         })
         .await?;
     Ok(())

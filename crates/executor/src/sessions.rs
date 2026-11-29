@@ -46,10 +46,17 @@ const POLL: Duration = Duration::from_millis(50);
 const EXIT_WITHIN: Duration = Duration::from_secs(5);
 /// How much of what a runner wrote the executor logs when its session fails to start.
 const RUNNER_LINES_LOGGED: usize = 20;
-/// How often sessions are looked at for having sat idle too long.
-const IDLE_CHECK: Duration = Duration::from_secs(10);
 /// The directories of a session's files that hold what was recorded of it.
 const RECORDED: [&str; 2] = ["recordings", "screenshots"];
+
+fn poll_step(attempt: u32) -> Duration {
+    match attempt {
+        0..=3 => Duration::from_millis(5),
+        4..=7 => Duration::from_millis(10),
+        8..=11 => Duration::from_millis(25),
+        _ => POLL,
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -101,6 +108,8 @@ pub struct Config {
     pub limits: Limits,
     /// How often sessions' recordings are looked at for having been kept long enough.
     pub recordings_check: Duration,
+    /// How often sessions are looked at for having sat idle too long.
+    pub idle_check: Duration,
     /// What holds sessions to their limits; without it they are not.
     pub scopes: Option<Scopes>,
     /// Where snapshots are kept for more nodes than this one; this node's own store
@@ -232,7 +241,7 @@ impl Sessions {
     /// executor runs.
     pub async fn suspend_idle(self: Arc<Self>) {
         loop {
-            sleep(IDLE_CHECK).await;
+            sleep(self.config.idle_check).await;
             let sessions = match self.list() {
                 Ok(sessions) => sessions,
                 Err(err) => {
@@ -623,7 +632,7 @@ impl Sessions {
             .shared_sessions
             .as_ref()
             .ok_or(Error::SharesNone)?;
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         let runtime = self.runtime_dir(id);
         if is_alive(&runtime).map_err(|err| Error::Io(runtime.clone(), err))? {
             return Err(Error::Runs(id.to_owned()));
@@ -636,8 +645,6 @@ impl Sessions {
         // A profile can be large.
         tokio::task::block_in_place(|| self.store.delete_session(id))?;
         remove_dir_all(&runtime)?;
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
         self.activity.lock().expect("not poisoned").remove(id);
         info!(session = %id, "session evicted; it stays where nodes share sessions");
         Ok(())
@@ -663,9 +670,9 @@ impl Sessions {
             // Says so.
             self.store.session(id)?;
         }
-        let busy = self.busy(id).await;
+        let _busy = self.busy(id).await;
         if here {
-            self.stop(id).await?;
+            self.stop_with(id, true).await?;
             // A profile can be large.
             tokio::task::block_in_place(|| self.store.delete_session(id))?;
             remove_dir_all(&self.runtime_dir(id))?;
@@ -679,8 +686,7 @@ impl Sessions {
                 warn!("failed to collect the layers nothing is built on: {err}");
             }
         }
-        drop(busy);
-        self.busy.lock().expect("not poisoned").remove(id);
+        self.activity.lock().expect("not poisoned").remove(id);
         info!(session = %id, "session deleted");
         metrics::event(Event::Deleted);
         Ok(())
@@ -952,9 +958,10 @@ impl Sessions {
             .append(true)
             .open(&log_path)
             .map_err(|err| Error::Io(log_path.clone(), err))?;
-        // What the session's last run left behind would hold its profile, and keep its
-        // scope's name.
-        self.end_leftovers(id).await;
+        // A freshly created session has no previous run holding its profile or scope name.
+        if !matches!(kind, Start::Create) {
+            self.end_leftovers(id).await;
+        }
         let starting = Instant::now();
         let mut command = match &self.config.scopes {
             Some(scopes) => scopes.start(id, &limits, &self.config.runner),
@@ -1009,6 +1016,7 @@ impl Sessions {
         let io = |err| Error::Io(runtime.clone(), err);
         let deadline = Instant::now() + START_WITHIN;
         let mut runner = runner;
+        let mut attempt = 0;
         let outcome = loop {
             let status = read_status(&runtime).map_err(io)?;
             match status.as_ref().map(|status| status.phase) {
@@ -1034,7 +1042,8 @@ impl Sessions {
             if Instant::now() >= deadline {
                 break Err("it did not start in time".into());
             }
-            sleep(POLL).await;
+            sleep(poll_step(attempt)).await;
+            attempt += 1;
         };
         if let Some(mut runner) = runner {
             // Reaped whenever it exits.
@@ -1049,18 +1058,43 @@ impl Sessions {
     /// Stops the session's runner, and with it the browser, and waits for both to be gone.
     /// A session that failed is left suspended. Says whether there was a runner to stop.
     async fn stop(&self, id: &str) -> Result<bool> {
+        self.stop_with(id, false).await
+    }
+
+    /// Stops the session's runner cleanly or, when `immediate` is set (for delete), kills its
+    /// process group immediately without waiting for preview capture or browser state flush.
+    async fn stop_with(&self, id: &str, immediate: bool) -> Result<bool> {
         let runtime = self.runtime_dir(id);
         let io = |err| Error::Io(runtime.clone(), err);
         let deadline = Instant::now() + STOP_WITHIN;
         let mut signalled = None;
+        let mut closed_scope = false;
+        let mut attempt = 0;
         while is_alive(&runtime).map_err(io)? {
             // The lock is held, so the pid in the status is the runner's. A runner that
             // has not written one yet does so right away.
             if let Some(status) = read_status(&runtime).map_err(io)? {
-                let pid = status.pid as libc::pid_t;
+                let Ok(pid) = libc::pid_t::try_from(status.pid) else {
+                    warn!(session = %id, pid = status.pid, "ignoring invalid runner pid");
+                    break;
+                };
+                if pid <= 1 {
+                    warn!(session = %id, pid, "ignoring unsafe runner pid");
+                    break;
+                }
                 if signalled.is_none() {
-                    // Safety: plain signal to a process of this user.
-                    unsafe { libc::kill(pid, libc::SIGTERM) };
+                    if immediate {
+                        if let Some(scopes) = &self.config.scopes {
+                            scopes.close(id).await;
+                            closed_scope = true;
+                        } else {
+                            // Safety: immediate termination on delete to the validated runner group.
+                            unsafe { libc::kill(-pid, libc::SIGKILL) };
+                        }
+                    } else {
+                        // Safety: plain signal to a validated process of this user.
+                        unsafe { libc::kill(pid, libc::SIGTERM) };
+                    }
                     signalled = Some(pid);
                 } else if Instant::now() >= deadline {
                     warn!(session = %id, "the runner did not stop in time; killing its group");
@@ -1073,21 +1107,26 @@ impl Sessions {
                     break;
                 }
             }
-            sleep(POLL).await;
+            sleep(poll_step(attempt)).await;
+            attempt += 1;
         }
         remove_file(&aperture_runner::status_path(&runtime))?;
         if let Some(pid) = signalled {
             // It lets go of its lock a moment before it exits, and is no leftover meanwhile.
             let deadline = Instant::now() + EXIT_WITHIN;
+            let mut wait_attempt = 0;
             while runner_of(pid, &self.config.runtime_root).as_deref() == Some(id)
                 && Instant::now() < deadline
             {
-                sleep(POLL).await;
+                sleep(poll_step(wait_attempt)).await;
+                wait_attempt += 1;
             }
         }
-        self.end_leftovers(id).await;
+        if signalled.is_none() && !closed_scope {
+            self.end_leftovers(id).await;
+        }
         self.activity.lock().expect("not poisoned").remove(id);
-        if signalled.is_some() {
+        if signalled.is_some() && !immediate {
             info!(session = %id, "session suspended");
         }
         Ok(signalled.is_some())
@@ -1141,9 +1180,13 @@ impl Sessions {
             .filter(|(of, _)| of == id)
             .map(|(_, pid)| pid);
         for pid in left {
+            if pid <= 1 {
+                warn!(session = %id, pid, "ignoring unsafe runner pid");
+                continue;
+            }
             warn!(session = %id, pid, "stopping a runner of the session that has no state");
-            // Safety: plain signal to a process of this user, which was just seen to be
-            // the session's runner.
+            // Safety: plain signal to a validated process of this user, which was just seen to
+            // be the session's runner.
             unsafe { libc::kill(pid, libc::SIGTERM) };
             let deadline = Instant::now() + STOP_WITHIN;
             while runner_of(pid, root).as_deref() == Some(id) {
@@ -1158,7 +1201,7 @@ impl Sessions {
         }
     }
 
-    async fn busy(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    async fn busy(&self, id: &str) -> BusyGuard<'_> {
         let lock = self
             .busy
             .lock()
@@ -1166,11 +1209,39 @@ impl Sessions {
             .entry(id.to_owned())
             .or_default()
             .clone();
-        lock.lock_owned().await
+        BusyGuard {
+            sessions: self,
+            id: id.to_owned(),
+            guard: Some(lock.lock_owned().await),
+        }
     }
 
     fn runtime_dir(&self, id: &str) -> PathBuf {
         self.config.runtime_root.join(id)
+    }
+}
+
+struct BusyGuard<'a> {
+    sessions: &'a Sessions,
+    id: String,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        // Drop the guard under the map lock so no new caller can observe the removed key
+        // while the mutex is still locked.
+        let mut busy = self.sessions.busy.lock().expect("not poisoned");
+        drop(guard);
+        if busy
+            .get(&self.id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            busy.remove(&self.id);
+        }
     }
 }
 

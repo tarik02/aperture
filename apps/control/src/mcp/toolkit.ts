@@ -528,7 +528,13 @@ const EventsList = reads(
           said("Only events from this moment on, as ISO 8601."),
         ),
       ),
-      cursor: Schema.optional(Schema.String.check(Schema.isPattern(/^\d{1,16}_[0-9a-f-]{36}$/u))),
+      cursor: Schema.optional(
+        Schema.String.check(
+          Schema.isPattern(
+            /^\d{1,16}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+          ),
+        ),
+      ),
       limit: Schema.optional(
         Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate(
           said("How many at most; 50 without."),
