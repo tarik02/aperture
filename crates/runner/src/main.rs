@@ -56,13 +56,31 @@ async fn main() -> anyhow::Result<ExitCode> {
         )
         .init();
 
+    // Installed before downloading the browser: runner-launcher.sh sets INT/TERM to SIG_IGN
+    // for bwrap, which this process inherits until signal handlers replace it.
+    let mut stop = Stop::new()?;
+
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let (spec, front): (Spec, _) = match &arguments[..] {
         // Its own name is what the first argument stands for here.
         [first, ..] if first == "serve" => {
-            let (spec, front) = alone::Serve::parse_from(&arguments).session()?;
+            let mut serve = alone::Serve::parse_from(&arguments);
+            tokio::select! {
+                downloaded = serve.download_browser() => downloaded?,
+                () = stop.asked() => return Ok(ExitCode::SUCCESS),
+            }
+            let (spec, front) = serve.session()?;
             front.listen().await?;
             (spec, Some(front))
+        }
+        [first, second, ..] if first == "browser" && second == "install" => {
+            let install = alone::Install::parse_from(&arguments[1..]);
+            let dir = tokio::select! {
+                installed = aperture_runner::downloaded::install(install.release.as_deref()) => installed?,
+                () = stop.asked() => return Ok(ExitCode::SUCCESS),
+            };
+            println!("{}", dir.display());
+            return Ok(ExitCode::SUCCESS);
         }
         [flag] if flag == "--version" || flag == "-V" => {
             println!("aperture-runner {}", *aperture_runner::VERSION);
@@ -80,7 +98,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         }
         _ => {
             eprintln!(
-                "usage: aperture-runner RUNTIME_DIR\n       aperture-runner serve --data DIR"
+                "usage: aperture-runner RUNTIME_DIR\n       aperture-runner serve --data DIR\n       aperture-runner browser install"
             );
             return Ok(ExitCode::from(2));
         }
@@ -102,7 +120,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     };
     write_status(&runtime_dir, &status)?;
 
-    let outcome = run(&spec, &mut status, front.as_ref()).await;
+    let outcome = run(&spec, &mut status, front.as_ref(), &mut stop).await;
     status.cdp = None;
     status.live = None;
     let code = match outcome {
@@ -164,9 +182,12 @@ struct Session {
     served: Option<JoinHandle<()>>,
 }
 
-async fn run(spec: &Spec, status: &mut Status, front: Option<&Front>) -> anyhow::Result<()> {
-    let mut stop = Stop::new()?;
-
+async fn run(
+    spec: &Spec,
+    status: &mut Status,
+    front: Option<&Front>,
+    stop: &mut Stop,
+) -> anyhow::Result<()> {
     // The browser's runtime directory holds the sockets of the display and of the
     // extension's host and nothing else: it is all of the session's runtime directory that
     // the sandbox gets to see.
@@ -302,14 +323,7 @@ async fn run(spec: &Spec, status: &mut Status, front: Option<&Front>) -> anyhow:
         served: None,
     };
     let outcome = session
-        .serve(
-            spec,
-            status,
-            front,
-            &devtools_socket,
-            &mut browser,
-            &mut stop,
-        )
+        .serve(spec, status, front, &devtools_socket, &mut browser, stop)
         .await;
 
     browser::stop(&mut browser).await;

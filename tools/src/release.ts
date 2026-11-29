@@ -8,6 +8,71 @@ import * as Schema from "effect/Schema";
 import { Missing, TreeUnexpected } from "./errors.ts";
 import { GitHub } from "./github/service.ts";
 import { Programs } from "./programs/service.ts";
+import { workspaceVersion } from "./version.ts";
+
+/** The systems the `aperture` program is built for, by the target cargo builds it for. */
+export const CLI_TARGETS = {
+  "x86_64-unknown-linux-musl": { os: "linux", arch: "amd64" },
+  "aarch64-unknown-linux-musl": { os: "linux", arch: "arm64" },
+  "aarch64-apple-darwin": { os: "darwin", arch: "arm64" },
+  "x86_64-apple-darwin": { os: "darwin", arch: "amd64" },
+  "x86_64-pc-windows-msvc": { os: "windows", arch: "amd64" },
+} as const;
+export type CliTarget = keyof typeof CLI_TARGETS;
+
+/**
+ * Builds the `aperture` program for a target with nothing it loads but the system's, and
+ * puts it in the directory under the name a release has it by.
+ */
+export const cli = Effect.fn("cli")(function* (target: CliTarget, directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const programs = yield* Programs;
+  const { os, arch } = CLI_TARGETS[target];
+  yield* programs.run("cargo", [
+    "build",
+    "--release",
+    "--locked",
+    "--package",
+    "aperture-cli",
+    "--target",
+    target,
+  ]);
+  const version = yield* workspaceVersion();
+  const exe = os === "windows" ? ".exe" : "";
+  const file = path.resolve(directory, `aperture-${version}-${os}-${arch}${exe}`);
+  yield* fs.makeDirectory(directory, { recursive: true });
+  yield* fs.copyFile(path.join("target", target, "release", `aperture${exe}`), file);
+  // An Intel program does not run on the Mac it is built on.
+  if (target !== "x86_64-apple-darwin") {
+    yield* programs.run(file, ["--version"]);
+  }
+});
+
+/** What `aperture run` downloads: the runner, and the browser it starts sessions with. */
+const BUNDLES = ["runner-bundle", "chromium-bundle"];
+
+/** Builds the runner's and the browser's files, and puts them in the directory by their names. */
+export const bundles = Effect.fn("bundles")(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const programs = yield* Programs;
+  yield* fs.makeDirectory(directory, { recursive: true });
+  for (const bundle of BUNDLES) {
+    yield* programs.run("nix", [
+      "build",
+      `.#${bundle}`,
+      "--out-link",
+      bundle,
+      "--print-build-logs",
+    ]);
+    const name = yield* programs.read("nix", ["eval", "--raw", `.#${bundle}.name`]);
+    const file = path.join(directory, name);
+    yield* fs.copyFile(bundle, file);
+    const info = yield* fs.stat(file);
+    yield* Console.log(`${file}: ${info.size} bytes`);
+  }
+});
 
 const Companion = Schema.fromJsonString(Schema.Struct({ version: Schema.String }));
 const COMPANION = "extensions/aperture-companion";
