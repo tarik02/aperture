@@ -9,6 +9,7 @@
 //! anyone watches: it is given to the compositor as input to the target's window, so the
 //! browser gets it as it gets a person's, and those who watch see it happen.
 
+mod chooser;
 mod files;
 mod keys;
 mod tab;
@@ -36,6 +37,7 @@ use tokio::{
 use tracing::warn;
 
 use self::{
+    chooser::ChooserTool,
     files::FilesTool,
     tab::{ActingTab, TabSession},
     tools::{PaceTool, RecordingTool, TabsTool},
@@ -44,6 +46,7 @@ use crate::{
     cdp,
     live::record::Recordings,
     pace::{Pace, Paced},
+    pages::Pages,
     presence::{Identity, Membership, Presence},
     targets::Target,
 };
@@ -80,7 +83,8 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     pages as on a desktop or as on a phone, which `tabs` tells and sets. Read a page with \
     `snapshot`, which gives elements refs that `click`, `fill` and the other tools take, or \
     look at it with `screenshot`. `recording` films a tab into the session's files, which \
-    `files` lists, and `pace` says how your pointer moves in what is filmed. People may be \
+    `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
+    page opens is answered with `file_chooser`. People may be \
     watching the session and using it too.";
 
 /// The tools of `browse` a session has.
@@ -100,6 +104,7 @@ pub fn specs() -> Vec<ToolSpec> {
         RecordingTool::described(),
         PaceTool::described(),
         FilesTool::described(),
+        ChooserTool::described(),
     ]
     .into_iter()
     .chain(theirs.iter().map(|tool| tool.spec()))
@@ -130,6 +135,7 @@ struct Calling {
 }
 
 impl Automation {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         browser: cdp::Client,
         targets: watch::Receiver<Vec<Target>>,
@@ -137,6 +143,7 @@ impl Automation {
         recordings: Recordings,
         pace: Paced,
         files: PathBuf,
+        pages: Pages,
         presence: &Arc<Presence>,
     ) -> Self {
         let session = Arc::new(Session {
@@ -156,6 +163,11 @@ impl Automation {
             Arc::new(RecordingTool(recordings.clone())),
             Arc::new(PaceTool(pace)),
             Arc::new(FilesTool(files.clone())),
+            Arc::new(ChooserTool {
+                pages,
+                targets: targets.clone(),
+                files: files.clone(),
+            }),
         ];
         tools.extend(theirs());
         tools.extend(browse_script::tools(&tools));

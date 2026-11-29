@@ -204,6 +204,36 @@
     }
   },
   {
+    "name": "file_chooser",
+    "description": "The file choosers pages opened and nobody answered yet, as a click on a page's file input or its upload button opens one: the browser shows no dialog of its own. `list` (the default) gives each open one's `tab` and whether it takes `multiple` files. `answer` gives `tab`'s chooser the session's files named in `files` (`uploads/<name>` or `downloads/<name>` as `files` lists them; a name alone is an upload's), or none, which leaves the page without. The browser reads them from the session's files, so a file of any size is given, where `upload` copies at most 50 MB into the page. A chooser opens a moment after the click that opens it: list again when it is not there yet. A page has one open at a time.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "answer"
+          ]
+        },
+        "tab": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "description": "answer: the tab whose chooser is answered."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "answer: the files to give, none to give nothing."
+        }
+      }
+    }
+  },
+  {
     "name": "navigate",
     "description": "Open a page. Without `tab` it opens a new background tab at `url` and returns its id as `tab`: keep it and pass it to every other tool (the options group, allowedOrigins, readOnly, keepVisible, keepOpen and browser apply to the new tab and the popups it opens). With `tab` it goes to `url` in that tab, or back/forward/reload, and waits for the page. Returns JSON: tab, url, title, status (the HTTP status, when known), navigated, from, and when relevant redirects, pending (a navigation still loading when the timeout hit; url is what the tab shows meanwhile), dialog, newTabs, challenge (a bot check or block page was detected; follow its warning, usually handoff) and warning. An HTTP error status is a result, not a failure. A bare host gets https:// (\":3000\" means http://localhost:3000); http(s), about:blank, data:, blob:, file: and view-source: URLs are used as given; javascript: (use eval) and app schemes such as mailto: or tel: are refused. Navigations outside the tab's domain allowlist are refused.",
     "inputSchema": {
