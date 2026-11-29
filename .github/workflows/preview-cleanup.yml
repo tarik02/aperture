@@ -1,0 +1,52 @@
+name: preview cleanup
+
+# What preview.yml published of a pull request, deleted once it is closed, merged or not:
+# its releases with their tags, and its images on ghcr.io with their signatures. The
+# schedule deletes what a failed run left of a closed one.
+on:
+  pull_request:
+    types:
+      - closed
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cleanup:
+    name: delete previews
+    # A fork's pull request has no previews, and its token could delete none.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    steps:
+      # A closed pull request's merge ref may be gone, and what deletes is master's anyway.
+      - uses: actions/checkout@v7.0.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: ./.github/actions/tools
+
+      - name: Delete the pull request's previews
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: pnpm tools preview delete --pr "$PR"
+
+      - name: Delete what closed pull requests have left
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm tools preview sweep

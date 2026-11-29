@@ -1,0 +1,81 @@
+name: preview
+
+# What a pull request builds, published as a release would be to try before it is merged:
+# a prerelease `v0.0.0-pr.<n>.<run>.<sha>` with the session's image and the Companion as
+# its files, and the images as `:pr-<n>` and `:<version>`. For a pull request that asks
+# for it with the `build-artifacts` label, again with each push to it, and by hand.
+# preview-cleanup.yml deletes it all when the pull request is closed.
+on:
+  pull_request:
+    types:
+      - labeled
+      - synchronize
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request's number
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+# The same group as preview-cleanup.yml's, which a closed pull request's build gives way to.
+concurrency:
+  group: preview-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: preview release
+    # A fork's code is not built with this repository's token; `version preview` refuses
+    # one started by hand too.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(github.event.pull_request.labels.*.name, 'build-artifacts') &&
+        (github.event.action == 'synchronize' || github.event.label.name == 'build-artifacts')
+      )
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.0
+
+      - uses: ./.github/actions/tools
+
+      - name: Name the pull request
+        id: pr
+        env:
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: echo "pr=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Create the preview release
+        id: version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.pr.outputs.pr }}
+        run: pnpm tools version preview --pr "$PR"
+
+  publish:
+    name: publish
+    needs: preview
+    permissions:
+      actions: write
+      attestations: write
+      contents: write
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      version: ${{ needs.preview.outputs.version }}
+      tag: v${{ needs.preview.outputs.version }}
+      image-tags: |
+        pr-${{ needs.preview.outputs.pr }}
+        ${{ needs.preview.outputs.version }}
+      preview: true

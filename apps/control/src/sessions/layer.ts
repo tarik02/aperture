@@ -6,12 +6,7 @@ import {
   ProxyConfig,
   type SettingSource,
 } from "@aperture-browser/control-api";
-import {
-  type ExecutorError,
-  type LimitsInit,
-  proto,
-  type ProxyConfigInit,
-} from "@aperture-browser/executor-client";
+import { type LimitsInit, proto, type ProxyConfigInit } from "@aperture-browser/executor-client";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -26,7 +21,6 @@ import {
   Forbidden,
   QuotaExceeded,
   type NodeRefused,
-  type NodeUnreachable,
   NoNode,
   SessionHasNoNode,
   SessionNotFound,
@@ -210,14 +204,6 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         }),
       ),
     );
-
-  /** Asks the session's node, then reads again what the node says of the session. */
-  const through = <A>(
-    node: Node,
-    id: string,
-    call: Effect.Effect<A, ExecutorError>,
-  ): Effect.Effect<void, NodeUnreachable | NodeRefused> =>
-    call.pipe(Effect.andThen(refresh(node, id)), asked(node));
 
   /** The nodes a session of the snapshot may go to, among those a session may go to at all. */
   const having = Effect.fn(function* (
@@ -524,11 +510,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         yield* store.desire(id, "suspended");
-        yield* restore(through(node, id, nodes.executor(node).sessions.suspend(id))).pipe(
+        yield* restore(nodes.executor(node).sessions.suspend(id).pipe(asked(node))).pipe(
           Effect.onError(() => Effect.ignore(store.desire(id, session.desiredState))),
         );
       }),
     );
+    yield* Effect.ignore(refresh(node, id));
     yield* events.record({ kind: "session.suspended", ...about(session) });
     return yield* current(id);
   }, Metrics.sessionRequest("suspend"));
@@ -560,11 +547,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
             }),
           ),
         );
-        yield* restore(through(node, id, nodes.executor(node).sessions.resume(id))).pipe(
+        yield* restore(nodes.executor(node).sessions.resume(id).pipe(asked(node))).pipe(
           Effect.onError(() => Effect.ignore(store.desire(id, session.desiredState))),
         );
       }),
     );
+    yield* Effect.ignore(refresh(node, id));
     yield* events.record({ kind: "session.resumed", ...about(session) });
     return yield* current(id);
   }, Metrics.sessionRequest("resume"));
