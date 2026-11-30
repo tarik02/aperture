@@ -705,7 +705,7 @@ async fn recording_annotate(
     body: Option<Json<Annotation>>,
 ) -> Result<StatusCode, Refusal> {
     let annotation = body.map(|Json(annotation)| annotation).unwrap_or_default();
-    let annotated = live.recordings.annotate(&kind, annotation).await;
+    let annotated = live.recordings.annotate(&kind, annotation, None).await;
     annotated.map_err(|err| Refusal::bad_request(format!("{err:#}")))?;
     Ok(StatusCode::NO_CONTENT)
 }

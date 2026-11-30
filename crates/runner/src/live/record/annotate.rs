@@ -5,6 +5,7 @@ use std::{f64::consts::TAU, time::Duration};
 
 use anyhow::{Context, bail, ensure};
 use aperture_compositor::Input;
+use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::json;
 use tokio::time::sleep;
@@ -52,6 +53,45 @@ pub enum Place {
     Selector(String),
 }
 
+/// The pointer attention moves, in the recorded target's CSS px.
+#[async_trait]
+pub trait Pointer: Send + Sync {
+    /// Goes to `x`,`y` along a way the eye can follow, where the session's pace has one.
+    async fn travel(&self, x: f64, y: f64) -> anyhow::Result<()>;
+    /// Is at `x`,`y` at once.
+    async fn step(&self, x: f64, y: f64) -> anyhow::Result<()>;
+}
+
+/// The compositor's pointer in the target's window, for whoever has no automation's to
+/// move: it goes everywhere at once.
+struct Compositor<'a> {
+    recordings: &'a Recordings,
+    target: &'a str,
+}
+
+#[async_trait]
+impl Pointer for Compositor<'_> {
+    async fn travel(&self, x: f64, y: f64) -> anyhow::Result<()> {
+        self.step(x, y).await
+    }
+
+    async fn step(&self, x: f64, y: f64) -> anyhow::Result<()> {
+        let (window, zoom) = {
+            let targets = self.recordings.0.targets.borrow();
+            let shown = targets.iter().find(|shown| shown.id == self.target);
+            shown
+                .map(|shown| (shown.window, shown.zoom))
+                .context("the recorded target is gone")?
+        };
+        self.recordings.0.compositor.input(Input::PointerMotion {
+            window,
+            x: x * zoom,
+            y: y * zoom,
+        });
+        Ok(())
+    }
+}
+
 /// What an annotation is given, whichever it is.
 #[derive(serde::Deserialize, Default)]
 pub struct Annotation {
@@ -71,8 +111,14 @@ pub struct Annotation {
 
 impl Recordings {
     /// Adds the annotation of `kind` to a running recording: `caption`, `focus`,
-    /// `reset_focus` or `attention`. Says what it did.
-    pub async fn annotate(&self, kind: &str, asked: Annotation) -> anyhow::Result<&'static str> {
+    /// `reset_focus` or `attention`, which moves `pointer` where one is given. Says what it
+    /// did.
+    pub async fn annotate(
+        &self,
+        kind: &str,
+        asked: Annotation,
+        pointer: Option<&dyn Pointer>,
+    ) -> anyhow::Result<&'static str> {
         let id = asked.id.as_deref();
         match kind {
             "caption" => {
@@ -102,7 +148,8 @@ impl Recordings {
                     (None, Some(selector)) => Place::Selector(selector),
                     _ => bail!("pass `x` and `y`, or a `selector`, not both"),
                 };
-                self.attention(id, place, asked.radius, asked.loops, asked.duration_ms)
+                let (radius, loops, duration_ms) = (asked.radius, asked.loops, asked.duration_ms);
+                self.attention(id, place, radius, loops, duration_ms, pointer)
                     .await?;
                 Ok("done")
             }
@@ -230,7 +277,8 @@ impl Recordings {
     }
 
     /// Circles the pointer around a place, so that whoever watches the recording looks
-    /// there. It waits until the pointer is done.
+    /// there: `pointer` travels to the circle and stays where it ends, or the
+    /// compositor's goes there at once. It waits until the pointer is done.
     pub async fn attention(
         &self,
         id: Option<&str>,
@@ -238,6 +286,7 @@ impl Recordings {
         radius: Option<f64>,
         loops: Option<u64>,
         duration_ms: Option<u64>,
+        pointer: Option<&dyn Pointer>,
     ) -> anyhow::Result<()> {
         let radius = radius.unwrap_or(ATTENTION_RADIUS.0);
         ensure!(
@@ -265,24 +314,22 @@ impl Recordings {
                 (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
             }
         };
-        let window = {
-            let targets = self.0.targets.borrow();
-            let shown = targets.iter().find(|shown| shown.id == target);
-            shown
-                .map(|shown| shown.window)
-                .context("the recorded target is gone")?
+        let compositor = Compositor {
+            recordings: self,
+            target: &target,
         };
+        let pointer = pointer.unwrap_or(&compositor);
 
         let started = self.now();
+        // The circle starts where its angle is naught.
+        pointer.travel(x + radius, y).await?;
         let begun = tokio::time::Instant::now();
         loop {
             let turned = (begun.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
             let angle = TAU * loops as f64 * turned;
-            self.0.compositor.input(Input::PointerMotion {
-                window,
-                x: x + radius * angle.cos(),
-                y: y + radius * angle.sin(),
-            });
+            pointer
+                .step(x + radius * angle.cos(), y + radius * angle.sin())
+                .await?;
             if turned >= 1.0 {
                 break;
             }
@@ -294,6 +341,11 @@ impl Recordings {
             entry.journal.add("attention", started, self.now(), fields);
         }
         Ok(())
+    }
+
+    /// The target the running recording an annotation is for records.
+    pub fn annotated(&self, id: Option<&str>) -> anyhow::Result<String> {
+        Ok(self.pick(id)?.1)
     }
 
     /// The recording an annotation is for: the one named, or the only one that runs. Also
