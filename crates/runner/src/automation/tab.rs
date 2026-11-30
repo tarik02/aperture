@@ -17,6 +17,8 @@ use tokio::{
     time::{Instant, sleep, sleep_until, timeout},
 };
 
+use browse_page::input::char_definition;
+
 use super::keys::evdev_code;
 use crate::{
     cdp,
@@ -31,12 +33,14 @@ const TAB_FREE_WITHIN: Duration = Duration::from_secs(15);
 /// How long the page gets to take in input the compositor delivered, before the command
 /// that caused it counts as done.
 const INPUT_SETTLES_WITHIN: Duration = Duration::from_millis(500);
-/// How long a character of a text takes to type at a fast pace, and how long a whole text
-/// takes at most.
-const TYPING_STEP: Duration = Duration::from_millis(35);
-const TYPING_AT_MOST: Duration = Duration::from_secs(3);
-/// What a slow pace adds to each step of the pointer's travel.
-const SLOW_STEP: Duration = Duration::from_millis(14);
+/// How long a key typed out is held down at most: no longer than half the wait for the next.
+const KEY_HELD: Duration = Duration::from_millis(35);
+/// Commands of the tab's own, beside DevTools': `text` typed out on the window's keyboard
+/// at the session's pace, and the pointer put at `x`,`y` at once.
+pub(super) const TYPE_KEYS: &str = "Aperture.typeKeys";
+pub(super) const POINT_AT: &str = "Aperture.pointAt";
+/// About how far apart `browse` sends the samples of the pointer's travel.
+const TRAVEL_STEP: Duration = Duration::from_micros(12_500);
 /// Input that came this soon after the input before it is of one gesture with it, and
 /// goes as far after it as it came.
 const GESTURE_GAP: Duration = Duration::from_secs(1);
@@ -191,59 +195,198 @@ impl TabSession {
             .map(|target| target.window)
     }
 
-    /// Inserts text a character at a time, as typing looks, where the browser would insert
-    /// it at once: what a recording at a pace shows of a field being filled. False when the
-    /// text is to go in at once after all.
     /// The session's pace, while the tab is being recorded: nothing is slowed for a tab
     /// that nothing records.
-    fn pace(&self) -> Option<Pace> {
+    pub fn pace(&self) -> Option<Pace> {
         self.recordings
             .records(&self.target)
             .then(|| self.pace.get())
     }
 
+    /// Inserts text a character at a time, as typing looks, where the browser would insert
+    /// it at once: what a recording at a pace shows of a field being filled. False when the
+    /// text is to go in at once after all.
     async fn type_out(&self, text: &str, pace: Pace) -> Result<bool, CdpError> {
-        let (each, at_most) = match pace {
-            Pace::Instant => return Ok(false),
-            Pace::Fast => (TYPING_STEP, TYPING_AT_MOST),
-            Pace::Slow => (TYPING_STEP * 2, TYPING_AT_MOST * 2),
-        };
-        let characters: Vec<char> = text.chars().collect();
-        if characters.len() < 2 {
+        let Some(gaps) = pace.keystrokes(text).filter(|gaps| gaps.len() >= 2) else {
             return Ok(false);
+        };
+        let mut due = Instant::now();
+        for (typed, gap) in text.chars().zip(gaps) {
+            sleep_until(due).await;
+            self.insert(typed).await?;
+            due += gap;
         }
-        // A long text is typed faster, so that no field takes too long to fill.
-        let each = each.min(at_most / characters.len() as u32);
+        Ok(true)
+    }
+
+    /// Inserts a character as the page's input method would.
+    async fn insert(&self, typed: char) -> Result<(), CdpError> {
         let mut character = [0; 4];
-        for typed in characters {
-            let text = typed.encode_utf8(&mut character);
-            self.browser
-                .call_in(
-                    Some(&self.session),
-                    "Input.insertText",
-                    json!({ "text": text }),
-                )
-                .await
-                .map_err(CdpError::from)?;
+        let text = typed.encode_utf8(&mut character);
+        self.browser
+            .call_in(
+                Some(&self.session),
+                "Input.insertText",
+                json!({ "text": text }),
+            )
+            .await
+            .map_err(CdpError::from)?;
+        let now = self.recordings.now();
+        self.recordings
+            .note(Some(&self.target), "key", now, json!({}));
+        Ok(())
+    }
+
+    /// Types `text` out on the window's keyboard, as a person at `pace` would: each key
+    /// goes down and up, with Shift where it needs it, and without waiting for the page
+    /// to take one in before the next, as `browse` does, which would take a frame or more
+    /// a key. A character no key types is inserted.
+    pub async fn type_keys(&self, text: &str, pace: Pace) -> Result<(), CdpError> {
+        let actor = self.actor();
+        let came = Instant::now();
+        let mut turn = self.turn.lock().await;
+        let (Some(actor), Some(tab)) = (actor, self.tab()) else {
+            return Err(CdpError::Protocol(format!("nobody acts in {}", self.target)));
+        };
+        self.take(&mut turn, actor, tab, came).await?;
+        let gaps = pace
+            .keystrokes(text)
+            .unwrap_or_else(|| vec![Duration::ZERO; text.chars().count()]);
+        let shift = evdev_code("ShiftLeft").expect("a key of the keyboard");
+        let mut due = Instant::now();
+        // Keys come to the page by another way than the commands do: a character inserted
+        // after them waits until they are in.
+        let mut keys_on_the_way = false;
+        for (typed, gap) in text.chars().zip(gaps) {
+            sleep_until(due).await;
+            due += gap;
+            let key = char_definition(typed)
+                .and_then(|(key, shifted)| Some((evdev_code(&key.code)?, shifted)));
+            let (Some(window), Some((code, shifted))) = (self.window(), key) else {
+                if keys_on_the_way {
+                    self.settle().await;
+                    keys_on_the_way = false;
+                }
+                self.insert(typed).await?;
+                continue;
+            };
+            let press = |code, pressed| {
+                let input = Input::Key {
+                    window,
+                    code,
+                    pressed,
+                };
+                if self.presence.input(actor, tab, input) {
+                    Ok(())
+                } else {
+                    let holder = self.presence.held_by_another(actor, tab);
+                    let holder = holder.unwrap_or_else(|| "someone".to_owned());
+                    Err(CdpError::Protocol(format!(
+                        "tab {tab} was taken by {holder} while typing"
+                    )))
+                }
+            };
+            if shifted {
+                press(shift, true)?;
+            }
+            press(code, true)?;
             let now = self.recordings.now();
             self.recordings
                 .note(Some(&self.target), "key", now, json!({}));
-            sleep(each).await;
+            sleep((gap / 2).min(KEY_HELD)).await;
+            press(code, false)?;
+            if shifted {
+                press(shift, false)?;
+            }
+            keys_on_the_way = true;
         }
-        Ok(true)
+        self.settle().await;
+        turn.last = Some((came, Instant::now()));
+        Ok(())
+    }
+
+    /// Puts the pointer at `x`,`y` at once, for a path whose every step is already timed,
+    /// as one drawn a frame at a time: it is neither paced nor waited for.
+    pub async fn point_at(&self, x: f64, y: f64) -> Result<(), CdpError> {
+        let actor = self.actor();
+        let came = Instant::now();
+        let mut turn = self.turn.lock().await;
+        let (Some(actor), Some(tab), Some(window)) = (actor, self.tab(), self.window()) else {
+            return Err(CdpError::Protocol(format!("nobody acts in {}", self.target)));
+        };
+        self.take(&mut turn, actor, tab, came).await?;
+        let zoom = self.zoom();
+        self.presence.input(
+            actor,
+            tab,
+            Input::PointerMotion {
+                window,
+                x: x * zoom,
+                y: y * zoom,
+            },
+        );
+        let now = self.recordings.now();
+        self.recordings
+            .note(Some(&self.target), "move", now, json!({ "x": x, "y": y }));
+        turn.last = Some((came, Instant::now()));
+        Ok(())
+    }
+
+    /// The page's pixels, which a window has more of where the page is narrower than a
+    /// window gets.
+    fn zoom(&self) -> f64 {
+        let targets = self.targets.borrow();
+        let target = targets.iter().find(|target| target.id == self.target);
+        target.map_or(1.0, |target| target.zoom)
+    }
+
+    /// Waits for the tab to be free for `actor`, and takes it: the automation takes a tab
+    /// nobody holds, and waits for one a person drives, or another of its callers, until
+    /// they are done with it.
+    async fn take(
+        &self,
+        turn: &mut Turn,
+        actor: MemberId,
+        tab: u32,
+        came: Instant,
+    ) -> Result<(), CdpError> {
+        let waited = Instant::now();
+        while !self.presence.hold(actor, tab, true) {
+            let refused = turn.refused.is_some_and(|refused| came <= refused);
+            if refused || waited.elapsed() >= TAB_FREE_WITHIN {
+                turn.refused = Some(Instant::now());
+                let holder = self.presence.held_by_another(actor, tab);
+                let holder = holder.unwrap_or_else(|| "someone".to_owned());
+                return Err(CdpError::Protocol(format!(
+                    "tab {tab} is driven by {holder} right now; try again when they are done"
+                )));
+            }
+            sleep(Duration::from_millis(200)).await;
+        }
+        Ok(())
+    }
+
+    /// Waits until the page has seen the input delivered so far, which reaches it by
+    /// another way than the commands do: a frame later, it has.
+    async fn settle(&self) {
+        let frame = self.browser.call_in(
+            Some(&self.session),
+            "Runtime.evaluate",
+            json!({
+                "expression": "new Promise((done) => requestAnimationFrame(() => setTimeout(done)))",
+                "awaitPromise": true,
+            }),
+        );
+        // A page that is busy or on its way elsewhere has the input no sooner for the
+        // waiting: the command is done either way.
+        let _ = timeout(INPUT_SETTLES_WITHIN, frame).await;
     }
 
     /// Gives pointer and key commands to the compositor instead of the page. `None` for
     /// what the compositor has no input for, which goes to the page as it is.
     async fn deliver(&self, actor: MemberId, method: &str, params: &Value) -> Option<()> {
         let window = self.window()?;
-        // The page's pixels, which a window has more of where the page is narrower than
-        // a window gets.
-        let zoom = {
-            let targets = self.targets.borrow();
-            let target = targets.iter().find(|target| target.id == self.target);
-            target.map_or(1.0, |target| target.zoom)
-        };
+        let zoom = self.zoom();
         let (input, settles) = match (method, params["type"].as_str()?) {
             ("Input.dispatchMouseEvent", "mouseMoved") => (
                 Input::PointerMotion {
@@ -311,24 +454,13 @@ impl TabSession {
         }
         let travelled = matches!(input, Input::PointerMotion { .. });
         self.presence.input(actor, self.tab()?, input);
-        // A slow pace takes each step of the pointer's way about twice as long.
-        if travelled && self.pace() == Some(Pace::Slow) {
-            sleep(SLOW_STEP).await;
+        // A slower pace draws each step of the pointer's way out by as much.
+        if travelled && let Some(pace) = self.pace() {
+            sleep(TRAVEL_STEP.mul_f64(pace.travel() - 1.0)).await;
         }
+        // The command is done once the page has seen the input.
         if settles {
-            // The command is done once the page has seen the input, which reaches it by
-            // another way than the commands do: a frame later, it has.
-            let frame = self.browser.call_in(
-                Some(&self.session),
-                "Runtime.evaluate",
-                json!({
-                    "expression": "new Promise((done) => requestAnimationFrame(() => setTimeout(done)))",
-                    "awaitPromise": true,
-                }),
-            );
-            // A page that is busy or on its way elsewhere has the input no sooner for the
-            // waiting: the command is done either way.
-            let _ = timeout(INPUT_SETTLES_WITHIN, frame).await;
+            self.settle().await;
         }
         Some(())
     }
@@ -352,6 +484,23 @@ impl Cdp for TabSession {
         params: Value,
         session_id: Option<&str>,
     ) -> Result<Value, CdpError> {
+        match method {
+            TYPE_KEYS => {
+                let text = params["text"].as_str().unwrap_or_default();
+                let pace = self.pace().unwrap_or(Pace::Instant);
+                self.type_keys(text, pace).await?;
+                return Ok(json!({}));
+            }
+            POINT_AT => {
+                let (x, y) = (params["x"].as_f64(), params["y"].as_f64());
+                let (Some(x), Some(y)) = (x, y) else {
+                    return Err(CdpError::Protocol("point at x and y".into()));
+                };
+                self.point_at(x, y).await?;
+                return Ok(json!({}));
+            }
+            _ => {}
+        }
         let actor = self.actor();
         let came = Instant::now();
         let mut turn = if method.starts_with("Input.") && session_id.is_none() {
@@ -359,27 +508,14 @@ impl Cdp for TabSession {
         } else {
             None
         };
-        // Input is the tab's holder's: the automation takes a tab nobody holds, and waits
-        // for one a person drives, or another of its callers, until they are done with it.
+        // Input is the tab's holder's.
         if let Some(turn) = &mut turn
             && let Some(tab) = self.tab()
         {
             let Some(actor) = actor else {
                 return Err(CdpError::Protocol(format!("nobody acts in tab {tab}")));
             };
-            let waited = Instant::now();
-            while !self.presence.hold(actor, tab, true) {
-                let refused = turn.refused.is_some_and(|refused| came <= refused);
-                if refused || waited.elapsed() >= TAB_FREE_WITHIN {
-                    turn.refused = Some(Instant::now());
-                    let holder = self.presence.held_by_another(actor, tab);
-                    let holder = holder.unwrap_or_else(|| "someone".to_owned());
-                    return Err(CdpError::Protocol(format!(
-                        "tab {tab} is driven by {holder} right now; try again when they are done"
-                    )));
-                }
-                sleep(Duration::from_millis(200)).await;
-            }
+            self.take(turn, actor, tab, came).await?;
         }
         // Input that waited goes as far after the input before it as it came after it, so
         // that a travel that waited for the tab still travels.

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::watch, time::timeout};
 
+use super::tab::POINT_AT;
 use crate::{
     live::record::{Pointer, Recordings},
     pace::{Pace, Paced},
@@ -535,9 +536,14 @@ impl Pointer for TabPointer {
         Ok(())
     }
 
+    /// Is at `x`,`y` at once, unpaced, for a path drawn a frame at a time; the page tools
+    /// go on from there.
     async fn step(&self, x: f64, y: f64) -> anyhow::Result<()> {
         let mut input = Input::new(&self.page, false).await;
-        input.move_to(Point { x, y }, 1).await?;
+        self.page
+            .send_raw(POINT_AT, json!({ "x": x, "y": y }), None)
+            .await?;
+        input.set_pointer(Point { x, y });
         Ok(())
     }
 }

@@ -93,16 +93,23 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
+    let press = browse_page::tools()
+        .into_iter()
+        .find(|tool| tool.spec().name == "press")
+        .expect("browse has a press tool");
     browse_page::tools()
         .into_iter()
         .chain(browse_capture::tools())
         .filter(|tool| !LEFT_OUT.contains(&tool.spec().name.as_str()))
-        .map(|tool| -> Arc<dyn Tool> {
+        .map(move |tool| -> Arc<dyn Tool> {
             match tool.spec().name.as_str() {
                 "wait_for" => Arc::new(amend::WaitFor(tool)),
                 "scroll" => Arc::new(amend::Scroll(tool)),
                 "snapshot" => Arc::new(amend::Snapshot(tool)),
-                "type" => Arc::new(amend::Type(tool)),
+                "type" => Arc::new(amend::Type {
+                    typed: tool,
+                    press: press.clone(),
+                }),
                 _ => tool,
             }
         })
