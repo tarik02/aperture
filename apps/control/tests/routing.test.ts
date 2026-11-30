@@ -159,7 +159,7 @@ suite(needs)("sessions behind a proxy that asks the control plane", (it) => {
       // A page cannot read it, and so cannot give it away.
       expect(yield* page.evaluate("document.cookie", Schema.String)).toBe("");
 
-      yield* page.evaluate(`void (location.href = ${JSON.stringify(`${path}/?fit=0`)})`);
+      yield* page.goto(`${path}/?fit=0`);
       yield* Viewer.ready(page);
       // The node knows who came by the ticket the proxy put on the socket's request.
       const me = yield* page.evaluate(
