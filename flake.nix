@@ -434,16 +434,48 @@
           pkgs.libgbm
         ];
 
-        # What decides which crates the programs are made of beside their own: the lockfile,
-        # each manifest, and which targets a crate has, told by the files they begin at. What
-        # those files say decides nothing, and an empty one stands for each.
+        # Workspace crate versions change on nightly, preview and release builds; normalizing
+        # them to 0.0.0 here keeps vendoring and dependency compilation cacheable across versions.
+        workspaceCrateNames = map (
+          crate: (lib.importTOML (./crates + "/${crate}/Cargo.toml")).package.name
+        ) (lib.attrNames (builtins.readDir ./crates));
+
+        depsCargoLockText =
+          let
+            sections = lib.splitString "\n[[package]]\n" (builtins.readFile ./Cargo.lock);
+            workspaceHeaders = map (crate: "name = \"${crate}\"") workspaceCrateNames;
+            normalizeSection =
+              section:
+              let
+                lines = lib.splitString "\n" section;
+                name = lib.head lines;
+              in
+              if
+                lib.elem name workspaceHeaders
+                && lib.length lines > 1
+                && lib.hasPrefix "version = " (lib.elemAt lines 1)
+              then
+                lib.concatStringsSep "\n" (
+                  [
+                    name
+                    "version = \"0.0.0\""
+                  ]
+                  ++ lib.drop 2 lines
+                )
+              else
+                section;
+          in
+          lib.concatStringsSep "\n[[package]]\n" (
+            [ (lib.head sections) ] ++ map normalizeSection (lib.tail sections)
+          );
+
+        # What decides which crates the programs are made of beside their own: each manifest,
+        # and which targets a crate has, told by the files they begin at. Cargo.lock and the
+        # workspace version are supplied separately in normalized form.
         programsDependenciesSrc = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions (
-            [
-              ./Cargo.toml
-              ./Cargo.lock
-            ]
+            [ ./Cargo.toml ]
             ++ lib.concatMap (
               crate:
               let
@@ -460,7 +492,7 @@
         };
 
         programsVendor = craneLib.vendorCargoDeps {
-          src = programsDependenciesSrc;
+          cargoLockContents = depsCargoLockText;
           # browse-script takes a file of browse-capture's by its place next to it in their
           # repository, which is not its name among vendored crates.
           overrideVendorGitCheckout =
@@ -496,10 +528,21 @@
 
         # Every crate the programs take from elsewhere, built: most of what building the
         # programs is, and the same until the lockfile, a manifest or the toolchain changes.
+        programsDependenciesDummySrc = craneLib.mkDummySrc {
+          src = programsDependenciesSrc;
+          cargoLock = pkgs.writeText "Cargo.lock" depsCargoLockText;
+          cleanCargoTomlFilter =
+            path: path != [ "workspace" "package" "version" ] && craneLib.filters.cargoTomlDefault path;
+          extraDummyScript = ''
+            sed -i '/^\[workspace\.package\]$/a version = "0.0.0"' $out/Cargo.toml
+          '';
+        };
+
         programsDependencies = craneLib.buildDepsOnly (
           programsBuild
           // {
-            src = programsDependenciesSrc;
+            version = "0.0.0";
+            dummySrc = programsDependenciesDummySrc;
             # `cargo check` leaves nothing that `cargo build` takes.
             cargoCheckCommand = "true";
           }
@@ -599,12 +642,15 @@
             }
             ''
               mkdir -p bundle/nix/store
-              xargs --arg-file $closure/store-paths cp --archive --target-directory bundle/nix/store
               ${files}
+              # Stream store paths directly into tar without copying gigabytes into a staging dir.
+              sed 's|^/|./|' $closure/store-paths | LC_ALL=C sort > store-paths
               # Writable once it is unpacked, for whoever deletes it then.
-              tar --create --directory bundle --sort=name --mtime=@1 \
-                --owner=0 --group=0 --numeric-owner --mode=u+w . \
-                | zstd --threads=0 -12 > $out
+              tar --create --sort=name --mtime=@1 \
+                --owner=0 --group=0 --numeric-owner --mode=u+w \
+                --directory bundle . \
+                --directory / --files-from store-paths \
+                | zstd --threads=0 -6 > $out
             '';
 
         # The runner as a release has it, for `aperture run`: its programs and what they
@@ -646,9 +692,10 @@
           };
 
         # The browser as a release has it, which a runner downloads where it is named none.
-        # `chromium` says which program of the store it is.
+        # `chromium` says which program of the store it is. Keyed by Chromium's version rather
+        # than Aperture's so Cachix reuses it across releases; `tools` renames on copy.
         chromiumBundle = storeBundle {
-          name = "aperture-chromium-${version}-linux-${arch}";
+          name = "aperture-chromium-${pkgs.chromium.version}-linux-${arch}";
           roots = [ runtimeChromium ];
           files = ''
             echo ${lib.getExe' runtimeChromium "chromium"} > bundle/chromium
@@ -786,37 +833,50 @@
             Labels = imageLabels;
           };
         };
+        ciPackages = [
+          pkgs.cargo
+          pkgs.rustc
+          pkgs.clippy
+          pkgs.rustfmt
+          pkgs.buf
+          pkgs.pkg-config
+          nodeRuntime
+          pnpmLatest
+        ];
       in
       {
-        devShells.default = pkgs.mkShell {
-          packages = [
-            pkgs.cargo
-            pkgs.rustc
-            pkgs.clippy
-            pkgs.rustfmt
-            pkgs.rust-analyzer
-            pkgs.buf
-            pkgs.postgresql
-            pkgs.traefik
-            pkgs.dex-oidc
-            pkgs.pkg-config
-            nodeRuntime
-            pnpmLatest
-          ];
-          buildInputs = sessionLibraries;
-          # libEGL is found when the compositor starts; vendor drivers come from the system.
-          LD_LIBRARY_PATH = lib.makeLibraryPath [
-            pkgs.libglvnd
-            pkgs.libgbm
-          ];
-          APERTURE_BWRAP = lib.getExe pkgs.bubblewrap;
-          APERTURE_PASTA = lib.getExe' pkgs.passt "pasta";
-          APERTURE_TAR = lib.getExe pkgs.gnutar;
-          APERTURE_ZSTD = lib.getExe pkgs.zstd;
-          APERTURE_CHROMIUM = lib.getExe' runtimeChromium "chromium";
-          APERTURE_FFMPEG = lib.getExe' runtimeFfmpeg "ffmpeg";
-          APERTURE_CURSOR_THEME = "${browserCursorPath}/default";
-          APERTURE_GST_PLUGIN_PATH = lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins;
+        devShells = {
+          default = pkgs.mkShell {
+            packages = ciPackages ++ [
+              pkgs.rust-analyzer
+              pkgs.postgresql
+              pkgs.traefik
+              pkgs.dex-oidc
+            ];
+            buildInputs = sessionLibraries;
+            # libEGL is found when the compositor starts; vendor drivers come from the system.
+            LD_LIBRARY_PATH = lib.makeLibraryPath [
+              pkgs.libglvnd
+              pkgs.libgbm
+            ];
+            APERTURE_BWRAP = lib.getExe pkgs.bubblewrap;
+            APERTURE_PASTA = lib.getExe' pkgs.passt "pasta";
+            APERTURE_TAR = lib.getExe pkgs.gnutar;
+            APERTURE_ZSTD = lib.getExe pkgs.zstd;
+            APERTURE_CHROMIUM = lib.getExe' runtimeChromium "chromium";
+            APERTURE_FFMPEG = lib.getExe' runtimeFfmpeg "ffmpeg";
+            APERTURE_CURSOR_THEME = "${browserCursorPath}/default";
+            APERTURE_GST_PLUGIN_PATH = lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins;
+          };
+
+          ci = pkgs.mkShell {
+            packages = ciPackages;
+            buildInputs = sessionLibraries;
+            LD_LIBRARY_PATH = lib.makeLibraryPath [
+              pkgs.libglvnd
+              pkgs.libgbm
+            ];
+          };
         };
 
         packages = {

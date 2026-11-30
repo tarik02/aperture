@@ -10,7 +10,14 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - buf.yaml
+      - proto/**
       - crates/**
+      - apps/workbench/**
+      - packages/session-client/**
+      - packages/session-react/**
+      - packages/ui/**
+      - packages/shared/**
       - flake.nix
       - flake.lock
       - nix/**
@@ -19,6 +26,7 @@ on:
       - tools/**
       - package.json
       - pnpm-lock.yaml
+      - pnpm-workspace.yaml
   workflow_call:
     inputs:
       version:
@@ -46,31 +54,27 @@ jobs:
   # on a machine of each system, where the C that ring and zstd are partly made of is
   # compiled for it as well.
   cli:
-    name: aperture ${{ matrix.os }}-${{ matrix.arch }}
+    name: aperture ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: linux
-            arch: amd64
+          - name: linux-amd64
+            os: linux
             runner: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-          - os: linux
-            arch: arm64
+            targets: x86_64-unknown-linux-musl
+          - name: linux-arm64
+            os: linux
             runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-          - os: darwin
-            arch: arm64
+            targets: aarch64-unknown-linux-musl
+          - name: darwin
+            os: darwin
             runner: macos-15
-            target: aarch64-apple-darwin
-          - os: darwin
-            arch: amd64
-            runner: macos-15
-            target: x86_64-apple-darwin
-          - os: windows
-            arch: amd64
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+          - name: windows-amd64
+            os: windows
             runner: windows-2025
-            target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
@@ -83,6 +87,17 @@ jobs:
 
       - uses: ./.github/actions/tools
 
+      # Restored before Write the version so nightlies and releases hit the master cache key.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cli-${{ matrix.name }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: cli-${{ matrix.name }}-
+
       - name: Write the version
         if: inputs.version != ''
         env:
@@ -91,10 +106,11 @@ jobs:
 
       - name: Install the toolchain
         env:
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
         run: |
-          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup toolchain install stable --profile minimal
           rustup default stable
+          rustup target add $TARGETS
 
       # What compiles C for a program linked with musl, statically.
       - name: Install musl
@@ -105,12 +121,15 @@ jobs:
 
       - name: Build
         env:
-          TARGET: ${{ matrix.target }}
-        run: pnpm tools files cli --target "$TARGET" --out files
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in $TARGETS; do
+            pnpm tools files cli --target "$target" --out files
+          done
 
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: release-files-cli-${{ matrix.os }}-${{ matrix.arch }}
+          name: release-files-cli-${{ matrix.name }}
           path: files/*
           if-no-files-found: error
           retention-days: 7
@@ -142,7 +161,7 @@ jobs:
           name: aperture-browser
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: ${{ secrets.CACHIX_AUTH_TOKEN == '' }}
-          pushFilter: (-source$|-vendor|\.tar\.zst$|closure-info|user-environment)
+          pushFilter: (-source$|-vendor|aperture-runner-.*\.tar\.zst$|closure-info|user-environment)
 
       - name: Write the version
         if: inputs.version != ''

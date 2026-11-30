@@ -50,7 +50,18 @@ export const cli = Effect.fn("cli")(function* (target: CliTarget, directory: str
 });
 
 /** What `aperture run` downloads: the runner, and the browser it starts sessions with. */
-const BUNDLES = ["runner-bundle", "chromium-bundle"];
+const BUNDLES = [
+  { package: "runner-bundle", prefix: "aperture-runner" },
+  { package: "chromium-bundle", prefix: "aperture-chromium" },
+] as const;
+
+const BuiltBundles = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      outputs: Schema.Struct({ out: Schema.String }),
+    }),
+  ),
+);
 
 /** Builds the runner's and the browser's files, and puts them in the directory by their names. */
 export const bundles = Effect.fn("bundles")(function* (directory: string) {
@@ -58,17 +69,40 @@ export const bundles = Effect.fn("bundles")(function* (directory: string) {
   const path = yield* Path.Path;
   const programs = yield* Programs;
   yield* fs.makeDirectory(directory, { recursive: true });
+  // One nix build shares flake evaluation and substitutes cached bundles while building uncached ones.
+  const said = yield* programs.read("nix", [
+    "build",
+    "--no-link",
+    "--print-build-logs",
+    "--json",
+    ...BUNDLES.map((bundle) => `.#${bundle.package}`),
+  ]);
+  const built = yield* Schema.decodeUnknownEffect(BuiltBundles)(said).pipe(
+    Effect.mapError((error) => new TreeUnexpected({ file: "nix build", reason: error.message })),
+  );
+  const storeName = (out: string) => path.basename(out).replace(/^[^-]+-/u, "");
+  const runnerEntry = built.find((item) =>
+    storeName(item.outputs.out).startsWith("aperture-runner-"),
+  );
+  if (runnerEntry === undefined) {
+    return yield* new TreeUnexpected({
+      file: "nix build",
+      reason: "missing output for runner-bundle",
+    });
+  }
+  // Keyed by Chromium's version in Nix, so rename chromium-bundle to match runner-bundle's release suffix.
+  const runnerFile = storeName(runnerEntry.outputs.out);
+  const releaseSuffix = runnerFile.slice("aperture-runner-".length);
   for (const bundle of BUNDLES) {
-    yield* programs.run("nix", [
-      "build",
-      `.#${bundle}`,
-      "--out-link",
-      bundle,
-      "--print-build-logs",
-    ]);
-    const name = yield* programs.read("nix", ["eval", "--raw", `.#${bundle}.name`]);
-    const file = path.join(directory, name);
-    yield* fs.copyFile(bundle, file);
+    const entry = built.find((item) => storeName(item.outputs.out).startsWith(`${bundle.prefix}-`));
+    if (entry === undefined) {
+      return yield* new TreeUnexpected({
+        file: "nix build",
+        reason: `missing output for ${bundle.package}`,
+      });
+    }
+    const file = path.join(directory, `${bundle.prefix}-${releaseSuffix}`);
+    yield* fs.copyFile(entry.outputs.out, file);
     const info = yield* fs.stat(file);
     yield* Console.log(`${file}: ${info.size} bytes`);
   }

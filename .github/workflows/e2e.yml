@@ -67,13 +67,29 @@ jobs:
       matrix:
         include:
           - name: sessions
+            console: false
+            companion: false
             run: pnpm test:e2e
           - name: control plane
+            console: true
+            companion: true
             run: pnpm --filter @aperture-browser/control test
           - name: migrator
+            console: false
+            companion: false
             run: pnpm --filter @aperture-browser/migrate test
     steps:
       - uses: actions/checkout@v7.0.0
+
+      - uses: pnpm/action-setup@v6.0.9
+        with:
+          version: 11.27.1
+
+      - uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: cachix/install-nix-action@v31
 
@@ -88,20 +104,40 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       # The programs as a release has them, which checks.yml has built and the cache has
-      # for whatever commit changed none of them.
+      # for whatever commit changed none of them. Control plane checks reuse the prebuilt
+      # console package instead of rebuilding Vite/React from scratch.
       - name: Build the programs
+        env:
+          CONSOLE: ${{ matrix.console }}
         run: |
-          nix build .#aperture-unwrapped --out-link programs --print-build-logs
-          # Where they are, as a program finds itself: a check of what a browser sees of
-          # the machine goes by it.
-          echo "APERTURE_BIN=$(readlink --canonicalize programs)/bin" >> "$GITHUB_ENV"
+          installables=(.#aperture-unwrapped)
+          if [ "$CONSOLE" = true ]; then
+            installables+=(.#aperture-console)
+          fi
+          raw=$(nix build "${installables[@]}" --no-link --print-build-logs --print-out-paths)
+          for path in $(printf '%s\n' "$raw" | sort -u); do
+            case "$path" in
+              *-aperture-unwrapped*)
+                echo "APERTURE_BIN=$path/bin" >> "$GITHUB_ENV"
+                ;;
+              *-aperture-console*)
+                rm -rf apps/console/dist
+                cp -r "$path" apps/console/dist
+                chmod -R u+w apps/console/dist
+                ;;
+              *)
+                echo "unexpected package output: $path" >&2
+                exit 1
+                ;;
+            esac
+          done
 
-      - name: Build the workbench, the console and the companion
-        run: |
-          nix develop --command pnpm install --frozen-lockfile
-          nix develop --command pnpm --filter @aperture-browser/workbench build
-          nix develop --command pnpm --filter @aperture-browser/console build
-          nix develop --command pnpm --filter @aperture-browser/companion build
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the companion
+        if: matrix.companion
+        run: pnpm --filter @aperture-browser/companion build
 
       - name: Check
         env:

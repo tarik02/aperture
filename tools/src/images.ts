@@ -102,6 +102,20 @@ export const manifest = Effect.fn("manifest")(function* (published: Published) {
 /** The tags of a list as a workflow gives it, a line each; blank lines are none. */
 export const tagsOf = (lines: string) => lines.split(/\r?\n/u).filter((tag) => tag !== "");
 
+const OutPaths = Schema.fromJsonString(Schema.Array(Schema.String));
+
+const SYSTEM_ARCH = { arm64: "aarch64", aarch64: "aarch64", x86_64: "x86_64" } as const;
+const SYSTEM_OS = { Linux: "linux", Darwin: "darwin" } as const;
+
+const hostSystem = Effect.fn("hostSystem")(function* () {
+  const programs = yield* Programs;
+  const raw = yield* programs.read("uname", ["-s", "-m"], { quiet: true });
+  const [osRaw = "", archRaw = ""] = raw.trim().split(/\s+/u);
+  const os = SYSTEM_OS[osRaw as keyof typeof SYSTEM_OS] ?? osRaw.toLowerCase();
+  const arch = SYSTEM_ARCH[archRaw as keyof typeof SYSTEM_ARCH] ?? archRaw;
+  return `${arch}-${os}`;
+});
+
 /** The store paths of the flake's packages, without building them, as a step's output. */
 export const outPaths = Effect.fn("outPaths")(function* (
   packages: readonly string[],
@@ -109,10 +123,18 @@ export const outPaths = Effect.fn("outPaths")(function* (
 ) {
   const programs = yield* Programs;
   const actions = yield* Actions;
-  const paths: string[] = [];
-  for (const name of packages) {
-    paths.push(yield* programs.read("nix", ["eval", "--raw", `.#${name}.outPath`]));
-  }
+  const system = yield* hostSystem();
+  const names = packages.map((name) => JSON.stringify(name)).join(" ");
+  const said = yield* programs.read("nix", [
+    "eval",
+    "--json",
+    `.#packages.${system}`,
+    "--apply",
+    `pkgs: map (name: pkgs.\${name}.outPath) [${names}]`,
+  ]);
+  const paths = yield* Schema.decodeUnknownEffect(OutPaths)(said).pipe(
+    Effect.mapError(unreadable("nix")),
+  );
   yield* Console.log(paths.join("\n"));
   yield* actions.output(output, paths.join("\n"));
 });

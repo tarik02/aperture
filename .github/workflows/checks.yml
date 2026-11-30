@@ -57,6 +57,7 @@ jobs:
     env:
       # The programs are not kept: without debug information they build faster and fit the disk.
       CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7.0.0
 
@@ -65,48 +66,65 @@ jobs:
       - uses: actions/cache@v6.1.0
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             target
           key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: rust-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Format
-        run: nix develop --command cargo fmt --check
+        run: nix develop .#ci --command cargo fmt --check
 
       - name: Clippy
-        run: nix develop --command cargo clippy --workspace --all-targets -- --deny warnings
+        run: nix develop .#ci --command cargo clippy --workspace --all-targets -- --deny warnings
 
       - name: Test
-        run: nix develop --command cargo test --workspace
+        run: nix develop .#ci --command cargo test --workspace
 
   generated:
     name: generated code
     runs-on: ubuntu-24.04
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7.0.0
 
       - uses: cachix/install-nix-action@v31
+
+      - uses: pnpm/action-setup@v6.0.9
+        with:
+          version: 11.27.1
+
+      - uses: actions/setup-node@v6.4.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       # The session tools the control plane lists are told by the runner, which is built:
       # under a key of its own, so that what the rust job keeps is not this, a part of it.
       - uses: actions/cache@v6.1.0
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             target
           key: runner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'flake.lock') }}
           restore-keys: runner-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Generate
-        run: |
-          nix develop --command pnpm install --frozen-lockfile
-          nix develop --command pnpm --filter @aperture-browser/session-client generate
-          nix develop --command pnpm --filter @aperture-browser/executor-client generate
-          nix develop --command pnpm --filter @aperture-browser/control generate
+        run: >-
+          nix develop .#ci --command bash -euo pipefail -c '
+            pnpm --filter @aperture-browser/session-client generate
+            pnpm --filter @aperture-browser/executor-client generate
+            pnpm --filter @aperture-browser/control generate
+          '
 
       - name: Verify nothing changed
         run: git diff --exit-code
@@ -134,11 +152,39 @@ jobs:
 
       # A hash left as it was when pnpm-lock.yaml changed fails nowhere else: the
       # dependencies of before are taken from the store or a cache by it. Fetching them
-      # again is what tells.
+      # again is what tells. Skip when lockfile, manifests and flake.nix did not change.
       - name: Verify the dependency hash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
-          nix build .#aperture-control.pnpmDeps --no-link --print-build-logs
-          nix build --rebuild .#aperture-control.pnpmDeps --no-link --print-build-logs
+          verify=false
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            verify=true
+          elif [ "$EVENT_NAME" = pull_request ]; then
+            base="$BASE_SHA"
+          else
+            base="$BEFORE_SHA"
+          fi
+          if [ "$verify" = false ] && [ -n "${base:-}" ] && [ "$base" != 0000000000000000000000000000000000000000 ]; then
+            git fetch --no-tags --depth=1 origin "$base"
+            if ! git diff --quiet "$base" HEAD -- \
+              flake.nix pnpm-lock.yaml pnpm-workspace.yaml package.json \
+              'apps/*/package.json' 'packages/*/package.json' \
+              'e2e/package.json' 'tools/package.json' 'extensions/*/package.json'
+            then
+              verify=true
+            fi
+          elif [ "$verify" = false ]; then
+            verify=true
+          fi
+          if [ "$verify" = true ]; then
+            nix build .#aperture-control.pnpmDeps --no-link --print-build-logs
+            nix build --rebuild .#aperture-control.pnpmDeps --no-link --print-build-logs
+          else
+            echo "Lockfile, manifests and flake.nix are unchanged; skipping pnpmDeps rebuild."
+          fi
 
       - name: Evaluate
         run: nix flake check --no-build --all-systems
@@ -188,9 +234,32 @@ jobs:
         env:
           IMAGES: ${{ matrix.images }}
         run: |
+          if command -v pigz >/dev/null 2>&1; then
+            compress=(pigz --fast)
+          else
+            compress=(gzip --fast)
+          fi
+          installables=()
           for image in $IMAGES; do
-            nix build ".#$image" --print-build-logs
-            ./result | gzip --fast > "$image.tar.gz"
+            installables+=(".#$image")
+          done
+          raw=$(nix build "${installables[@]}" --no-link --print-build-logs --print-out-paths)
+          pids=()
+          for path in $(printf '%s\n' "$raw" | sort -u); do
+            case "$path" in
+              *-stream-aperture-session*) out=container.tar.gz ;;
+              *-stream-aperture-control*) out=control-image.tar.gz ;;
+              *-stream-aperture-node*) out=node-image.tar.gz ;;
+              *)
+                echo "unexpected image output: $path" >&2
+                exit 1
+                ;;
+            esac
+            (set -euo pipefail; "$path" | "${compress[@]}" > "$out") &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
           done
 
       # A session's sandbox is made of user namespaces, which this runner's AppArmor
