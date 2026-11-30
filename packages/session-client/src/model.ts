@@ -40,6 +40,11 @@ export interface Target {
   readonly mode: PageMode;
   /** The tab's pages are shown as on a phone now: what the mode comes to. */
   readonly mobile: boolean;
+  /**
+   * The page has a size of its own, which the automation gave it: watching it leaves it
+   * so, and only whoever holds the tab sizes it.
+   */
+  readonly ownSize: boolean;
   /** The tab plays sound now. */
   readonly sounds: boolean;
   /** The page's history has somewhere to go back to, and forward. */
@@ -430,6 +435,7 @@ export const targetOf = (target: pb.Target): Target => ({
   scale: target.scale,
   mode: named(PAGE_MODES, target.mode) ?? "auto",
   mobile: target.mobile,
+  ownSize: target.ownSize,
   sounds: target.sounds,
   goesBack: target.goesBack,
   goesForward: target.goesForward,

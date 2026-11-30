@@ -9,6 +9,7 @@
 //! anyone watches: it is given to the compositor as input to the target's window, so the
 //! browser gets it as it gets a person's, and those who watch see it happen.
 
+mod amend;
 mod chooser;
 mod files;
 mod keys;
@@ -18,7 +19,10 @@ mod tools;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -40,14 +44,14 @@ use self::{
     chooser::ChooserTool,
     files::FilesTool,
     tab::TabSession,
-    tools::{PaceTool, RecordingTool, TabsTool},
+    tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
 use crate::{
     cdp,
     live::record::Recordings,
     pace::{Pace, Paced},
     pages::Pages,
-    presence::{Identity, Membership, Presence},
+    presence::{Identity, MemberId, Membership, Presence},
     targets::Target,
 };
 
@@ -87,12 +91,21 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     page opens is answered with `file_chooser`. People may be \
     watching the session and using it too.";
 
-/// The tools of `browse` a session has.
+/// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
     browse_page::tools()
         .into_iter()
         .chain(browse_capture::tools())
         .filter(|tool| !LEFT_OUT.contains(&tool.spec().name.as_str()))
+        .map(|tool| -> Arc<dyn Tool> {
+            match tool.spec().name.as_str() {
+                "wait_for" => Arc::new(amend::WaitFor(tool)),
+                "scroll" => Arc::new(amend::Scroll(tool)),
+                "snapshot" => Arc::new(amend::Snapshot(tool)),
+                "type" => Arc::new(amend::Type(tool)),
+                _ => tool,
+            }
+        })
 }
 
 /// What `Automation::specs` gives, in its order, without a session: what every session
@@ -107,7 +120,10 @@ pub fn specs() -> Vec<ToolSpec> {
         ChooserTool::described(),
     ]
     .into_iter()
-    .chain(theirs.iter().map(|tool| tool.spec()))
+    .chain(theirs.iter().map(|tool| match tool.spec() {
+        spec if spec.name == "emulate" => EmulateTool::described(spec),
+        spec => spec,
+    }))
     .chain(browse_script::tools(&theirs).iter().map(|tool| tool.spec()))
     .collect()
 }
@@ -132,6 +148,8 @@ struct Calling {
     name: String,
     member: Arc<Membership>,
     called: Instant,
+    /// The caller's calls that act and have not ended.
+    acting: Arc<AtomicUsize>,
 }
 
 impl Automation {
@@ -158,7 +176,7 @@ impl Automation {
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
                 targets: targets.clone(),
-                shown,
+                shown: shown.clone(),
             }),
             Arc::new(RecordingTool(recordings.clone())),
             Arc::new(PaceTool(pace)),
@@ -169,7 +187,17 @@ impl Automation {
                 files: files.clone(),
             }),
         ];
-        tools.extend(theirs());
+        tools.extend(theirs().map(|tool| -> Arc<dyn Tool> {
+            if tool.spec().name == "emulate" {
+                Arc::new(EmulateTool {
+                    inner: tool,
+                    targets: targets.clone(),
+                    shown: shown.clone(),
+                })
+            } else {
+                tool
+            }
+        }));
         tools.extend(browse_script::tools(&tools));
 
         let callers: Arc<Mutex<HashMap<String, Calling>>> = Arc::default();
@@ -188,13 +216,13 @@ impl Automation {
     /// anyone else a member of their own. Either joins with their first call, and leaves
     /// once they have called nothing for a while: nobody is shown in a session that no
     /// automation uses.
-    fn member(&self, caller: Option<&Identity>) -> Arc<Membership> {
+    fn member(&self, caller: Option<&Identity>) -> (Arc<Membership>, Arc<AtomicUsize>) {
         let (subject, name) = effective_identity(caller);
         let mut callers = self.callers.lock().expect("not poisoned");
         let known = callers.get_mut(subject).filter(|known| known.name == name);
         if let Some(known) = known {
             known.called = Instant::now();
-            return known.member.clone();
+            return (known.member.clone(), known.acting.clone());
         }
         let identity = Identity {
             subject: subject.to_owned(),
@@ -203,14 +231,16 @@ impl Automation {
             tab: None,
         };
         let member = Arc::new(self.session.presence.join(identity, true));
+        let acting = Arc::new(AtomicUsize::new(0));
         let calling = Calling {
             name: name.to_owned(),
             member: member.clone(),
             called: Instant::now(),
+            acting: acting.clone(),
         };
         // One who was here under another name leaves with it.
         callers.insert(subject.to_owned(), calling);
-        member
+        (member, acting)
     }
 
     pub fn instructions(&self) -> &'static str {
@@ -274,10 +304,14 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
-        let acts = !READS_ONLY.contains(&name);
+        // Drawing attention moves the pointer, as input does.
+        let attention = name == "recording" && arguments["action"] == "attention";
+        let acts = !READS_ONLY.contains(&name) || attention;
+        let (member, acting) = self.member(caller);
+        let _lets_go = acts.then(|| LetsGo::new(&self.session.presence, member.id, acting));
         let browser = Arc::new(Acting {
             session: self.session.clone(),
-            member: self.member(caller),
+            member,
             acts,
             held: tokio::sync::Mutex::new(None),
         });
@@ -322,6 +356,35 @@ impl Automation {
             self.recordings.note(None, "call", started, fields);
         }
         output
+    }
+}
+
+/// Lets go of the keys and buttons a caller's calls left held down once the last of them
+/// ends, however it ended: one that ran out of time, failed or whose caller went away
+/// stops wherever it was, as between a key's press and its release, and the key would
+/// stay down and repeat in whatever has focus.
+struct LetsGo {
+    presence: Arc<Presence>,
+    member: MemberId,
+    acting: Arc<AtomicUsize>,
+}
+
+impl LetsGo {
+    fn new(presence: &Arc<Presence>, member: MemberId, acting: Arc<AtomicUsize>) -> Self {
+        acting.fetch_add(1, Ordering::SeqCst);
+        Self {
+            presence: presence.clone(),
+            member,
+            acting,
+        }
+    }
+}
+
+impl Drop for LetsGo {
+    fn drop(&mut self) {
+        if self.acting.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.presence.let_go_of_all(self.member);
+        }
     }
 }
 

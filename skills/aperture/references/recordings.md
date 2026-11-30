@@ -57,7 +57,7 @@ The timeline has `duration_ms` and `edited_duration_ms`, `map` (each kept stretc
 
 Rehearse the whole flow once with nothing recording: it shows where pages wait, what pops up and which elements are covered. Then put the page in the state the video starts from:
 
-- Give the tab the size the video should have, as its own: `PUT <session path>/targets/<tab>/viewport` with `{"width": 1920, "height": 1080}` (`tabs:w`). The picture is then that size. `emulate` with a `viewport` only makes the page think it has one, and the recording keeps the tab's real size.
+- Give the tab the size the video should have, as its own: `tabs` with `action: "viewport"`, the `tab`, `width: 1920` and `height: 1080` (`emulate`'s `viewport` does the same). The picture is then that size, and stays so while people only watch; otherwise the tab has the size of whoever holds it, such as a person's window. Tabs its pages open, such as a link to a new tab, come at the same size.
 - Accept or close cookie banners, close feedback popups, chat bubbles and side panels, collapse a big sidebar that is not part of the story.
 - Clear what the app remembers from the rehearsal: filters, search fields, drafts, open dialogs, a scrolled position.
 - `pace` `slow` for a demo a viewer follows step by step; `fast` otherwise.
