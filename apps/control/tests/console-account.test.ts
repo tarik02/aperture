@@ -46,10 +46,9 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
       yield* page.evaluate(
         `(localStorage.clear(), fetch("/api/control/route/cookie", { method: "DELETE" }).then((answer) => answer.status))`,
       );
-      // The page before the reload has the field as well: the one after is waited for.
-      yield* page.evaluate("void (window.beforeReload = true, location.reload())");
+      yield* page.reload;
       yield* page.until(
-        `!window.beforeReload && localStorage.length === 0 && !!document.querySelector("[data-console-invite] input")`,
+        `localStorage.length === 0 && !!document.querySelector("[data-console-invite] input")`,
       );
       yield* page.click("[data-console-invite] input");
       yield* page.type(password);
@@ -106,7 +105,7 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
           Schema.Number,
         );
       const signIn = Effect.gen(function* () {
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* page.until(`!!document.querySelector('[data-console-sign-in="password"]')`);
         yield* page.click(`[data-console-sign-in] input[name="email"]`);
         yield* page.type(email);
@@ -232,7 +231,7 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
           `(localStorage.clear(), fetch("/api/control/route/cookie", { method: "DELETE" }).then((answer) => answer.status))`,
         );
         expect(yield* asked("/reset-password", { token, newPassword: password })).toBe(200);
-        yield* page.evaluate(`void (location.href = "/-/sessions")`);
+        yield* page.goto("/-/sessions");
         yield* signIn(page);
         yield* page.until(`!!document.querySelector("[data-console-create]")`);
 
@@ -245,7 +244,7 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
         yield* page.type(sought);
         yield* pick(page, `[data-slot="select-trigger"][aria-label="Status"]`, "Suspended");
         yield* page.until(narrowed);
-        yield* page.evaluate("void location.reload()");
+        yield* page.reload;
         yield* page.until(
           `${narrowed} && ${search}?.value === ${JSON.stringify(sought)} && document.querySelector('[data-slot="select-trigger"][aria-label="Status"]')?.textContent.includes("Suspended") && !!document.querySelector("[data-console-empty]")`,
         );
@@ -320,7 +319,7 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
       const signOut = Effect.gen(function* () {
         yield* present(false);
         expect((yield* asked("/sign-out", {}, Status)).status).toBe(200);
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* page.until(`!!document.querySelector('[data-console-sign-in="password"]')`);
       });
       /**
@@ -341,7 +340,7 @@ suite(needs)("what a person signs in to the console with, behind the proxy", (it
           asked("/reset-password", { token, newPassword: password }, Status),
         )).status,
       ).toBe(200);
-      yield* page.evaluate(`void (location.href = "/")`);
+      yield* page.goto("/");
       yield* page.until(`!!document.querySelector("[data-console-sign-in-passkey]")`);
       yield* shot(page, fs, "console-sign-in-passkey");
       // Nothing chooses a theme before anyone is signed in: the page follows the browser.

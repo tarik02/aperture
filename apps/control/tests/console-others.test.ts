@@ -74,7 +74,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
       yield* page.evaluate(
         `(localStorage.clear(), fetch("/api/auth/sign-out", { method: "POST" }).then((answer) => answer.status))`,
       );
-      yield* page.evaluate("void location.reload()");
+      yield* page.reload;
       yield* page.until(`!!document.querySelector('[data-console-sign-in="password"]')`);
       yield* page.click(`[data-console-sign-in] input[name="email"]`);
       yield* page.type(sana.email);
@@ -230,7 +230,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
       );
 
       // What they gave is theirs to see, and to take back.
-      yield* page.evaluate(`void (location.href = "/-/account/connections")`);
+      yield* page.goto("/-/account/connections");
       yield* page.until(
         `!!document.querySelector('[data-console-grant="An agent of the checks"] [data-console-grant-scope="sessions:read"]')`,
       );
@@ -261,7 +261,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         yield* page.evaluate(
           `(localStorage.clear(), Promise.all([fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), fetch("/api/control/route/cookie", { method: "DELETE" })]).then(() => true))`,
         );
-        yield* page.evaluate("void location.reload()");
+        yield* page.reload;
 
         /** Goes to the provider by the button, and signs in there with a password. */
         const through = (email: string) =>
@@ -314,7 +314,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
           .list()
           .pipe(Effect.map((all) => all.find((one) => one.email === ada.email)));
         yield* bootstrap.accounts.disable({ params: { id: account?.id ?? "" } });
-        yield* page.evaluate("void location.reload()");
+        yield* page.reload;
         yield* through(ada.email);
         yield* page.until(`!!document.querySelector("[data-console-sso-refused]")`);
         expect(yield* page.text("[data-console-sso-refused]")).toBe(
@@ -360,7 +360,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         yield* page.evaluate(
           `(localStorage.clear(), Promise.all([fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), fetch("/api/control/route/cookie", { method: "DELETE" })]).then(() => true))`,
         );
-        yield* page.evaluate("void location.reload()");
+        yield* page.reload;
         yield* page.until(`!!document.querySelector('[data-console-sign-in="password"]')`);
         yield* page.click(`[data-console-sign-in] input[name="email"]`);
         yield* page.type(person.email);
@@ -442,7 +442,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         yield* guest.until(`!document.querySelector("[data-console-guest-name]")`);
         yield* guest.until(`${own} === "Grace the guest"`, "30 seconds");
         // Shown again, the page needs no link in its address: the browser carries it.
-        yield* guest.evaluate("void location.reload()");
+        yield* guest.reload;
         yield* guest.until(`!!document.querySelector('[data-console-guest="session"]')`);
         yield* Viewer.ready(guest);
         yield* guest.until(`!!document.querySelector("[data-aperture-drawn]")`, "30 seconds");

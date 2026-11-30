@@ -177,6 +177,10 @@ export interface Page {
   readonly evaluate: Cdp.Evaluate;
   /** Waits until the expression is truthy in the page. */
   readonly until: (expression: string, within?: Duration.Input) => Effect.Effect<unknown, TimedOut>;
+  /** Sends the page to `url`, and waits for the new page to take the old one's place. */
+  readonly goto: (url: string) => Effect.Effect<void, Cdp.CdpError | TimedOut>;
+  /** Loads the page anew, and waits for the new page to take the old one's place. */
+  readonly reload: Effect.Effect<void, Cdp.CdpError | TimedOut>;
   /** Where the element a selector names is. */
   readonly box: (selector: string) => Effect.Effect<Box, Cdp.CdpError | NoElement>;
   readonly text: (selector: string) => Effect.Effect<string | undefined, Cdp.CdpError>;
@@ -543,9 +547,32 @@ export const startWith = Effect.fn("Viewer.start")(function* (more: readonly str
           yield* page.call("Input.dispatchKeyEvent", { type: "keyUp", ...named });
         });
 
+      let left = 0;
+      // A navigation begun from script answers before the old document goes, so a mark on
+      // window keeps `until` from matching what was already on the old page.
+      const leave = (how: string) =>
+        Effect.suspend(() => {
+          left += 1;
+          const mark = left;
+          return page
+            .evaluate(`void (window.__apertureLeft = ${mark}, ${how})`)
+            .pipe(
+              Effect.andThen(
+                until(
+                  "the new page taking the old one's place",
+                  page.evaluate(`window.__apertureLeft !== ${mark}`, Schema.Boolean),
+                  "30 seconds",
+                ),
+              ),
+              Effect.asVoid,
+            );
+        });
+
       return {
         evaluate: page.evaluate,
         until: (expression, within) => until(expression, page.evaluate(expression), within),
+        goto: (to) => leave(`location.assign(${JSON.stringify(to)})`),
+        reload: leave("location.reload()"),
         box,
         text: (selector) =>
           page.evaluate(

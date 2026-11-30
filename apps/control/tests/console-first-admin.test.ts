@@ -45,7 +45,7 @@ suite(needs)("the first admin at the console", (it) => {
       expect(me).toEqual({ name: "Ada", email: "ada@example.test", admin: true });
 
       // The link again, as anyone who has it: it asks nothing and makes nobody.
-      yield* page.evaluate(`void location.assign(${JSON.stringify(link)})`);
+      yield* page.goto(link ?? "");
       yield* page.until(`!!document.querySelector('[data-console-first-admin="refused"]')`);
       expect(yield* page.evaluate(`!!document.querySelector('${form}')`, Schema.Boolean)).toBe(
         false,

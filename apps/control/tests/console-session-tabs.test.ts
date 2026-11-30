@@ -71,7 +71,7 @@ suite(needs)("a session's tabs in the console's grid", (it) => {
       yield* shot(view, fs, "console-session-tabs-search");
 
       yield* ada.api.sessions.suspend({ params: { id } });
-      yield* view.evaluate(`void (location.href = "/-/sessions")`);
+      yield* view.goto("/-/sessions");
       yield* view.until(
         `!!document.querySelector('${card} [data-console-session-tabs]') && document.querySelector(${JSON.stringify(`${card} img`)})?.naturalWidth > 0`,
         "60 seconds",
@@ -84,7 +84,7 @@ suite(needs)("a session's tabs in the console's grid", (it) => {
       );
       yield* shot(view, fs, "console-session-tabs-suspended-strip");
 
-      yield* view.evaluate(`void (location.href = "/-/sessions?view=tabs")`);
+      yield* view.goto("/-/sessions?view=tabs");
       yield* view.until(`!!document.querySelector("[data-console-tab-card]")`, "30 seconds");
       yield* view.evaluate(DARK);
       yield* view.until(

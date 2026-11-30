@@ -307,7 +307,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
           null,
         );
 
-        yield* page.evaluate(`void (location.href = "/-/sessions")`);
+        yield* page.goto("/-/sessions");
         yield* page.until(`!!document.querySelector(${JSON.stringify(card)})`);
 
         // The session is saved in the place of the snapshot there is, which keeps its name.
@@ -417,7 +417,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         yield* small.close;
 
         // The sidebar keeps the session at hand, with a glimpse of what it shows.
-        yield* page.evaluate(`void (location.href = "/-/sessions")`);
+        yield* page.goto("/-/sessions");
         yield* page.until(
           `document.querySelector(${JSON.stringify(`[data-console-recent="${id}"] img`)})?.naturalWidth > 0`,
           "30 seconds",
@@ -471,7 +471,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         expect(yield* page.evaluate("history.length", Schema.Number)).toBe(before + 1);
 
         // A session that is not made says so where it was opened, with the way back.
-        yield* page.evaluate(`void (location.href = "/-/sessions")`);
+        yield* page.goto("/-/sessions");
         yield* page.until(`!!document.querySelector("[data-console-create]")`);
         yield* page.cdp.call("Network.enable", {});
         yield* page.cdp.call("Network.setBlockedURLs", { urls: ["*/api/control/sessions"] });
@@ -490,7 +490,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         yield* page.until(`!!document.querySelector(${JSON.stringify(card)})`);
 
         // A workspace is made and selected, and shows what is its own: nothing yet.
-        yield* page.evaluate(`void (location.href = "/-/workspaces")`);
+        yield* page.goto("/-/workspaces");
         yield* page.until(`!!document.querySelector("[data-console-workspace-new]")`);
         yield* page.click("[data-console-workspace-new]");
         yield* page.until(`!!document.querySelector("[data-console-name-dialog] input")`);
@@ -931,7 +931,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         `navigator.serviceWorker.controller?.scriptURL === location.origin + "/sw.js"`,
         "30 seconds",
       );
-      yield* page.evaluate(`void location.reload()`);
+      yield* page.reload;
       yield* page.until(
         `!!navigator.serviceWorker.controller && !!document.querySelector(${JSON.stringify(card)})`,
         "30 seconds",
