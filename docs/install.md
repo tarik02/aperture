@@ -273,10 +273,11 @@ Open `http://127.0.0.1:7900/?token=<token>` for the workbench. The same token is
 
 What each part of that is for:
 
-- **`--security-opt unmask=ALL`**: the browser is sandboxed inside the container, with a `/proc` of its own, which a container runtime does not let it mount over the one it masks. This is the one thing the image asks for beyond a runtime's defaults: no `--privileged`, no added capability, no device.
+- **`--security-opt unmask=ALL`**: the browser is sandboxed inside the container, with a `/proc` of its own, which a container runtime does not let it mount over the one it masks. This is the one thing the image asks for beyond a runtime's defaults: no `--privileged`, no added capability, and no device but those below.
 - **User namespaces inside the container.** The sandbox is made of them, as on a node, so whoever runs in the container has to be allowed to make one and to mount in it. A rootless podman container is: its root holds every capability over the container's own user namespace. Where the host forbids user namespaces to unprivileged users the browser does not start. Ubuntu 23.10 and newer do that through AppArmor (`kernel.apparmor_restrict_unprivileged_userns`); the image is checked on Ubuntu 24.04 with that set to `0`.
 - **`/data` kept**, as a volume: the profile, the session's files and its token are there.
 - **`APERTURE_FEATURES`**: every feature is off unless it is turned on.
+- **A GPU** is optional: `--device /dev/dri` for Intel's and AMD's, whose drivers the image has, and `--device nvidia.com/gpu=all` for NVIDIA's, whose libraries the runtime adds from the machine (CDI). Rootless podman takes `--group-add keep-groups` as well, for the container's user to be in the group the GPU is for. `aperture run --gpu` does this.
 - **`--device /dev/net/tun`** is needed only for a browser with a network of its own (`APERTURE_NETWORK_TCP=direct` or `APERTURE_NETWORK_UDP=direct`).
 - **TLS and anything else in front** are yours to add. The image listens on `0.0.0.0:7900` inside the container, in plain HTTP. It has no `/health`; `GET /targets` with the token answers once the browser is up.
 

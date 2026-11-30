@@ -217,7 +217,7 @@ A session's browser runs in a sandbox with an `/etc` of its own, read only. What
 
 Each of the machine's is there only where the machine has it. Nothing else of the machine's `/etc` is in the sandbox: not its `machine-id`, `os-release`, its users or its services' settings. The machine's name is not among what is kept from the browser: the sandbox is called what the machine is.
 
-Outside `/etc` the browser sees, read only, `/usr`, `/lib`, `/lib64`, `/bin`, `/nix/store` and `/var/cache/fontconfig`, and with a GPU `/run/opengl-driver`, `/sys/dev/char` and `/sys/devices`. Whoever holds a session can read these through its DevTools, so nothing secret belongs in `/nix/store` or anywhere else that every user of the machine may read.
+Outside `/etc` the browser sees, read only, `/usr`, `/lib`, `/lib64`, `/bin`, `/nix/store` and `/var/cache/fontconfig`, and with a GPU `/run/opengl-driver`, `/sys/dev/char`, `/sys/devices` and the `/dev/nvidia*` devices there are. With a GPU it is also given the runner's `GBM_BACKENDS_PATH`, `__EGL_VENDOR_LIBRARY_DIRS`, `__EGL_VENDOR_LIBRARY_FILENAMES`, `LIBVA_DRIVERS_PATH` and `LIBVA_DRIVER_NAME`, and `APERTURE_GPU_LIBRARY_PATH` as its `LD_LIBRARY_PATH`, which the container image sets to where a runtime puts NVIDIA's libraries. Whoever holds a session can read these through its DevTools, so nothing secret belongs in `/nix/store` or anywhere else that every user of the machine may read.
 
 ## Session features
 
