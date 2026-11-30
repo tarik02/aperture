@@ -1146,10 +1146,10 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         `void (() => {
           const asked = window.fetch;
           window.fetch = (input, init) =>
-            input === "/"
+            new URL(input instanceof Request ? input.url : String(input), location.origin).pathname === "/"
               ? Promise.resolve(new Response('<script type="module" crossorigin src="/assets/index-another.js"></script>', { headers: { "content-type": "text/html" } }))
               : asked(input, init);
-          document.dispatchEvent(new Event("visibilitychange"));
+          document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
         })()`,
       );
       yield* page.until(

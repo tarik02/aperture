@@ -1,7 +1,7 @@
 import { focusManager, onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
 import * as Data from "effect/Data";
 import * as HttpClientError from "effect/http/HttpClientError";
-import { useEffect, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 const SERVER_FAILED = 500;
 
@@ -182,6 +182,8 @@ const subscribe = (listener: () => void) => {
 
 export const useAnswering = () => useSyncExternalStore(subscribe, () => shown);
 
+export const isNoticeShown = () => shown.down && !shown.said;
+
 /**
  * Whether what a page cannot do without was not answered: there is nothing of it to show,
  * and Aperture is why. It stays so while it is asked again, which has the query say for a
@@ -198,7 +200,8 @@ export const useUnanswered = (query: {
 
 /** Notes that the page says in its own place that Aperture is not answering. */
 export const useSaysNotAnswering = () => {
-  useEffect(() => {
+  // Run before passive effects so a page mounting `<NotAnswering />` suppresses the toast notice.
+  useLayoutEffect(() => {
     saying += 1;
     settle();
     return () => {

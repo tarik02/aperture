@@ -31,8 +31,18 @@ export interface Failure {
 export const isFailure = (error: unknown): error is Failure =>
   typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string";
 
+// Delegate dynamically so runtime `window.fetch` overrides are observed instead of
+// Effect's `Context.Reference` memoizing the initial function reference on first use.
+const liveFetch = Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
+  globalThis.fetch(input, init),
+);
+
 export const consoleRuntime = ManagedRuntime.make(
-  Layer.mergeAll(FetchHttpClient.layer, Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
+  Layer.mergeAll(
+    FetchHttpClient.layer.pipe(Layer.provide(liveFetch)),
+    liveFetch,
+    Layer.succeed(HttpClient.TracerPropagationEnabled, false),
+  ),
 );
 consoleRuntime.runSync(Effect.void);
 

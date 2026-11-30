@@ -1,9 +1,9 @@
 import { Button } from "@aperture-browser/ui/components/button";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { ApertureMark } from "#/components/aperture-mark.tsx";
 import { WindowTitlebar } from "#/components/window-titlebar.tsx";
-import { askNow, useAnswering, useSaysNotAnswering } from "#/lib/answering.ts";
+import { askNow, isNoticeShown, useAnswering, useSaysNotAnswering } from "#/lib/answering.ts";
 import { useDocumentTitle } from "#/lib/document-title.ts";
 
 const TITLE = "Aperture is not answering";
@@ -66,11 +66,16 @@ const NOTICE = "not-answering";
 export function NotAnsweringNotice() {
   const { down, said } = useAnswering();
   const shown = down && !said;
+  const active = useRef(false);
   useEffect(() => {
-    if (!shown) {
-      toast.dismiss(NOTICE);
+    if (!shown || !isNoticeShown()) {
+      if (active.current) {
+        active.current = false;
+        toast.dismiss(NOTICE);
+      }
       return;
     }
+    active.current = true;
     toast.warning(TITLE, {
       id: NOTICE,
       description: NOTE,
