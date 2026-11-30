@@ -847,6 +847,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     if (held !== undefined) {
       return held.holder === presence.you;
     }
+    // A tab of a size of its own is sized by whoever holds it, not by those who watch.
+    if (target.ownSize) {
+      return false;
+    }
     return !presence.members.some((one) => one.id !== presence.you && one.tab === target.tab);
   };
 
@@ -1098,6 +1102,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Effect.sync(() => {
         fitting = viewport === "fit";
         update({ fit: fitting });
+        // A tab of a size of its own is sized by its holder alone: this member asks for it
+        // first, as one who chose a size for it.
+        if (watched()?.ownSize === true && options?.whenFree !== true) {
+          send({ case: "lease", value: { action: LEASE_ACTIONS.take } });
+        }
         if (viewport === "fit") {
           followed = undefined;
           if (options?.whenFree === true) {
@@ -1114,6 +1123,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Effect.sync(() => {
         const target = watched();
         if (target !== undefined) {
+          if (target.ownSize) {
+            send({ case: "lease", value: { action: LEASE_ACTIONS.take } });
+          }
           const { width, height } = target;
           send({ case: "viewport", value: { width, height, scale } });
         }

@@ -22,6 +22,7 @@ Refusals here are plain text with a status: `401` no good credential, `403` the 
 |---|---|---|
 | `GET /` | The workbench page; append `?token=<ticket>`, and `&tab=<tab>` to watch that tab first in place of the one watched last | watching |
 | `GET /targets` | The tabs: `id`, `tab`, `title`, `url`, size, and `watched` for the tab watched last, which a new viewer watches | watching |
+| `PUT /targets/{tab}/viewport` | Gives the tab a size of its own, `{"width", "height", "scale"}` (`scale` kept when left out), which people who only watch leave so, until one who holds the tab sizes it | `tabs:w` |
 | `GET /targets/{tab}/screenshot.png` | The tab as a PNG, now | watching |
 | `GET /targets/{tab}/favicon` | The icon of the tab's page, as the session's browser fetches it; `204` where the page has none | watching |
 | `GET /preview.png` | A suspended session's picture of the tab watched last, as it was suspended; `404` for one never suspended. Asking leaves the session at rest, as for the two below | watching |

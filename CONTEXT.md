@@ -24,7 +24,7 @@ _Avoid_: Proxy, router, API layer
 What stands above executors: tenants, access, and which node a session runs on. It signs tickets. Not built yet.
 
 **Target**:
-A page of the session and the window that shows it. Each page has a window of its own, so a target is what a client watches, records and gives input to. Its id is the page's DevTools target id, which lasts for one run of the session.
+A page of the session and the window that shows it. Each page has a window of its own, so a target is what a client watches, records and gives input to. Its id is the page's DevTools target id, which lasts for one run of the session. Its size is that of whoever holds its tab, or one of its own, which the automation or the session's routes give it: watching leaves a size of its own as it is, and one who holds the tab and sizes it ends it. A tab a page opens comes at its opener's size where that is its own.
 _Avoid_: Window, surface, view
 
 **Tab**:

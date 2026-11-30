@@ -666,6 +666,10 @@ message Target {
   PageMode mode = 11;
   // The tab's pages are shown as on a phone now: what `mode` comes to.
   bool mobile = 12;
+  // The page has a size of its own, which the automation or the session's routes gave
+  // it: a client that watches the tab leaves it so, and only one that holds the tab sizes
+  // it, which ends it.
+  bool own_size = 13;
 }
 
 // Every target of the session, oldest first. Sent after `hello` and whenever a target

@@ -44,7 +44,7 @@ use self::{
     chooser::ChooserTool,
     files::FilesTool,
     tab::TabSession,
-    tools::{PaceTool, RecordingTool, TabsTool},
+    tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
 use crate::{
     cdp,
@@ -120,7 +120,10 @@ pub fn specs() -> Vec<ToolSpec> {
         ChooserTool::described(),
     ]
     .into_iter()
-    .chain(theirs.iter().map(|tool| tool.spec()))
+    .chain(theirs.iter().map(|tool| match tool.spec() {
+        spec if spec.name == "emulate" => EmulateTool::described(spec),
+        spec => spec,
+    }))
     .chain(browse_script::tools(&theirs).iter().map(|tool| tool.spec()))
     .collect()
 }
@@ -173,7 +176,7 @@ impl Automation {
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
                 targets: targets.clone(),
-                shown,
+                shown: shown.clone(),
             }),
             Arc::new(RecordingTool(recordings.clone())),
             Arc::new(PaceTool(pace)),
@@ -184,7 +187,17 @@ impl Automation {
                 files: files.clone(),
             }),
         ];
-        tools.extend(theirs());
+        tools.extend(theirs().map(|tool| -> Arc<dyn Tool> {
+            if tool.spec().name == "emulate" {
+                Arc::new(EmulateTool {
+                    inner: tool,
+                    targets: targets.clone(),
+                    shown: shown.clone(),
+                })
+            } else {
+                tool
+            }
+        }));
         tools.extend(browse_script::tools(&tools));
 
         let callers: Arc<Mutex<HashMap<String, Calling>>> = Arc::default();

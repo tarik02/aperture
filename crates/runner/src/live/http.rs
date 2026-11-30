@@ -447,7 +447,8 @@ struct ViewportView {
     scale: Option<f64>,
 }
 
-/// Gives a target its own viewport, as near to the one asked for as it can be given.
+/// Gives a target its own viewport, as near to the one asked for as it can be given,
+/// which those who only watch it leave so.
 async fn viewport_set(
     State(live): State<Live>,
     RoutePath(id): RoutePath<String>,
@@ -455,7 +456,7 @@ async fn viewport_set(
 ) -> Result<StatusCode, Refusal> {
     let target = live.target(Some(&id))?;
     live.tabs
-        .resize(&target.id, asked.width, asked.height, asked.scale);
+        .resize(&target.id, asked.width, asked.height, asked.scale, true);
     Ok(StatusCode::NO_CONTENT)
 }
 

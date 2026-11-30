@@ -102,6 +102,9 @@ pub struct Target {
     pub loads: u32,
     /// The page that opened this one, where a page did.
     pub opener: Option<String>,
+    /// The page has a size of its own, which watching it does not change: the automation
+    /// or the session's routes gave it one, and nobody who held the tab sized it since.
+    pub own: bool,
 }
 
 /// How a tab that is yet to come is shown from its start.
@@ -109,16 +112,19 @@ pub struct Target {
 pub struct Like {
     pub mode: Mode,
     pub mobile: bool,
-    /// The page's viewport, for one shown as on a phone.
+    /// The page's viewport, for one shown as on a phone or of a size of its own.
     pub viewport: Option<Viewport>,
+    pub own: bool,
 }
 
 impl Like {
-    /// As the target is shown.
+    /// As the target is shown, but for a size of its own: a tab someone opens is theirs
+    /// to size.
     pub fn of(target: &Target) -> Self {
         Self {
             mode: target.mode,
             mobile: target.mobile,
+            own: false,
             viewport: target.mobile.then_some(Viewport {
                 width: target.width,
                 height: target.height,
@@ -186,9 +192,22 @@ struct Ready {
     /// The viewport the tab had before it came to be shown as on a phone.
     desktop: Option<Viewport>,
     loads: u32,
+    /// The page has a size of its own, which only whoever holds the tab changes.
+    own: bool,
 }
 
 impl Ready {
+    /// How a tab the page opens is shown from its start: as this one is, and of its size
+    /// where that is a phone's or its own.
+    fn like(&self) -> Like {
+        Like {
+            mode: self.mode,
+            mobile: self.mobile,
+            viewport: self.asked.filter(|_| self.mobile || self.own),
+            own: self.own,
+        }
+    }
+
     /// The page's viewport where it is narrower than a window gets.
     fn narrow(&self) -> Option<Viewport> {
         self.asked
@@ -244,6 +263,8 @@ struct KeptTab {
     scale: f64,
     mode: Mode,
     mobile: bool,
+    #[serde(default)]
+    own: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -312,16 +333,45 @@ pub struct Tabs(Arc<Inner>);
 
 impl Tabs {
     /// Gives the target's page a viewport, as near to the one asked for as it can be
-    /// given; it keeps its scale when none is named.
-    pub fn resize(&self, target: &str, width: u32, height: u32, scale: Option<f64>) {
+    /// given; it keeps its scale when none is named. With `own` the size is the page's
+    /// own, which watching it does not change; without, it is that of whoever holds the
+    /// tab. Gives the page's viewport, or none when there is no such target.
+    pub fn resize(
+        &self,
+        target: &str,
+        width: u32,
+        height: u32,
+        scale: Option<f64>,
+        own: bool,
+    ) -> Option<Viewport> {
+        let mut page = None;
         self.0.change(target, |ready, now, _| {
+            ready.own = own;
             let scale = scale.unwrap_or(now.scale);
-            Some(ready.place(Viewport {
+            let placed = ready.place(Viewport {
                 width,
                 height,
                 scale,
-            }))
+            });
+            page = ready.asked;
+            Some(placed)
         });
+        page
+    }
+
+    /// Takes the target's size of its own away: it gets the one a tab starts with, a
+    /// phone's where it is shown as on one, and whoever comes to hold or watch it sizes
+    /// it from there. Gives the page's viewport, or none when there is no such target.
+    pub fn unsize(&self, target: &str) -> Option<Viewport> {
+        let mut page = None;
+        self.0.change(target, |ready, _, otherwise| {
+            ready.own = false;
+            ready.desktop = None;
+            let placed = ready.place(if ready.mobile { PHONE } else { otherwise });
+            page = ready.asked;
+            Some(placed)
+        });
+        page
     }
 
     /// Sets how the target's pages are shown. `phone` is whether whoever sets it uses a
@@ -793,11 +843,7 @@ impl Inner {
                 .opener
                 .as_ref()
                 .and_then(|opener| state.ready.get(opener))
-                .map(|opener| Like {
-                    mode: opener.mode,
-                    mobile: opener.mobile,
-                    viewport: opener.asked.filter(|_| opener.mobile),
-                });
+                .map(Ready::like);
             if let Some(like) = state.expected.remove(&stray.id).or(opener) {
                 state.expected.insert(page.clone(), like);
             }
@@ -858,6 +904,7 @@ impl Inner {
                     mobile: ready.mobile,
                     loads: ready.loads,
                     opener: ready.opener.clone(),
+                    own: ready.own,
                 })
             })
             .collect();
@@ -871,6 +918,7 @@ impl Inner {
                 scale: target.scale,
                 mode: target.mode,
                 mobile: target.mobile,
+                own: target.own,
             });
             let kept = Kept {
                 last: state.last_tab,
@@ -944,11 +992,13 @@ impl State {
                 .position(|kept| kept.url == page.url)
                 .map(|at| self.returning.remove(at));
             let expected = self.expected.remove(&page.id);
-            // A tab a page opened is shown as its opener is.
+            // A tab a page opened is shown as its opener is, and has its size where that
+            // is a phone's or its own.
             let opener = page
                 .opener
                 .as_ref()
-                .and_then(|opener| self.ready.get(opener));
+                .and_then(|opener| self.ready.get(opener))
+                .map(Ready::like);
             let (tab, like) = match back {
                 Some(back) => {
                     let like = Like {
@@ -959,20 +1009,17 @@ impl State {
                             height: back.height,
                             scale: back.scale,
                         }),
+                        own: back.own,
                     };
                     (back.tab, like)
                 }
                 None => {
                     self.last_tab += 1;
-                    let like = expected.or(opener.map(|opener| Like {
-                        mode: opener.mode,
-                        mobile: opener.mobile,
-                        viewport: opener.asked.filter(|_| opener.mobile),
-                    }));
-                    let like = like.unwrap_or(Like {
+                    let like = expected.or(opener).unwrap_or(Like {
                         mode: Mode::Auto,
                         mobile: false,
                         viewport: None,
+                        own: false,
                     });
                     (self.last_tab, like)
                 }
@@ -990,6 +1037,7 @@ impl State {
                 asked: None,
                 desktop: None,
                 loads: 0,
+                own: like.own,
             };
             let viewport = like.viewport.or(like.mobile.then_some(PHONE));
             if let Some(viewport) = viewport {
@@ -1159,6 +1207,7 @@ mod tests {
             scale: 2.625,
             mode: Mode::Mobile,
             mobile: true,
+            own: false,
         }
     }
 
