@@ -469,6 +469,19 @@ fn discarded(events: &[Event]) -> Vec<Span> {
         .collect()
 }
 
+/// Whether a focus is shown: where its middle is kept, as for a cut; or, where its middle
+/// was discarded, where any of it is kept, as what is left of it is still of the take.
+fn focus_kept(pieces: &[Piece], discards: &[Span], at: Span) -> bool {
+    let middle = (at.start + at.end) / 2;
+    if piece_at(pieces, middle).is_some() {
+        return true;
+    }
+    in_any(discards, middle)
+        && pieces
+            .iter()
+            .any(|piece| piece.start < at.end && piece.end > at.start)
+}
+
 fn in_any(spans: &[Span], time: i64) -> bool {
     spans
         .iter()
@@ -845,10 +858,7 @@ fn effects(
                     y: event.number("y"),
                 });
             }
-            "focus"
-                if !in_any(&discards, at.start)
-                    && piece_at(pieces, (at.start + at.end) / 2).is_some() =>
-            {
+            "focus" if !in_any(&discards, at.start) && focus_kept(pieces, &discards, at) => {
                 zooms.extend(focus_at(pieces, event, video));
             }
             _ => {}
