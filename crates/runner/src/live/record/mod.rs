@@ -583,7 +583,7 @@ impl Recordings {
                     .lines()
                     .filter_map(|said| serde_json::from_str(said).ok())
                     .collect();
-                edit::plan::cut_events(&options.cuts, &events)
+                edit::plan::cut_events(&options.cuts, &events, i64::MAX / 4)
                     .map_err(|err| Error::Options(format!("{err:#}")))?;
             }
             *editing = Some(self.make(recording, options)?);

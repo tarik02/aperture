@@ -22,8 +22,6 @@ const IDLE_SPEED: f64 = 8.0;
 const ACTION_TAIL_MS: i64 = 1000;
 /// The most cuts an edit takes.
 const CUTS_MAX: usize = 100;
-/// Where a cut that is not told its end ends: past any raw video.
-const END: i64 = i64::MAX / 4;
 /// How long a caption is held at normal speed at least, and for each character of it:
 /// about how long it takes to read.
 const CAPTION_READ_MIN_MS: i64 = 2200;
@@ -226,8 +224,9 @@ impl Options {
 }
 
 /// The journal entries `cuts` make, as `discard` and `speed` would have while the
-/// recording ran, of its marks as they were when it stopped.
-pub fn cut_events(cuts: &[Cut], events: &[Event]) -> anyhow::Result<Vec<Event>> {
+/// recording ran, of its marks as they were when it stopped; a cut not told its end ends
+/// at `end`.
+pub fn cut_events(cuts: &[Cut], events: &[Event], end: i64) -> anyhow::Result<Vec<Event>> {
     // A mark set again was moved: the last one counts.
     let mut marks = std::collections::HashMap::new();
     for event in events.iter().filter(|event| event.kind == "mark") {
@@ -254,7 +253,7 @@ pub fn cut_events(cuts: &[Cut], events: &[Event]) -> anyhow::Result<Vec<Event>> 
     };
     let mut made = Vec::new();
     for asked in cuts {
-        let (from, to) = (at(&asked.from, 0)?, at(&asked.to, END)?);
+        let (from, to) = (at(&asked.from, 0)?, at(&asked.to, end)?);
         anyhow::ensure!(from <= to, "a cut's `to` is before its `from`");
         match asked.action {
             CutAction::Discard => made.push(cut("discard", from, to, json!({ "after": true }))),
@@ -269,7 +268,7 @@ pub fn cut_events(cuts: &[Cut], events: &[Event]) -> anyhow::Result<Vec<Event>> 
             }
             CutAction::Trim => {
                 made.push(cut("discard", 0, from, json!({ "after": true })));
-                made.push(cut("discard", to, END, json!({ "after": true })));
+                made.push(cut("discard", to, end, json!({ "after": true })));
             }
         }
     }

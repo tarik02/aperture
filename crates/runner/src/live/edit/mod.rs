@@ -153,7 +153,7 @@ async fn make(job: &Job) -> anyhow::Result<()> {
             }
         }
     }
-    let cuts = plan::cut_events(&job.options.cuts, &events)?;
+    let cuts = plan::cut_events(&job.options.cuts, &events, job.frame.duration_ms)?;
     events.extend(cuts);
     events.sort_by_key(|event| event.at_ms);
 
