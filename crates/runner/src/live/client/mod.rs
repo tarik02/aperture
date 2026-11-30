@@ -550,14 +550,28 @@ impl Client {
         }
     }
 
-    /// Gives the watched target another size, for a client that holds its tab.
+    /// Gives the watched target another size, for a client that holds its tab. A tab of a
+    /// size of its own is sized by one that held it already, and taken by none for it:
+    /// a client fits the tab it watches to its window without being asked.
     fn resize(&self, viewport: &pb::Viewport) {
+        let holds = || match self.tab() {
+            Some(tab) if self.target().is_some_and(|target| target.own) => {
+                self.live.presence.hold(self.member.id, tab, false)
+            }
+            _ => self.holds(),
+        };
         if let Some((target, _)) = &self.selected
             && self.grant(Area::Tabs).write
-            && self.holds()
+            && holds()
         {
             let tabs = &self.live.tabs;
-            tabs.resize(target, viewport.width, viewport.height, viewport.scale);
+            tabs.resize(
+                target,
+                viewport.width,
+                viewport.height,
+                viewport.scale,
+                false,
+            );
         }
     }
 

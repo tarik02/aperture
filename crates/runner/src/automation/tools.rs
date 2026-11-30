@@ -1,10 +1,14 @@
 //! The tools that are the session's own: its tabs, and its recordings.
 
+use std::{sync::Arc, time::Duration};
+
 use anyhow::{Context, bail};
+use aperture_compositor::Viewport;
 use async_trait::async_trait;
-use browse_core::{TabInfo, TabOptions, Tool, ToolContext, ToolOutput, ToolSpec};
+use browse_core::{Content, TabInfo, TabOptions, Tool, ToolContext, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::{sync::watch, time::timeout};
 
 use crate::{
     live::record::Recordings,
@@ -24,8 +28,16 @@ impl TabsTool {
             name: "tabs".into(),
             description: "The session's tabs. `list` (the default) gives each tab's number, \
                 DevTools target id, url, title, viewport, and how its pages are shown: its \
-                `mode` (`auto`, `desktop` or `mobile`) and whether that is `mobile` now. \
+                `mode` (`auto`, `desktop` or `mobile`), whether that is `mobile` now, and \
+                whether its viewport is `own_size`. \
                 `new` opens one, at `url` when given, and returns it; `close` closes `tab`. \
+                `viewport` gives `tab` a size of its own: `width` x `height` CSS px, at \
+                `scale` device pixels to one (kept when left out). A tab otherwise takes \
+                the size of the window of whoever holds it; one with its own size keeps it \
+                while people only watch, until someone holds the tab and sizes it. Tabs its \
+                pages open come at the same size. `viewport` without `width` and `height` \
+                gives the size back: the tab gets the session's first size, and whoever holds \
+                or watches it sizes it from there. \
                 `mode` sets `tab`'s `mode`: `mobile` shows its pages as on a phone (a phone's \
                 user agent and client hints, touch, a phone's viewport), `desktop` as on a \
                 desktop, and either stays until it is set again. With `auto`, the default, \
@@ -37,12 +49,15 @@ impl TabsTool {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "new", "close", "mode"] },
+                    "action": { "type": "string", "enum": ["list", "new", "close", "mode", "viewport"] },
                     "url": { "type": "string", "description": "new: the page to open." },
                     "tab": {
                         "type": ["integer", "string"],
-                        "description": "close, mode: the tab's number or target id.",
+                        "description": "close, mode, viewport: the tab's number or target id.",
                     },
+                    "width": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
+                    "height": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
+                    "scale": { "type": "number", "description": "viewport: device pixels to a CSS px, 0.5 to 4." },
                     "mode": { "type": "string", "enum": ["auto", "desktop", "mobile"] },
                     "reload": { "type": "boolean", "description": "mode: load the page again (default true)." },
                 },
@@ -78,6 +93,7 @@ impl Tool for TabsTool {
                             "height": target.height,
                             "scale": target.scale,
                         })),
+                        "own_size": target.map(|target| target.own),
                     })
                 })
                 .collect();
@@ -89,6 +105,9 @@ impl Tool for TabsTool {
             url: Option<String>,
             mode: Option<Mode>,
             reload: Option<bool>,
+            width: Option<u32>,
+            height: Option<u32>,
+            scale: Option<f64>,
         }
         let asked: Asked = serde_json::from_value(args.clone()).context("invalid arguments")?;
         match asked.action.as_deref().unwrap_or("list") {
@@ -125,8 +144,183 @@ impl Tool for TabsTool {
                         .collect(),
                 ))
             }
-            other => bail!("unknown action {other}; use list, new, close or mode"),
+            "viewport" => {
+                let tab = browse_core::require_tab(&args)?;
+                let tabs = ctx.browser.tabs().await?;
+                let named = tabs.iter().find(|listed| listed.tab == tab);
+                let target = named
+                    .and_then(|tab| tab.chosen.clone())
+                    .context("no such tab")?;
+                let size = match (asked.width, asked.height) {
+                    (Some(width), Some(height)) => Some(Viewport {
+                        width,
+                        height,
+                        scale: asked.scale.unwrap_or(f64::NAN),
+                    }),
+                    (None, None) => None,
+                    _ => bail!("pass both `width` and `height`, or neither to give the size back"),
+                };
+                sized(&self.targets, &self.shown, &target, size).await?;
+                Ok(targets(
+                    tabs.into_iter()
+                        .filter(|listed| listed.tab == tab)
+                        .collect(),
+                ))
+            }
+            other => bail!("unknown action {other}; use list, new, close, mode or viewport"),
         }
+    }
+}
+
+/// `browse`'s `emulate`, whose `viewport` gives the tab's window the size rather than
+/// overriding the page's: an override leaves the window, which input goes to and
+/// recordings film, at the size it had.
+pub(super) struct EmulateTool {
+    pub inner: Arc<dyn Tool>,
+    pub targets: watch::Receiver<Vec<Target>>,
+    pub shown: targets::Tabs,
+}
+
+impl EmulateTool {
+    pub(super) fn described(inner: ToolSpec) -> ToolSpec {
+        let description = inner.description.replace(
+            "viewport { width, height, deviceScaleFactor, mobile } (or \"reset\")",
+            "viewport { width, height, deviceScaleFactor } (or \"reset\")",
+        );
+        let mut schema = inner.input_schema;
+        if let Some(viewport) = schema.pointer_mut("/properties/viewport/anyOf/1/properties")
+            && let Some(viewport) = viewport.as_object_mut()
+        {
+            viewport.remove("mobile");
+        }
+        ToolSpec {
+            description: format!(
+                "{description} `viewport` resizes the tab itself, as `tabs` `viewport` does: \
+                 the page, its screenshots, recordings and the input given to it all get \
+                 width x height CSS px, at deviceScaleFactor device pixels to one (0 or left \
+                 out keeps the tab's), and keep it while people only watch. \"reset\" gives \
+                 the size back. A phone's page is `tabs` `mode` `mobile`."
+            ),
+            input_schema: schema,
+            ..inner
+        }
+    }
+}
+
+#[async_trait]
+impl Tool for EmulateTool {
+    fn spec(&self) -> ToolSpec {
+        Self::described(self.inner.spec())
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        let Some(viewport) = args
+            .as_object_mut()
+            .and_then(|args| args.remove("viewport"))
+            .filter(|viewport| !viewport.is_null())
+        else {
+            return self.inner.call(ctx, args).await;
+        };
+        let size = match &viewport {
+            Value::String(reset) if reset == "reset" => None,
+            Value::Object(asked) => {
+                let side = |key: &str| {
+                    asked
+                        .get(key)
+                        .and_then(Value::as_u64)
+                        .filter(|side| (1..=10_000).contains(side))
+                        .map(|side| side as u32)
+                        .with_context(|| {
+                            format!("viewport {key} must be a whole number of CSS pixels from 1 to 10000")
+                        })
+                };
+                if asked.get("mobile").and_then(Value::as_bool) == Some(true) {
+                    bail!(
+                        "viewport mobile is not taken: `tabs` `mode` `mobile` shows the tab as on a phone"
+                    );
+                }
+                let scale = match asked.get("deviceScaleFactor") {
+                    None | Some(Value::Null) => f64::NAN,
+                    Some(scale) => scale
+                        .as_f64()
+                        .filter(|scale| (0.0..=10.0).contains(scale))
+                        .context(
+                            "viewport deviceScaleFactor must be a number from 0 (the tab's) to 10",
+                        )?,
+                };
+                Some(Viewport {
+                    width: side("width")?,
+                    height: side("height")?,
+                    scale: if scale > 0.0 { scale } else { f64::NAN },
+                })
+            }
+            other => bail!("viewport must be {{ width, height }} or \"reset\"; got {other}"),
+        };
+        let tab = browse_core::require_tab(&args)?;
+        let tabs = ctx.browser.tabs().await?;
+        let named = tabs.into_iter().find(|listed| listed.tab == tab);
+        let target = named.and_then(|tab| tab.chosen).context("no such tab")?;
+        let target = sized(&self.targets, &self.shown, &target, size).await?;
+        let given = json!({
+            "width": target.width,
+            "height": target.height,
+            "deviceScaleFactor": target.scale,
+            "own_size": target.own,
+        });
+        let more = args.as_object().is_some_and(|args| {
+            args.iter()
+                .any(|(key, value)| key != "tab" && !value.is_null())
+        });
+        if !more {
+            return Ok(ToolOutput::text(
+                json!({ "applied": { "viewport": given } }).to_string(),
+            ));
+        }
+        let mut output = self.inner.call(ctx, args).await?;
+        let text = json!({ "viewport": given }).to_string();
+        output.content.insert(0, Content::Text { text });
+        Ok(output)
+    }
+}
+
+/// Gives the target a size of its own, or with none gives its size back, and waits until
+/// its window has it. A `size` of no finite scale keeps the scale the target has.
+pub(super) async fn sized(
+    targets: &watch::Receiver<Vec<Target>>,
+    shown: &targets::Tabs,
+    target: &str,
+    size: Option<Viewport>,
+) -> anyhow::Result<Target> {
+    let given = match size {
+        Some(size) => {
+            let scale = size.scale.is_finite().then_some(size.scale);
+            shown.resize(target, size.width, size.height, scale, true)
+        }
+        None => shown.unsize(target),
+    };
+    anyhow::ensure!(given, "no such tab");
+    let bounded = size.map(|size| Viewport { scale: 1.0, ..size }.bounded());
+    let mut targets = targets.clone();
+    // The window takes the size a moment after it is given.
+    let has = |all: &[Target]| {
+        all.iter()
+            .find(|shown| shown.id == target)
+            .filter(|shown| {
+                shown.own == size.is_some()
+                    && bounded.is_none_or(|bounded| {
+                        (shown.width, shown.height) == (bounded.width, bounded.height)
+                    })
+            })
+            .cloned()
+    };
+    let became = timeout(
+        Duration::from_secs(5),
+        targets.wait_for(|all| has(all).is_some()),
+    )
+    .await;
+    match became {
+        Ok(Ok(all)) => has(&all).context("no such tab"),
+        _ => bail!("the tab did not take the size in time"),
     }
 }
 
