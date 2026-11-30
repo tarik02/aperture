@@ -5,7 +5,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { cn } from "../utils.ts";
-import { ChevronLeftIcon, ChevronRightIcon, CheckIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, SearchIcon } from "lucide-react";
 import { usePortalContainer } from "../portal.tsx";
 import {
   Drawer,
@@ -584,7 +584,55 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"spa
   );
 }
 
+/** Lets what is typed in the menu's search narrow its items: around its root or submenu. */
+const DropdownMenuFilter = MenuPrimitive.FilterProvider;
+
+function DropdownMenuSearch({ className, ...props }: MenuPrimitive.Input.Props) {
+  return (
+    <div
+      data-slot="dropdown-menu-search"
+      className="aperture:flex aperture:h-9 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-2"
+    >
+      <SearchIcon className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
+      <MenuPrimitive.Input
+        className={cn(
+          "aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:bg-transparent aperture:text-sm aperture:outline-none aperture:placeholder:text-muted-foreground",
+          className,
+        )}
+        {...props}
+      />
+    </div>
+  );
+}
+
+function DropdownMenuList({ className, ...props }: MenuPrimitive.List.Props) {
+  return (
+    <MenuPrimitive.List
+      data-slot="dropdown-menu-list"
+      className={cn("aperture:max-h-72 aperture:overflow-y-auto aperture:p-1", className)}
+      {...props}
+    />
+  );
+}
+
+function DropdownMenuEmpty({ className, ...props }: MenuPrimitive.Empty.Props) {
+  return (
+    <MenuPrimitive.Empty
+      data-slot="dropdown-menu-empty"
+      className={cn(
+        "aperture:px-3 aperture:py-6 aperture:text-center aperture:text-sm aperture:text-muted-foreground aperture:empty:hidden",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 export {
+  DropdownMenuFilter,
+  DropdownMenuSearch,
+  DropdownMenuList,
+  DropdownMenuEmpty,
   DropdownMenu,
   DropdownMenuPortal,
   DropdownMenuTrigger,

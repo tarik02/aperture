@@ -28,7 +28,7 @@ import { isNewSession } from "#/features/session/new-sessions.ts";
 import { NewSessionWorkbench, SessionWorkbench } from "#/features/session/session-workbench.tsx";
 import { SESSIONS_SEARCH, SessionsPage } from "#/features/session/sessions-page.tsx";
 import { GuestPage } from "#/features/share/guest-page.tsx";
-import { SnapshotsPage } from "#/features/snapshot/snapshots-page.tsx";
+import { SNAPSHOTS_SEARCH, SnapshotsPage } from "#/features/snapshot/snapshots-page.tsx";
 import { TOKENS_SEARCH, TokensPage } from "#/features/token/tokens-page.tsx";
 import { WorkspacesPage } from "#/features/workspace/workspaces-page.tsx";
 import {
@@ -129,6 +129,7 @@ const sessions = createRoute({
 const snapshots = createRoute({
   getParentRoute: () => pages,
   path: "/-/snapshots",
+  validateSearch: listSearch(SNAPSHOTS_SEARCH),
   component: () => (
     <Only needs="snapshots:read">
       <SnapshotsPage />

@@ -26,12 +26,19 @@ import { when } from "#/lib/when.ts";
 
 type SaveSnapshotDialogProps = {
   session: Session;
+  /** The snapshot it is to take the place of, where that was chosen before the dialog. */
+  replaces?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
 /** Keeps a session's profile as it is now: as a new snapshot, or in the place of another. */
-export function SaveSnapshotDialog({ session, open, onOpenChange }: SaveSnapshotDialogProps) {
+export function SaveSnapshotDialog({
+  session,
+  replaces,
+  open,
+  onOpenChange,
+}: SaveSnapshotDialogProps) {
   const snapshots = useSnapshotsQuery();
   return (
     <FreshDialog open={open} onOpenChange={onOpenChange} side="right">
@@ -52,6 +59,7 @@ export function SaveSnapshotDialog({ session, open, onOpenChange }: SaveSnapshot
       ) : (
         <SaveForm
           session={session}
+          replaces={replaces}
           // A snapshot takes the place of another of the same workspace, newest first.
           replaceable={(snapshots.data ?? [])
             .filter((snapshot) => snapshot.workspaceId === session.workspaceId)
@@ -78,16 +86,18 @@ function SaveHeader() {
 
 type SaveFormProps = {
   session: Session;
+  replaces: string | undefined;
   replaceable: ReadonlyArray<Snapshot>;
   onDone: () => void;
 };
 
-function SaveForm({ session, replaceable, onDone }: SaveFormProps) {
+function SaveForm({ session, replaces: picked, replaceable, onDone }: SaveFormProps) {
   const take = useTakeSnapshotMutation();
   const replacesId = useId();
   const descriptionId = useId();
-  // The one the session started from is the one it most likely brings up to date.
-  const from = replaceable.find((snapshot) => snapshot.id === session.snapshotId);
+  // Where none was chosen, the one the session started from is the one it most likely
+  // brings up to date.
+  const from = replaceable.find((snapshot) => snapshot.id === (picked ?? session.snapshotId));
   const first = from ?? replaceable.find((snapshot) => snapshot.sessionId === session.id);
   const form = useForm({
     defaultValues: {
