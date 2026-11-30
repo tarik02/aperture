@@ -2,19 +2,24 @@
 //! person sees and does: text and menus in frames, elements under what stays on top of a
 //! page, and long texts typed at a person's pace.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use async_trait::async_trait;
 use browse_core::{Tool, ToolContext, ToolOutput, ToolSpec};
-use browse_page::{Element, TabPage, page::v};
+use browse_page::{
+    Element, TabPage,
+    page::v,
+    state::{Baseline, PageTab, RefTarget},
+};
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep, timeout};
 use tracing::warn;
 
 /// How long `wait_for` waits when it is not told.
 const WAITS_FOR: Duration = Duration::from_secs(10);
-/// How long a frame gets to say whether it has a text before it counts as not having it.
+/// How long a frame gets to say whether it has a text before what it has counts as not
+/// known.
 const FRAME_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 const LOOK_AGAIN_EVERY: Duration = Duration::from_millis(150);
 /// How long an element that is brought to the middle of its page gets to stop moving.
@@ -142,13 +147,21 @@ impl Tool for Snapshot {
         let Some(said) = text_of(&output) else {
             return Ok(output);
         };
-        let more = if find && said.starts_with("No snapshot lines matched") {
-            found_in_frames(self.0.as_ref(), &ctx, &args).await
-        } else if !find && said.contains("maxItems reached") {
-            open_in_frames(self.0.as_ref(), &ctx, &args).await
+        let looks_in_frames = if find {
+            said.starts_with("No snapshot lines matched")
         } else {
-            Ok(None)
+            said.contains("maxItems reached")
         };
+        if !looks_in_frames {
+            return Ok(output);
+        }
+        let mut refs = Refs::kept(&ctx, &args).await?;
+        let more = if find {
+            found_in_frames(self.0.as_ref(), &ctx, &args, &mut refs).await
+        } else {
+            open_in_frames(self.0.as_ref(), &ctx, &args, &mut refs).await
+        };
+        refs.settle(&ctx).await;
         match more {
             Ok(Some(more)) if find => Ok(ToolOutput::text(more)),
             Ok(Some(more)) => Ok(ToolOutput::text(format!("{said}\n{more}"))),
@@ -157,6 +170,77 @@ impl Tool for Snapshot {
                 warn!("a snapshot leaves out what its frames show: {err:#}");
                 Ok(output)
             }
+        }
+    }
+}
+
+/// The refs of a snapshot, kept while snapshots of parts of the page are taken for it:
+/// `browse` gives each snapshot refs of its own and forgets those of the one before, and
+/// every ref the call shows has to resolve.
+struct Refs {
+    tab: Arc<PageTab>,
+    selectors: HashMap<String, RefTarget>,
+    latest: Option<Baseline>,
+    baseline: Option<Baseline>,
+}
+
+impl Refs {
+    /// The refs of the snapshot the tab took last.
+    async fn kept(ctx: &ToolContext, args: &Value) -> anyhow::Result<Self> {
+        let tab = browse_page::state::tab(ctx, browse_core::require_tab(args)?).await?;
+        let (selectors, latest, baseline) = {
+            let refs = tab.refs.lock().expect("not poisoned");
+            (
+                refs.selectors.clone(),
+                refs.latest.clone(),
+                refs.baseline.clone(),
+            )
+        };
+        Ok(Self {
+            tab,
+            selectors,
+            latest,
+            baseline,
+        })
+    }
+
+    /// Takes in the refs of the snapshot just taken, and has the next one name what the
+    /// first named as the first did: refs are given again to the elements of the latest
+    /// snapshot, and a diff is against the last whole one.
+    fn take_in(&mut self) {
+        let mut refs = self.tab.refs.lock().expect("not poisoned");
+        for (id, target) in refs.selectors.drain() {
+            self.selectors.entry(id).or_insert(target);
+        }
+        refs.latest = self.latest.clone();
+        refs.baseline = self.baseline.clone();
+    }
+
+    /// Leaves every ref taken in resolvable, and each frame knowing the elements they
+    /// were given to, as `browse` has a frame know those of its last snapshot.
+    async fn settle(self, ctx: &ToolContext) {
+        self.tab.refs.lock().expect("not poisoned").selectors = self.selectors.clone();
+        let Ok(page) = self.tab.page(ctx).await else {
+            return;
+        };
+        let main = page.main_frame();
+        let mut by_frame: HashMap<String, Vec<Value>> = HashMap::new();
+        for (id, target) in &self.selectors {
+            let frame = target.frame.as_ref().map_or(&main, |(frame, _)| frame);
+            let role = browse_page::target::aria_role(&target.role).then_some(&target.role);
+            let name = role.and(target.name.as_ref());
+            let remembered =
+                json!({ "id": id, "role": role, "name": name, "selector": target.selector });
+            by_frame.entry(frame.clone()).or_default().push(remembered);
+        }
+        for (frame, list) in by_frame {
+            let injected = list.iter().any(|remembered| {
+                remembered["selector"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(" >> "))
+            });
+            let remember = page.call_value(&frame, "rememberRefs", vec![v(list)], injected);
+            let _ = timeout(Duration::from_secs(2), remember).await;
         }
     }
 }
@@ -252,13 +336,16 @@ async fn found_in_frames(
     tool: &dyn Tool,
     ctx: &ToolContext,
     args: &Value,
+    refs: &mut Refs,
 ) -> anyhow::Result<Option<String>> {
     let mut found = Vec::new();
     let (_, frames) = frames(ctx, args).await?;
     for Frame { url, into, .. } in frames {
         let mut within = args.clone();
         within["within"] = json!(format!("{into}:root > body"));
-        let Some(said) = text_of(&tool.call(ctx.clone(), within).await?) else {
+        let output = tool.call(ctx.clone(), within).await?;
+        refs.take_in();
+        let Some(said) = text_of(&output) else {
             continue;
         };
         if !said.starts_with("No snapshot lines matched") {
@@ -274,6 +361,7 @@ async fn open_in_frames(
     tool: &dyn Tool,
     ctx: &ToolContext,
     args: &Value,
+    refs: &mut Refs,
 ) -> anyhow::Result<Option<String>> {
     let mut shown = Vec::new();
     let (page, frames) = frames(ctx, args).await?;
@@ -302,7 +390,9 @@ async fn open_in_frames(
         for path in paths.iter().filter_map(Value::as_str) {
             let mut within = args.clone();
             within["within"] = json!(format!("{into}{path}"));
-            if let Some(said) = text_of(&tool.call(ctx.clone(), within).await?) {
+            let output = tool.call(ctx.clone(), within).await?;
+            refs.take_in();
+            if let Some(said) = text_of(&output) {
                 shown.push(format!("- open in the frame of {url}:\n{said}"));
             }
         }
@@ -339,31 +429,8 @@ async fn wait_for(
     if let Some(gone) = &gone {
         waited.push(format!("text {gone:?} to disappear"));
     }
-    loop {
-        page.ensure_no_dialog()?;
-        let shown = match &text {
-            Some(text) => in_any_frame(&page, text, exact).await,
-            None => true,
-        };
-        let hidden = match &gone {
-            Some(gone) if shown => !in_any_frame(&page, gone, exact).await,
-            _ => true,
-        };
-        if shown && hidden {
-            break;
-        }
-        if Instant::now() >= deadline {
-            page.release().await;
-            bail!(
-                "Timed out after {} ms waiting for {} in the page or any of its frames",
-                waits.as_millis(),
-                waited.join(", ")
-            );
-        }
-        sleep(LOOK_AGAIN_EVERY.min(deadline.saturating_duration_since(Instant::now()))).await;
-    }
-    page.release().await;
-
+    // The other conditions are `browse`'s, asked of it at each look with no time to wait
+    // beyond it, so that all of them hold at once.
     let object = args.as_object_mut().context("invalid arguments")?;
     for found in ["text", "textGone", "exact", "ms"] {
         object.remove(found);
@@ -371,23 +438,77 @@ async fn wait_for(
     let more = ["url", "urlRegex", "ref", "selector", "load"]
         .iter()
         .any(|key| object.get(*key).is_some_and(|value| !value.is_null()));
-    let mut out = Map::new();
-    if more {
-        let left = deadline.saturating_duration_since(Instant::now());
-        object.insert("timeout".into(), json!(left.as_millis() as u64));
-        let rest = tool.call(ctx, args).await?;
-        let said = match rest.content.first() {
-            Some(browse_core::Content::Text { text }) if !rest.is_error => text.clone(),
-            _ => return Ok(rest),
+    let texts_hold = || async {
+        let shown = match &text {
+            Some(text) => shows(&page, text, exact).await == Some(true),
+            None => true,
         };
-        out = serde_json::from_str(&said).unwrap_or_default();
-        if let Some(rest) = out.get("waitedFor").and_then(Value::as_str) {
-            waited.push(rest.to_owned());
+        shown
+            && match &gone {
+                Some(gone) => shows(&page, gone, exact).await == Some(false),
+                None => true,
+            }
+    };
+    let mut why: Option<String>;
+    let mut out = loop {
+        page.ensure_no_dialog()?;
+        if texts_hold().await {
+            if !more {
+                let mut out = Map::new();
+                out.insert("ok".into(), json!(true));
+                out.insert("url".into(), json!(page.main_url()));
+                break out;
+            }
+            let look = LOOK_AGAIN_EVERY.min(deadline.saturating_duration_since(Instant::now()));
+            args["timeout"] = json!(look.as_millis() as u64);
+            let rest = tool.call(ctx.clone(), args.clone()).await?;
+            match text_of(&rest) {
+                // What `browse` waited on held then: the text still holds as well.
+                Some(said) if texts_hold().await => {
+                    let out: Map<String, Value> = serde_json::from_str(&said).unwrap_or_default();
+                    if let Some(rest) = out.get("waitedFor").and_then(Value::as_str) {
+                        waited.push(rest.to_owned());
+                    }
+                    break out;
+                }
+                // The text changed meanwhile.
+                Some(_) => {
+                    why = None;
+                    sleep(LOOK_AGAIN_EVERY.min(deadline.saturating_duration_since(Instant::now())))
+                        .await;
+                }
+                None => {
+                    let said = match rest.content.first() {
+                        Some(browse_core::Content::Text { text }) => text.clone(),
+                        _ => String::new(),
+                    };
+                    if !said.starts_with("Timed out") {
+                        return Ok(rest);
+                    }
+                    why = Some(said);
+                }
+            }
+        } else {
+            why = None;
+            sleep(LOOK_AGAIN_EVERY.min(deadline.saturating_duration_since(Instant::now()))).await;
         }
-    } else {
-        out.insert("ok".into(), json!(true));
-        out.insert("url".into(), json!(page.main_url()));
-    }
+        if Instant::now() >= deadline {
+            page.release().await;
+            match why {
+                Some(why) => bail!(
+                    "Timed out after {} ms: {} held in the page or one of its frames, but not the rest ({why})",
+                    waits.as_millis(),
+                    waited.join(", ")
+                ),
+                None => bail!(
+                    "Timed out after {} ms waiting for {} in the page or any of its frames",
+                    waits.as_millis(),
+                    waited.join(", ")
+                ),
+            }
+        }
+    };
+    page.release().await;
     out.insert("waitedFor".into(), json!(waited.join(", ")));
     out.insert(
         "waitedMs".into(),
@@ -404,17 +525,22 @@ fn waits(args: &Value) -> Duration {
         .min(Duration::from_secs(300))
 }
 
-/// Whether the top document or any frame in it, of whatever origin, shows `text`.
-async fn in_any_frame(page: &Arc<TabPage>, text: &str, exact: bool) -> bool {
+/// Whether the top document or any frame in it, of whatever origin, shows `text`: true
+/// once one does, false once each said it does not, and not known while one that is
+/// still there did not say, as a busy one or one whose document is being replaced.
+async fn shows(page: &Arc<TabPage>, text: &str, exact: bool) -> Option<bool> {
+    let mut known = true;
     for frame in page.frames() {
         let asked = page.call_value(&frame.id, "hasText", vec![v(text), v(exact)], false);
-        if let Ok(Ok(found)) = timeout(FRAME_ANSWERS_WITHIN, asked).await
-            && found.as_bool() == Some(true)
-        {
-            return true;
+        match timeout(FRAME_ANSWERS_WITHIN, asked).await {
+            Ok(Ok(found)) if found.as_bool() == Some(true) => return Some(true),
+            Ok(Ok(found)) if found.as_bool() == Some(false) => {}
+            // A frame that is gone shows nothing.
+            _ if page.frame(&frame.id).is_none() => {}
+            _ => known = false,
         }
     }
-    false
+    known.then_some(false)
 }
 
 /// Whether a `scroll` call brings an element into view: it names one and no distance or
