@@ -81,7 +81,13 @@ jobs:
 
       - name: Resolve what is cached
         id: cached
-        run: pnpm tools nix out-paths aperture aperture-control aperture-migrate --output paths
+        if: inputs.release
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [ -n "${CACHIX_AUTH_TOKEN:-}" ]; then
+            pnpm tools nix out-paths aperture aperture-control aperture-migrate --output paths
+          fi
 
       # A release's programs only: a nightly's change with every commit and would fill
       # the cache, and the image is made of them.
@@ -98,13 +104,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build the image
+      - name: Build the images
         env:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ inputs.version }}
         run: |
-          nix build .#container --print-build-logs
-          ./result | gzip > "aperture-session-$VERSION-linux-$ARCH.tar.gz"
+          if command -v pigz >/dev/null 2>&1; then
+            compress=(pigz --fast)
+          else
+            compress=(gzip --fast)
+          fi
+          raw=$(nix build .#container .#control-image .#node-image --no-link --print-build-logs --print-out-paths)
+          pids=()
+          for path in $(printf '%s\n' "$raw" | sort -u); do
+            case "$path" in
+              *-stream-aperture-session*) out="aperture-session-$VERSION-linux-$ARCH.tar.gz" ;;
+              *-stream-aperture-control*) out=aperture-control.tar.gz ;;
+              *-stream-aperture-node*) out=aperture-node.tar.gz ;;
+              *)
+                echo "unexpected image output: $path" >&2
+                exit 1
+                ;;
+            esac
+            (set -euo pipefail; "$path" | "${compress[@]}" > "$out") &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
 
       # An image that does not start is not pushed. The session's sandbox is made of user
       # namespaces, which this runner's AppArmor keeps from whoever is not root.
@@ -117,13 +144,6 @@ jobs:
           pnpm tools smoke image "aperture-session-$VERSION-linux-$ARCH.tar.gz"
 
       # The same for a whole deployment, as deploy/compose.yaml puts it together.
-      - name: Build the images of a deployment
-        run: |
-          for part in control node; do
-            nix build ".#$part-image" --print-build-logs
-            ./result | gzip > "aperture-$part.tar.gz"
-          done
-
       - name: Bring the deployment up and make a session in it
         run: pnpm tools smoke compose aperture-control.tar.gz aperture-node.tar.gz
 
