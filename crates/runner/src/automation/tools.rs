@@ -291,15 +291,15 @@ pub(super) async fn sized(
     target: &str,
     size: Option<Viewport>,
 ) -> anyhow::Result<Target> {
-    let given = match size {
+    let page = match size {
         Some(size) => {
             let scale = size.scale.is_finite().then_some(size.scale);
-            shown.resize(target, size.width, size.height, scale, true)
+            let given = shown.resize(target, size.width, size.height, scale, true);
+            given.then(|| Viewport { scale: 1.0, ..size }.bounded())
         }
         None => shown.unsize(target),
     };
-    anyhow::ensure!(given, "no such tab");
-    let bounded = size.map(|size| Viewport { scale: 1.0, ..size }.bounded());
+    let page = page.context("no such tab")?;
     let mut targets = targets.clone();
     // The window takes the size a moment after it is given.
     let has = |all: &[Target]| {
@@ -307,9 +307,7 @@ pub(super) async fn sized(
             .find(|shown| shown.id == target)
             .filter(|shown| {
                 shown.own == size.is_some()
-                    && bounded.is_none_or(|bounded| {
-                        (shown.width, shown.height) == (bounded.width, bounded.height)
-                    })
+                    && (shown.width, shown.height) == (page.width, page.height)
             })
             .cloned()
     };

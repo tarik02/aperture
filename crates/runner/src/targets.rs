@@ -357,13 +357,17 @@ impl Tabs {
 
     /// Takes the target's size of its own away: it gets the one a tab starts with, a
     /// phone's where it is shown as on one, and whoever comes to hold or watch it sizes
-    /// it from there. False when there is no such target.
-    pub fn unsize(&self, target: &str) -> bool {
+    /// it from there. Gives the page's viewport, of none when there is no such target.
+    pub fn unsize(&self, target: &str) -> Option<Viewport> {
+        let mut page = None;
         self.0.change(target, |ready, _, otherwise| {
             ready.own = false;
             ready.desktop = None;
-            Some(ready.place(if ready.mobile { PHONE } else { otherwise }))
-        })
+            let placed = ready.place(if ready.mobile { PHONE } else { otherwise });
+            page = ready.asked;
+            Some(placed)
+        });
+        page
     }
 
     /// Sets how the target's pages are shown. `phone` is whether whoever sets it uses a
