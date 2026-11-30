@@ -51,7 +51,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* signInWithToken(page, root.token);
 
         // A person is made with a name and an address, and not without either.
@@ -439,7 +439,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* signInWithToken(page, root.token);
 
         // The provider the settings name is told among them, and nothing is done with it here.
@@ -736,7 +736,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
               Schema.Boolean,
             ),
           );
-          yield* page.evaluate(`void (location.href = "/")`);
+          yield* page.goto("/");
           yield* signInWithToken(page, token);
           yield* page.until(`!!document.querySelector('a[href="/-/workspaces"]')`);
           yield* page.evaluate(`void performance.setResourceTimingBufferSize(2000)`);
@@ -882,7 +882,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* signInWithToken(page, looker.token);
         yield* page.until(`!!document.querySelector('a[href="/-/workspaces"]')`);
         yield* page.click(`a[href="/-/workspaces"]`);
@@ -902,8 +902,10 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         expect(yield* has(`${row} [data-console-row-action="join"]`)).toBe(true);
         yield* shot(page, fs, "console-workspaces-every");
         // It is kept by the browser, and the switcher has the same.
-        yield* page.evaluate(`void location.reload()`);
-        yield* page.until(`!!document.querySelector('${row}')`);
+        yield* page.reload;
+        yield* page.until(
+          `!!document.querySelector('${row}') && !!document.querySelector('${shown}')`,
+        );
         expect(yield* page.text(shown)).toContain("All workspaces");
 
         const others = "[data-console-workspace-others]";
@@ -1102,7 +1104,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.evaluate(`void (location.href = "/-/account/settings")`);
+        yield* page.goto("/-/account/settings");
         yield* signInWithToken(page, plainToken.token);
         // Their own first, of no workspace; then theirs in the workspace, once it is selected.
         yield* page.until(
@@ -1244,7 +1246,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.evaluate(`void (location.href = "/")`);
+        yield* page.goto("/");
         yield* signInWithToken(page, auditor.token);
 
         yield* page.until(`!!document.querySelector('a[href="/-/audit"]')`);
@@ -1361,7 +1363,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
           height: 900,
         });
         yield* wide.until(`${rows}.length === 1`);
-        yield* wide.evaluate(`void (location.href = "/-/audit")`);
+        yield* wide.goto("/-/audit");
         yield* wide.until(`${rows}.length === 50`);
         yield* shot(wide, fs, "console-audit-wide");
         yield* wide.close;

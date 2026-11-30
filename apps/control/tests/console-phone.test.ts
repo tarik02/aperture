@@ -107,7 +107,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
           expect(yield* onScreen(short)).toEqual(ALL_ON_SCREEN);
           yield* closed(short);
 
-          yield* short.evaluate(`void (location.href = "/-/workspaces")`);
+          yield* short.goto("/-/workspaces");
           yield* short.until(`!!document.querySelector("[data-console-workspace-new]")`);
           yield* short.click("[data-console-workspace-new]");
           yield* short.until(
@@ -122,7 +122,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
 
         // A finger that moves over the session's picture scrolls its page: it is no mouse
         // with its button held, which would select what it passes over.
-        yield* page.evaluate(`void (location.href = ${JSON.stringify(`/-/sessions/${id}`)})`);
+        yield* page.goto(`/-/sessions/${id}`);
         yield* Viewer.ready(page);
         // Of a colour of its own, which tells its picture from the first tab's.
         const tall = `data:text/html,<title>tall</title><body style="margin:0;height:6000px;background:%23dbeafe"><script>let pressed = false; addEventListener("mousedown", () => { pressed = true; }); addEventListener("scroll", () => { document.title = pressed ? "pressed" : "scrolled"; });</script>`;
