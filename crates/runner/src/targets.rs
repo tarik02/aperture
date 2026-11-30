@@ -10,6 +10,12 @@
 //!    will move there: the tagged window is that Chromium window.
 //! 3. `window.settled` once the tab is alone in the window.
 //!
+//! A window is bound without a tab where the extension keeps one ready for the next tab it
+//! moves, and where a page is opened here in a window of its own: `window.claim` names the
+//! tab such a window holds, and the extension leaves that tab where it is. Windows open one
+//! at a time, from `binding.prepare` until the window is bound, as the compositor tags only
+//! the next window to open.
+//!
 //! A settled window that DevTools says holds exactly one page is a target, named by the
 //! page's DevTools target id. Windows that are not, such as one a tab is still moving out
 //! of, are shown to nobody.
@@ -32,10 +38,10 @@ use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
-    sync::watch,
+    sync::{OwnedMutexGuard, watch},
     time::{Instant, sleep, timeout},
 };
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::{cdp, live::sound::Sound};
 
@@ -48,7 +54,8 @@ const RECONCILE_EVERY: Duration = Duration::from_millis(500);
 /// one of its own: the extension takes a moment for each tab it moves, and at most twice
 /// `SETTLE_WITHIN` for one.
 const STRAY_FOR: Duration = Duration::from_secs(10);
-/// The browser's id of the tab of a page opened here again, which only the extension knows.
+/// The browser's id of the tab of a window bound before its tab is known: one the extension
+/// keeps ready, and one opened here, whose tab only the extension knows.
 const UNKNOWN_TAB: i64 = -1;
 
 /// The narrowest the browser makes a window, in logical pixels: asked for less, it stays
@@ -162,6 +169,17 @@ enum Kind {
         nonce: String,
         window_id: i64,
         tab_id: i64,
+        /// The tab of the page that opened this one, where the extension opened it for
+        /// that page: the browser does not know it as its opener.
+        #[serde(default)]
+        opener_tab_id: Option<i64>,
+    },
+    #[serde(rename = "window.claim", rename_all = "camelCase")]
+    Claim {
+        window_id: i64,
+        tab_id: i64,
+        #[serde(default)]
+        opener_tab_id: Option<i64>,
     },
     #[serde(rename = "window.settled", rename_all = "camelCase")]
     Settled { window_id: i64, tab_id: i64 },
@@ -169,11 +187,13 @@ enum Kind {
     Closed { window_id: i64 },
 }
 
-/// A Chromium window the extension opened for one tab.
+/// A Chromium window opened for one tab.
 struct Binding {
     tab: i64,
     window: WindowId,
     settled: bool,
+    /// The page that opened the tab, where the browser does not know it as its opener.
+    opener: Option<String>,
 }
 
 struct Ready {
@@ -299,6 +319,19 @@ struct State {
     due: Vec<Stray>,
     /// The page each page opened again here was replaced with, by the id of the one left.
     replaced: HashMap<String, String>,
+    /// How many windows are being opened here, which the extension may come to claim
+    /// before they are bound.
+    opening: u32,
+}
+
+impl State {
+    /// The page whose tab the browser knows by `tab`.
+    fn page_of_tab(&self, tab: i64) -> Option<String> {
+        self.ready
+            .iter()
+            .find(|(_, ready)| ready.browser_tab == tab)
+            .map(|(id, _)| id.clone())
+    }
 }
 
 /// A page the extension did not give a window of its own.
@@ -325,6 +358,24 @@ struct Inner {
     sound: Arc<Sound>,
     /// The viewport a tab starts with.
     viewport: Viewport,
+    /// Held while a window opens, until it is bound.
+    windows: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Counts a window that is being opened here for as long as it lives.
+struct Opening<'a>(&'a Mutex<State>);
+
+impl<'a> Opening<'a> {
+    fn start(state: &'a Mutex<State>) -> Self {
+        state.lock().expect("not poisoned").opening += 1;
+        Self(state)
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.0.lock().expect("not poisoned").opening -= 1;
+    }
 }
 
 /// The session's tabs, for giving them another viewport and another way to be shown.
@@ -410,6 +461,12 @@ impl Tabs {
         self.0.reconciling.lock().await
     }
 
+    /// Opens a tab in a window of its own, without the extension moving it to one, and
+    /// gives its page, which is shown `like` that where given.
+    pub async fn open(&self, url: &str, like: Option<Like>) -> anyhow::Result<String> {
+        self.0.open_window(url, None, like).await
+    }
+
     /// The page, which is yet to be a target, is shown this way once it is one.
     pub fn expect(&self, page: String, like: Like) {
         let mut state = self.0.state.lock().expect("not poisoned");
@@ -487,6 +544,7 @@ impl Registry {
             kept,
             sound,
             viewport,
+            windows: Arc::default(),
         });
 
         tokio::spawn({
@@ -610,6 +668,9 @@ impl Inner {
     /// length, in the machine's byte order, then JSON. What the extension tells of the
     /// tabs' sound comes the same way, and is not answered.
     async fn serve(&self, mut stream: UnixStream) -> anyhow::Result<()> {
+        // The windows the extension is opening, beside which nobody opens another until
+        // they are bound, or until the extension's host is gone.
+        let mut held = HashMap::new();
         loop {
             let mut length = [0; 4];
             match stream.read_exact(&mut length).await {
@@ -634,13 +695,22 @@ impl Inner {
                 continue;
             }
             let answer = match serde_json::from_value::<Request>(message) {
-                Ok(request) => match self.handle(request.kind).await {
-                    Ok(()) => json!({ "id": request.id, "ok": true }),
-                    Err(err) => {
-                        warn!("refused the extension: {err:#}");
-                        json!({ "id": request.id, "ok": false, "error": format!("{err:#}") })
+                Ok(request) => {
+                    // A window the extension asks about is often one it is to move a tab
+                    // out of, as the one the browser starts with.
+                    let asks = matches!(request.kind, Kind::Claim { .. });
+                    match self.handle(request.kind, &mut held).await {
+                        Ok(()) => json!({ "id": request.id, "ok": true }),
+                        Err(err) if asks => {
+                            debug!("the extension's window stays the extension's: {err:#}");
+                            json!({ "id": request.id, "ok": false, "error": format!("{err:#}") })
+                        }
+                        Err(err) => {
+                            warn!("refused the extension: {err:#}");
+                            json!({ "id": request.id, "ok": false, "error": format!("{err:#}") })
+                        }
                     }
-                },
+                }
                 Err(err) => {
                     warn!("the extension asked for what is not understood: {err}");
                     json!({ "id": "", "ok": false, "error": err.to_string() })
@@ -654,30 +724,81 @@ impl Inner {
         }
     }
 
-    async fn handle(&self, kind: Kind) -> anyhow::Result<()> {
+    async fn handle(
+        &self,
+        kind: Kind,
+        held: &mut HashMap<String, OwnedMutexGuard<()>>,
+    ) -> anyhow::Result<()> {
         match kind {
             Kind::Prepare { nonce } => {
-                self.compositor.expect(nonce).await?;
+                let turn = timeout(SETTLE_WITHIN, self.windows.clone().lock_owned())
+                    .await
+                    .context("another window is still opening")?;
+                self.compositor.expect(nonce.clone()).await?;
+                held.insert(nonce, turn);
                 Ok(())
             }
             Kind::Cancel { nonce } => {
-                self.compositor.forget(nonce);
+                self.compositor.forget(nonce.clone());
+                held.remove(&nonce);
                 Ok(())
             }
             Kind::Bind {
                 nonce,
                 window_id,
                 tab_id,
+                opener_tab_id,
             } => {
-                let window = self.tagged(&nonce).await?;
-                self.state.lock().expect("not poisoned").bindings.insert(
+                let window = self.tagged(&nonce).await;
+                held.remove(&nonce);
+                let window = window?;
+                let mut state = self.state.lock().expect("not poisoned");
+                let opener = opener_tab_id.and_then(|tab| state.page_of_tab(tab));
+                state.bindings.insert(
                     window_id,
                     Binding {
                         tab: tab_id,
                         window,
                         settled: false,
+                        opener,
                     },
                 );
+                Ok(())
+            }
+            Kind::Claim {
+                window_id,
+                tab_id,
+                opener_tab_id,
+            } => {
+                // A window opened here may come to the extension before it is bound.
+                let deadline = Instant::now() + SETTLE_WITHIN;
+                loop {
+                    {
+                        let mut state = self.state.lock().expect("not poisoned");
+                        let state = &mut *state;
+                        let opener = opener_tab_id.and_then(|tab| state.page_of_tab(tab));
+                        if let Some(binding) = state.bindings.get_mut(&window_id) {
+                            ensure!(
+                                binding.tab == UNKNOWN_TAB || binding.tab == tab_id,
+                                "window {window_id} is tab {}'s",
+                                binding.tab
+                            );
+                            binding.tab = tab_id;
+                            binding.opener = binding.opener.take().or(opener);
+                            for ready in state.ready.values_mut() {
+                                if ready.chromium_window == window_id {
+                                    ready.browser_tab = tab_id;
+                                }
+                            }
+                            break;
+                        }
+                        if state.opening == 0 || Instant::now() >= deadline {
+                            bail!("window {window_id} is not the session's");
+                        }
+                    }
+                    sleep(Duration::from_millis(25)).await;
+                }
+                self.publish();
                 Ok(())
             }
             Kind::Settled { window_id, tab_id } => {
@@ -775,27 +896,30 @@ impl Inner {
         Ok(())
     }
 
-    /// Opens a page the extension left in another's window again, in a window of its own
-    /// that is bound here as the extension binds the windows it opens, and closes the one
-    /// left. What the page had beyond its address stays with the one closed.
-    async fn rescue(&self, stray: Stray) -> anyhow::Result<()> {
+    /// Opens a page in a window of its own, bound here as the extension binds the windows
+    /// it opens, and gives the page. The extension claims the window once it sees it, and
+    /// leaves the page in it.
+    async fn open_window(
+        &self,
+        url: &str,
+        opener: Option<String>,
+        like: Option<Like>,
+    ) -> anyhow::Result<String> {
         let browser = self
             .browser
             .borrow()
             .clone()
             .context("the browser is not attached")?;
-        warn!(
-            page = %stray.id,
-            url = %stray.url,
-            "a page has been in another's window for {} s: the session's extension did not give it one of its own, so it opens again in one",
-            STRAY_FOR.as_secs()
-        );
+        let _turn = timeout(SETTLE_WITHIN, self.windows.lock())
+            .await
+            .context("another window is still opening")?;
+        let _opening = Opening::start(&self.state);
         let nonce = uuid::Uuid::new_v4().to_string();
         self.compositor.expect(nonce.clone()).await?;
         let created = browser
             .call(
                 "Target.createTarget",
-                json!({ "url": stray.url, "newWindow": true }),
+                json!({ "url": url, "newWindow": true }),
             )
             .await;
         let page = match created {
@@ -828,27 +952,50 @@ impl Inner {
                 return Err(err);
             }
         };
-        {
-            let mut state = self.state.lock().expect("not poisoned");
-            state.bindings.insert(
-                chromium_window,
-                Binding {
-                    tab: UNKNOWN_TAB,
-                    window,
-                    settled: true,
-                },
-            );
-            // Shown as the page left was to be, or as its opener is.
-            let opener = stray
-                .opener
-                .as_ref()
-                .and_then(|opener| state.ready.get(opener))
-                .map(Ready::like);
-            if let Some(like) = state.expected.remove(&stray.id).or(opener) {
-                state.expected.insert(page.clone(), like);
-            }
-            state.replaced.insert(stray.id.clone(), page);
+        let mut state = self.state.lock().expect("not poisoned");
+        state.bindings.insert(
+            chromium_window,
+            Binding {
+                tab: UNKNOWN_TAB,
+                window,
+                settled: true,
+                opener,
+            },
+        );
+        if let Some(like) = like {
+            state.expected.insert(page.clone(), like);
         }
+        Ok(page)
+    }
+
+    /// Opens a page the extension left in another's window again, in a window of its own,
+    /// and closes the one left. What the page had beyond its address stays with the one
+    /// closed.
+    async fn rescue(&self, stray: Stray) -> anyhow::Result<()> {
+        warn!(
+            page = %stray.id,
+            url = %stray.url,
+            "a page has been in another's window for {} s: the session's extension did not give it one of its own, so it opens again in one",
+            STRAY_FOR.as_secs()
+        );
+        // Shown as the page left was to be; otherwise as its opener is.
+        let like = self
+            .state
+            .lock()
+            .expect("not poisoned")
+            .expected
+            .remove(&stray.id);
+        let page = self.open_window(&stray.url, stray.opener, like).await?;
+        self.state
+            .lock()
+            .expect("not poisoned")
+            .replaced
+            .insert(stray.id.clone(), page);
+        let browser = self
+            .browser
+            .borrow()
+            .clone()
+            .context("the browser is not attached")?;
         let close = json!({ "targetId": stray.id });
         browser
             .call("Target.closeTarget", close)
@@ -994,8 +1141,8 @@ impl State {
             let expected = self.expected.remove(&page.id);
             // A tab a page opened is shown as its opener is, and has its size where that
             // is a phone's or its own.
-            let opener = page
-                .opener
+            let opened_by = page.opener.clone().or_else(|| binding.opener.clone());
+            let opener = opened_by
                 .as_ref()
                 .and_then(|opener| self.ready.get(opener))
                 .map(Ready::like);
@@ -1031,7 +1178,7 @@ impl State {
                 url: String::new(),
                 tab,
                 browser_tab: binding.tab,
-                opener: page.opener.clone(),
+                opener: opened_by,
                 mode: like.mode,
                 mobile: like.mobile,
                 asked: None,
@@ -1193,6 +1340,7 @@ mod tests {
                 tab: 7,
                 window: WindowId(3),
                 settled: true,
+                opener: None,
             },
         );
         state

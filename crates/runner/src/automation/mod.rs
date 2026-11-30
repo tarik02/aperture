@@ -539,20 +539,27 @@ impl Session {
 #[async_trait]
 impl Browser for Session {
     async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
-        let created = self
-            .browser
-            .call(
-                "Target.createTarget",
-                json!({ "url": url.unwrap_or("about:blank") }),
-            )
-            .await?;
-        let id = created["targetId"]
-            .as_str()
-            .context("the browser opened no tab")?
-            .to_owned();
+        let url = url.unwrap_or("about:blank");
+        let id = match self.shown.open(url, None).await {
+            Ok(id) => id,
+            Err(err) => {
+                tracing::warn!(
+                    "a tab did not open in a window of its own, so it is moved to one: {err:#}"
+                );
+                let created = self
+                    .browser
+                    .call("Target.createTarget", json!({ "url": url }))
+                    .await?;
+                created["targetId"]
+                    .as_str()
+                    .context("the browser opened no tab")?
+                    .to_owned()
+            }
+        };
 
-        // The page is a target once the extension gave it a window of its own, or once it
-        // was opened again in one where the extension did not.
+        // The page is a target once its window is settled: at once where it opened in one
+        // of its own, once the extension moved it to one, or once it was opened again in
+        // one where the extension did not.
         let mut targets = self.targets.clone();
         let ready = async {
             loop {

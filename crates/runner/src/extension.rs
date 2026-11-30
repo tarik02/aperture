@@ -14,12 +14,13 @@ pub const ID: &str = "imdifnnggmlpoochobfcpghdppldpmjl";
 /// The name the extension asks Chromium for its native messaging host by.
 pub const NATIVE_HOST: &str = "me.tarik02.aperture.session";
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 6] = [
     ("manifest.json", include_str!("../extension/manifest.json")),
     ("worker.js", include_str!("../extension/worker.js")),
     ("marker.html", include_str!("../extension/marker.html")),
     ("taps.html", include_str!("../extension/taps.html")),
     ("taps.js", include_str!("../extension/taps.js")),
+    ("links.js", include_str!("../extension/links.js")),
 ];
 
 /// Writes the extension to `dir`, for the browser to load. It taps the tabs' sound only
