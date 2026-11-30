@@ -294,8 +294,7 @@ pub(super) async fn sized(
     let page = match size {
         Some(size) => {
             let scale = size.scale.is_finite().then_some(size.scale);
-            let given = shown.resize(target, size.width, size.height, scale, true);
-            given.then(|| Viewport { scale: 1.0, ..size }.bounded())
+            shown.resize(target, size.width, size.height, scale, true)
         }
         None => shown.unsize(target),
     };
@@ -308,6 +307,7 @@ pub(super) async fn sized(
             .filter(|shown| {
                 shown.own == size.is_some()
                     && (shown.width, shown.height) == (page.width, page.height)
+                    && (shown.scale - page.scale).abs() < 1e-6
             })
             .cloned()
     };

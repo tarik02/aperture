@@ -335,7 +335,7 @@ impl Tabs {
     /// Gives the target's page a viewport, as near to the one asked for as it can be
     /// given; it keeps its scale when none is named. With `own` the size is the page's
     /// own, which watching it does not change; without, it is that of whoever holds the
-    /// tab. False when there is no such target.
+    /// tab. Gives the page's viewport, or none when there is no such target.
     pub fn resize(
         &self,
         target: &str,
@@ -343,21 +343,25 @@ impl Tabs {
         height: u32,
         scale: Option<f64>,
         own: bool,
-    ) -> bool {
+    ) -> Option<Viewport> {
+        let mut page = None;
         self.0.change(target, |ready, now, _| {
             ready.own = own;
             let scale = scale.unwrap_or(now.scale);
-            Some(ready.place(Viewport {
+            let placed = ready.place(Viewport {
                 width,
                 height,
                 scale,
-            }))
-        })
+            });
+            page = ready.asked;
+            Some(placed)
+        });
+        page
     }
 
     /// Takes the target's size of its own away: it gets the one a tab starts with, a
     /// phone's where it is shown as on one, and whoever comes to hold or watch it sizes
-    /// it from there. Gives the page's viewport, of none when there is no such target.
+    /// it from there. Gives the page's viewport, or none when there is no such target.
     pub fn unsize(&self, target: &str) -> Option<Viewport> {
         let mut page = None;
         self.0.change(target, |ready, _, otherwise| {
