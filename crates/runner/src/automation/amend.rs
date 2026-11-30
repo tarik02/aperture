@@ -1,0 +1,517 @@
+//! What the session does around `browse`'s page tools where they fall short of what a
+//! person sees and does: text and menus in frames, elements under what stays on top of a
+//! page, and long texts typed at a person's pace.
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Context, bail};
+use async_trait::async_trait;
+use browse_core::{Tool, ToolContext, ToolOutput, ToolSpec};
+use browse_page::{Element, TabPage, page::v};
+use serde_json::{Map, Value, json};
+use tokio::time::{Instant, sleep, timeout};
+use tracing::warn;
+
+/// How long `wait_for` waits when it is not told.
+const WAITS_FOR: Duration = Duration::from_secs(10);
+/// How long a frame gets to say whether it has a text before it counts as not having it.
+const FRAME_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
+const LOOK_AGAIN_EVERY: Duration = Duration::from_millis(150);
+/// How long an element that is brought to the middle of its page gets to stop moving.
+const SCROLL_SETTLES_WITHIN: Duration = Duration::from_millis(1500);
+
+/// `browse`'s `wait_for`, with `text` and `textGone` looked for in every frame of the tab,
+/// as a person reads the page: `browse` reads only the top document's. The text is
+/// waited for first, and then whatever else the call waits for, which is `browse`'s.
+pub(super) struct WaitFor(pub Arc<dyn Tool>);
+
+#[async_trait]
+impl Tool for WaitFor {
+    fn spec(&self) -> ToolSpec {
+        self.0.spec()
+    }
+
+    async fn call(&self, ctx: ToolContext, args: Value) -> anyhow::Result<ToolOutput> {
+        // A browser that stops answering holds the call no longer than its own waits.
+        let limit = waits(&args)
+            + Duration::from_millis(args["ms"].as_u64().unwrap_or(0))
+            + Duration::from_secs(10);
+        match timeout(limit, wait_for(self.0.as_ref(), ctx, args)).await {
+            Ok(Ok(output)) => Ok(output),
+            // As `browse` tells what went wrong: in the tool's result.
+            Ok(Err(err)) => Ok(ToolOutput::error(format!("{err:#}"))),
+            Err(_) => Ok(ToolOutput::error(format!(
+                "wait_for did not finish within {} s: the browser stopped answering",
+                limit.as_secs()
+            ))),
+        }
+    }
+}
+
+/// `browse`'s `scroll`, which brings an element it names clear of what covers it as well.
+pub(super) struct Scroll(pub Arc<dyn Tool>);
+
+#[async_trait]
+impl Tool for Scroll {
+    fn spec(&self) -> ToolSpec {
+        self.0.spec()
+    }
+
+    async fn call(&self, ctx: ToolContext, args: Value) -> anyhow::Result<ToolOutput> {
+        let scrolled = self.0.call(ctx.clone(), args.clone()).await?;
+        if scrolled.is_error || !scrolls_to_element(&args) {
+            return Ok(scrolled);
+        }
+        let smooth = match args["tab"].as_i64() {
+            Some(tab) => ctx.browser.human_input(tab).await,
+            None => false,
+        };
+        match clear_of_overlays(&ctx, &args, smooth).await {
+            // Where the page is now is told by a scroll that finds the element there.
+            Ok(true) => self.0.call(ctx, args).await,
+            Ok(false) => Ok(scrolled),
+            Err(err) => {
+                warn!("a scroll leaves its element where it may be covered: {err:#}");
+                Ok(scrolled)
+            }
+        }
+    }
+}
+
+/// `browse`'s `type`, given time for its text where the text is typed out: `browse` bounds
+/// the whole call by its `timeout`, ten seconds unless told, whatever the text, and a
+/// person's pace types a key in about a tenth of a second.
+pub(super) struct Type(pub Arc<dyn Tool>);
+
+/// What a key typed out at a person's pace takes at most, waits for the page included.
+const TYPING_A_KEY_TAKES: Duration = Duration::from_millis(250);
+
+#[async_trait]
+impl Tool for Type {
+    fn spec(&self) -> ToolSpec {
+        self.0.spec()
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        let keys = args["text"].as_str().map_or(0, |text| text.chars().count());
+        let typed_out = match args["tab"].as_i64() {
+            Some(tab) => ctx.browser.human_input(tab).await,
+            None => false,
+        };
+        let delay = args["delay"].as_f64().unwrap_or(0.0).clamp(0.0, 2_000.0);
+        let takes = (TYPING_A_KEY_TAKES + Duration::from_secs_f64(delay / 1000.0))
+            .saturating_mul(keys as u32);
+        let asked = args["timeout"]
+            .as_u64()
+            .map_or(WAITS_FOR, Duration::from_millis);
+        if typed_out && takes > asked && args.is_object() {
+            args["timeout"] = json!(takes.min(Duration::from_secs(300)).as_millis() as u64);
+        }
+        self.0.call(ctx, args).await
+    }
+}
+
+/// `browse`'s `snapshot`, which shows what is open in a frame whatever the page around
+/// it takes of the snapshot's items. `browse` gives the top document the items first and a
+/// frame what is left, in document order: a page with many controls leaves a frame none,
+/// or cuts what it shows of it where a menu or listbox just opened at the end of its body;
+/// and `find`, which counts the page's navigation as well, then finds nothing in it.
+pub(super) struct Snapshot(pub Arc<dyn Tool>);
+
+#[async_trait]
+impl Tool for Snapshot {
+    fn spec(&self) -> ToolSpec {
+        self.0.spec()
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        let as_is = ["within", "diff", "delta"]
+            .iter()
+            .any(|key| !args[*key].is_null() && args[*key] != json!(false))
+            || args["mode"] == "aria"
+            || args["frames"] == json!(false);
+        if as_is || !args.is_object() {
+            return self.0.call(ctx, args).await;
+        }
+        let find = !args["find"].is_null();
+        // What `find` shows is only what matches: it may as well look through all it can.
+        if find && args["maxItems"].is_null() {
+            args["maxItems"] = json!(MOST_ITEMS);
+        }
+        let output = self.0.call(ctx.clone(), args.clone()).await?;
+        let Some(said) = text_of(&output) else {
+            return Ok(output);
+        };
+        let more = if find && said.starts_with("No snapshot lines matched") {
+            found_in_frames(self.0.as_ref(), &ctx, &args).await
+        } else if !find && said.contains("maxItems reached") {
+            open_in_frames(self.0.as_ref(), &ctx, &args).await
+        } else {
+            Ok(None)
+        };
+        match more {
+            Ok(Some(more)) if find => Ok(ToolOutput::text(more)),
+            Ok(Some(more)) => Ok(ToolOutput::text(format!("{said}\n{more}"))),
+            Ok(None) => Ok(output),
+            Err(err) => {
+                warn!("a snapshot leaves out what its frames show: {err:#}");
+                Ok(output)
+            }
+        }
+    }
+}
+
+/// The most items a snapshot shows.
+const MOST_ITEMS: u64 = 200;
+/// What is open on top of a document, as menus and listboxes are once they are opened.
+const OPEN_ON_TOP: &str =
+    "[role='listbox'], [role='menu'], dialog[open], [role='dialog'], [role='alertdialog']";
+/// A function of an element that says the way to it from its document's root, as a CSS
+/// selector; null for one in a shadow root, which no such selector reaches.
+const PATH_TO: &str = "function () {
+    const steps = [];
+    let element = this;
+    while (element !== document.documentElement) {
+        const parent = element.parentElement;
+        if (!parent) return null;
+        steps.unshift(`${CSS.escape(element.localName)}:nth-child(${Array.prototype.indexOf.call(parent.children, element) + 1})`);
+        element = parent;
+    }
+    return [':root', ...steps].join(' > ');
+}";
+const INTO_FRAME: &str = " >> internal:control=enter-frame >> ";
+
+/// The first text of a tool's output that is no error.
+fn text_of(output: &ToolOutput) -> Option<String> {
+    match output.content.first() {
+        Some(browse_core::Content::Text { text }) if !output.is_error => Some(text.clone()),
+        _ => None,
+    }
+}
+
+/// A frame of the tab other than its top document.
+struct Frame {
+    id: String,
+    url: String,
+    /// A selector that reaches into it from the top document.
+    into: String,
+}
+
+/// The tab's page, and its frames other than its top document.
+async fn frames(ctx: &ToolContext, args: &Value) -> anyhow::Result<(Arc<TabPage>, Vec<Frame>)> {
+    let tab = browse_core::require_tab(args)?;
+    let page = browse_page::state::tab(ctx, tab).await?.page(ctx).await?;
+    let main = page.main_frame();
+    let mut found = Vec::new();
+    for frame in page.frames() {
+        if frame.id == main {
+            continue;
+        }
+        let into = timeout(FRAME_ANSWERS_WITHIN * 2, into_frame(&page, &frame.id)).await;
+        if let Ok(Some(into)) = into {
+            found.push(Frame {
+                id: frame.id,
+                url: frame.url,
+                into,
+            });
+        }
+    }
+    Ok((page, found))
+}
+
+/// A selector that reaches from the top document into `frame`, to go before what is
+/// looked for in it.
+async fn into_frame(page: &Arc<TabPage>, frame: &str) -> Option<String> {
+    let main = page.main_frame();
+    let mut steps = Vec::new();
+    let mut frame = frame.to_owned();
+    while frame != main && steps.len() < 16 {
+        let owner = page.frame_owner(&frame).await.ok()?;
+        steps.push(path_to(page, &owner).await?);
+        frame = owner.frame.clone();
+    }
+    steps.reverse();
+    Some(format!("{}{INTO_FRAME}", steps.join(INTO_FRAME)))
+}
+
+async fn path_to(page: &Arc<TabPage>, element: &Element) -> Option<String> {
+    let asked = json!({
+        "objectId": element.object_id,
+        "functionDeclaration": PATH_TO,
+        "returnByValue": true,
+    });
+    let path = page
+        .send("Runtime.callFunctionOn", asked, element.session.as_deref())
+        .await
+        .ok()?;
+    path["result"]["value"].as_str().map(str::to_owned)
+}
+
+/// What `find` matches in each frame, looked for there alone; none where nothing matches.
+async fn found_in_frames(
+    tool: &dyn Tool,
+    ctx: &ToolContext,
+    args: &Value,
+) -> anyhow::Result<Option<String>> {
+    let mut found = Vec::new();
+    let (_, frames) = frames(ctx, args).await?;
+    for Frame { url, into, .. } in frames {
+        let mut within = args.clone();
+        within["within"] = json!(format!("{into}:root > body"));
+        let Some(said) = text_of(&tool.call(ctx.clone(), within).await?) else {
+            continue;
+        };
+        if !said.starts_with("No snapshot lines matched") {
+            found.push(format!("In the frame of {url}:\n{said}"));
+        }
+    }
+    Ok((!found.is_empty()).then(|| found.join("\n")))
+}
+
+/// What is open on top of each frame's document, as snapshots of it alone; none where
+/// nothing is.
+async fn open_in_frames(
+    tool: &dyn Tool,
+    ctx: &ToolContext,
+    args: &Value,
+) -> anyhow::Result<Option<String>> {
+    let mut shown = Vec::new();
+    let (page, frames) = frames(ctx, args).await?;
+    for Frame { id, url, into } in frames {
+        let Ok(document) = page.document(&id).await else {
+            continue;
+        };
+        let asked = json!({
+            "objectId": document.object_id,
+            "functionDeclaration": format!(
+                "function (selector) {{ const pathTo = {PATH_TO}; return Array.from(this.querySelectorAll(selector)).filter((open) => open.checkVisibility()).map((open) => pathTo.call(open)).filter(Boolean); }}"
+            ),
+            "arguments": [{ "value": OPEN_ON_TOP }],
+            "returnByValue": true,
+        });
+        let Ok(open) = page
+            .send("Runtime.callFunctionOn", asked, document.session.as_deref())
+            .await
+        else {
+            continue;
+        };
+        let paths = open["result"]["value"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for path in paths.iter().filter_map(Value::as_str) {
+            let mut within = args.clone();
+            within["within"] = json!(format!("{into}{path}"));
+            if let Some(said) = text_of(&tool.call(ctx.clone(), within).await?) {
+                shown.push(format!("- open in the frame of {url}:\n{said}"));
+            }
+        }
+    }
+    Ok((!shown.is_empty()).then(|| shown.join("\n")))
+}
+
+async fn wait_for(
+    tool: &dyn Tool,
+    ctx: ToolContext,
+    mut args: Value,
+) -> anyhow::Result<ToolOutput> {
+    let text = args.get("text").and_then(Value::as_str).map(str::to_owned);
+    let gone = args
+        .get("textGone")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if text.is_none() && gone.is_none() {
+        return tool.call(ctx, args).await;
+    }
+    let tab = browse_core::require_tab(&args)?;
+    let exact = args["exact"].as_bool().unwrap_or(false);
+    let waits = waits(&args);
+    if let Some(ms) = args["ms"].as_u64() {
+        sleep(Duration::from_millis(ms.min(120_000))).await;
+    }
+    let started = Instant::now();
+    let deadline = started + waits;
+    let page = browse_page::state::tab(&ctx, tab).await?.page(&ctx).await?;
+    let mut waited = Vec::new();
+    if let Some(text) = &text {
+        waited.push(format!("text {text:?}"));
+    }
+    if let Some(gone) = &gone {
+        waited.push(format!("text {gone:?} to disappear"));
+    }
+    loop {
+        page.ensure_no_dialog()?;
+        let shown = match &text {
+            Some(text) => in_any_frame(&page, text, exact).await,
+            None => true,
+        };
+        let hidden = match &gone {
+            Some(gone) if shown => !in_any_frame(&page, gone, exact).await,
+            _ => true,
+        };
+        if shown && hidden {
+            break;
+        }
+        if Instant::now() >= deadline {
+            page.release().await;
+            bail!(
+                "Timed out after {} ms waiting for {} in the page or any of its frames",
+                waits.as_millis(),
+                waited.join(", ")
+            );
+        }
+        sleep(LOOK_AGAIN_EVERY.min(deadline.saturating_duration_since(Instant::now()))).await;
+    }
+    page.release().await;
+
+    let object = args.as_object_mut().context("invalid arguments")?;
+    for found in ["text", "textGone", "exact", "ms"] {
+        object.remove(found);
+    }
+    let more = ["url", "urlRegex", "ref", "selector", "load"]
+        .iter()
+        .any(|key| object.get(*key).is_some_and(|value| !value.is_null()));
+    let mut out = Map::new();
+    if more {
+        let left = deadline.saturating_duration_since(Instant::now());
+        object.insert("timeout".into(), json!(left.as_millis() as u64));
+        let rest = tool.call(ctx, args).await?;
+        let said = match rest.content.first() {
+            Some(browse_core::Content::Text { text }) if !rest.is_error => text.clone(),
+            _ => return Ok(rest),
+        };
+        out = serde_json::from_str(&said).unwrap_or_default();
+        if let Some(rest) = out.get("waitedFor").and_then(Value::as_str) {
+            waited.push(rest.to_owned());
+        }
+    } else {
+        out.insert("ok".into(), json!(true));
+        out.insert("url".into(), json!(page.main_url()));
+    }
+    out.insert("waitedFor".into(), json!(waited.join(", ")));
+    out.insert(
+        "waitedMs".into(),
+        json!(started.elapsed().as_millis() as u64),
+    );
+    Ok(ToolOutput::text(serde_json::to_string_pretty(&out)?))
+}
+
+/// How long a `wait_for` waits for its conditions.
+fn waits(args: &Value) -> Duration {
+    args["timeout"]
+        .as_u64()
+        .map_or(WAITS_FOR, Duration::from_millis)
+        .min(Duration::from_secs(300))
+}
+
+/// Whether the top document or any frame in it, of whatever origin, shows `text`.
+async fn in_any_frame(page: &Arc<TabPage>, text: &str, exact: bool) -> bool {
+    for frame in page.frames() {
+        let asked = page.call_value(&frame.id, "hasText", vec![v(text), v(exact)], false);
+        if let Ok(Ok(found)) = timeout(FRAME_ANSWERS_WITHIN, asked).await
+            && found.as_bool() == Some(true)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a `scroll` call brings an element into view: it names one and no distance or
+/// edge.
+fn scrolls_to_element(args: &Value) -> bool {
+    let named = ["ref", "selector"].iter().any(|key| {
+        args[*key]
+            .as_str()
+            .is_some_and(|named| !named.trim().is_empty())
+    });
+    let by = ["deltaX", "deltaY"]
+        .iter()
+        .any(|key| args[*key].as_f64().is_some_and(|delta| delta != 0.0));
+    named && !by && args["to"].is_null()
+}
+
+/// Brings the element a `scroll` brought into view to the middle of what scrolls it, when
+/// something that stays put as the page scrolls, as a sticky or fixed header does, covers
+/// it there: `browse` scrolls no further than to where the element is in the viewport, and
+/// an input to it would then reach what covers it. True when it moved it.
+async fn clear_of_overlays(ctx: &ToolContext, args: &Value, smooth: bool) -> anyhow::Result<bool> {
+    let tab = browse_core::require_tab(args)?;
+    let (page, element, _) = browse_page::resolve_element(
+        ctx,
+        tab,
+        args["ref"].as_str(),
+        args["selector"].as_str(),
+        Duration::from_secs(2),
+    )
+    .await?;
+    if !covered(&page, &element).await? {
+        return Ok(false);
+    }
+    let centered = json!({
+        "objectId": element.object_id,
+        "functionDeclaration": "function (smooth) { this.scrollIntoView({ block: 'center', inline: 'nearest', behavior: smooth ? 'smooth' : 'instant' }) }",
+        "arguments": [{ "value": smooth }],
+    });
+    page.send(
+        "Runtime.callFunctionOn",
+        centered,
+        element.session.as_deref(),
+    )
+    .await?;
+    // The element is where it goes once it stays there.
+    let began = Instant::now();
+    let mut last = Value::Null;
+    let mut still_since = Instant::now();
+    while began.elapsed() < SCROLL_SETTLES_WITHIN {
+        sleep(Duration::from_millis(50)).await;
+        let rect = page.call_element(&element, "rect", vec![], false).await?;
+        if rect != last {
+            last = rect;
+            still_since = Instant::now();
+        } else if still_since.elapsed() >= Duration::from_millis(150) {
+            break;
+        }
+    }
+    page.release().await;
+    Ok(true)
+}
+
+/// Whether, at the point an input to the element goes to, something else in its document
+/// or a document around it would get the input.
+async fn covered(page: &Arc<TabPage>, element: &Element) -> anyhow::Result<bool> {
+    let point = page
+        .call_element(element, "clickPoint", vec![v(Value::Null)], true)
+        .await?;
+    let (Some(x), Some(y)) = (point["x"].as_f64(), point["y"].as_f64()) else {
+        return Ok(false);
+    };
+    let hit = page
+        .call_element(element, "hitTest", vec![v(x), v(y)], true)
+        .await?;
+    if !matches!(hit.as_str(), Some("done" | "notconnected") | None) {
+        return Ok(true);
+    }
+    // Something in a document around the element's frame may cover the whole frame.
+    let main = page.main_frame();
+    let (mut frame, mut x, mut y) = (element.frame.clone(), x, y);
+    for _ in 0..16 {
+        if frame == main {
+            break;
+        }
+        let owner = page.frame_owner(&frame).await?;
+        let offset = page
+            .call_element(&owner, "frameOffset", vec![], false)
+            .await?;
+        x += offset["x"].as_f64().unwrap_or(0.0);
+        y += offset["y"].as_f64().unwrap_or(0.0);
+        let hit = page
+            .call_element(&owner, "hitTest", vec![v(x), v(y)], true)
+            .await?;
+        if !matches!(hit.as_str(), Some("done" | "notconnected") | None) {
+            return Ok(true);
+        }
+        frame = owner.frame.clone();
+    }
+    Ok(false)
+}

@@ -384,13 +384,23 @@ impl Cdp for TabSession {
         // Input that waited goes as far after the input before it as it came after it, so
         // that a travel that waited for the tab still travels.
         if let Some(turn) = &mut turn {
-            if let Some((before_came, before_went)) = turn.last {
+            let now = Instant::now();
+            let due = turn.last.and_then(|(before_came, before_went)| {
                 let gap = came.saturating_duration_since(before_came);
-                if gap < GESTURE_GAP {
-                    sleep_until(before_went + gap).await;
+                (gap < GESTURE_GAP).then_some(before_went + gap)
+            });
+            // It went when it was due, not when the timer woke a little after: counted
+            // from the waking, each input of a gesture would go later than the one before
+            // by what the timer overslept, and a long text typed or a long travel slow
+            // to a crawl.
+            let went = match due {
+                Some(due) if due > now => {
+                    sleep_until(due).await;
+                    due
                 }
-            }
-            turn.last = Some((came, Instant::now()));
+                _ => now,
+            };
+            turn.last = Some((came, went));
         }
         let input = matches!(
             method,
