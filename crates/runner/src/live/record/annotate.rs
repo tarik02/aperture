@@ -1,5 +1,5 @@
-//! What automation adds to a recording for its edit: captions, zooms and the pointer drawing
-//! attention to a place.
+//! What automation adds to a recording for its edit: captions, zooms, the pointer drawing
+//! attention to a place, and marks, by which stretches are played faster or left out.
 
 use std::{f64::consts::TAU, time::Duration};
 
@@ -26,6 +26,8 @@ const ATTENTION_MS: (u64, u64, u64) = (1200, 300, 5000);
 const ATTENTION_RADIUS: (f64, f64, f64) = (40.0, 8.0, 300.0);
 const ATTENTION_LOOPS: (u64, u64, u64) = (2, 1, 5);
 const ATTENTION_STEP: Duration = Duration::from_millis(16);
+const MARK_MAX_CHARS: usize = 100;
+const SPEED: (f64, f64) = (1.0, 32.0);
 
 #[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
 pub struct Rect {
@@ -107,12 +109,16 @@ pub struct Annotation {
     pub y: Option<f64>,
     pub radius: Option<f64>,
     pub loops: Option<u64>,
+    pub name: Option<String>,
+    pub speed: Option<f64>,
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 impl Recordings {
     /// Adds the annotation of `kind` to a running recording: `caption`, `focus`,
-    /// `reset_focus` or `attention`, which moves `pointer` where one is given. Says what it
-    /// did.
+    /// `reset_focus`, `attention`, which moves `pointer` where one is given, `mark`, `speed`
+    /// or `discard`. Says what it did.
     pub async fn annotate(
         &self,
         kind: &str,
@@ -153,7 +159,24 @@ impl Recordings {
                     .await?;
                 Ok("done")
             }
-            other => bail!("{other:?} is none of caption, focus, reset_focus and attention"),
+            "mark" => {
+                let name = asked.name.context("pass the mark's `name`")?;
+                self.mark(id, &name)?;
+                Ok("marked")
+            }
+            "speed" => {
+                let speed = asked.speed.context("pass the `speed`, 1 for as it was")?;
+                self.speed(id, speed, asked.from.as_deref(), asked.to.as_deref())
+            }
+            "discard" => {
+                let from = asked.from.context("pass the mark to discard `from`")?;
+                self.discard(id, &from, asked.to.as_deref())?;
+                Ok("discarded")
+            }
+            other => bail!(
+                "{other:?} is none of caption, focus, reset_focus, attention, mark, speed and \
+                 discard"
+            ),
         }
     }
 
@@ -343,6 +366,80 @@ impl Recordings {
         Ok(())
     }
 
+    /// Names this point of a recording, for a later `speed` or `discard` to begin or end at.
+    /// A name that was set before is moved here.
+    pub fn mark(&self, id: Option<&str>, name: &str) -> anyhow::Result<()> {
+        let name = name.trim();
+        let length = name.chars().count();
+        ensure!(
+            (1..=MARK_MAX_CHARS).contains(&length),
+            "name must be 1 to {MARK_MAX_CHARS} characters"
+        );
+        let (id, _) = self.pick(id)?;
+        let now = self.now();
+        let mut recordings = self.0.recordings.lock().expect("not poisoned");
+        let entry = recordings.get_mut(&id).context("no such recording")?;
+        entry.marks.insert(name.to_owned(), now);
+        entry.journal.add("mark", now, now, json!({ "name": name }));
+        Ok(())
+    }
+
+    /// Plays a stretch of a recording's edit `speed` times faster: between the marks `from`
+    /// and `to`, or from `from` until now; without `from`, from now until it is asked again,
+    /// with 1 to play on as it was.
+    pub fn speed(
+        &self,
+        id: Option<&str>,
+        speed: f64,
+        from: Option<&str>,
+        to: Option<&str>,
+    ) -> anyhow::Result<&'static str> {
+        ensure!(
+            (SPEED.0..=SPEED.1).contains(&speed),
+            "speed must be {} to {}",
+            SPEED.0,
+            SPEED.1
+        );
+        let (id, _) = self.pick(id)?;
+        let now = self.now();
+        let mut recordings = self.0.recordings.lock().expect("not poisoned");
+        let entry = recordings.get_mut(&id).context("no such recording")?;
+        if from.is_none() {
+            ensure!(to.is_none(), "`to` takes a `from`");
+            self.close_speed(entry);
+            if speed == 1.0 {
+                return Ok("playing as it was");
+            }
+            entry.speeding = Some((now, speed));
+            return Ok("speeding up until asked again");
+        }
+        let (started, ended) = between(entry, from, to, now)?;
+        let fields = json!({ "speed": speed, "from": from, "to": to });
+        entry.journal.add("speed", started, ended, fields);
+        Ok("sped up")
+    }
+
+    /// Leaves a stretch of a recording out of its edit: between the marks `from` and `to`,
+    /// or from `from` until now.
+    pub fn discard(&self, id: Option<&str>, from: &str, to: Option<&str>) -> anyhow::Result<()> {
+        let (id, _) = self.pick(id)?;
+        let now = self.now();
+        let mut recordings = self.0.recordings.lock().expect("not poisoned");
+        let entry = recordings.get_mut(&id).context("no such recording")?;
+        let (started, ended) = between(entry, Some(from), to, now)?;
+        let fields = json!({ "from": from, "to": to });
+        entry.journal.add("discard", started, ended, fields);
+        Ok(())
+    }
+
+    /// Ends the speed asked for until another is, and journals it.
+    pub(super) fn close_speed(&self, entry: &mut Entry) {
+        if let Some((started, speed)) = entry.speeding.take() {
+            let fields = json!({ "speed": speed, "from": null, "to": null });
+            entry.journal.add("speed", started, self.now(), fields);
+        }
+    }
+
     /// The target the running recording an annotation is for records.
     pub fn annotated(&self, id: Option<&str>) -> anyhow::Result<String> {
         Ok(self.pick(id)?.1)
@@ -449,6 +546,29 @@ impl Recordings {
             height: 0.0,
         })
     }
+}
+
+/// The stretch between two marks of a recording, or from one until now.
+fn between(
+    entry: &Entry,
+    from: Option<&str>,
+    to: Option<&str>,
+    now: Duration,
+) -> anyhow::Result<(Duration, Duration)> {
+    let mark = |name: &str| {
+        let at = entry.marks.get(name.trim()).copied();
+        at.with_context(|| format!("the recording has no mark {name:?}"))
+    };
+    let started = match from {
+        Some(from) => mark(from)?,
+        None => now,
+    };
+    let ended = match to {
+        Some(to) => mark(to)?,
+        None => now,
+    };
+    ensure!(started <= ended, "the mark `to` is before the mark `from`");
+    Ok((started, ended))
 }
 
 /// A value an annotation gives or leaves to its default, within its bounds.

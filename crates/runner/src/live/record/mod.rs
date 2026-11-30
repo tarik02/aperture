@@ -23,12 +23,18 @@
 //! | `caption`   | `text`, `duration_ms`                    | a text to show for that long       |
 //! | `focus`     | `rect`, `zoom`, `follow`, `track`, `ended` | a zoom, for as long as it lasted |
 //! | `attention` | `x`, `y`, `radius`, `loops`              | the pointer circled here           |
+//! | `retarget`  | `tab`                                    | it went on with another tab        |
+//! | `mark`      | `name`                                   | a point automation named           |
+//! | `speed`     | `speed`, `from`, `to`                    | a stretch the edit plays faster    |
+//! | `discard`   | `from`, `to`                             | a stretch the edit leaves out      |
 //!
 //! Positions are in the target's logical pixels. A focus's `rect` is where it began;
 //! `follow` is `element` or `pointer` when it follows one, and `track` lists `{at_ms, rect}`
 //! for where what it follows moved, `at_ms` counted from the focus's start (the pointer is
-//! a rectangle without a size). What people do in the session is not journaled, nor are
-//! keys, which may be secrets.
+//! a rectangle without a size). A `speed` or `discard` spans the stretch it is of, from the
+//! mark named `from`, or from when it was asked for, to the mark named `to` or to when it
+//! ended; `from` and `to` are the marks' names where it was between marks. What people do
+//! in the session is not journaled, nor are keys, which may be secrets.
 
 mod annotate;
 mod capture;
@@ -224,6 +230,10 @@ struct Entry {
     moves: mpsc::UnboundedSender<Moved>,
     focus: Option<OpenFocus>,
     focuses: u64,
+    /// The marks automation set, by name, each at when it was last set.
+    marks: HashMap<String, Duration>,
+    /// A speed asked for until another is: since when, and how fast.
+    speeding: Option<(Duration, f64)>,
     /// Where automation last put the pointer.
     pointer: Option<(f64, f64)>,
     /// What it was stopped with, for the edit made as its raw video ends.
@@ -408,6 +418,8 @@ impl Recordings {
                     moves,
                     focus: None,
                     focuses: 0,
+                    marks: HashMap::new(),
+                    speeding: None,
                     pointer: None,
                     stopped_with: Options::default(),
                     editing: None,
@@ -529,6 +541,7 @@ impl Recordings {
             };
             // While the video still runs, so that the zoom ends inside it.
             self.close_focus(entry, None, "stopped");
+            self.close_speed(entry);
             if entry.running.is_some() {
                 entry.stopped_with = options;
             }
@@ -704,6 +717,7 @@ impl Recordings {
         if let Some(entry) = recordings.get_mut(id) {
             // The target's window closed under it.
             self.close_focus(entry, None, "stopped");
+            self.close_speed(entry);
             entry.running = None;
             let recording = &mut entry.recording;
             recording.journal_dropped = entry.journal.dropped.load(Ordering::Relaxed);

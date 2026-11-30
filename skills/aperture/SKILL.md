@@ -54,11 +54,13 @@ Use the exact snapshot the user names; `snapshots.list` (`name`, `tag`) finds it
 1. `pace` with `pace: "slow"` for a demo, `"instant"` to have the pointer jump; left alone it is `fast`. It is the session's, for every recording, and stays until set again.
 2. Give the tab the video's size: `tabs` with `action: "viewport"`, the `tab`, `width` and `height` (and `scale`). A tab otherwise has the size of whoever holds it, such as a person's window; one given its own size keeps it while people only watch, and tabs its pages open come at it too. `emulate`'s `viewport` does the same. `action: "viewport"` without `width` and `height` gives the size back.
 3. `recording` with `action: "start"` and the `tab`; keep its `id`. Add `follow: true` to have it go on with whichever tab you act on.
-4. Drive the page. `action: "caption"` with `text` where a viewer needs context; `focus` … `reset_focus` around what should be seen up close.
-5. `action: "stop"` with the `id` and how the edit is cut: `capture: "bursts"` keeps only the stretches around what you did; `idle: "cut"` or `"speed"` shortens the quiet ones of a continuous capture; `ripple: true` marks clicks; `fps: 30` halves the frames of the default 60, for a smaller file. With none of them the edit is the whole recording.
+4. Drive the page. `action: "caption"` with `text` where a viewer needs context; `focus` … `reset_focus` around what should be seen up close; `speed` around a long wait; `mark` before a step that may fail, and `discard` from it after a failure, then try again.
+5. `action: "stop"` with the `id` and how the edit is cut: `capture: "bursts"` keeps only the stretches around what you did; `idle: "cut"` or `"speed"` shortens the quiet ones of a continuous capture, and `idle_by: "actions"` counts the stretches between your actions as quiet whatever moves on the page; `ripple: true` marks clicks; `fps: 30` halves the frames of the default 60, for a smaller file. With none of them the edit is the whole recording.
 6. Poll `action: "status"` until `edit.state` is `finished`; `edit.file` is the edited video, `edit.options` what made it, `file` the raw one. `failed` comes with `edit.failure`.
 7. The cut is wrong: `action: "edit"` with the `id` and other options makes the edit again from the same raw video, and it takes the place of the one before; poll `status` as before. It is refused while an edit of that recording is being made, and for a recording whose raw video was removed. What the pointer did is in the raw video and does not change.
 8. Fetch it: see the next workflow.
+
+For a demo, prepare the page before recording and check the edit before delivering it: [recordings.md](references/recordings.md).
 
 ### Move files out and in
 
@@ -101,4 +103,5 @@ Service accounts, people and API tokens are made over the control API alone: [co
 ## Route by branch
 
 - Accounts, service accounts, API tokens, token resources, what an error looks like, session states: [control-plane.md](references/control-plane.md)
+- Recording actions, edit options, the timeline, and how to record a demo: [recordings.md](references/recordings.md)
 - A session's own HTTP routes, DevTools (CDP), storage state, screenshots, tickets and their access areas: [session.md](references/session.md)

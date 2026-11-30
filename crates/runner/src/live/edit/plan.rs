@@ -17,6 +17,9 @@ const IDLE_MIN_MS: i64 = 1000;
 /// Padding kept at normal speed around everything that happens.
 const IDLE_KEEP_MS: i64 = 300;
 const IDLE_SPEED: f64 = 8.0;
+/// What `idle_by: actions` keeps after an action besides the padding, for the page to show
+/// what it did: no picture tells when it is done.
+const ACTION_TAIL_MS: i64 = 1000;
 /// Changes of the picture closer than this are one stretch of activity.
 const ACTIVE_GAP_MS: i64 = 200;
 
@@ -37,6 +40,8 @@ pub struct Options {
     pub capture: Capture,
     /// Shortens the stretches in which nothing happens. Not with `bursts`.
     pub idle: Option<Idle>,
+    /// What tells that nothing happens, for `idle`.
+    pub idle_by: IdleBy,
     /// Marks clicks with a ripple.
     pub ripple: bool,
     pub burst: Burst,
@@ -55,6 +60,7 @@ impl Default for Options {
         Self {
             capture: Capture::default(),
             idle: None,
+            idle_by: IdleBy::default(),
             ripple: false,
             burst: Burst::default(),
             // A typed character counts, a mark a few pixels large does not.
@@ -77,6 +83,18 @@ pub enum Capture {
 pub enum Idle {
     Cut,
     Speed,
+}
+
+/// What tells a stretch in which nothing happens: `motion`, the picture standing still with
+/// no entry in the journal; or `actions`, no entry in the journal whatever the picture does,
+/// for a recording paced by what automation did, in which a spinner or a streaming text
+/// would otherwise count as something happening, and the pause before the next call not.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleBy {
+    #[default]
+    Motion,
+    Actions,
 }
 
 /// The size of a burst around a tool call: `lead_ms` before it, `tail_ms` after it, and more
@@ -106,6 +124,9 @@ impl Options {
     pub fn check(&self) -> Result<(), String> {
         if self.capture == Capture::Bursts && self.idle.is_some() {
             return Err("idle applies to continuous capture, not to bursts".into());
+        }
+        if self.idle_by != IdleBy::Motion && self.idle.is_none() {
+            return Err("idle_by applies with idle".into());
         }
         if !(0.0..=1.0).contains(&self.motion_threshold) {
             return Err("motion_threshold must be 0 to 1".into());
@@ -303,9 +324,12 @@ pub fn plan(
     };
     let pieces = match (options.capture, options.idle) {
         (Capture::Bursts, _) => burst_pieces(options.burst, events, active, total),
-        (Capture::Continuous, Some(idle)) => idle_pieces(idle, events, active, total),
+        (Capture::Continuous, Some(idle)) => {
+            idle_pieces(idle, options.idle_by, events, active, total)
+        }
         (Capture::Continuous, None) => vec![whole],
     };
+    let pieces = reshaped(&pieces, events);
     if pieces.is_empty() {
         return Err(NothingKept);
     }
@@ -423,6 +447,93 @@ fn piece_at(pieces: &[Piece], time: i64) -> Option<Piece> {
         .find(|piece| time >= piece.start && time < piece.end)
 }
 
+/// Where the stretch of pieces that follow on one another without a cut, from `piece` on,
+/// ends.
+fn run_end(pieces: &[Piece], piece: Piece) -> i64 {
+    let mut end = piece.end;
+    for next in pieces.iter().skip_while(|next| next.start < piece.end) {
+        if next.start != end {
+            break;
+        }
+        end = next.end;
+    }
+    end
+}
+
+/// The stretches the journal says to leave out, whatever else the edit keeps.
+fn discarded(events: &[Event]) -> Vec<Span> {
+    events
+        .iter()
+        .filter(|event| event.kind == "discard")
+        .map(Event::span)
+        .collect()
+}
+
+/// Whether a focus is shown: where its middle is kept, as for a cut; or, where its middle
+/// was discarded, where any of it is kept, as what is left of it is still of the take.
+fn focus_kept(pieces: &[Piece], discards: &[Span], at: Span) -> bool {
+    let middle = (at.start + at.end) / 2;
+    if piece_at(pieces, middle).is_some() {
+        return true;
+    }
+    in_any(discards, middle)
+        && pieces
+            .iter()
+            .any(|piece| piece.start < at.end && piece.end > at.start)
+}
+
+fn in_any(spans: &[Span], time: i64) -> bool {
+    spans
+        .iter()
+        .any(|span| time >= span.start && time < span.end)
+}
+
+/// The pieces as the journal says beside the cut: without the stretches it discards, and
+/// those it speeds up played that much faster again, on top of the speed the cut gave them.
+/// Pieces that follow on one another at one speed become one, so the filters stay short.
+fn reshaped(pieces: &[Piece], events: &[Event]) -> Vec<Piece> {
+    let discards = discarded(events);
+    let speeds: Vec<(Span, f64)> = events
+        .iter()
+        .filter(|event| event.kind == "speed")
+        .map(|event| (event.span(), event.number("speed")))
+        .filter(|(span, speed)| span.end > span.start && *speed > 0.0)
+        .collect();
+    let mut cuts: Vec<i64> = discards
+        .iter()
+        .chain(speeds.iter().map(|(span, _)| span))
+        .flat_map(|span| [span.start, span.end])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+
+    let mut shaped: Vec<Piece> = Vec::new();
+    for piece in pieces {
+        let inside = cuts
+            .iter()
+            .copied()
+            .filter(|&cut| cut > piece.start && cut < piece.end);
+        let mut bounds = vec![piece.start];
+        bounds.extend(inside);
+        bounds.push(piece.end);
+        for pair in bounds.windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            if end <= start || in_any(&discards, start) {
+                continue;
+            }
+            let speed = speeds
+                .iter()
+                .filter(|(span, _)| start >= span.start && start < span.end)
+                .fold(piece.speed, |speed, (_, by)| speed * by);
+            match shaped.last_mut() {
+                Some(last) if last.end == start && last.speed == speed => last.end = end,
+                _ => shaped.push(Piece { start, end, speed }),
+            }
+        }
+    }
+    shaped
+}
+
 /// Pads spans, keeps them inside the video and joins those that touch.
 fn merge_spans(spans: &[Span], pad: i64, total: i64) -> Vec<Span> {
     let mut padded: Vec<Span> = spans
@@ -533,24 +644,50 @@ fn last_input_end(events: &[Event], call: Span) -> Option<i64> {
 }
 
 /// Cuts, or speeds up, the stretches in which nothing happens: no change in the picture and
-/// no journal entry, apart from a little padding. A call counts where it starts: what it
+/// no journal entry, apart from a little padding; by `actions`, no journal entry whatever the
+/// picture does, and a call counts for as long as it lasts, with a tail after every entry
+/// for the page to show what was done. A call counts where it starts: what it
 /// did is in the picture and in its input, each key and typed character of it too, which
 /// change too few pixels to be seen, and a call that waits, for the page or for a tab
 /// someone else drives, shows nothing while it does. A caption counts for as long as
 /// it asked to be read, at normal speed, as it does in bursts: cut or sped up, it would be
 /// gone before it is read.
-fn idle_pieces(mode: Idle, events: &[Event], active: &[Span], total: i64) -> Vec<Piece> {
-    let mut busy = active.to_vec();
-    busy.extend(events.iter().map(|event| match event.kind.as_str() {
-        "call" => Span {
-            start: event.at_ms,
-            end: event.at_ms,
-        },
-        "caption" => Span {
-            start: event.at_ms,
-            end: event.at_ms + (event.number("duration_ms") as i64).max(0),
-        },
-        _ => event.span(),
+///
+/// Marks, speeds and discards say nothing of what happened: they shape the edit after the
+/// cut, see [`reshaped`].
+fn idle_pieces(
+    mode: Idle,
+    by: IdleBy,
+    events: &[Event],
+    active: &[Span],
+    total: i64,
+) -> Vec<Piece> {
+    let mut busy = match by {
+        IdleBy::Motion => active.to_vec(),
+        IdleBy::Actions => Vec::new(),
+    };
+    let entries = events
+        .iter()
+        .filter(|event| !matches!(event.kind.as_str(), "mark" | "speed" | "discard"));
+    busy.extend(entries.map(|event| {
+        let span = match event.kind.as_str() {
+            "call" if by == IdleBy::Motion => Span {
+                start: event.at_ms,
+                end: event.at_ms,
+            },
+            "caption" => Span {
+                start: event.at_ms,
+                end: event.at_ms + (event.number("duration_ms") as i64).max(0),
+            },
+            _ => event.span(),
+        };
+        match by {
+            IdleBy::Motion => span,
+            IdleBy::Actions => Span {
+                end: span.end + ACTION_TAIL_MS,
+                ..span
+            },
+        }
     }));
     let busy = merge_spans(&busy, IDLE_KEEP_MS, total);
 
@@ -676,20 +813,21 @@ struct FocusPoint {
 /// Places the journal's captions, clicks and focuses on the edited video: at edited times,
 /// and only those that fall in a kept piece. A caption set in a cut stretch, such as just
 /// before the first call, is shown from the start of the next kept piece instead, since it
-/// was never seen. A caption ends with the piece it is shown in, so it does not run on
-/// across a cut.
+/// was never seen; one set in a discarded stretch is not shown, as it was of what was taken
+/// out. A caption ends where the next cut is, so it does not run on across it.
 fn effects(
     pieces: &[Piece],
     events: &[Event],
     ripple: bool,
     video: Video,
 ) -> (Vec<Cue>, Vec<Ripple>, Vec<Focus>) {
+    let discards = discarded(events);
     let (mut cues, mut ripples, mut zooms) = (Vec::new(), Vec::new(), Vec::new());
     for event in events {
         let at = event.span();
         let mut start = map_time(pieces, at.start);
         match event.kind.as_str() {
-            "caption" => {
+            "caption" if !in_any(&discards, at.start) => {
                 let piece = match piece_at(pieces, at.start) {
                     Some(piece) => piece,
                     None => {
@@ -700,8 +838,8 @@ fn effects(
                         *next
                     }
                 };
-                let end =
-                    (start + event.number("duration_ms") as i64).min(map_time(pieces, piece.end));
+                let end = (start + event.number("duration_ms") as i64)
+                    .min(map_time(pieces, run_end(pieces, piece)));
                 let text = event.fields.get("text").and_then(Value::as_str);
                 cues.push(Cue {
                     start,
@@ -720,7 +858,7 @@ fn effects(
                     y: event.number("y"),
                 });
             }
-            "focus" if piece_at(pieces, (at.start + at.end) / 2).is_some() => {
+            "focus" if !in_any(&discards, at.start) && focus_kept(pieces, &discards, at) => {
                 zooms.extend(focus_at(pieces, event, video));
             }
             _ => {}
@@ -1093,7 +1231,7 @@ mod tests {
     fn a_caption_is_kept_for_as_long_as_it_shows() {
         let (events, active) = captioned();
         for idle in [Idle::Cut, Idle::Speed] {
-            let pieces = idle_pieces(idle, &events, &active, 30_000);
+            let pieces = idle_pieces(idle, IdleBy::Motion, &events, &active, 30_000);
             for at in (10_000..13_000).step_by(100) {
                 let piece = piece_at(&pieces, at).expect("the caption's picture is kept");
                 assert_eq!(piece.speed, 1.0, "{idle:?} at {at}");
@@ -1125,7 +1263,7 @@ mod tests {
                 end: 49_606,
             },
         ];
-        let pieces = idle_pieces(Idle::Cut, &events, &active, 52_000);
+        let pieces = idle_pieces(Idle::Cut, IdleBy::Motion, &events, &active, 52_000);
         for at in (44_500..48_400).step_by(100) {
             assert_eq!(piece_at(&pieces, at), None, "kept at {at}");
         }
@@ -1157,7 +1295,7 @@ mod tests {
                 end: 7300,
             },
         ];
-        let pieces = idle_pieces(Idle::Cut, &events, &active, 12_000);
+        let pieces = idle_pieces(Idle::Cut, IdleBy::Motion, &events, &active, 12_000);
         for at in keys {
             let piece = piece_at(&pieces, at).expect("the typing is kept");
             assert_eq!(piece.speed, 1.0, "at {at}");
