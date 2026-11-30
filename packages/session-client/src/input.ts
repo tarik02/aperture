@@ -443,7 +443,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         return;
       }
       const code = KEYS[event.code];
-      if (code === undefined) {
+      // Caps Lock here is not the session's to toggle: a Mac switches the layout with it
+      // and leaves the lock off. What a key writes with the lock on here goes as that text.
+      if (code === undefined || event.code === "CapsLock") {
         return;
       }
       const shortcut = event.ctrlKey || event.metaKey;
