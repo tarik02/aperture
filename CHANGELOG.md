@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.0.0-beta.7](https://github.com/tarik02/aperture/compare/v1.0.0-beta.6...v1.0.0-beta.7) (2026-11-30)
+
+
+### Features
+
+* add `aperture upload` command for resumable tus 1.0 uploads ([#280](https://github.com/tarik02/aperture/issues/280)) ([4f1553c](https://github.com/tarik02/aperture/commit/4f1553caa18ee8d9b73315fdd25adeccb70648da))
+* an `aperture` command that attaches tunnels and runs a session here ([#262](https://github.com/tarik02/aperture/issues/262)) ([0413431](https://github.com/tarik02/aperture/commit/04134311dccba96d0d3f1b2f2038722f8d3606d0))
+* let automation answer a page's file chooser with uploads of any size ([#275](https://github.com/tarik02/aperture/issues/275)) ([efc262d](https://github.com/tarik02/aperture/commit/efc262daf55f764d78aa8421820de9ea5a7edbb2))
+
+
+### Bug Fixes
+
+* enforce setting ceilings, caller expiry, and session state rollback ([#274](https://github.com/tarik02/aperture/issues/274)) ([a98c9c7](https://github.com/tarik02/aperture/commit/a98c9c7035fe14b8af248ae604cc2b807f47bcd9))
+* give sessions their menu in the tabs view ([#270](https://github.com/tarik02/aperture/issues/270)) ([07eb825](https://github.com/tarik02/aperture/commit/07eb825b2672887db8f26e0352ea09ebf2d4c12f))
+* resolve runtime shutdown, upload, webrtc, and ui bugs ([#277](https://github.com/tarik02/aperture/issues/277)) ([6620848](https://github.com/tarik02/aperture/commit/6620848ceafcf3945d1333f621921b44a0c87e59))
+* stabilize console not-answering notice and deploy-watch e2e check ([#282](https://github.com/tarik02/aperture/issues/282)) ([9b28e6f](https://github.com/tarik02/aperture/commit/9b28e6ff3840bf4cb2d867d960b7046f43adc926))
+
+
+### Performance Improvements
+
+* speed up e2e and control test suites ([#276](https://github.com/tarik02/aperture/issues/276)) ([5bd6369](https://github.com/tarik02/aperture/commit/5bd6369ac17cb7eabd24a8b6b0bd2982604e51b2))
+
 ## [1.0.0-beta.6](https://github.com/tarik02/aperture/compare/v1.0.0-beta.5...v1.0.0-beta.6) (2026-11-28)
 
 
