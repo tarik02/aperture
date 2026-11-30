@@ -35,7 +35,9 @@ pub(super) struct WaitFor(pub Arc<dyn Tool>);
 #[async_trait]
 impl Tool for WaitFor {
     fn spec(&self) -> ToolSpec {
-        self.0.spec()
+        let mut spec = self.0.spec();
+        spec.description.push_str(WAIT_IN_STEPS);
+        spec
     }
 
     async fn call(&self, ctx: ToolContext, args: Value) -> anyhow::Result<ToolOutput> {
@@ -43,15 +45,36 @@ impl Tool for WaitFor {
         let limit = waits(&args)
             + Duration::from_millis(args["ms"].as_u64().unwrap_or(0))
             + Duration::from_secs(10);
-        match timeout(limit, wait_for(self.0.as_ref(), ctx, args)).await {
-            Ok(Ok(output)) => Ok(output),
+        let output = match timeout(limit, wait_for(self.0.as_ref(), ctx, args)).await {
+            Ok(Ok(output)) => output,
             // As `browse` tells what went wrong: in the tool's result.
-            Ok(Err(err)) => Ok(ToolOutput::error(format!("{err:#}"))),
-            Err(_) => Ok(ToolOutput::error(format!(
+            Ok(Err(err)) => ToolOutput::error(format!("{err:#}")),
+            Err(_) => ToolOutput::error(format!(
                 "wait_for did not finish within {} s: the browser stopped answering",
                 limit.as_secs()
-            ))),
+            )),
+        };
+        match text_of_any(&output) {
+            Some(said) if output.is_error && said.starts_with("Timed out") => {
+                Ok(ToolOutput::error(format!("{said}. {CALL_AGAIN}")))
+            }
+            _ => Ok(output),
         }
+    }
+}
+
+/// A call's answer comes when the call ends, and a proxy on the way may give up on one
+/// that is silent for a minute, while the wait goes on: waits that are longer go in calls
+/// that are shorter.
+const WAIT_IN_STEPS: &str = " Each call waits 50 s at most (timeout 50000) where a proxy may stand between you and the session, as one may end a call that is silent for a minute: to wait longer, call again.";
+const CALL_AGAIN: &str =
+    "Call wait_for again to keep waiting, with a timeout of 50000 or less per call";
+
+/// The first text of a tool's output, error or not.
+fn text_of_any(output: &ToolOutput) -> Option<String> {
+    match output.content.first() {
+        Some(browse_core::Content::Text { text }) => Some(text.clone()),
+        _ => None,
     }
 }
 
@@ -202,10 +225,13 @@ impl Tool for Type {
 /// What the focused field holds, where that can be told.
 async fn focused_text(page: &dyn browse_core::Cdp) -> Option<String> {
     let asked = json!({ "expression": FOCUSED_TEXT, "returnByValue": true });
-    let answer = timeout(FRAME_ANSWERS_WITHIN, page.send("Runtime.evaluate", asked, None))
-        .await
-        .ok()?
-        .ok()?;
+    let answer = timeout(
+        FRAME_ANSWERS_WITHIN,
+        page.send("Runtime.evaluate", asked, None),
+    )
+    .await
+    .ok()?
+    .ok()?;
     answer["result"]["value"].as_str().map(str::to_owned)
 }
 

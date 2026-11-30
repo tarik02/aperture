@@ -20,6 +20,28 @@ const IDLE_SPEED: f64 = 8.0;
 /// What `idle_by: actions` keeps after an action besides the padding, for the page to show
 /// what it did: no picture tells when it is done.
 const ACTION_TAIL_MS: i64 = 1000;
+/// The most cuts an edit takes.
+const CUTS_MAX: usize = 100;
+/// Where a cut that is not told its end ends: past any raw video.
+const END: i64 = i64::MAX / 4;
+/// How long a caption is held at normal speed at least, and for each character of it:
+/// about how long it takes to read.
+const CAPTION_READ_MIN_MS: i64 = 2200;
+const CAPTION_READ_PER_CHAR_MS: i64 = 55;
+/// The tools that read a page or wait on it, whose calls `idle_by: actions` does not count.
+const LOOKS: &[&str] = &[
+    "eval",
+    "wait_for",
+    "snapshot",
+    "screenshot",
+    "screenshot_diff",
+    "console",
+    "network",
+    "tabs",
+    "recording",
+    "pace",
+    "files",
+];
 /// Changes of the picture closer than this are one stretch of activity.
 const ACTIVE_GAP_MS: i64 = 200;
 
@@ -53,6 +75,9 @@ pub struct Options {
     /// otherwise, so that what moved moves as it did: of a page that moves all the while,
     /// that edit is about a third larger than one at thirty, and takes little longer.
     pub fps: u32,
+    /// Stretches to cut or speed up, said after the recording stopped, as `discard` and
+    /// `speed` say them while it runs.
+    pub cuts: Vec<Cut>,
 }
 
 impl Default for Options {
@@ -66,8 +91,38 @@ impl Default for Options {
             // A typed character counts, a mark a few pixels large does not.
             motion_threshold: 0.0002,
             fps: 60,
+            cuts: Vec::new(),
         }
     }
+}
+
+/// A stretch of the raw video to leave out or play faster, said after the recording
+/// stopped: between `from` and `to`, each a mark's name or a time of the raw video in ms,
+/// the start and the end when left out. `trim` keeps the stretch alone.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Cut {
+    pub action: CutAction,
+    #[serde(default)]
+    pub from: Option<At>,
+    #[serde(default)]
+    pub to: Option<At>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutAction {
+    Discard,
+    Speed,
+    Trim,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum At {
+    Ms(i64),
+    Mark(String),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +199,81 @@ impl Options {
         if sizes.iter().any(|size| !(0..=60_000).contains(size)) {
             return Err("burst sizes must be 0 to 60000 ms".into());
         }
+        if self.cuts.len() > CUTS_MAX {
+            return Err(format!("at most {CUTS_MAX} cuts"));
+        }
+        for cut in &self.cuts {
+            match (cut.action, cut.speed) {
+                (CutAction::Speed, Some(speed)) if (1.0..=32.0).contains(&speed) => {}
+                (CutAction::Speed, _) => return Err("a speed cut takes a speed of 1 to 32".into()),
+                (_, Some(_)) => return Err("only a speed cut takes a speed".into()),
+                _ => {}
+            }
+            if let (Some(At::Ms(from)), Some(At::Ms(to))) = (&cut.from, &cut.to)
+                && from > to
+            {
+                return Err("a cut's `to` is before its `from`".into());
+            }
+            if [&cut.from, &cut.to]
+                .iter()
+                .any(|at| matches!(at, Some(At::Ms(ms)) if *ms < 0))
+            {
+                return Err("a cut's times are ms of the raw video, from 0".into());
+            }
+        }
         Ok(())
     }
+}
+
+/// The journal entries `cuts` make, as `discard` and `speed` would have while the
+/// recording ran, of its marks as they were when it stopped.
+pub fn cut_events(cuts: &[Cut], events: &[Event]) -> anyhow::Result<Vec<Event>> {
+    // A mark set again was moved: the last one counts.
+    let mut marks = std::collections::HashMap::new();
+    for event in events.iter().filter(|event| event.kind == "mark") {
+        if let Some(name) = event.fields.get("name").and_then(Value::as_str) {
+            marks.insert(name.to_owned(), event.at_ms);
+        }
+    }
+    let at = |at: &Option<At>, or: i64| match at {
+        None => Ok(or),
+        Some(At::Ms(ms)) => Ok(*ms),
+        Some(At::Mark(name)) => marks
+            .get(name.trim())
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("the recording has no mark {name:?}")),
+    };
+    let cut = |kind: &str, start: i64, end: i64, fields: Value| Event {
+        kind: kind.to_owned(),
+        at_ms: start,
+        end_ms: end,
+        fields: match fields {
+            Value::Object(fields) => fields,
+            _ => Map::new(),
+        },
+    };
+    let mut made = Vec::new();
+    for asked in cuts {
+        let (from, to) = (at(&asked.from, 0)?, at(&asked.to, END)?);
+        anyhow::ensure!(from <= to, "a cut's `to` is before its `from`");
+        match asked.action {
+            CutAction::Discard => made.push(cut("discard", from, to, json!({ "after": true }))),
+            CutAction::Speed => {
+                let speed = asked.speed.unwrap_or(1.0);
+                made.push(cut(
+                    "speed",
+                    from,
+                    to,
+                    json!({ "speed": speed, "after": true }),
+                ));
+            }
+            CutAction::Trim => {
+                made.push(cut("discard", 0, from, json!({ "after": true })));
+                made.push(cut("discard", to, END, json!({ "after": true })));
+            }
+        }
+    }
+    Ok(made)
 }
 
 /// One line of the journal.
@@ -168,6 +296,21 @@ impl Event {
 
     fn number(&self, key: &str) -> f64 {
         self.fields.get(key).and_then(Value::as_f64).unwrap_or(0.0)
+    }
+
+    /// How long a caption is held at normal speed: as long as it takes to read, and no
+    /// longer than it asked to show. It shows for as long as it asked in the edit
+    /// whatever the speed under it, so that what goes on meanwhile need not wait.
+    fn read_ms(&self) -> i64 {
+        let duration = (self.number("duration_ms") as i64).max(0);
+        let text = self
+            .fields
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let read =
+            (text.chars().count() as i64 * CAPTION_READ_PER_CHAR_MS).max(CAPTION_READ_MIN_MS);
+        duration.min(read)
     }
 }
 
@@ -568,13 +711,13 @@ fn burst_pieces(burst: Burst, events: &[Event], active: &[Span], total: i64) -> 
     for event in events {
         let at = event.span();
         if event.kind == "caption" {
-            // A caption keeps the picture under it for as long as it asked to be read: a
+            // A caption keeps the picture under it for as long as it takes to read: a
             // burst is often shorter than that, and a caption ends with its piece.
-            let duration = event.number("duration_ms") as i64;
-            if duration > 0 {
+            let read = event.read_ms();
+            if read > 0 {
                 keep.push(Span {
                     start: at.start,
-                    end: at.start + duration,
+                    end: at.start + read,
                 });
             }
             continue;
@@ -649,9 +792,9 @@ fn last_input_end(events: &[Event], call: Span) -> Option<i64> {
 /// for the page to show what was done. A call counts where it starts: what it
 /// did is in the picture and in its input, each key and typed character of it too, which
 /// change too few pixels to be seen, and a call that waits, for the page or for a tab
-/// someone else drives, shows nothing while it does. A caption counts for as long as
-/// it asked to be read, at normal speed, as it does in bursts: cut or sped up, it would be
-/// gone before it is read.
+/// someone else drives, shows nothing while it does. A caption counts for as long as it
+/// takes to read, at normal speed, as it does in bursts: cut or sped up sooner, it would
+/// be gone before it is read.
 ///
 /// Marks, speeds and discards say nothing of what happened: they shape the edit after the
 /// cut, see [`reshaped`].
@@ -668,7 +811,19 @@ fn idle_pieces(
     };
     let entries = events
         .iter()
-        .filter(|event| !matches!(event.kind.as_str(), "mark" | "speed" | "discard"));
+        .filter(|event| !matches!(event.kind.as_str(), "mark" | "speed" | "discard"))
+        // A call that reads the page or waits on it is no action by itself: an agent that
+        // polls would otherwise keep every second of its polling. What it did to the page,
+        // if anything, is in the input it gave.
+        .filter(|event| {
+            by == IdleBy::Motion
+                || event.kind != "call"
+                || !event
+                    .fields
+                    .get("tool")
+                    .and_then(Value::as_str)
+                    .is_some_and(|tool| LOOKS.contains(&tool))
+        });
     busy.extend(entries.map(|event| {
         let span = match event.kind.as_str() {
             "call" if by == IdleBy::Motion => Span {
@@ -677,7 +832,7 @@ fn idle_pieces(
             },
             "caption" => Span {
                 start: event.at_ms,
-                end: event.at_ms + (event.number("duration_ms") as i64).max(0),
+                end: event.at_ms + event.read_ms(),
             },
             _ => event.span(),
         };
@@ -1228,11 +1383,11 @@ mod tests {
     }
 
     #[test]
-    fn a_caption_is_kept_for_as_long_as_it_shows() {
+    fn a_caption_is_kept_for_as_long_as_it_takes_to_read() {
         let (events, active) = captioned();
         for idle in [Idle::Cut, Idle::Speed] {
             let pieces = idle_pieces(idle, IdleBy::Motion, &events, &active, 30_000);
-            for at in (10_000..13_000).step_by(100) {
+            for at in (10_000..10_000 + CAPTION_READ_MIN_MS).step_by(100) {
                 let piece = piece_at(&pieces, at).expect("the caption's picture is kept");
                 assert_eq!(piece.speed, 1.0, "{idle:?} at {at}");
             }
@@ -1240,7 +1395,11 @@ mod tests {
             let [cue] = &cues[..] else {
                 panic!("one caption is shown");
             };
-            assert_eq!(cue.end - cue.start, 3000, "{idle:?}");
+            match idle {
+                // Over what is sped up after it, for as long as it asked.
+                Idle::Speed => assert_eq!(cue.end - cue.start, 3000),
+                Idle::Cut => assert!(cue.end - cue.start >= CAPTION_READ_MIN_MS),
+            }
         }
     }
 

@@ -575,6 +575,17 @@ impl Recordings {
             if edit.is_some_and(|edit| edit.state == EditState::Editing) {
                 return refused("the recording is being edited: ask again once that is made");
             }
+            // Cuts by marks the take has not are refused now, rather than fail the edit.
+            if !options.cuts.is_empty() {
+                let journal = self.0.files.join(&recording.journal);
+                let journal = std::fs::read_to_string(journal).unwrap_or_default();
+                let events: Vec<edit::plan::Event> = journal
+                    .lines()
+                    .filter_map(|said| serde_json::from_str(said).ok())
+                    .collect();
+                edit::plan::cut_events(&options.cuts, &events)
+                    .map_err(|err| Error::Options(format!("{err:#}")))?;
+            }
             *editing = Some(self.make(recording, options)?);
             kept::keep(&self.0.files, recording);
             info!(recording = %id, "recording edited again");

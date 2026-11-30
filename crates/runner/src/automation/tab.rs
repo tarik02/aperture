@@ -246,7 +246,10 @@ impl TabSession {
         let came = Instant::now();
         let mut turn = self.turn.lock().await;
         let (Some(actor), Some(tab)) = (actor, self.tab()) else {
-            return Err(CdpError::Protocol(format!("nobody acts in {}", self.target)));
+            return Err(CdpError::Protocol(format!(
+                "nobody acts in {}",
+                self.target
+            )));
         };
         self.take(&mut turn, actor, tab, came).await?;
         let gaps = pace
@@ -312,7 +315,10 @@ impl TabSession {
         let came = Instant::now();
         let mut turn = self.turn.lock().await;
         let (Some(actor), Some(tab), Some(window)) = (actor, self.tab(), self.window()) else {
-            return Err(CdpError::Protocol(format!("nobody acts in {}", self.target)));
+            return Err(CdpError::Protocol(format!(
+                "nobody acts in {}",
+                self.target
+            )));
         };
         self.take(&mut turn, actor, tab, came).await?;
         let zoom = self.zoom();
