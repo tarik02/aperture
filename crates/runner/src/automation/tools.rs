@@ -6,12 +6,13 @@ use anyhow::{Context, bail};
 use aperture_compositor::Viewport;
 use async_trait::async_trait;
 use browse_core::{Content, TabInfo, TabOptions, Tool, ToolContext, ToolOutput, ToolSpec};
+use browse_page::{TabPage, human::Point, input::Input};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::watch, time::timeout};
 
 use crate::{
-    live::record::Recordings,
+    live::record::{Pointer, Recordings},
     pace::{Pace, Paced},
     targets::{self, Mode, Target},
 };
@@ -470,9 +471,25 @@ impl Tool for RecordingTool {
                 };
                 shown(&self.0.start(target.as_deref(), asked.follow).await?)
             }
-            kind @ ("caption" | "focus" | "reset_focus" | "attention") => {
+            "attention" => {
                 let annotation = serde_json::from_value(args).context("invalid arguments")?;
-                Ok(ToolOutput::text(self.0.annotate(kind, annotation).await?))
+                // The automation's own pointer circles, so that it travels there as it does
+                // to act, and acts next from where the circle ended.
+                let target = self.0.annotated(id)?;
+                let tab = ctx.browser.resolve_tab(&json!(target))?;
+                let page = browse_page::state::tab(&ctx, tab).await?;
+                let pointer = TabPointer {
+                    page: page.page(&ctx).await?,
+                    human: ctx.browser.human_input(tab).await,
+                };
+                let done = self.0.annotate("attention", annotation, Some(&pointer));
+                Ok(ToolOutput::text(done.await?))
+            }
+            kind @ ("caption" | "focus" | "reset_focus") => {
+                let annotation = serde_json::from_value(args).context("invalid arguments")?;
+                Ok(ToolOutput::text(
+                    self.0.annotate(kind, annotation, None).await?,
+                ))
             }
             "retarget" => {
                 let tab = args.get("tab").context("pass the `tab` to go on with")?;
@@ -485,6 +502,28 @@ impl Tool for RecordingTool {
             "list" => shown(&self.0.list()),
             other => bail!("unknown action {other:?}"),
         }
+    }
+}
+
+/// A tab's pointer as the page tools move it, which knows where it was left.
+struct TabPointer {
+    page: Arc<TabPage>,
+    /// Whether it travels along a way the eye can follow.
+    human: bool,
+}
+
+#[async_trait]
+impl Pointer for TabPointer {
+    async fn travel(&self, x: f64, y: f64) -> anyhow::Result<()> {
+        let mut input = Input::new(&self.page, self.human).await;
+        input.move_to(Point { x, y }, 1).await?;
+        Ok(())
+    }
+
+    async fn step(&self, x: f64, y: f64) -> anyhow::Result<()> {
+        let mut input = Input::new(&self.page, false).await;
+        input.move_to(Point { x, y }, 1).await?;
+        Ok(())
     }
 }
 

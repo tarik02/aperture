@@ -467,6 +467,17 @@ impl Presence {
         });
     }
 
+    /// Lets go of every key and button the member still holds down. Out of their turn
+    /// nothing is down, but what they held would go down again with their next input.
+    pub fn let_go_of_all(&self, id: MemberId) {
+        let mut state = self.state.lock().expect("not poisoned");
+        self.let_go(&mut state, id);
+        if let Some(hands) = state.hands.get_mut(&id) {
+            hands.keys.clear();
+            hands.buttons.clear();
+        }
+    }
+
     /// Presses or lets go of the keys a member holds down, in `window` or wherever the
     /// keyboard is.
     fn keys(&self, state: &State, id: MemberId, pressed: bool, window: Option<WindowId>) {

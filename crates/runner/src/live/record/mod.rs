@@ -57,8 +57,8 @@ use tokio::{
 };
 use tracing::{info, warn};
 
-pub use self::annotate::Annotation;
 use self::annotate::Rect;
+pub use self::annotate::{Annotation, Pointer};
 use self::capture::{Heard, Moved, Writer};
 use super::{
     edit::{self, Raw, plan::Options},
