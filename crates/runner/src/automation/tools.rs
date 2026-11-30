@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::watch, time::timeout};
 
+use super::tab::POINT_AT;
 use crate::{
     live::record::{Pointer, Recordings},
     pace::{Pace, Paced},
@@ -387,7 +388,7 @@ impl RecordingTool {
                     "idle_by": {
                         "type": "string",
                         "enum": ["motion", "actions"],
-                        "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no tool call, caption, focus or attention, whatever the picture does, for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay.",
+                        "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no input, navigation, caption, focus or attention, whatever the picture does (calls that only read or wait, as wait_for, snapshot, screenshot and eval, are none), for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay.",
                     },
                     "ripple": { "type": "boolean", "description": "stop, edit: mark clicks with a ripple." },
                     "motion_threshold": {
@@ -403,6 +404,20 @@ impl RecordingTool {
                     "burst": {
                         "type": "object",
                         "description": "stop, edit: burst sizes in ms: lead_ms, tail_ms, settle_ms, max_tail_ms.",
+                    },
+                    "cuts": {
+                        "type": "array",
+                        "description": "stop, edit: stretches to cut after the take, kept with the edit's options. Each {action: discard|speed|trim, from, to, speed}: from and to are a mark's name or ms of the raw video (the start and the end when left out); discard leaves the stretch out, speed plays it `speed` (1 to 32) times faster, trim keeps it alone.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "action": { "type": "string", "enum": ["discard", "speed", "trim"] },
+                                "from": { "type": ["string", "integer"] },
+                                "to": { "type": ["string", "integer"] },
+                                "speed": { "type": "number" },
+                            },
+                            "required": ["action"],
+                        },
                     },
                     "text": { "type": "string", "description": "caption: the text, up to 200 characters." },
                     "duration_ms": {
@@ -465,6 +480,7 @@ impl Tool for RecordingTool {
                 "burst",
                 "motion_threshold",
                 "fps",
+                "cuts",
             ] {
                 if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
                     options.insert(key.to_owned(), value.clone());
@@ -535,9 +551,14 @@ impl Pointer for TabPointer {
         Ok(())
     }
 
+    /// Is at `x`,`y` at once, unpaced, for a path drawn a frame at a time; the page tools
+    /// go on from there.
     async fn step(&self, x: f64, y: f64) -> anyhow::Result<()> {
         let mut input = Input::new(&self.page, false).await;
-        input.move_to(Point { x, y }, 1).await?;
+        self.page
+            .send_raw(POINT_AT, json!({ "x": x, "y": y }), None)
+            .await?;
+        input.set_pointer(Point { x, y });
         Ok(())
     }
 }

@@ -91,8 +91,9 @@ A recording is a tab's raw video, with the pointer in it, and a journal of what 
 | Option | What it does | Default |
 |---|---|---|
 | `capture` | `continuous` keeps the tab from start to stop; `bursts` keeps only the stretches around what automation did | `continuous` |
-| `idle` | `cut` leaves out the stretches in which nothing happens, `speed` plays them faster; a caption is kept at normal speed for as long as it shows; continuous capture only | none |
-| `idle_by` | With `idle`, what tells that nothing happens: `motion`, the picture standing still, or `actions`, no action of automation whatever the picture does, for a take paced by an agent's calls | `motion` |
+| `idle` | `cut` leaves out the stretches in which nothing happens, `speed` plays them faster; a caption is kept at normal speed for as long as it takes to read, and shows for as long as it asked over what follows; continuous capture only | none |
+| `idle_by` | With `idle`, what tells that nothing happens: `motion`, the picture standing still, or `actions`, no action of automation whatever the picture does, for a take paced by an agent's calls. Calls that only read the page or wait on it (`wait_for`, `snapshot`, `screenshot`, `eval`) are no action | `motion` |
+| `cuts` | Stretches to leave out (`discard`), play faster (`speed`, with a `speed` of 1 to 32) or keep alone (`trim`), each `from` and `to` a mark's name or ms of the raw video, the start and the end when left out. Said after the take, kept with the options, and applied as the take's own `discard` and `speed` are | none |
 | `ripple` | Marks clicks | `false` |
 | `fps` | The edit's frames a second, 1 to 60. The raw video has 60 at most, so more would only repeat them | `60` |
 | `motion_threshold` | The share of the picture, 0 to 1, that must change for something to have happened | `0.0002` |
@@ -106,7 +107,9 @@ The raw video stays, so the edit is made again with other options whenever the c
 - **Over MCP**, `recording` with `action: "stop"` takes the options, and `action: "edit"` makes the edit again.
 - **Over HTTP**, `POST /recordings/{id}/stop` and `POST /recordings/{id}/edit` take them as a JSON body.
 
-How automation moves the pointer in a recorded tab is not a recording's but the session's: its **pace**, `instant`, `fast` (the default) or `slow`. Every recording that runs shares it, everyone in the session sees the same, and it stays over a suspend. Set it with the `pace` tool, `PUT /pace`, or **Automation pace** in the workbench's menu. A tab nothing records gets automation's input at once whatever the pace is. The pointer's way is in the raw video, so a later edit does not change it.
+How automation moves the pointer in a recorded tab is not a recording's but the session's: its **pace**, `instant`, `fast` (the default) or `slow`. Every recording that runs shares it, everyone in the session sees the same, and it stays over a suspend. Set it with the `pace` tool, `PUT /pace`, or **Automation pace** in the workbench's menu. A tab nothing records gets automation's input at once whatever the pace is. `slow` takes about 1.4 times as long as `fast` to travel. Text is typed out at about a person's speed, and a long text in quick bursts, so that even a few hundred characters take two or three seconds. The pointer's way is in the raw video, so a later edit does not change it.
+
+A tool call answers once it is done. Where a reverse proxy stands between the caller and the session, one that is silent for about a minute may be cut off while it goes on: keep a `wait_for` under 50 s a call (`timeout: 50000`), and call it again to wait longer.
 
 ## Putting files into a session
 

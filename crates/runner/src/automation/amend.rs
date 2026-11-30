@@ -16,6 +16,8 @@ use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep, timeout};
 use tracing::warn;
 
+use super::tab::TYPE_KEYS;
+
 /// How long `wait_for` waits when it is not told.
 const WAITS_FOR: Duration = Duration::from_secs(10);
 /// How long a frame gets to say whether it has a text before what it has counts as not
@@ -33,7 +35,9 @@ pub(super) struct WaitFor(pub Arc<dyn Tool>);
 #[async_trait]
 impl Tool for WaitFor {
     fn spec(&self) -> ToolSpec {
-        self.0.spec()
+        let mut spec = self.0.spec();
+        spec.description.push_str(WAIT_IN_STEPS);
+        spec
     }
 
     async fn call(&self, ctx: ToolContext, args: Value) -> anyhow::Result<ToolOutput> {
@@ -41,15 +45,36 @@ impl Tool for WaitFor {
         let limit = waits(&args)
             + Duration::from_millis(args["ms"].as_u64().unwrap_or(0))
             + Duration::from_secs(10);
-        match timeout(limit, wait_for(self.0.as_ref(), ctx, args)).await {
-            Ok(Ok(output)) => Ok(output),
+        let output = match timeout(limit, wait_for(self.0.as_ref(), ctx, args)).await {
+            Ok(Ok(output)) => output,
             // As `browse` tells what went wrong: in the tool's result.
-            Ok(Err(err)) => Ok(ToolOutput::error(format!("{err:#}"))),
-            Err(_) => Ok(ToolOutput::error(format!(
+            Ok(Err(err)) => ToolOutput::error(format!("{err:#}")),
+            Err(_) => ToolOutput::error(format!(
                 "wait_for did not finish within {} s: the browser stopped answering",
                 limit.as_secs()
-            ))),
+            )),
+        };
+        match text_of_any(&output) {
+            Some(said) if output.is_error && said.starts_with("Timed out") => {
+                Ok(ToolOutput::error(format!("{said}. {CALL_AGAIN}")))
+            }
+            _ => Ok(output),
         }
+    }
+}
+
+/// A call's answer comes when the call ends, and a proxy on the way may give up on one
+/// that is silent for a minute, while the wait goes on: waits that are longer go in calls
+/// that are shorter.
+const WAIT_IN_STEPS: &str = " Each call waits 50 s at most (timeout 50000) where a proxy may stand between you and the session, as one may end a call that is silent for a minute: to wait longer, call again.";
+const CALL_AGAIN: &str =
+    "Call wait_for again to keep waiting, with a timeout of 50000 or less per call";
+
+/// The first text of a tool's output, error or not.
+fn text_of_any(output: &ToolOutput) -> Option<String> {
+    match output.content.first() {
+        Some(browse_core::Content::Text { text }) => Some(text.clone()),
+        _ => None,
     }
 }
 
@@ -83,37 +108,131 @@ impl Tool for Scroll {
     }
 }
 
-/// `browse`'s `type`, given time for its text where the text is typed out: `browse` bounds
-/// the whole call by its `timeout`, ten seconds unless told, whatever the text, and a
-/// person's pace types a key in about a tenth of a second.
-pub(super) struct Type(pub Arc<dyn Tool>);
+/// `browse`'s `type`, with its text typed out at the session's pace where a recording
+/// shows it, and its `submit` told of. `browse` waits for the page to take in each key
+/// before the next and spaces them as a slow typist does, a fifth of a second a key or
+/// more, and bounds the whole call by its `timeout` whatever the text: a long text took
+/// longer than a person would, and could be cut off. Typed out here, it takes what the
+/// pace plans for it, a long text in quick bursts, and the call is bounded by nothing but
+/// that.
+pub(super) struct Type {
+    pub typed: Arc<dyn Tool>,
+    /// `browse`'s `press`, which presses Enter as the session's pace has keys pressed.
+    pub press: Arc<dyn Tool>,
+}
 
-/// What a key typed out at a person's pace takes at most, waits for the page included.
+/// What a key typed out at a person's pace takes at most with a `delay` of its own,
+/// waits for the page included.
 const TYPING_A_KEY_TAKES: Duration = Duration::from_millis(250);
+/// How long the page gets to take in typed text before Enter submits it, and to answer
+/// the Enter.
+const TYPED_SETTLES: Duration = Duration::from_millis(120);
+const SUBMIT_ANSWERED_WITHIN: Duration = Duration::from_millis(400);
+/// What the focused field holds, through the frames and shadow roots it is in: null where
+/// it is no field or in a frame of another origin.
+const FOCUSED_TEXT: &str = "(() => {
+    let focused = document.activeElement;
+    while (focused) {
+        const inner = focused.shadowRoot?.activeElement ?? focused.contentDocument?.activeElement;
+        if (!inner) break;
+        focused = inner;
+    }
+    if (!focused) return null;
+    if (typeof focused.value === 'string') return focused.value;
+    return focused.isContentEditable ? focused.innerText : null;
+})()";
 
 #[async_trait]
 impl Tool for Type {
     fn spec(&self) -> ToolSpec {
-        self.0.spec()
+        self.typed.spec()
     }
 
     async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
-        let keys = args["text"].as_str().map_or(0, |text| text.chars().count());
-        let typed_out = match args["tab"].as_i64() {
-            Some(tab) => ctx.browser.human_input(tab).await,
-            None => false,
+        let Some(tab) = args["tab"].as_i64() else {
+            return self.typed.call(ctx, args).await;
         };
+        let Some(text) = args["text"].as_str().map(str::to_owned) else {
+            return self.typed.call(ctx, args).await;
+        };
+        let typed_out = ctx.browser.human_input(tab).await;
         let delay = args["delay"].as_f64().unwrap_or(0.0).clamp(0.0, 2_000.0);
-        let takes = (TYPING_A_KEY_TAKES + Duration::from_secs_f64(delay / 1000.0))
-            .saturating_mul(keys as u32);
-        let asked = args["timeout"]
-            .as_u64()
-            .map_or(WAITS_FOR, Duration::from_millis);
-        if typed_out && takes > asked && args.is_object() {
-            args["timeout"] = json!(takes.min(Duration::from_secs(300)).as_millis() as u64);
+        let submit = args["submit"].as_bool().unwrap_or(false);
+        let ours = typed_out && delay == 0.0;
+        if !ours && !submit {
+            // A `delay` of the caller's own is `browse`'s to keep, and is given its time.
+            let takes = (TYPING_A_KEY_TAKES + Duration::from_secs_f64(delay / 1000.0))
+                .saturating_mul(text.chars().count() as u32);
+            let asked = args["timeout"]
+                .as_u64()
+                .map_or(WAITS_FOR, Duration::from_millis);
+            if typed_out && takes > asked && args.is_object() {
+                args["timeout"] = json!(takes.min(Duration::from_secs(300)).as_millis() as u64);
+            }
+            return self.typed.call(ctx, args).await;
         }
-        self.0.call(ctx, args).await
+        args["submit"] = json!(false);
+        if ours {
+            // `browse` clicks into the field, as a person would before typing.
+            args["text"] = json!("");
+        }
+        let output = self.typed.call(ctx.clone(), args).await?;
+        let Some(said) = text_of(&output) else {
+            return Ok(output);
+        };
+        let mut out: Map<String, Value> = serde_json::from_str(&said).unwrap_or_default();
+        let page = ctx.browser.cdp(tab).await?;
+        if ours {
+            page.send(TYPE_KEYS, json!({ "text": text }), None)
+                .await
+                .map_err(|err| anyhow::anyhow!("typing failed: {err}"))?;
+            out.insert("typed".into(), json!(text.chars().count()));
+        }
+        if submit {
+            let held = focused_text(page.as_ref()).await;
+            // An editor takes typed text in once it hears of it, which may be after the
+            // keys: an Enter before then submits what it had.
+            sleep(TYPED_SETTLES).await;
+            let pressed = json!({ "tab": tab, "key": "Enter" });
+            let pressed = self.press.call(ctx.clone(), pressed).await?;
+            if pressed.is_error {
+                return Ok(pressed);
+            }
+            if let Some(said) = text_of(&pressed) {
+                let more: Map<String, Value> = serde_json::from_str(&said).unwrap_or_default();
+                for (key, value) in more {
+                    out.entry(key).or_insert(value);
+                }
+            }
+            out.insert("submitted".into(), json!(true));
+            sleep(SUBMIT_ANSWERED_WITHIN).await;
+            if let Some(held) = held.filter(|held| !held.trim().is_empty()) {
+                let after = focused_text(page.as_ref()).await;
+                let cleared = after.as_deref().is_none_or(|after| after != held);
+                out.insert("fieldChanged".into(), json!(cleared));
+                if !cleared {
+                    out.insert(
+                        "note".into(),
+                        json!("the field still holds its text after Enter: the page may send it with a button instead"),
+                    );
+                }
+            }
+        }
+        Ok(ToolOutput::text(serde_json::to_string_pretty(&out)?))
     }
+}
+
+/// What the focused field holds, where that can be told.
+async fn focused_text(page: &dyn browse_core::Cdp) -> Option<String> {
+    let asked = json!({ "expression": FOCUSED_TEXT, "returnByValue": true });
+    let answer = timeout(
+        FRAME_ANSWERS_WITHIN,
+        page.send("Runtime.evaluate", asked, None),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    answer["result"]["value"].as_str().map(str::to_owned)
 }
 
 /// `browse`'s `snapshot`, which shows what is open in a frame whatever the page around
@@ -525,13 +644,89 @@ fn waits(args: &Value) -> Duration {
         .min(Duration::from_secs(300))
 }
 
-/// Whether the top document or any frame in it, of whatever origin, shows `text`: true
-/// once one does, false once each said it does not, and not known while one that is
-/// still there did not say, as a busy one or one whose document is being replaced.
+/// A function of a document that says whether it shows `text`, as a person reads it: in
+/// text that is drawn, of an element that is visible, with a size, and within the page
+/// rather than put off it, as text for screen readers is. `innerText` alone counts what
+/// is off the page, and all of a document that is not drawn, as one in a hidden frame.
+const SHOWS_TEXT: &str = "function (text, exact) {
+    const doc = this, view = doc.defaultView, body = doc.body;
+    if (!body || !view) return false;
+    const width = Math.max(doc.documentElement.scrollWidth, view.innerWidth);
+    const height = Math.max(doc.documentElement.scrollHeight, view.innerHeight);
+    const visible = new Map();
+    const isVisible = (element) => {
+        let known = visible.get(element);
+        if (known === undefined) {
+            known = element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+            visible.set(element, known);
+        }
+        return known;
+    };
+    const blocks = new Map();
+    const blockOf = (element) => {
+        let block = blocks.get(element);
+        if (block === undefined) {
+            block = element;
+            while (block.parentElement && view.getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+            blocks.set(element, block);
+        }
+        return block;
+    };
+    const range = doc.createRange();
+    const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    let content = '';
+    let lastBlock = null;
+    for (let node = walker.nextNode(), seen = 0; node && seen < 50000; node = walker.nextNode(), seen++) {
+        const parent = node.parentElement;
+        if (!parent || !node.data.trim() || !isVisible(parent)) continue;
+        range.selectNodeContents(node);
+        const rect = range.getBoundingClientRect();
+        if (rect.width <= 1 && rect.height <= 1) continue;
+        const x = rect.left + view.scrollX, y = rect.top + view.scrollY;
+        if (x + rect.width <= 0 || y + rect.height <= 0 || x >= width || y >= height) continue;
+        const block = blockOf(parent);
+        content += (block === lastBlock ? '' : ' ') + node.data;
+        lastBlock = block;
+    }
+    if (exact) return content.includes(text);
+    const normalize = (value) => value.replace(/\\s+/g, ' ').trim().toLowerCase();
+    return normalize(content).includes(normalize(text));
+}";
+/// A function of a frame's element that says whether what it shows can be seen at all.
+const FRAME_SHOWN: &str = "function () {
+    if (!this.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const rect = this.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return false;
+    const doc = this.ownerDocument, view = doc.defaultView;
+    const x = rect.left + view.scrollX, y = rect.top + view.scrollY;
+    const width = Math.max(doc.documentElement.scrollWidth, view.innerWidth);
+    const height = Math.max(doc.documentElement.scrollHeight, view.innerHeight);
+    return x + rect.width > 0 && y + rect.height > 0 && x < width && y < height;
+}";
+
+/// Whether the top document or any frame in it that can be seen, of whatever origin,
+/// shows `text`: true once one does, false once each said it does not, and not known
+/// while one that is still there did not say, as a busy one or one whose document is
+/// being replaced.
 async fn shows(page: &Arc<TabPage>, text: &str, exact: bool) -> Option<bool> {
     let mut known = true;
     for frame in page.frames() {
-        let asked = page.call_value(&frame.id, "hasText", vec![v(text), v(exact)], false);
+        let asked = async {
+            if !frame_shown(page, &frame.id).await? {
+                return anyhow::Ok(Value::Bool(false));
+            }
+            let document = page.document(&frame.id).await?;
+            let asked = json!({
+                "objectId": document.object_id,
+                "functionDeclaration": SHOWS_TEXT,
+                "arguments": [{ "value": text }, { "value": exact }],
+                "returnByValue": true,
+            });
+            let found = page
+                .send("Runtime.callFunctionOn", asked, document.session.as_deref())
+                .await?;
+            Ok(found["result"]["value"].clone())
+        };
         match timeout(FRAME_ANSWERS_WITHIN, asked).await {
             Ok(Ok(found)) if found.as_bool() == Some(true) => return Some(true),
             Ok(Ok(found)) if found.as_bool() == Some(false) => {}
@@ -541,6 +736,31 @@ async fn shows(page: &Arc<TabPage>, text: &str, exact: bool) -> Option<bool> {
         }
     }
     known.then_some(false)
+}
+
+/// Whether a frame, and each frame around it, is drawn where it can be seen.
+async fn frame_shown(page: &Arc<TabPage>, frame: &str) -> anyhow::Result<bool> {
+    let main = page.main_frame();
+    let mut frame = frame.to_owned();
+    for _ in 0..16 {
+        if frame == main {
+            return Ok(true);
+        }
+        let owner = page.frame_owner(&frame).await?;
+        let asked = json!({
+            "objectId": owner.object_id,
+            "functionDeclaration": FRAME_SHOWN,
+            "returnByValue": true,
+        });
+        let shown = page
+            .send("Runtime.callFunctionOn", asked, owner.session.as_deref())
+            .await?;
+        if shown["result"]["value"].as_bool() != Some(true) {
+            return Ok(false);
+        }
+        frame = owner.frame;
+    }
+    Ok(false)
 }
 
 /// Whether a `scroll` call brings an element into view: it names one and no distance or

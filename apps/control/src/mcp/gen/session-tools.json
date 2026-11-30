@@ -114,7 +114,7 @@
             "motion",
             "actions"
           ],
-          "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no tool call, caption, focus or attention, whatever the picture does, for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay."
+          "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no input, navigation, caption, focus or attention, whatever the picture does (calls that only read or wait, as wait_for, snapshot, screenshot and eval, are none), for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay."
         },
         "ripple": {
           "type": "boolean",
@@ -133,6 +133,41 @@
         "burst": {
           "type": "object",
           "description": "stop, edit: burst sizes in ms: lead_ms, tail_ms, settle_ms, max_tail_ms."
+        },
+        "cuts": {
+          "type": "array",
+          "description": "stop, edit: stretches to cut after the take, kept with the edit's options. Each {action: discard|speed|trim, from, to, speed}: from and to are a mark's name or ms of the raw video (the start and the end when left out); discard leaves the stretch out, speed plays it `speed` (1 to 32) times faster, trim keeps it alone.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "discard",
+                  "speed",
+                  "trim"
+                ]
+              },
+              "from": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "to": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "speed": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
         },
         "text": {
           "type": "string",
@@ -955,7 +990,7 @@
   },
   {
     "name": "wait_for",
-    "description": "Wait until conditions hold (all of them): text appears (or textGone disappears) in the page (case-insensitive and whitespace-normalized like Playwright's text=, unless exact), the url matches (url: a substring, a glob with * and **, or /regex/flags when the body uses regex syntax; urlRegex: a regular expression), ref/selector reaches state (visible by default, hidden, attached, detached), or the page reaches load (load, domcontentloaded, settle, or commit; a navigation in flight is waited for first). ms just sleeps first. Fails with what it was waiting for on timeout.",
+    "description": "Wait until conditions hold (all of them): text appears (or textGone disappears) in the page (case-insensitive and whitespace-normalized like Playwright's text=, unless exact), the url matches (url: a substring, a glob with * and **, or /regex/flags when the body uses regex syntax; urlRegex: a regular expression), ref/selector reaches state (visible by default, hidden, attached, detached), or the page reaches load (load, domcontentloaded, settle, or commit; a navigation in flight is waited for first). ms just sleeps first. Fails with what it was waiting for on timeout. Each call waits 50 s at most (timeout 50000) where a proxy may stand between you and the session, as one may end a call that is silent for a minute: to wait longer, call again.",
     "inputSchema": {
       "type": "object",
       "properties": {

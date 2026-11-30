@@ -25,7 +25,7 @@ const FOCUS_TRACK_EVERY: Duration = Duration::from_millis(100);
 const ATTENTION_MS: (u64, u64, u64) = (1200, 300, 5000);
 const ATTENTION_RADIUS: (f64, f64, f64) = (40.0, 8.0, 300.0);
 const ATTENTION_LOOPS: (u64, u64, u64) = (2, 1, 5);
-const ATTENTION_STEP: Duration = Duration::from_millis(16);
+const ATTENTION_STEP: Duration = Duration::from_micros(16_667);
 const MARK_MAX_CHARS: usize = 100;
 const SPEED: (f64, f64) = (1.0, 32.0);
 
@@ -346,17 +346,23 @@ impl Recordings {
         let started = self.now();
         // The circle starts where its angle is naught.
         pointer.travel(x + radius, y).await?;
+        // A frame of the display at a time, each where the circle is by then: steps that
+        // waited for the one before would come as late as it was, and the circle stutter.
         let begun = tokio::time::Instant::now();
+        let mut frames = tokio::time::interval(ATTENTION_STEP);
+        frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
+            frames.tick().await;
             let turned = (begun.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
-            let angle = TAU * loops as f64 * turned;
+            // Eased in and out, as a hand starts and stops.
+            let eased = turned * turned * (3.0 - 2.0 * turned);
+            let angle = TAU * loops as f64 * eased;
             pointer
                 .step(x + radius * angle.cos(), y + radius * angle.sin())
                 .await?;
             if turned >= 1.0 {
                 break;
             }
-            sleep(ATTENTION_STEP).await;
         }
         let fields = json!({ "x": x, "y": y, "radius": radius, "loops": loops });
         let recordings = self.0.recordings.lock().expect("not poisoned");

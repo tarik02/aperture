@@ -30,8 +30,9 @@ Given to `stop`, and to `edit` for another cut. Left out, the edit is the whole 
 | Option | Values | Effect |
 |---|---|---|
 | `capture` | `continuous` (default), `bursts` | `bursts` keeps only the stretches around tool calls, focuses, attention and captions |
-| `idle` | `cut`, `speed` | Of a continuous capture: leaves out, or plays at 8×, the stretches in which nothing happens. A caption is kept at normal speed for as long as it shows |
-| `idle_by` | `motion` (default), `actions` | With `idle`: what tells that nothing happens. `motion`: the picture stands still and the journal has nothing. `actions`: the journal has nothing, whatever the picture does: no tool call, caption, focus or attention, beyond a second after each |
+| `idle` | `cut`, `speed` | Of a continuous capture: leaves out, or plays at 8×, the stretches in which nothing happens. A caption is kept at normal speed for as long as it takes to read, and shows for its whole `duration_ms` over what follows |
+| `idle_by` | `motion` (default), `actions` | With `idle`: what tells that nothing happens. `motion`: the picture stands still and the journal has nothing. `actions`: the journal has nothing, whatever the picture does: no input, navigation, caption, focus or attention, beyond a second after each. Calls that only read or wait (`wait_for`, `snapshot`, `screenshot`, `eval`) are no action, so polling is cut too |
+| `cuts` | `[{action, from, to, speed}]` | After the take: `discard` leaves a stretch out, `speed` plays it `speed` (1 to 32) times faster, `trim` keeps it alone. `from`/`to` are a mark's name or ms of the raw video, the start and the end when left out. Kept with the options, so an `edit` with them makes the same cut |
 | `ripple` | bool | Marks clicks with a ring |
 | `motion_threshold` | 0 to 1, default 0.0002 | The share of the picture that must change for something to have happened |
 | `fps` | 1 to 60, default 60 | The edit's frames a second |
@@ -67,6 +68,7 @@ Rehearse the whole flow once with nothing recording: it shows where pages wait, 
 - Navigate on camera by clicking the links and buttons a viewer can see. `navigate` shows no pointer: the page just changes.
 - One short caption per feature, sent just before the action it explains. Send the caption and the action back to back, with no thinking between them, so there is no dead air.
 - To show a result up close (a confirmation, an answer, a changed row), scroll it into view first, then `focus` on its `selector` and `reset_focus` once it was seen.
+- Wait in calls of 50 s at most (`wait_for` with `timeout: 50000`) and call again: a proxy between you and the session may cut off a call silent for a minute.
 - Wrap a long wait, such as a page building a report or an answer streaming in, in `speed` (e.g. `speed: 8` before, `speed: 1` after), or between two marks.
 - Where something failed mid-take (a wrong click, a page that glitched), do not start over: `mark` before each step that may fail, and after a failure `discard` from that mark to now, then try the step again. The edit goes on from the mark as if the failure never happened.
 - A link whose left part is covered by a hover preview or a tooltip is clicked on its right part (`position` of `click`), or the click fails on what covers it.
@@ -75,5 +77,5 @@ Rehearse the whole flow once with nothing recording: it shows where pages wait, 
 
 1. `stop` with the options chosen above, and poll `status` until the edit is `finished`.
 2. Check the edit before handing it over: take frames of it every few seconds into a contact sheet (e.g. `ffmpeg -i edited.mp4 -vf "fps=1/5,scale=480:-1,tile=6x5" sheet.png`) and look at it. Look for popups, blank pages, a wrong state, a caption over the wrong thing, a stretch that should have been cut.
-3. A cut that is wrong is `edit` with other options, from the same raw video; the marks, speeds and discards of the take hold in every edit. They are set only while it records, so a failure nobody discarded then is recorded again.
+3. A cut that is wrong is `edit` with other options, from the same raw video; the marks, speeds and discards of the take hold in every edit. A failure nobody discarded while recording is cut with `cuts`, between its marks or by the raw video's ms that the timeline gives; pass the same `cuts` again with every later `edit`.
 4. Deliver one file: the final edited video, not the raw one, nor several takes.
