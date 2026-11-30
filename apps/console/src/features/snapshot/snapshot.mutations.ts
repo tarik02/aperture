@@ -52,3 +52,13 @@ export function useDeleteSnapshotMutation() {
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.snapshots }),
   });
 }
+
+export function useDeleteSnapshotsMutation() {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: ReadonlyArray<string>) =>
+      Promise.all(ids.map((id) => call((api) => api.snapshots.delete({ params: { id } })))),
+    onError: (error) => toastMutationError(error, "Not every snapshot was deleted"),
+    onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.snapshots }),
+  });
+}
