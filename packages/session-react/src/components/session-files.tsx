@@ -156,6 +156,8 @@ function SessionFiles({
   const session = useSession();
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  // The upload whose removal waits to be confirmed.
+  const [removing, setRemoving] = useState<string>();
   // A choice made for one request is not one for the next.
   const requestId = request?.id;
   const [picked, setPicked] = useState<{ requestId: number | undefined; names: readonly string[] }>(
@@ -194,6 +196,7 @@ function SessionFiles({
   };
 
   const remove = (file: Uploaded) => {
+    setRemoving(undefined);
     uploads.remove(file.name).catch((cause: unknown) => {
       showNotice({
         level: "error",
@@ -373,20 +376,52 @@ function SessionFiles({
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
                     {formatBytes(file.size)}
                   </span>
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={`Remove ${file.name}`}
-                    className="aperture:shrink-0 aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100"
-                    disabled={!puts}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      remove(file);
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
+                  {removing === file.name ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Confirm removing ${file.name}`}
+                        className="aperture:shrink-0 aperture:text-destructive aperture:hover:bg-destructive/10 aperture:hover:text-destructive"
+                        disabled={!puts}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          remove(file);
+                        }}
+                      >
+                        <Check />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Keep ${file.name}`}
+                        className="aperture:shrink-0"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setRemoving(undefined);
+                        }}
+                      >
+                        <X />
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={`Remove ${file.name}`}
+                      className="aperture:shrink-0 aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100"
+                      disabled={!puts}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setRemoving(file.name);
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  )}
                 </div>
               );
             })}

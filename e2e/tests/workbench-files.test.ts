@@ -222,10 +222,11 @@ suite(session)("the workbench's files", (it) => {
     }),
   );
 
-  it.effect("an upload is removed by its button", () =>
+  it.effect("an upload is removed by its button, once confirmed", () =>
     Effect.gen(function* () {
       yield* openPanel(page);
       yield* page.click('[aria-label="Remove passport.txt"]');
+      yield* page.click('[aria-label="Confirm removing passport.txt"]');
       expect(yield* leaves(page, upload("passport.txt"))).toBe(true);
       const kept = yield* page.evaluate(
         "apertureSession.uploads().then((uploads) => uploads.map((file) => file.name))",
