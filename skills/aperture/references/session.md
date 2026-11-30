@@ -29,8 +29,10 @@ Refusals here are plain text with a status: `401` no good credential, `403` the 
 | `GET /previews/{tab}`, `GET /previews/{tab}/favicon` | That tab's picture as a PNG, and its page's icon | watching |
 | `GET /recordings`, `GET /screenshots`, `GET /downloads`, `GET /uploads` | What there is of each, as JSON | `recordings:r`, `downloads:r`, `uploads:r` |
 | `POST /recordings` | Starts recording `tab` (the newest when left out); `follow: true` has it go on with the tab automation acts on | `recordings:w` |
-| `POST /recordings/{id}/stop` | Stops it; the body says how its edit is made: `capture`, `idle`, `ripple`, `burst`, `motion_threshold`, `fps` | `recordings:w` |
+| `PUT /targets/{tab}/viewport` | Gives the tab its own viewport: `{"width", "height", "scale"}`, `scale` kept when left out | `tabs:w` |
+| `POST /recordings/{id}/stop` | Stops it; the body says how its edit is made: `capture`, `idle`, `idle_by`, `ripple`, `burst`, `motion_threshold`, `fps` | `recordings:w` |
 | `POST /recordings/{id}/edit` | Makes the edit again from the same raw video, with a body as `stop` takes; `409` while one is being made or the raw video is gone | `recordings:w` |
+| `POST /recordings/annotations/{kind}` | Tells a running recording's edit what to show: `caption`, `focus`, `reset_focus`, `attention`, `mark`, `speed`, `discard`, with the fields the `recording` tool takes ([recordings.md](recordings.md)) | `recordings:w` |
 | `GET /pace`, `PUT /pace` | How automation moves the pointer in what is recorded: `{"pace": "instant" \| "fast" \| "slow"}` | `recordings:r`, `recordings:w` |
 | `GET /files/<path>` | A file's bytes, `path` as the `files` tool gives it | the area of its directory |
 | `PUT /uploads/{name}` | Puts a file for a page to take, in place of one of its name; the body is the bytes. `413` for one larger than the session takes, `507` where its disk has no room | `uploads:w` |

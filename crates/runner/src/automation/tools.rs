@@ -145,9 +145,14 @@ impl RecordingTool {
                 `pointer` until `reset_focus`; `attention` circles the pointer around `x`,`y` \
                 or a `selector`; `retarget` has recording `id` go on with another `tab`, which \
                 a recording started with `follow` does by itself for the tab a tool acts \
-                on. `stop` ends recording `id` and returns its raw video and journal at once; \
-                the edit is made after, cut as `capture`, `idle`, `ripple`, `burst` and \
-                `motion_threshold` say and at `fps` frames a second, and `status` tells when \
+                on. `mark` names this point `name`; `speed` plays the edit `speed` times \
+                faster from now until `speed` is asked again (1 to play on as it was), or \
+                from mark `from` to mark `to` (or now); `discard` leaves the stretch from \
+                mark `from` to mark `to` (or now) out of the edit, as after a failed \
+                attempt, so the take goes on without it. Captions and zooms of a discarded \
+                stretch are dropped. `stop` ends recording `id` and returns its raw video and journal at once; \
+                the edit is made after, cut as `capture`, `idle`, `idle_by`, `ripple`, \
+                `burst` and `motion_threshold` say, and as marks, speeds and discards say and at `fps` frames a second, and `status` tells when \
                 its `edit` is `finished`, where the edited video is and what `options` made \
                 it. `edit` makes the edit \
                 of a stopped recording `id` again with other of those options, from the same \
@@ -162,8 +167,8 @@ impl RecordingTool {
                     "action": {
                         "type": "string",
                         "enum": [
-                            "start", "caption", "focus", "reset_focus", "attention", "retarget",
-                            "stop", "edit",
+                            "start", "caption", "focus", "reset_focus", "attention", "mark",
+                            "speed", "discard", "retarget", "stop", "edit",
                             "status", "list",
                         ],
                     },
@@ -185,6 +190,11 @@ impl RecordingTool {
                         "type": "string",
                         "enum": ["cut", "speed"],
                         "description": "stop, edit: remove, or fast-forward, the stretches in which nothing happens. Continuous capture only.",
+                    },
+                    "idle_by": {
+                        "type": "string",
+                        "enum": ["motion", "actions"],
+                        "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no tool call, caption, focus or attention, whatever the picture does, for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay.",
                     },
                     "ripple": { "type": "boolean", "description": "stop, edit: mark clicks with a ripple." },
                     "motion_threshold": {
@@ -220,6 +230,10 @@ impl RecordingTool {
                     "y": { "type": "number", "description": "attention: where, in CSS px." },
                     "radius": { "type": "number", "description": "attention: the circle's radius in px (default 40)." },
                     "loops": { "type": "integer", "description": "attention: how many times the pointer circles (default 2)." },
+                    "name": { "type": "string", "description": "mark: the mark's name; setting it again moves it." },
+                    "speed": { "type": "number", "description": "speed: how many times faster, 1 to 32; 1 ends a speed-up begun without `from`." },
+                    "from": { "type": "string", "description": "speed, discard: the mark the stretch begins at." },
+                    "to": { "type": "string", "description": "speed, discard: the mark the stretch ends at; now when left out." },
                 },
                 "required": ["action"],
             }),
@@ -253,6 +267,7 @@ impl Tool for RecordingTool {
             for key in [
                 "capture",
                 "idle",
+                "idle_by",
                 "ripple",
                 "burst",
                 "motion_threshold",
@@ -263,7 +278,7 @@ impl Tool for RecordingTool {
                 }
             }
             serde_json::from_value(options.into())
-                .context("invalid capture, idle, ripple, burst, motion_threshold or fps")
+                .context("invalid capture, idle, idle_by, ripple, burst, motion_threshold or fps")
         };
         match asked.action.as_str() {
             "start" => {
@@ -278,7 +293,8 @@ impl Tool for RecordingTool {
                 };
                 shown(&self.0.start(target.as_deref(), asked.follow).await?)
             }
-            kind @ ("caption" | "focus" | "reset_focus" | "attention") => {
+            kind @ ("caption" | "focus" | "reset_focus" | "attention" | "mark" | "speed"
+            | "discard") => {
                 let annotation = serde_json::from_value(args).context("invalid arguments")?;
                 Ok(ToolOutput::text(self.0.annotate(kind, annotation).await?))
             }

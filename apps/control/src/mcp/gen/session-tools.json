@@ -42,7 +42,7 @@
   },
   {
     "name": "recording",
-    "description": "Record a tab to a video file of the session, and say what the edited video shows. `start` records `tab` (the newest tab when left out) from now on, with the pointer in the picture, and returns the recording's `id`; how the pointer moves meanwhile is the `pace` tool's. While it runs: `caption` shows `text`; `focus` zooms on a `rect`, a `selector`'s element or the `pointer` until `reset_focus`; `attention` circles the pointer around `x`,`y` or a `selector`; `retarget` has recording `id` go on with another `tab`, which a recording started with `follow` does by itself for the tab a tool acts on. `stop` ends recording `id` and returns its raw video and journal at once; the edit is made after, cut as `capture`, `idle`, `ripple`, `burst` and `motion_threshold` say and at `fps` frames a second, and `status` tells when its `edit` is `finished`, where the edited video is and what `options` made it. `edit` makes the edit of a stopped recording `id` again with other of those options, from the same raw video: it takes the place of the edit before once it is made, and is refused while an edit of the recording is being made, and for a recording whose raw video is gone. `list` gives every recording. Annotations name the recording by `id` when several run.",
+    "description": "Record a tab to a video file of the session, and say what the edited video shows. `start` records `tab` (the newest tab when left out) from now on, with the pointer in the picture, and returns the recording's `id`; how the pointer moves meanwhile is the `pace` tool's. While it runs: `caption` shows `text`; `focus` zooms on a `rect`, a `selector`'s element or the `pointer` until `reset_focus`; `attention` circles the pointer around `x`,`y` or a `selector`; `retarget` has recording `id` go on with another `tab`, which a recording started with `follow` does by itself for the tab a tool acts on. `mark` names this point `name`; `speed` plays the edit `speed` times faster from now until `speed` is asked again (1 to play on as it was), or from mark `from` to mark `to` (or now); `discard` leaves the stretch from mark `from` to mark `to` (or now) out of the edit, as after a failed attempt, so the take goes on without it. Captions and zooms of a discarded stretch are dropped. `stop` ends recording `id` and returns its raw video and journal at once; the edit is made after, cut as `capture`, `idle`, `idle_by`, `ripple`, `burst` and `motion_threshold` say, and as marks, speeds and discards say and at `fps` frames a second, and `status` tells when its `edit` is `finished`, where the edited video is and what `options` made it. `edit` makes the edit of a stopped recording `id` again with other of those options, from the same raw video: it takes the place of the edit before once it is made, and is refused while an edit of the recording is being made, and for a recording whose raw video is gone. `list` gives every recording. Annotations name the recording by `id` when several run.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -54,6 +54,9 @@
             "focus",
             "reset_focus",
             "attention",
+            "mark",
+            "speed",
+            "discard",
             "retarget",
             "stop",
             "edit",
@@ -91,6 +94,14 @@
             "speed"
           ],
           "description": "stop, edit: remove, or fast-forward, the stretches in which nothing happens. Continuous capture only."
+        },
+        "idle_by": {
+          "type": "string",
+          "enum": [
+            "motion",
+            "actions"
+          ],
+          "description": "stop, edit, with idle: what tells that nothing happens. motion (default): the picture stands still. actions: no tool call, caption, focus or attention, whatever the picture does, for a take paced by your actions, in which spinners and streaming text would count as activity and the pauses between your calls would stay."
         },
         "ripple": {
           "type": "boolean",
@@ -149,6 +160,22 @@
         "loops": {
           "type": "integer",
           "description": "attention: how many times the pointer circles (default 2)."
+        },
+        "name": {
+          "type": "string",
+          "description": "mark: the mark's name; setting it again moves it."
+        },
+        "speed": {
+          "type": "number",
+          "description": "speed: how many times faster, 1 to 32; 1 ends a speed-up begun without `from`."
+        },
+        "from": {
+          "type": "string",
+          "description": "speed, discard: the mark the stretch begins at."
+        },
+        "to": {
+          "type": "string",
+          "description": "speed, discard: the mark the stretch ends at; now when left out."
         }
       },
       "required": [

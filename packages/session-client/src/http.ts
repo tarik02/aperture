@@ -50,6 +50,11 @@ export interface RecordingOptions {
   readonly capture: "continuous" | "bursts";
   /** Shortens the stretches in which nothing happens. Not with `bursts`. */
   readonly idle: "cut" | "speed" | null;
+  /**
+   * What tells that nothing happens, for `idle`: the picture standing still, or no action of
+   * automation, whatever the picture does.
+   */
+  readonly idle_by: "motion" | "actions";
   /** Marks clicks with a ripple. */
   readonly ripple: boolean;
   readonly burst: RecordingBurst;
@@ -407,6 +412,16 @@ export type RecordingAnnotation =
       readonly duration_ms?: number;
     }
   | { readonly kind: "reset_focus" }
+  | { readonly kind: "mark"; readonly name: string }
+  | {
+      readonly kind: "speed";
+      /** How many times faster; 1 plays on as it was. */
+      readonly speed: number;
+      /** From this mark, to `to` or until now; left out, from now until speed is asked again. */
+      readonly from?: string;
+      readonly to?: string;
+    }
+  | { readonly kind: "discard"; readonly from: string; readonly to?: string }
   | {
       readonly kind: "attention";
       readonly x?: number;

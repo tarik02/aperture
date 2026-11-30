@@ -92,10 +92,13 @@ A recording is a tab's raw video, with the pointer in it, and a journal of what 
 |---|---|---|
 | `capture` | `continuous` keeps the tab from start to stop; `bursts` keeps only the stretches around what automation did | `continuous` |
 | `idle` | `cut` leaves out the stretches in which nothing happens, `speed` plays them faster; a caption is kept at normal speed for as long as it shows; continuous capture only | none |
+| `idle_by` | With `idle`, what tells that nothing happens: `motion`, the picture standing still, or `actions`, no action of automation whatever the picture does, for a take paced by an agent's calls | `motion` |
 | `ripple` | Marks clicks | `false` |
 | `fps` | The edit's frames a second, 1 to 60. The raw video has 60 at most, so more would only repeat them | `60` |
 | `motion_threshold` | The share of the picture, 0 to 1, that must change for something to have happened | `0.0002` |
 | `burst` | A burst's sizes in ms: `lead_ms`, `tail_ms`, `settle_ms`, `max_tail_ms` | `500`, `800`, `400`, `3000` |
+
+While a recording runs, automation shapes its edit beside the options: `mark` names a point, `speed` plays a stretch faster (from now until asked again, or between two marks), and `discard` leaves a stretch out, from a mark to now or to another mark, as after a failed attempt, so the take goes on without it. Captions and zooms of a discarded stretch go with it. They are in the journal, hold in every edit made of the recording, and are told in the timeline's events.
 
 The raw video stays, so the edit is made again with other options whenever the cut is wrong. The new edit takes the place of the one before, under the same file name, and the recording tells which options made the one there is (`edit.options`, `edit.made_at_ms`). It is refused while an edit of that recording is being made, and for a recording whose raw video was removed from the session's files. Recordings of the session's earlier runs are edited again as well.
 
