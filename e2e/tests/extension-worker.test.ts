@@ -158,7 +158,7 @@ suite(fresh)("a tab the session's extension leaves in another's window", (it) =>
       yield* mcp.call("navigate", { tab: first, url: PRESSED });
 
       // The extension gives no tab a window from here on: each window it would open is
-      // named by a nonce first.
+      // named by a nonce first, and the one it keeps ready is forgotten.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const cdp = yield* runner.cdp;
@@ -171,13 +171,21 @@ suite(fresh)("a tab the session's extension leaves in another's window", (it) =>
           expect(worker).toBeDefined();
           const attached = yield* cdp.attach(worker?.targetId ?? "");
           yield* attached.evaluate(
-            `(crypto.randomUUID = () => { throw new Error("no window, as the check has it"); }, 1)`,
+            `(crypto.randomUUID = () => { throw new Error("no window, as the check has it"); }, spare = null, 1)`,
           );
         }),
       );
 
-      const opened = yield* openByAutomation(mcp, PRESSED);
-      expect(opened).not.toBe(first);
+      // A tab the session opens has a window of its own from the start: this one is
+      // opened by the page, in the page's window.
+      yield* inTab(mcp, first, "(window.open('about:blank'), 1)");
+      const opened = yield* until(
+        "the tab the page opened being a target",
+        runner.targets.pipe(
+          Effect.map((targets) => targets.find((target) => target.tab !== first)?.tab),
+        ),
+        "30 seconds",
+      );
       expect(runner.said()).toContain(OPENED_AGAIN);
       const tabs = (yield* runner.targets).map((target) => target.tab);
       expect(tabs).toHaveLength(2);

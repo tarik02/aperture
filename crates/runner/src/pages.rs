@@ -433,20 +433,27 @@ impl Pages {
             (false, true) => "about:blank",
             (false, false) => url,
         };
-        // The browser may tell of the tab before it answers with it.
-        let opening = self.tabs.opening().await;
-        let made = self
-            .browser
-            .call("Target.createTarget", json!({ "url": first }))
-            .await?;
-        let page = made["targetId"]
-            .as_str()
-            .context("the browser named no tab")?
-            .to_owned();
-        if let Some(like) = like {
-            self.tabs.expect(page.clone(), like);
-        }
-        drop(opening);
+        let page = match self.tabs.open(first, like).await {
+            Ok(page) => page,
+            Err(err) => {
+                warn!("a tab did not open in a window of its own, so it is moved to one: {err:#}");
+                // The browser may tell of the tab before it answers with it.
+                let opening = self.tabs.opening().await;
+                let made = self
+                    .browser
+                    .call("Target.createTarget", json!({ "url": first }))
+                    .await?;
+                let page = made["targetId"]
+                    .as_str()
+                    .context("the browser named no tab")?
+                    .to_owned();
+                if let Some(like) = like {
+                    self.tabs.expect(page.clone(), like);
+                }
+                drop(opening);
+                page
+            }
+        };
         if first != url && !url.is_empty() {
             let (pages, page, url) = (self.clone(), page.clone(), url.to_owned());
             tokio::spawn(async move {
