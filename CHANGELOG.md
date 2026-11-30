@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0-beta.8](https://github.com/tarik02/aperture/compare/v1.0.0-beta.7...v1.0.0-beta.8) (2026-11-30)
+
+
+### Features
+
+* **automation:** adaptive typing and smoother paced input, visible-only wait_for text, recording edit fixes ([#290](https://github.com/tarik02/aperture/issues/290)) ([cd4aa04](https://github.com/tarik02/aperture/commit/cd4aa04396157b2dcfd2b70f8cd4ea23418bb9df))
+* **automation:** give tabs a size of their own that watchers keep ([#286](https://github.com/tarik02/aperture/issues/286)) ([4b0fa30](https://github.com/tarik02/aperture/commit/4b0fa309a25712edd422393119a9ccbaf76c79e4))
+* **console:** list snapshots as cards with search, filters and update from session ([#284](https://github.com/tarik02/aperture/issues/284)) ([876aab8](https://github.com/tarik02/aperture/commit/876aab8669631b515712e1a714d8b59b19cd6fbd))
+* **recording:** marks, speed and discard, and idle by actions ([#287](https://github.com/tarik02/aperture/issues/287)) ([e562ce6](https://github.com/tarik02/aperture/commit/e562ce6ac6d6c0a950957c64b0519ba75c148a2e))
+* **session:** open tabs in windows of their own from the start ([#291](https://github.com/tarik02/aperture/issues/291)) ([a82d089](https://github.com/tarik02/aperture/commit/a82d0898a7edaf98ed94dc2fde956b4912d6920e))
+
+
+### Bug Fixes
+
+* **automation:** steady input pacing, release held keys, frames in wait_for and snapshot, scroll clear of overlays ([#288](https://github.com/tarik02/aperture/issues/288)) ([636402e](https://github.com/tarik02/aperture/commit/636402e5401adc40a58c2da085e4d923c0a00d27))
+
 ## [1.0.0-beta.7](https://github.com/tarik02/aperture/compare/v1.0.0-beta.6...v1.0.0-beta.7) (2026-11-30)
 
 
