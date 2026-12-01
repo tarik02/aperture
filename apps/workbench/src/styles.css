@@ -13,9 +13,17 @@ body {
   /* Less what the on-screen keyboard covers, where the browser does not take that off. */
   height: calc(100dvh - var(--keyboard-inset, 0px));
   overflow: hidden;
-  /* Clear of what a phone's screen has at its edges: the page is laid out under them. */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+}
+
+/*
+ * Clear of what a phone's screen has at its edges: the page is laid out under them. What is
+ * left there has the workbench's own background, in its theme, and not the system's. Its foot
+ * the workbench keeps clear itself: a phone's picture goes on under it.
+ */
+#root > .aperture-root {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--background);
 }
 
 body {
