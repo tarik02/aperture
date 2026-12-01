@@ -313,6 +313,11 @@ export interface Snapshot {
   readonly muted: readonly number[];
   /** The session's right-click report, at the client coordinates of the click. */
   readonly menu: (Menu & { readonly x: number; readonly y: number }) | undefined;
+  /**
+   * A field to write into has the focus in the watched tab, as far as the session told this
+   * client, which it does while the client drives the tab.
+   */
+  readonly typing: boolean;
   /** The watched target's viewport follows the attached stage's size. */
   readonly fit: boolean;
   /**

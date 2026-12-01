@@ -24,6 +24,7 @@ import { CompactContext } from "./browser-toolbar.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
+import { FieldKeyboard } from "./phone-keyboard.tsx";
 import { PhoneMenu, PhoneMenuContext, type PhoneMenuState } from "./phone-menu.tsx";
 import { useSessionFiles } from "./session-files.tsx";
 import { automationName, MemberAvatar, MemberDot } from "./session-presence.tsx";
@@ -327,6 +328,12 @@ export function PhoneWorkbench() {
             onShow={() => setPlace("shown")}
             onGone={() => setPlace("gone")}
           />
+          <FieldKeyboard
+            root={stage}
+            hidden={editing || switching || people || menu || files.open || drawing}
+            above={lay === "foot" && place === "shown"}
+            onBrought={() => setPlace("away")}
+          />
           {features.pageMenu ? <PageMenu /> : null}
           {features.recordings ? <KeptGallery /> : null}
         </div>
@@ -408,7 +415,7 @@ function PhoneBar({
         MOVES,
         !rail &&
           (lay === "foot"
-            ? "aperture:inset-x-0 aperture:bottom-0 aperture:px-2 aperture:pb-1.5"
+            ? "aperture:inset-x-0 aperture:bottom-0 aperture:px-2 aperture:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--keyboard-inset,0px)))]"
             : // The keyboard is over the window's foot, so the address is typed at its head.
               "aperture:inset-x-0 aperture:top-0 aperture:px-2 aperture:pt-1.5"),
         rail && "aperture:inset-y-0 aperture:items-center aperture:px-1",
@@ -531,7 +538,7 @@ function BarMark({
       className={cn(
         "aperture:pointer-events-none aperture:absolute aperture:z-30 aperture:flex aperture:justify-center",
         foot
-          ? "aperture:inset-x-0 aperture:bottom-0 aperture:pb-0.5"
+          ? "aperture:inset-x-0 aperture:bottom-0 aperture:pb-[max(0.125rem,calc(env(safe-area-inset-bottom)-var(--keyboard-inset,0px)))]"
           : "aperture:inset-y-0 aperture:items-center aperture:px-0.5",
         lay === "left" && "aperture:left-0",
         lay === "right" && "aperture:right-0",

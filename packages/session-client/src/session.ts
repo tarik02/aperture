@@ -331,6 +331,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     restoring: undefined,
     muted: [],
     menu: undefined,
+    typing: false,
     fit: false,
     phone: onPhone(),
   };
@@ -783,6 +784,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         update({ menu: { ...menuOf(message.value), ...menuAt } });
         break;
       }
+      case "typing": {
+        update({ typing: message.value.editable });
+        break;
+      }
       case "clipboard": {
         copied(message.value.forms.map(({ type, data }) => ({ type, data })));
         break;
@@ -816,7 +821,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "selected": {
-        update({ selected: message.value.tab });
+        update({ selected: message.value.tab, typing: false });
         break;
       }
       case "cursor": {

@@ -175,6 +175,7 @@ function TabCard({
 }) {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card);
+  const swipe = useSwipeAway(closes, onClose);
   const label = tabLabel(target);
   const held = presence?.held.find((one) => one.tab === target.tab);
   const holder = presence?.members.find((member) => member.id === held?.holder);
@@ -196,10 +197,13 @@ function TabCard({
       role="listitem"
       data-tab-card={target.tab}
       data-active={active ? "" : undefined}
+      // Across is the card's to be swiped away by; the sheet is dragged along the other way.
+      data-base-ui-swipe-ignore="x"
       className={cn(
-        "aperture:relative aperture:flex aperture:min-w-0 aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10",
+        "aperture:relative aperture:flex aperture:min-w-0 aperture:touch-pan-y aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10",
         active && "aperture:ring-2 aperture:ring-primary",
       )}
+      {...swipe}
     >
       <button
         type="button"
@@ -252,6 +256,122 @@ function TabCard({
       </div>
     </div>
   );
+}
+
+/** How far across a finger goes on a card before it swipes the card and presses nothing. */
+const SWIPE_BEGINS_PX = 10;
+/** How much of its width a card is swiped before it goes as it is let go. */
+const SWIPE_CLOSES = 0.35;
+/** How fast a card is flung, in pixels a millisecond, to go however little it was swiped. */
+const FLUNG = 0.5;
+/** How long a card takes to go, or to come back. */
+const SWIPE_MOVES_MS = 180;
+/** How long a card that went waits for its tab to close before it is back. */
+const CLOSES_WITHIN_MS = 2000;
+
+/**
+ * A card that a finger swipes across, and that follows it: let go far enough or flung,
+ * it goes the way it was swiped and its tab is closed; or it comes back. A swipe that
+ * goes along the cards' way is theirs to scroll by, and a swipe presses nothing.
+ */
+function useSwipeAway(closes: boolean, onClose: () => void) {
+  const [by, setBy] = useState<{ x: number; width: number; held: boolean }>();
+  const from = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    width: number;
+    across: boolean;
+    last: { x: number; at: number };
+    speed: number;
+  }>(undefined);
+  const swiped = useRef(false);
+  const back = () =>
+    setBy((before) => (before === undefined ? before : { ...before, x: 0, held: false }));
+
+  return {
+    style:
+      by === undefined
+        ? undefined
+        : {
+            translate: `${by.x}px 0`,
+            opacity: 1 - Math.min(Math.abs(by.x) / by.width, 1) * 0.7,
+            transition: by.held
+              ? "none"
+              : `translate ${SWIPE_MOVES_MS}ms ease-out, opacity ${SWIPE_MOVES_MS}ms ease-out`,
+          },
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      swiped.current = false;
+      if (!closes || !event.isPrimary || event.button !== 0) {
+        from.current = undefined;
+        return;
+      }
+      from.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        width: event.currentTarget.offsetWidth,
+        across: false,
+        last: { x: event.clientX, at: event.timeStamp },
+        speed: 0,
+      };
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+      const began = from.current;
+      if (began === undefined || began.id !== event.pointerId) {
+        return;
+      }
+      const x = event.clientX - began.x;
+      const y = event.clientY - began.y;
+      if (!began.across) {
+        if (Math.abs(y) >= SWIPE_BEGINS_PX && Math.abs(y) >= Math.abs(x)) {
+          from.current = undefined;
+          return;
+        }
+        if (Math.abs(x) < SWIPE_BEGINS_PX || Math.abs(x) <= Math.abs(y)) {
+          return;
+        }
+        began.across = true;
+        swiped.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      const elapsed = Math.max(event.timeStamp - began.last.at, 1);
+      // Evened out over the last moves: the last one alone is no measure of a fling.
+      began.speed = began.speed * 0.5 + ((event.clientX - began.last.x) / elapsed) * 0.5;
+      began.last = { x: event.clientX, at: event.timeStamp };
+      setBy({ x, width: began.width, held: true });
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
+      const began = from.current;
+      from.current = undefined;
+      if (began === undefined || !began.across) {
+        return;
+      }
+      const x = event.clientX - began.x;
+      const flung = Math.abs(began.speed) >= FLUNG && Math.sign(began.speed) === Math.sign(x);
+      if (Math.abs(x) < began.width * SWIPE_CLOSES && !flung) {
+        back();
+        return;
+      }
+      setBy({ x: Math.sign(x) * (began.width + 32), width: began.width, held: false });
+      setTimeout(onClose, SWIPE_MOVES_MS);
+      // A tab that stays open has its card back.
+      setTimeout(back, CLOSES_WITHIN_MS);
+    },
+    onPointerCancel: () => {
+      if (from.current?.across === true) {
+        back();
+      }
+      from.current = undefined;
+    },
+    onClickCapture: (event: React.MouseEvent) => {
+      if (swiped.current) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      swiped.current = false;
+    },
+  };
 }
 
 /** What a tab's address says of where its page is from. */

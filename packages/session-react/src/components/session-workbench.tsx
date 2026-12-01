@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
+import { cn } from "@aperture-browser/ui/utils";
 import { resolveContributions, type WorkbenchContributions } from "../workbench/contributions.ts";
 import {
   useWorkbench,
@@ -67,12 +68,20 @@ function useNotifyDrawn(onDrawn: (() => void) | undefined) {
   }, [ready]);
 }
 
-/** The box the workbench's parts stand in, one below the other. */
+/**
+ * The box the workbench's parts stand in, one below the other. Its foot is kept clear of
+ * what a screen has at its edge there, where the page is laid out under it: a phone's
+ * picture is not, and goes on under it, with its bar kept clear of it instead.
+ */
 export function WorkbenchFrame({ children }: { readonly children?: ReactNode }) {
+  const phone = usePhone();
   return (
     <div
       data-session-workbench=""
-      className="aperture:flex aperture:h-full aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col aperture:overflow-hidden aperture:bg-background"
+      className={cn(
+        "aperture:flex aperture:h-full aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col aperture:overflow-hidden aperture:bg-background",
+        !phone && "aperture:pb-[env(safe-area-inset-bottom)]",
+      )}
     >
       {children}
     </div>

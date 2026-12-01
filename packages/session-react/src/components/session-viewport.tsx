@@ -147,7 +147,9 @@ export function SessionViewport({ className, style, children }: SessionViewportP
         style={{
           position: "absolute",
           left: 0,
-          bottom: 0,
+          // A phone moves the whole window up to show a field its keyboard would cover;
+          // one at the top it leaves where it is, and the workbench gets shorter instead.
+          ...(snapshot.phone ? { top: 0 } : { bottom: 0 }),
           width: 1,
           height: 1,
           padding: 0,

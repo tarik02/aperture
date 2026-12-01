@@ -1,4 +1,5 @@
 import {
+  PageKeyboardItem,
   PageLinkItems,
   PageNavigationItems,
   PagePictureItems,
@@ -260,6 +261,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     group: "picture",
     order: 200,
     component: PagePictureItems,
+  },
+  {
+    id: "page.keyboard",
+    slot: "menu.page",
+    group: "text",
+    order: 290,
+    component: PageKeyboardItem,
   },
   { id: "page.text", slot: "menu.page", group: "text", order: 300, component: PageTextItems },
   {

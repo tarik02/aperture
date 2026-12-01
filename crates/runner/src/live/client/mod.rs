@@ -81,6 +81,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         downloads: live.downloads.clone(),
         file_requests: live.pages.requests(),
         menus: live.pages.menus(),
+        typing: live.pages.typing(),
         present: live.presence.present(),
         marks: live.presence.marks(),
         pointed: Instant::now(),
@@ -130,6 +131,7 @@ struct Client {
     downloads: watch::Receiver<Vec<Download>>,
     file_requests: watch::Receiver<Vec<pages::Request>>,
     menus: broadcast::Receiver<pages::Menu>,
+    typing: broadcast::Receiver<pages::Typing>,
     present: watch::Receiver<Present>,
     /// What the members show each other.
     marks: broadcast::Receiver<Mark>,
@@ -253,6 +255,12 @@ impl Client {
                 menu = self.menus.recv() => match menu {
                     Ok(menu) => self.send_menu(menu).await?,
                     // A menu that was missed is asked for again with another click.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                },
+                typing = self.typing.recv() => match typing {
+                    Ok(typing) => self.send_typing(typing).await?,
+                    // What was missed is told again at the next change of the focus.
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },

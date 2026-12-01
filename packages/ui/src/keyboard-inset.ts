@@ -80,3 +80,35 @@ export function useKeyboardCovered() {
   const [top = 0, bottom = 0] = told.split(" ").map(Number);
   return { top, bottom };
 }
+
+/** How much shorter what is seen of the window gets for a keyboard, and no less. */
+const KEYBOARD_LEAST = 150;
+
+/** The tallest the window has been seen at each width it had, without a keyboard. */
+const tallest = new Map<number, number>();
+
+const keyboardUp = (): boolean => {
+  const viewport = window.visualViewport;
+  const seen = viewport === null ? window.innerHeight : viewport.height * viewport.scale;
+  const most = Math.max(tallest.get(window.innerWidth) ?? 0, window.innerHeight);
+  tallest.set(window.innerWidth, most);
+  return most - seen >= KEYBOARD_LEAST;
+};
+
+/**
+ * Whether an on-screen keyboard is up: what is seen of the window is much shorter than it
+ * was at this width. That is so whether the browser makes the window shorter for the
+ * keyboard, or lays the page out behind it.
+ */
+export function useKeyboardUp(): boolean {
+  const subscribe = useCallback((tell: () => void) => {
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", tell);
+    window.addEventListener("resize", tell);
+    return () => {
+      viewport?.removeEventListener("resize", tell);
+      window.removeEventListener("resize", tell);
+    };
+  }, []);
+  return useSyncExternalStore(subscribe, keyboardUp, () => false);
+}

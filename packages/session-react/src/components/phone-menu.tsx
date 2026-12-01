@@ -1,4 +1,4 @@
-import { createContext, useContext, type RefObject } from "react";
+import { createContext, useContext, useRef, type RefObject } from "react";
 import {
   ArrowRight,
   Circle,
@@ -32,6 +32,7 @@ import { copyTextHere } from "../notices.ts";
 import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
+import { sessionKeys } from "./phone-keyboard.tsx";
 import type { useSessionFiles } from "./session-files.tsx";
 import {
   AppearanceItem,
@@ -189,26 +190,46 @@ export function PhoneMenu({
   );
 }
 
-/** Brings up the phone's keyboard for the session, and puts the bar out of its way. */
+/**
+ * Brings up the phone's keyboard for the session, and puts the bar out of its way.
+ *
+ * The keyboard comes for a field of the sheet's own, within the tap: a phone gives its
+ * keyboard for nothing later, and iOS was seen to give none for the session's keys while
+ * the sheet was open over them. The session's keys get the focus from
+ * that field a moment later, while the sheet is still there to close, and the keyboard
+ * stays up as the focus goes from one field to the other.
+ */
 export function PhoneTypeItem() {
-  const session = useSession();
   const { gives } = useInputState();
   const { typed, hideBar } = usePhoneMenu();
+  const bridge = useRef<HTMLInputElement>(null);
   return (
     <DropdownMenuItem
       disabled={!gives}
       data-workbench-keyboard=""
       onClick={(event) => {
-        const workbench = event.currentTarget.ownerDocument.querySelector("[data-workbench-phone]");
-        typed.current =
-          workbench?.querySelector<HTMLElement>("[data-aperture-surface=keys]") ?? null;
-        // Within the tap: a phone's keyboard comes for nothing later.
-        session.focus();
+        const keys = sessionKeys(event.currentTarget);
+        typed.current = keys;
+        bridge.current?.focus({ preventScroll: true });
+        requestAnimationFrame(() => keys?.focus({ preventScroll: true }));
         hideBar();
       }}
     >
       <Keyboard />
       Type into the session
+      <input
+        ref={bridge}
+        aria-hidden
+        tabIndex={-1}
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        // At the head of the sheet, where the keyboard leaves it seen: a phone moves the
+        // window up for a field it would cover. And a phone zooms into a field whose text
+        // is smaller than this.
+        className="aperture:pointer-events-none aperture:fixed aperture:top-0 aperture:left-0 aperture:size-px aperture:text-base aperture:opacity-0"
+      />
     </DropdownMenuItem>
   );
 }
