@@ -140,37 +140,48 @@ const restarred = (sessions: ReadonlyArray<Session>, asked: StarAsked) => {
   });
 };
 
+/** What stars and unstars sessions, while any of it is under way. */
+export const STARRING = ["sessions", "star"] as const;
+
 /**
  * Stars a session, which shows it above the others of its workspace to everyone in it,
- * or unstars it: shown so at once, and put back where the control plane refuses.
+ * or unstars it. It is shown so at once, in the same turn as whatever asked for it, so
+ * that a card dropped where it was shown stays there; and put back where the control
+ * plane refuses.
  */
-export function useStarSessionMutation() {
+export function useStarSession() {
   const queries = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, starred, before }: StarAsked) =>
+  const mutation = useMutation({
+    mutationKey: STARRING,
+    mutationFn: ({ id, starred, before }: StarAsked & { was: unknown }) =>
       call((api) =>
         api.sessions.star({
           params: { id },
           payload: before === undefined ? { starred } : { starred, before },
         }),
       ),
-    onMutate: async (asked) => {
-      await queries.cancelQueries({ queryKey: queryKeys.sessions, exact: true });
-      const was = queries.getQueryData<ReadonlyArray<Session>>(queryKeys.sessions);
-      if (was !== undefined) {
-        queries.setQueryData(queryKeys.sessions, restarred(was, asked));
-      }
-      return { was };
-    },
-    onError: (error, asked, context) => {
-      if (context?.was !== undefined) {
-        queries.setQueryData(queryKeys.sessions, context.was);
+    // An answer asked for before this is about what was before it.
+    onMutate: () => queries.cancelQueries({ queryKey: queryKeys.sessions, exact: true }),
+    onError: (error, asked) => {
+      if (asked.was !== undefined) {
+        queries.setQueryData(queryKeys.sessions, asked.was);
       }
       toastMutationError(
         error,
         asked.starred ? "The session was not starred" : "The session was not unstarred",
       );
     },
-    onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
+    onSettled: () =>
+      // The last of several asked at once: before it, what is told is about fewer of them.
+      queries.isMutating({ mutationKey: STARRING }) > 1
+        ? undefined
+        : queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
+  return (asked: StarAsked) => {
+    const was = queries.getQueryData<ReadonlyArray<Session>>(queryKeys.sessions);
+    if (was !== undefined) {
+      queries.setQueryData(queryKeys.sessions, restarred(was, asked));
+    }
+    mutation.mutate({ ...asked, was });
+  };
 }

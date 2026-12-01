@@ -36,7 +36,7 @@ import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx"
 import {
   useBulkSessionActionMutation,
   useOpenNewSession,
-  useStarSessionMutation,
+  useStarSession,
 } from "#/features/session/session.mutations.ts";
 import {
   type Placing,
@@ -193,7 +193,7 @@ export function SessionsPage() {
   const suspend = useBulkSessionActionMutation("suspend");
   const resume = useBulkSessionActionMutation("resume");
   const remove = useBulkSessionActionMutation("delete");
-  const star = useStarSessionMutation();
+  const star = useStarSession();
   const workspace = useSelectedWorkspace();
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
@@ -237,7 +237,7 @@ export function SessionsPage() {
   const place = (placing: Placing, wasStarred: boolean) => {
     if (placing.into === "unstarred") {
       if (wasStarred) {
-        star.mutate({ id: placing.id, starred: false });
+        star({ id: placing.id, starred: false });
       }
       return;
     }
@@ -245,7 +245,7 @@ export function SessionsPage() {
       return;
     }
     const others = allStarred.filter((one) => one !== placing.id);
-    star.mutate({ id: placing.id, starred: true, before: others[placing.at] ?? null });
+    star({ id: placing.id, starred: true, before: others[placing.at] ?? null });
   };
   const { placing, dragged } = useSessionPlacing({
     starred: allStarred,

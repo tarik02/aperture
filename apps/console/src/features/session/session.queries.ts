@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { useMay } from "#/features/auth/access.ts";
 import { every } from "#/lib/answering.ts";
 import { call, consoleRuntime } from "#/lib/api.ts";
+import { STARRING } from "#/features/session/session.mutations.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 export type Session = Awaited<ReturnType<typeof listSessions>>[number];
@@ -18,12 +19,17 @@ const ASKED_EVERY = 2000;
 const SHOWN_EVERY = 5000;
 
 export function useSessionsQuery() {
+  const queries = useQueryClient();
+  const asked = every(ASKED_EVERY);
   return useQuery({
     queryKey: queryKeys.sessions,
     queryFn: listSessions,
     // Not asked for by a token that is refused them: the answer would be the same each time.
     enabled: useMay("sessions:read"),
-    refetchInterval: every(ASKED_EVERY),
+    // Not while sessions are starred: what is told would be from before, and shown in
+    // place of what was asked. Starring asks again once it is done.
+    refetchInterval: (query) =>
+      queries.isMutating({ mutationKey: STARRING }) > 0 ? false : asked(query),
   });
 }
 

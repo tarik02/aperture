@@ -194,16 +194,17 @@ export function useSessionPlacing({
       onDrop: ({ source, location }) => {
         const placed = now.current;
         now.current = undefined;
+        // Placed first, in the same turn: what was shown while it was dragged is what is
+        // shown once it is dropped, and nothing moves back and again.
+        if (
+          isSessionDrag(source.data) &&
+          placed !== undefined &&
+          location.current.dropTargets.length > 0
+        ) {
+          place(placed, order.current.includes(placed.id));
+        }
         setPlacing(undefined);
         setDragged(undefined);
-        if (
-          !isSessionDrag(source.data) ||
-          placed === undefined ||
-          location.current.dropTargets.length === 0
-        ) {
-          return;
-        }
-        place(placed, order.current.includes(placed.id));
       },
     });
   }, []);
