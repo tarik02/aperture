@@ -239,16 +239,18 @@ export function SessionsPage() {
       if (wasStarred) {
         star({ id: placing.id, starred: false });
       }
-      return;
+      return wasStarred;
     }
     if (wasStarred && allStarred.indexOf(placing.id) === placing.at) {
-      return;
+      return false;
     }
     const others = allStarred.filter((one) => one !== placing.id);
     star({ id: placing.id, starred: true, before: others[placing.at] ?? null });
+    return true;
   };
   const { placing, dragged } = useSessionPlacing({
     starred: allStarred,
+    sessions: sessions.data,
     scroller,
     onPlace: place,
   });

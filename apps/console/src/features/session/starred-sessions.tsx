@@ -4,8 +4,7 @@ import {
   dropTargetForElements,
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
-import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/element/preserve-offset-on-source";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
+import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/disable-native-drag-preview";
 import {
   type ReactNode,
   type RefObject,
@@ -15,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { Session } from "#/features/session/session.queries.ts";
 
 const SESSION_DRAG = "aperture-session";
@@ -52,6 +52,57 @@ let landing:
   | { readonly id: string; readonly left: number; readonly top: number; readonly at: number }
   | undefined;
 
+/** The shadow of a card that is held up, which it loses as it comes down. */
+const LIFTED = "drop-shadow(0 16px 24px rgb(0 0 0 / 0.22))";
+
+/**
+ * A copy of a dragged session's card, without the tabs that hang below it on hover, that
+ * follows the pointer in place of the browser's picture of it: the browser's is see-through
+ * and goes on its own as it is let go, which the card coming down would blink after.
+ */
+let lifted: HTMLElement | undefined;
+
+const lift = (card: Element, left: number, top: number) => {
+  const box = card.getBoundingClientRect();
+  const copy = card.cloneNode(true) as HTMLElement;
+  // Found by nothing that looks for the card itself, and pressed by nobody.
+  for (const one of [copy, ...copy.querySelectorAll("*")]) {
+    for (const name of one.getAttributeNames()) {
+      if (name.startsWith("data-console-")) {
+        one.removeAttribute(name);
+      }
+    }
+  }
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  Object.assign(copy.style, {
+    position: "fixed",
+    left: "0",
+    top: "0",
+    margin: "0",
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    zIndex: "50",
+    pointerEvents: "none",
+    filter: LIFTED,
+    willChange: "transform",
+  });
+  document.body.append(copy);
+  lifted = copy;
+  follow(left, top);
+};
+
+const follow = (left: number, top: number) => {
+  if (lifted !== undefined) {
+    lifted.style.transform = `translate(${left}px, ${top}px)`;
+  }
+};
+
+const drop = () => {
+  lifted?.remove();
+  lifted = undefined;
+};
+
 /** How long after it was let go a card still comes down from there, once it is shown. */
 const LANDING_WITHIN_MS = 1000;
 
@@ -69,24 +120,9 @@ export function useSessionDrag(
     return draggable({
       element,
       getInitialData: (): SessionDrag => ({ kind: SESSION_DRAG, sessionId }),
-      // The card alone, as it is laid out: not the tabs that hang below it on hover.
-      onGenerateDragPreview: ({ nativeSetDragImage, location, source }) => {
-        const card = source.element.querySelector("article");
-        if (card === null) {
-          return;
-        }
-        setCustomNativeDragPreview({
-          nativeSetDragImage,
-          getOffset: preserveOffsetOnSource({ element: card, input: location.current.input }),
-          render: ({ container }) => {
-            const box = card.getBoundingClientRect();
-            const copy = card.cloneNode(true) as HTMLElement;
-            copy.style.width = `${box.width}px`;
-            copy.style.height = `${box.height}px`;
-            container.append(copy);
-          },
-        });
-      },
+      // The page draws the card that follows the pointer itself, see `lift`.
+      onGenerateDragPreview: ({ nativeSetDragImage }) =>
+        disableNativeDragPreview({ nativeSetDragImage }),
     });
   }, [ref, sessionId, enabled]);
 }
@@ -173,23 +209,38 @@ const same = (one: Placing | undefined, other: Placing | undefined) =>
 /**
  * Follows a session that is dragged: where it would go, which the grid shows it at, and
  * what is done once it is dropped there. `starred` is all the starred sessions of the
- * list, in their order, whatever of them is shown.
+ * list, in their order, whatever of them is shown; `sessions` is what they are read from.
+ * `onPlace` tells whether it changed anything.
  */
 export function useSessionPlacing({
   starred,
+  sessions,
   scroller,
   onPlace,
 }: {
   starred: ReadonlyArray<string>;
+  sessions: unknown;
   scroller: RefObject<HTMLElement | null>;
-  onPlace: (placing: Placing, starredBefore: boolean) => void;
+  onPlace: (placing: Placing, starredBefore: boolean) => boolean;
 }) {
   const [placing, setPlacing] = useState<Placing>();
+  /**
+   * Where one was dropped, shown so until the sessions are read anew: they are told of
+   * what it changed a turn after it is dropped, and the page is drawn in between.
+   */
+  const [settled, setSettled] = useState<Placing>();
+  const settledFrom = useRef(sessions);
+  if (settled !== undefined && sessions !== settledFrom.current) {
+    setSettled(undefined);
+  }
   const [dragged, setDragged] = useState<string>();
   const order = useRef(starred);
   order.current = starred;
   const now = useRef<Placing>(undefined);
   const place = useEffectEvent(onPlace);
+  /** The sessions as they were read last, which a drop is shown over until they change. */
+  const read = useRef(sessions);
+  read.current = sessions;
   /** Where the card was taken hold of, from its corner: its picture hangs from the pointer so. */
   const grab = useRef({ x: 0, y: 0 });
 
@@ -209,13 +260,17 @@ export function useSessionPlacing({
       canMonitor: ({ source }) => isSessionDrag(source.data),
       onDragStart: ({ source, location }) => {
         if (isSessionDrag(source.data)) {
-          const box = (
-            source.element.querySelector("article") ?? source.element
-          ).getBoundingClientRect();
+          const card = source.element.querySelector("article") ?? source.element;
+          const box = card.getBoundingClientRect();
           grab.current = {
             x: location.initial.input.clientX - box.left,
             y: location.initial.input.clientY - box.top,
           };
+          lift(
+            card,
+            location.current.input.clientX - grab.current.x,
+            location.current.input.clientY - grab.current.y,
+          );
           setDragged(source.data.sessionId);
           show(home(source.data.sessionId));
         }
@@ -224,6 +279,10 @@ export function useSessionPlacing({
         if (!isSessionDrag(source.data)) {
           return;
         }
+        follow(
+          location.current.input.clientX - grab.current.x,
+          location.current.input.clientY - grab.current.y,
+        );
         const id = source.data.sessionId;
         const target = location.current.dropTargets[0];
         if (target === undefined) {
@@ -250,24 +309,30 @@ export function useSessionPlacing({
       onDrop: ({ source, location }) => {
         const placed = now.current;
         now.current = undefined;
-        // Placed first, in the same turn: what was shown while it was dragged is what is
-        // shown once it is dropped, and nothing moves back and again.
-        if (
-          isSessionDrag(source.data) &&
-          placed !== undefined &&
-          location.current.dropTargets.length > 0
-        ) {
-          // Dropped on nothing, the browser takes its picture back itself.
+        let changed = false;
+        if (isSessionDrag(source.data) && placed !== undefined) {
+          // From where the copy is drawn, which the drop tells of a little otherwise.
+          const held = lifted?.getBoundingClientRect();
+          // Dropped on nothing, it goes back to where it was, and comes down there.
           landing = {
             id: placed.id,
-            left: location.current.input.clientX - grab.current.x,
-            top: location.current.input.clientY - grab.current.y,
+            left: held?.left ?? location.current.input.clientX - grab.current.x,
+            top: held?.top ?? location.current.input.clientY - grab.current.y,
             at: performance.now(),
           };
-          place(placed, order.current.includes(placed.id));
+          if (location.current.dropTargets.length > 0) {
+            settledFrom.current = read.current;
+            changed = place(placed, order.current.includes(placed.id));
+          }
         }
-        setPlacing(undefined);
-        setDragged(undefined);
+        // All of it before the page is drawn again: the copy that was held up gives way to
+        // the card, shown where it was dropped and coming down from where the copy was.
+        flushSync(() => {
+          setSettled(changed ? placed : undefined);
+          setPlacing(undefined);
+          setDragged(undefined);
+        });
+        drop();
       },
     });
   }, []);
@@ -282,7 +347,7 @@ export function useSessionPlacing({
         });
   }, [scroller]);
 
-  return { placing, dragged };
+  return { placing: placing ?? settled, dragged };
 }
 
 /**
@@ -325,6 +390,49 @@ const LAND_MS = 260;
 const EASING = "cubic-bezier(0.2, 0, 0, 1)";
 
 /**
+ * Moves a card from how the first frame has it to how it is laid out. The first frame is
+ * also said of it outright: the browser may draw it once before the move is under way,
+ * which would show it where it ends for a frame.
+ */
+const glide = (
+  card: HTMLElement,
+  from: (box: DOMRect) => Keyframe,
+  duration: number,
+  above = false,
+) => {
+  const style = card.style as unknown as Record<string, string>;
+  // Where it is drawn when nothing moves it.
+  for (const moving of card.getAnimations()) {
+    moving.cancel();
+  }
+  for (const key of ["transform", "opacity", "filter", "position", "zIndex"]) {
+    style[key] = "";
+  }
+  const first = from(card.getBoundingClientRect());
+  const said = Object.keys(first).filter((key) => key !== "offset");
+  for (const key of said) {
+    style[key] = String(first[key]);
+  }
+  if (above) {
+    // Over the others on its way.
+    card.style.position = "relative";
+    card.style.zIndex = "30";
+  }
+  const last = Object.fromEntries(said.map((key) => [key, key === "opacity" ? "1" : "none"]));
+  const moving = card.animate([first, last], { duration, easing: EASING, fill: "both" });
+  const done = () => {
+    for (const key of [...said, "position", "zIndex"]) {
+      style[key] = "";
+    }
+  };
+  // Cancelled by another move, which says the card anew.
+  moving.finished.then(() => {
+    done();
+    moving.cancel();
+  }, done);
+};
+
+/**
  * Moves the cards within an element from where they were to where they are now, as they
  * take each other's places: each that has `data-console-session-slot`. One that was just
  * dropped comes down from where its picture was let go.
@@ -352,40 +460,23 @@ export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
         // Not while its place is still held for it: it is not shown yet.
         card.querySelector("[data-console-session-room]") === null
       ) {
-        for (const moving of card.getAnimations()) {
-          moving.cancel();
-        }
-        const box = card.getBoundingClientRect();
-        const from = landing;
+        const { left, top } = landing;
+        // Just as the copy that was held up was.
+        glide(
+          card,
+          (box) => ({
+            transform: `translate(${left - box.left}px, ${top - box.top}px)`,
+            filter: LIFTED,
+          }),
+          LAND_MS,
+          true,
+        );
         landing = undefined;
-        // Over the others on its way.
-        card.style.position = "relative";
-        card.style.zIndex = "30";
-        card
-          .animate(
-            // Just as its picture was, which the browser shows a little see-through.
-            [
-              {
-                transform: `translate(${from.left - box.left}px, ${from.top - box.top}px)`,
-                opacity: 0.8,
-              },
-              { transform: "none", opacity: 1 },
-            ],
-            { duration: LAND_MS, easing: EASING },
-          )
-          .finished.finally(() => {
-            card.style.position = "";
-            card.style.zIndex = "";
-          })
-          // Cancelled by a move after it, which leaves the card where it is laid out.
-          .catch(() => undefined);
       } else if (was !== undefined && (was.x !== at.x || was.y !== at.y)) {
-        for (const moving of card.getAnimations()) {
-          moving.cancel();
-        }
-        card.animate(
-          [{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: "none" }],
-          { duration: MOVE_MS, easing: EASING },
+        glide(
+          card,
+          () => ({ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }),
+          MOVE_MS,
         );
       }
     }
