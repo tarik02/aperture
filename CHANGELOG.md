@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-beta.9](https://github.com/tarik02/aperture/compare/v1.0.0-beta.8...v1.0.0-beta.9) (2026-12-01)
+
+
+### Features
+
+* **cli:** draw sessions on the GPU with `aperture run --gpu` ([#289](https://github.com/tarik02/aperture/issues/289)) ([a192363](https://github.com/tarik02/aperture/commit/a192363a2d6953a5d418b9d048ee040329013a35))
+* **console:** star sessions to keep them on top of the list, ordered by dragging ([#294](https://github.com/tarik02/aperture/issues/294)) ([8fa1e69](https://github.com/tarik02/aperture/commit/8fa1e69a0b67bbd2bc1e4c9865d22bcfc787cb49))
+
+
+### Bug Fixes
+
+* **workbench:** confirm removing an upload, leave Caps Lock out of the session ([#292](https://github.com/tarik02/aperture/issues/292)) ([6564b08](https://github.com/tarik02/aperture/commit/6564b08b89331e7fbed5997be7b4ace3d4f9a5ef))
+
 ## [1.0.0-beta.8](https://github.com/tarik02/aperture/compare/v1.0.0-beta.7...v1.0.0-beta.8) (2026-11-30)
 
 
