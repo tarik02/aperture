@@ -5,7 +5,6 @@ import {
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/disable-native-drag-preview";
-import { cn } from "@aperture-browser/ui/utils";
 import { GripVertical } from "lucide-react";
 import {
   type ReactNode,
@@ -104,9 +103,9 @@ const drop = () => {
 /** How long after it was let go a card still comes down from there, once it is shown. */
 const LANDING_WITHIN_MS = 1000;
 
-/** What is pressed for itself, and not to drag the card it is on: its handle aside. */
+/** What is pressed for itself, and not to drag the card it is on. */
 const CONTROLS =
-  'button:not([data-console-session-handle]), input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"]';
+  'button, input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"]';
 
 /**
  * Lets a session's card be dragged among the starred, into them, or out of them: by its
@@ -143,21 +142,20 @@ export function useSessionDrag(
   }, [ref, sessionId, enabled]);
 }
 
-/** What shows a session's card is dragged, and drags it as anywhere else on it does. */
-export function DragHandle({ className }: { className?: string }) {
+/**
+ * What shows that a session's card is dragged, and drags it as anywhere else on it does.
+ * Nothing to press: the card's menu stars and unstars it from the keyboard.
+ */
+export function DragHandle() {
   return (
-    <button
-      type="button"
+    <span
+      aria-hidden
       data-console-session-handle
-      aria-label="Drag to reorder"
       title="Drag to reorder"
-      className={cn(
-        "aperture:flex aperture:size-7 aperture:shrink-0 aperture:cursor-grab aperture:items-center aperture:justify-center aperture:rounded-md aperture:outline-none aperture:hover:bg-muted aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50 aperture:active:cursor-grabbing aperture:[&>svg]:size-4",
-        className,
-      )}
+      className="aperture:flex aperture:size-7 aperture:shrink-0 aperture:cursor-grab aperture:items-center aperture:justify-center aperture:rounded-md aperture:hover:bg-muted aperture:active:cursor-grabbing aperture:[&>svg]:size-4"
     >
       <GripVertical />
-    </button>
+    </span>
   );
 }
 

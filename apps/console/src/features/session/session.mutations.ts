@@ -98,7 +98,7 @@ export function usePinSessionMutation() {
   });
 }
 
-export interface StarAsked {
+interface StarAsked {
   readonly id: string;
   readonly starred: boolean;
   /** The starred session it goes before, or `null` for the end; left out, it stays where it is. */
