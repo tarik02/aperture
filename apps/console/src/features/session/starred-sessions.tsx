@@ -5,8 +5,11 @@ import {
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/disable-native-drag-preview";
+import { cn } from "@aperture-browser/ui/utils";
+import { GripVertical } from "lucide-react";
 import {
   type ReactNode,
+  type Ref,
   type RefObject,
   useEffect,
   useEffectEvent,
@@ -28,26 +31,11 @@ interface SessionDrag extends Record<string | symbol, unknown> {
 const isSessionDrag = (data: Record<string | symbol, unknown>): data is SessionDrag =>
   data.kind === SESSION_DRAG;
 
+/** Along which the cards are laid: a grid's rows, or a column of rows. */
 type Axis = "x" | "y";
 
 /** What of a session's card is drawn as it is dragged: what is marked so, or all of it. */
 const faceOf = (element: Element) => element.querySelector("[data-console-drag-face]") ?? element;
-
-/** What a dragged session is over: a card, or the part of the grid it is in. */
-type Over =
-  | {
-      readonly kind: "card";
-      readonly sessionId: string;
-      readonly starred: boolean;
-      /** Along which the cards it is among are laid: a grid's rows, or a column of rows. */
-      readonly axis: Axis;
-    }
-  | { readonly kind: "starred" }
-  | { readonly kind: "unstarred" };
-
-interface OverData extends Record<string | symbol, unknown> {
-  readonly over: Over;
-}
 
 /** Where a dragged session would go if it were dropped now, and is shown meanwhile. */
 export type Placing =
@@ -117,66 +105,71 @@ const drop = () => {
 /** How long after it was let go a card still comes down from there, once it is shown. */
 const LANDING_WITHIN_MS = 1000;
 
-/** Lets a session's card be dragged among the starred, into them, or out of them. */
+/**
+ * Lets a session's card be dragged among the starred, into them, or out of them, by its
+ * handle: elsewhere, pressing the card opens it.
+ */
 export function useSessionDrag(
   ref: RefObject<HTMLElement | null>,
+  handle: RefObject<HTMLElement | null>,
   sessionId: string,
   enabled: boolean,
 ) {
   useEffect(() => {
     const element = ref.current;
-    if (element === null || !enabled) {
+    const dragHandle = handle.current;
+    if (element === null || dragHandle === null || !enabled) {
       return;
     }
     return draggable({
       element,
+      dragHandle,
       getInitialData: (): SessionDrag => ({ kind: SESSION_DRAG, sessionId }),
       // The page draws the card that follows the pointer itself, see `lift`.
       onGenerateDragPreview: ({ nativeSetDragImage }) =>
         disableNativeDragPreview({ nativeSetDragImage }),
     });
-  }, [ref, sessionId, enabled]);
+  }, [ref, handle, sessionId, enabled]);
 }
 
-/** Has an element be what a dragged session is over, where it is over nothing within. */
-function useOver(ref: RefObject<HTMLElement | null>, over: Over) {
-  const said = useRef(over);
-  said.current = over;
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) {
-      return;
-    }
-    return dropTargetForElements({
-      element,
-      canDrop: ({ source }) => isSessionDrag(source.data),
-      getData: (): OverData => ({ over: said.current }),
-    });
-  }, [ref]);
+/** What a session's card is dragged by. */
+export function DragHandle({
+  ref,
+  className,
+}: {
+  ref: Ref<HTMLButtonElement>;
+  className?: string;
+}) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-console-session-handle
+      aria-label="Drag to reorder"
+      title="Drag to reorder"
+      className={cn(
+        "aperture:flex aperture:size-8 aperture:shrink-0 aperture:cursor-grab aperture:items-center aperture:justify-center aperture:rounded-md aperture:text-muted-foreground aperture:outline-none aperture:hover:bg-muted aperture:hover:text-foreground aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50 aperture:active:cursor-grabbing aperture:[&>svg]:size-4",
+        className,
+      )}
+    >
+      <GripVertical />
+    </button>
+  );
 }
 
 /** A session's card in the grid, which a dragged one makes room beside. */
 export function SessionSlot({
   session,
   dragging,
-  axis = "x",
   children,
 }: {
   session: Session;
   /** It is the one dragged: an empty card stands in its place, where it would go. */
   dragging: boolean;
-  axis?: Axis;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useOver(ref, {
-    kind: "card",
-    sessionId: session.id,
-    starred: session.starPosition !== null,
-    axis,
-  });
   return (
-    <div ref={ref} data-console-session-slot={session.id} className="aperture:relative">
+    <div data-console-session-slot={session.id} className="aperture:relative">
       {children}
       {dragging ? (
         <div
@@ -189,7 +182,7 @@ export function SessionSlot({
   );
 }
 
-/** A part of the grid that a dragged session goes into where it is over no card. */
+/** A part of the list: the starred, or the others. */
 export function SessionDropZone({
   into,
   className,
@@ -200,22 +193,17 @@ export function SessionDropZone({
   className?: string;
   children: ReactNode;
 } & Record<`data-${string}` | "aria-label", string | undefined>) {
-  const ref = useRef<HTMLElement>(null);
-  useOver(ref, { kind: into });
   return (
-    <section ref={ref} className={className} {...rest}>
+    <section data-console-drop-zone={into} className={className} {...rest}>
       {children}
     </section>
   );
 }
 
-/** Whether the pointer is over the second half of a card, along the way the cards are laid. */
-const afterMiddle = (element: Element, input: { clientX: number; clientY: number }, axis: Axis) => {
-  const box = element.getBoundingClientRect();
-  return axis === "x"
-    ? input.clientX >= box.left + box.width / 2
-    : input.clientY >= box.top + box.height / 2;
-};
+/** How much of one box is over another. */
+const overlap = (one: DOMRect, other: DOMRect) =>
+  Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) *
+  Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
 
 const same = (one: Placing | undefined, other: Placing | undefined) =>
   one?.id === other?.id &&
@@ -223,17 +211,25 @@ const same = (one: Placing | undefined, other: Placing | undefined) =>
   (one?.into !== "starred" || other?.into !== "starred" || one.at === other.at);
 
 /**
- * Follows a session that is dragged: where it would go, which the grid shows it at, and
- * what is done once it is dropped there. `starred` is all the starred sessions of the
- * list, in their order, whatever of them is shown; `sessions` is what they are read from.
- * `onPlace` tells whether it changed anything.
+ * Follows a session that is dragged: where it would go, which the list shows it at, and
+ * what is done once it is dropped there. Where it goes is told by the card that is held
+ * up, and not the pointer alone: the part of the list most of it is over, or the nearer
+ * where it is over neither, and among the starred the card most of it is over, before or
+ * after it as its middle is. `list` holds the parts, their cards laid along `axis`;
+ * anywhere in `scroller` it is dropped where it is shown. `starred` is all the starred
+ * sessions of the list, in their order, whatever of them is shown; `sessions` is what
+ * they are read from. `onPlace` tells whether it changed anything.
  */
 export function useSessionPlacing({
+  list,
+  axis,
   starred,
   sessions,
   scroller,
   onPlace,
 }: {
+  list: RefObject<HTMLElement | null>;
+  axis: Axis;
   starred: ReadonlyArray<string>;
   sessions: unknown;
   scroller: RefObject<HTMLElement | null>;
@@ -252,6 +248,8 @@ export function useSessionPlacing({
   const [dragged, setDragged] = useState<string>();
   const order = useRef(starred);
   order.current = starred;
+  const along = useRef(axis);
+  along.current = axis;
   const now = useRef<Placing>(undefined);
   const place = useEffectEvent(onPlace);
   /** The sessions as they were read last, which a drop is shown over until they change. */
@@ -259,6 +257,15 @@ export function useSessionPlacing({
   read.current = sessions;
   /** Where the card was taken hold of, from its corner: its picture hangs from the pointer so. */
   const grab = useRef({ x: 0, y: 0 });
+
+  // Dropped anywhere on the page the list scrolls in, between its parts and below them
+  // too, it is dropped where it was shown.
+  useEffect(() => {
+    const element = scroller.current;
+    return element === null
+      ? undefined
+      : dropTargetForElements({ element, canDrop: ({ source }) => isSessionDrag(source.data) });
+  }, [scroller]);
 
   useEffect(() => {
     const show = (next: Placing | undefined) => {
@@ -271,6 +278,71 @@ export function useSessionPlacing({
     const home = (id: string): Placing => {
       const at = order.current.indexOf(id);
       return at === -1 ? { id, into: "unstarred" } : { id, into: "starred", at };
+    };
+    /** Where the card held up would go, as much of it is over what. */
+    const aim = (id: string) => {
+      const held = lifted?.getBoundingClientRect();
+      const root = list.current;
+      if (held === undefined || root === null) {
+        return;
+      }
+      const part = (into: "starred" | "unstarred") =>
+        root.querySelector(`[data-console-drop-zone="${into}"]`);
+      const starredPart = part("starred");
+      const unstarredPart = part("unstarred");
+      const overStarred = starredPart ? overlap(held, starredPart.getBoundingClientRect()) : 0;
+      const overUnstarred = unstarredPart
+        ? overlap(held, unstarredPart.getBoundingClientRect())
+        : 0;
+      // Over neither, it goes to the nearer: below them all, it is unstarred.
+      const nearer = () => {
+        const middle = held.top + held.height / 2;
+        const away = (part: Element | null) => {
+          if (part === null) {
+            return Number.POSITIVE_INFINITY;
+          }
+          const box = part.getBoundingClientRect();
+          return Math.max(box.top - middle, middle - box.bottom, 0);
+        };
+        return away(unstarredPart) <= away(starredPart) ? "unstarred" : "starred";
+      };
+      if (
+        overUnstarred > overStarred ||
+        (overStarred === 0 && overUnstarred === 0 && nearer() === "unstarred")
+      ) {
+        show({ id, into: "unstarred" });
+        return;
+      }
+      const others = order.current.filter((one) => one !== id);
+      let most: HTMLElement | undefined;
+      let mostOver = 0;
+      for (const slot of starredPart?.querySelectorAll<HTMLElement>(
+        "[data-console-session-slot]",
+      ) ?? []) {
+        const over = overlap(held, slot.getBoundingClientRect());
+        if (over > mostOver) {
+          most = slot;
+          mostOver = over;
+        }
+      }
+      const by = most?.dataset.consoleSessionSlot;
+      if (most === undefined || by === undefined) {
+        // Over the starred but none of them: where it was among them, or last.
+        if (now.current?.into !== "starred") {
+          show({ id, into: "starred", at: others.length });
+        }
+        return;
+      }
+      if (by === id) {
+        // Over the room it was given most, it stays there.
+        return;
+      }
+      const box = most.getBoundingClientRect();
+      const after =
+        along.current === "x"
+          ? held.left + held.width / 2 > box.left + box.width / 2
+          : held.top + held.height / 2 > box.top + box.height / 2;
+      show({ id, into: "starred", at: others.indexOf(by) + (after ? 1 : 0) });
     };
     return monitorForElements({
       canMonitor: ({ source }) => isSessionDrag(source.data),
@@ -299,28 +371,7 @@ export function useSessionPlacing({
           location.current.input.clientX - grab.current.x,
           location.current.input.clientY - grab.current.y,
         );
-        const id = source.data.sessionId;
-        const target = location.current.dropTargets[0];
-        if (target === undefined) {
-          return;
-        }
-        const { over } = target.data as OverData;
-        const others = order.current.filter((one) => one !== id);
-        if (over.kind === "card" && over.sessionId === id) {
-          // Over the room it was given, it stays there: a step aside would be another place.
-          return;
-        }
-        if (over.kind === "unstarred" || (over.kind === "card" && !over.starred)) {
-          show({ id, into: "unstarred" });
-        } else if (over.kind === "card") {
-          const at =
-            others.indexOf(over.sessionId) +
-            (afterMiddle(target.element, location.current.input, over.axis) ? 1 : 0);
-          show({ id, into: "starred", at });
-        } else if (over.kind === "starred" && now.current?.into !== "starred") {
-          // Between the starred cards, it stays where it was shown among them.
-          show({ id, into: "starred", at: others.length });
-        }
+        aim(source.data.sessionId);
       },
       onDrop: ({ source, location }) => {
         const placed = now.current;
@@ -329,7 +380,7 @@ export function useSessionPlacing({
         if (isSessionDrag(source.data) && placed !== undefined) {
           // From where the copy is drawn, which the drop tells of a little otherwise.
           const held = lifted?.getBoundingClientRect();
-          // Dropped on nothing, it goes back to where it was, and comes down there.
+          // Dropped off the list, it goes back to where it was, and comes down there.
           landing = {
             id: placed.id,
             left: held?.left ?? location.current.input.clientX - grab.current.x,
@@ -351,7 +402,7 @@ export function useSessionPlacing({
         drop();
       },
     });
-  }, []);
+  }, [list]);
 
   useEffect(() => {
     const element = scroller.current;

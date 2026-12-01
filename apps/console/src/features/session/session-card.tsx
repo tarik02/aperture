@@ -19,7 +19,7 @@ import {
 } from "#/features/session/session-picture.tsx";
 import type { Session } from "#/features/session/session.queries.ts";
 import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx";
-import { useSessionDrag } from "#/features/session/starred-sessions.tsx";
+import { DragHandle, useSessionDrag } from "#/features/session/starred-sessions.tsx";
 import { when } from "#/lib/when.ts";
 
 const THUMBNAIL_WIDTH = 480;
@@ -57,7 +57,8 @@ export function SessionCard({
   const [pinned, setPinned] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
-  useSessionDrag(cardRef, session.id, draggable);
+  const handle = useRef<HTMLButtonElement>(null);
+  useSessionDrag(cardRef, handle, session.id, draggable);
   const many = tabs.length > 1;
   const showsTabs = many && !dragging && (hovered || pinned);
 
@@ -200,7 +201,8 @@ export function SessionCard({
                     className="aperture:flex-nowrap aperture:pt-0.5"
                   />
                 </div>
-                <span className="aperture:pointer-events-auto">
+                <span className="aperture:pointer-events-auto aperture:flex">
+                  {draggable ? <DragHandle ref={handle} /> : null}
                   <SessionActionsMenu actions={actions} />
                 </span>
               </div>
@@ -290,7 +292,7 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
           ? `${title}\n${tab.url}\nWatched last: the session opens on it`
           : `${title}\n${tab.url}`
       }
-      className="aperture:group/tab aperture:relative aperture:block aperture:aspect-[16/10] aperture:h-full aperture:overflow-hidden aperture:bg-muted aperture:outline-none aperture:after:pointer-events-none aperture:after:absolute aperture:after:inset-0 aperture:after:ring-inset aperture:focus-visible:after:ring-3 aperture:focus-visible:after:ring-ring/50 aperture:data-watched:after:ring-2 aperture:data-watched:after:ring-primary"
+      className="aperture:group/tab aperture:relative aperture:block aperture:aspect-[16/10] aperture:h-full aperture:overflow-hidden aperture:bg-muted aperture:outline-none aperture:focus-visible:after:pointer-events-none aperture:focus-visible:after:absolute aperture:focus-visible:after:inset-0 aperture:focus-visible:after:ring-3 aperture:focus-visible:after:ring-ring/50 aperture:focus-visible:after:ring-inset"
     >
       <span style={open.moving} className="aperture:absolute aperture:inset-0">
         <SessionPicture
@@ -302,7 +304,8 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
           )}
         />
       </span>
-      <span className="aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:bg-background/85 aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:backdrop-blur-md">
+      {/* Light on whatever the page shows, by the shadow under it. */}
+      <span className="aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:font-medium aperture:text-white aperture:[text-shadow:0_0_3px_rgb(0_0_0/0.55),0_1px_2px_rgb(0_0_0/0.5)]">
         <TabIcon source={tab.icon} className="aperture:size-3.5" />
         <span className="aperture:truncate">{title}</span>
       </span>

@@ -43,6 +43,7 @@ import {
   type Placing,
   placed,
   SessionDropZone,
+  DragHandle,
   SessionSlot,
   useCardsMoving,
   useSessionDrag,
@@ -54,6 +55,7 @@ import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace
 import { CARD_GRID, CardsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { useListSearch, useSearchText } from "#/lib/list-search.ts";
+import { useStoredChoice } from "#/lib/stored-choice.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { ListEmpty, ListNoMatch } from "#/components/list-empty.tsx";
 
@@ -62,7 +64,6 @@ export const SESSIONS_SEARCH = {
   q: "text",
   status: ["all", "active", "suspended", "failed"],
   sort: ["created", "label"],
-  view: ["sessions", "tabs"],
 } as const;
 
 const VIEWS = [
@@ -159,14 +160,15 @@ function SessionTabs({
       ? tabs
       : tabs.filter((tab) => tabMatches(tab, sought));
   const row = useRef<HTMLElement>(null);
+  const handle = useRef<HTMLButtonElement>(null);
   // Once there is a row: there is none until its tabs are known.
-  useSessionDrag(row, session.id, draggable && shown.length > 0);
+  useSessionDrag(row, handle, session.id, draggable && shown.length > 0);
   if (shown.length === 0) {
     return null;
   }
   const name = session.label ?? session.id;
   return (
-    <SessionSlot session={session} dragging={dragging} axis="y">
+    <SessionSlot session={session} dragging={dragging}>
       <SessionContextMenu actions={actions}>
         <section
           ref={row}
@@ -180,7 +182,8 @@ function SessionTabs({
           )}
         >
           <div className="aperture:flex aperture:w-48 aperture:shrink-0 aperture:flex-col aperture:gap-1 aperture:border-r aperture:border-foreground/10 aperture:py-1.5 aperture:pr-1 aperture:pl-3 aperture:max-md:w-auto aperture:max-md:border-r-0 aperture:max-md:border-b">
-            <div className="aperture:flex aperture:items-center aperture:gap-1">
+            <div className="aperture:-ml-2 aperture:flex aperture:items-center aperture:gap-0.5">
+              {draggable ? <DragHandle ref={handle} className="aperture:size-7" /> : null}
               <h2 className="aperture:min-w-0 aperture:flex-1 aperture:text-sm aperture:font-medium">
                 <Link
                   to="/-/sessions/$sessionId"
@@ -232,7 +235,12 @@ export function SessionsPage() {
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("sessions:write") && !onlooks;
-  const [{ q, status, sort: order, view }, setList] = useListSearch(SESSIONS_SEARCH);
+  const [{ q, status, sort: order }, setList] = useListSearch(SESSIONS_SEARCH);
+  const [view, setView] = useStoredChoice(
+    "aperture.console.sessions-view",
+    VIEWS.map((one) => one.value),
+    "sessions",
+  );
   const [search, setSearch] = useSearchText(q, (text) => setList({ q: text }));
   const setStatus = (next: Status) => setList({ status: next });
   const setOrder = (next: Order) => setList({ sort: next });
@@ -283,6 +291,8 @@ export function SessionsPage() {
     return true;
   };
   const { placing, dragged } = useSessionPlacing({
+    list: grid,
+    axis: view === "tabs" ? "y" : "x",
     starred: allStarred,
     sessions: sessions.data,
     scroller,
@@ -401,7 +411,7 @@ export function SessionsPage() {
           value={[view]}
           // One of the two is always chosen: pressing the chosen one leaves it so.
           onValueChange={([next]) =>
-            setList({ view: VIEWS.find((one) => one.value === next)?.value ?? view })
+            setView(VIEWS.find((one) => one.value === next)?.value ?? view)
           }
         >
           {VIEWS.map((one) => (
@@ -495,7 +505,7 @@ export function SessionsPage() {
               <div
                 ref={grid}
                 data-console-tabs
-                className="aperture:peer aperture:flex aperture:flex-col aperture:gap-4"
+                className="aperture:peer aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
               >
                 {rows.starred.length > 0 || dragged !== undefined ? (
                   <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
@@ -517,7 +527,8 @@ export function SessionsPage() {
                     data-console-unstarred=""
                     aria-label="Sessions"
                     into="unstarred"
-                    className="aperture:min-h-40"
+                    // Down to the foot of the page: dropped low, it is dropped here.
+                    className="aperture:min-h-40 aperture:flex-1"
                   >
                     {rows.starred.length > 0 || dragged !== undefined ? (
                       <GridHeading>Sessions</GridHeading>
@@ -535,7 +546,10 @@ export function SessionsPage() {
               ) : null}
             </>
           ) : (
-            <div ref={grid} className="aperture:flex aperture:flex-col aperture:gap-4">
+            <div
+              ref={grid}
+              className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
+            >
               {starred.length > 0 || dragged !== undefined ? (
                 <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
                   <GridHeading>
@@ -554,8 +568,8 @@ export function SessionsPage() {
                   data-console-unstarred=""
                   aria-label="Sessions"
                   into="unstarred"
-                  // Room below the cards to drop one on, however few they are.
-                  className="aperture:min-h-40"
+                  // Down to the foot of the page: dropped low, it is dropped here.
+                  className="aperture:min-h-40 aperture:flex-1"
                 >
                   {starred.length > 0 || dragged !== undefined ? (
                     <GridHeading>Sessions</GridHeading>
