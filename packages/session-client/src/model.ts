@@ -251,7 +251,15 @@ export interface ClipboardEvent {
 
 /** Something this client asked for over the session socket was not done. */
 export interface Failure {
-  readonly asked: "go" | "close" | "copyPicture" | "chooseFiles" | "follow" | "setMode" | undefined;
+  readonly asked:
+    | "go"
+    | "close"
+    | "moveTab"
+    | "copyPicture"
+    | "chooseFiles"
+    | "follow"
+    | "setMode"
+    | undefined;
   /** Why, as the session says it. */
   readonly reason: string;
 }
@@ -376,6 +384,7 @@ const ROLES: Partial<Record<pb.Role, Role>> = {
 const ASKED: Partial<Record<pb.Asked, NonNullable<Failure["asked"]>>> = {
   [pb.Asked.GO]: "go",
   [pb.Asked.CLOSE]: "close",
+  [pb.Asked.MOVE_TAB]: "moveTab",
   [pb.Asked.COPY_PICTURE]: "copyPicture",
   [pb.Asked.FILES_CHOSEN]: "chooseFiles",
   [pb.Asked.FOLLOW]: "follow",

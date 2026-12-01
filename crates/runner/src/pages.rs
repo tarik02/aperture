@@ -456,8 +456,13 @@ impl Pages {
 
     /// Opens a tab, on a page on the web or on none, and gives its page. The tab is shown
     /// `like` another where one is given: as on a phone from its first page on, where
-    /// that one is.
-    pub async fn open_tab(&self, url: &str, like: Option<Like>) -> anyhow::Result<String> {
+    /// that one is. Where `after` is given, it opens right after that tab in the strip.
+    pub async fn open_tab(
+        &self,
+        url: &str,
+        like: Option<Like>,
+        after: Option<u32>,
+    ) -> anyhow::Result<String> {
         if !url.is_empty() {
             ensure_web(url)?;
         }
@@ -469,7 +474,7 @@ impl Pages {
             (false, true) => "about:blank",
             (false, false) => url,
         };
-        let page = match self.tabs.open(first, like).await {
+        let page = match self.tabs.open(first, like, after).await {
             Ok(page) => page,
             Err(err) => {
                 warn!("a tab did not open in a window of its own, so it is moved to one: {err:#}");
@@ -485,6 +490,9 @@ impl Pages {
                     .to_owned();
                 if let Some(like) = like {
                     self.tabs.expect(page.clone(), like);
+                }
+                if let Some(after) = after {
+                    self.tabs.place_after(page.clone(), after);
                 }
                 drop(opening);
                 page

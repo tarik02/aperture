@@ -254,7 +254,7 @@ impl Live {
         let targets = self.targets.borrow();
         let target = match named {
             Some(named) => crate::targets::named(&targets, named),
-            None => targets.last(),
+            None => targets.iter().max_by_key(|target| target.tab),
         };
         target.cloned().ok_or_else(|| match id {
             Some(id) => Refusal::not_found(format_args!("target {id} not found")),

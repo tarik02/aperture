@@ -413,7 +413,7 @@ impl Session {
         let Some(shown) = targets
             .iter()
             .find(|target| Some(target.tab) == watched)
-            .or(targets.last())
+            .or_else(|| targets.iter().max_by_key(|target| target.tab))
             .map(|target| target.tab)
         else {
             return;

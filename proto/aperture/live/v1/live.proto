@@ -52,6 +52,7 @@ message ClientMessage {
     Pointing pointing = 21;
     Device device = 22;
     SetMode set_mode = 23;
+    MoveTab move_tab = 24;
   }
 }
 
@@ -123,7 +124,7 @@ enum Pace {
 message Features {
   // Write: the pointer, the keyboard and what is dropped go into the tab the client holds.
   Grant input = 9;
-  // Write: `go`, `close` and `viewport` are taken.
+  // Write: `go`, `close`, `move_tab` and `viewport` are taken.
   Grant tabs = 10;
   // Write: a tab is taken from whoever holds it, without asking.
   Grant lease = 11;
@@ -521,6 +522,8 @@ message Go {
   }
   // The page opens in a new tab rather than in the target's.
   bool new_tab = 3;
+  // Opens the new tab right after this tab instead of at the end.
+  optional uint32 after = 4;
 }
 
 // Where along a page's history.
@@ -534,6 +537,12 @@ enum Along {
 // Closes a target's tab, for a client that may give it input: one nobody else holds.
 message Close {
   uint32 tab = 1;
+}
+
+// Moves a tab to another place in the strip: before `before`, or to the end when left out.
+message MoveTab {
+  uint32 tab = 1;
+  optional uint32 before = 2;
 }
 
 // Something a client asked for was not done. What is done is not answered: it shows in
@@ -552,6 +561,7 @@ enum Asked {
   ASKED_FILES_CHOSEN = 4;
   ASKED_FOLLOW = 5;
   ASKED_SET_MODE = 6;
+  ASKED_MOVE_TAB = 7;
 }
 
 // What the client is used from. A client says so after `hello`, and again when it changes.
@@ -681,8 +691,8 @@ message Target {
   bool own_size = 13;
 }
 
-// Every target of the session, oldest first. Sent after `hello` and whenever a target
-// opens, closes or changes.
+// Every target of the session, in the tab strip's order. Sent after `hello` and whenever
+// a target opens, closes, moves or changes.
 message Targets {
   repeated Target targets = 1;
 }

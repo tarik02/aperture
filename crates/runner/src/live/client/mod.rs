@@ -438,6 +438,13 @@ impl Client {
                 };
                 self.answer(pb::Asked::ASKED_CLOSE, closed).await
             }
+            Message::MoveTab(moved) => {
+                let moved = match self.restored() {
+                    Ok(()) => self.move_tab(moved.tab, moved.before),
+                    Err(held) => Err(held),
+                };
+                self.answer(pb::Asked::ASKED_MOVE_TAB, moved).await
+            }
             Message::CopyPicture(picture) => match self.picture(&picture.url).await {
                 Ok(picture) => {
                     self.send(server_message::Message::Clipboard(Box::new(picture)))
@@ -651,7 +658,7 @@ impl Client {
             };
             // A tab opened from one that is shown as on a phone is shown so too.
             let like = self.target().as_ref().map(Like::of);
-            self.opened = Some(pages.open_tab(&url, like).await?);
+            self.opened = Some(pages.open_tab(&url, like, go.after).await?);
             return Ok(());
         }
         // Where a tab goes is no input to its page: it takes no lease.
@@ -685,6 +692,13 @@ impl Client {
             return Ok(());
         };
         self.live.pages.close(&target).await
+    }
+
+    fn move_tab(&self, tab: u32, before: Option<u32>) -> anyhow::Result<()> {
+        ensure!(self.grant(Area::Tabs).write, NOT_ALLOWED);
+        ensure!(self.only.is_none(), ONE_TAB);
+        self.live.tabs.move_tab(tab, before);
+        Ok(())
     }
 
     /// A picture the watched page shows, as what the session copied.
@@ -900,6 +914,7 @@ impl Client {
             | Message::Go(_)
             | Message::CopyPicture(_)
             | Message::Close(_)
+            | Message::MoveTab(_)
             | Message::Follow(_)
             | Message::Draw(_)
             | Message::Pointing(_)
@@ -974,7 +989,7 @@ impl Client {
                     .or(popped)
                     .or(kept)
                     .or_else(|| targets.iter().find(|target| Some(target.tab) == watched))
-                    .or(targets.last()),
+                    .or_else(|| targets.iter().max_by_key(|target| target.tab)),
             }
             .map(|target| (target.id.clone(), target.window));
             self.known = targets.iter().map(|target| target.id.clone()).collect();
