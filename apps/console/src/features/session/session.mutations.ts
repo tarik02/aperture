@@ -101,8 +101,8 @@ export function usePinSessionMutation() {
 export interface StarAsked {
   readonly id: string;
   readonly starred: boolean;
-  /** The starred session it goes before; at the end without one. */
-  readonly before?: string | undefined;
+  /** The starred session it goes before, or `null` for the end; left out, it stays where it is. */
+  readonly before?: string | null | undefined;
 }
 
 /**
@@ -121,7 +121,11 @@ const restarred = (sessions: ReadonlyArray<Session>, asked: StarAsked) => {
     .filter((one) => kin(one) && one.starPosition !== null && one.id !== asked.id)
     .toSorted((one, other) => (one.starPosition ?? 0) - (other.starPosition ?? 0))
     .map((one) => one.id);
-  const at = asked.before === undefined ? -1 : others.indexOf(asked.before);
+  if (asked.starred && asked.before === undefined && session.starPosition !== null) {
+    return sessions;
+  }
+  const at =
+    asked.before === undefined || asked.before === null ? -1 : others.indexOf(asked.before);
   const order = !asked.starred
     ? others
     : at === -1

@@ -727,10 +727,11 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
       payload: Schema.Struct({
         starred: Schema.Boolean,
         /**
-         * The starred session it is put before; at the end where none is named, or where
-         * the one named is not starred. A starred one named nothing before stays where it is.
+         * The starred session it is put before, or `null` for the end, where the one named
+         * is not starred too. Left out, a session that is starred already stays where it
+         * is, and one that is not goes at the end.
          */
-        before: Schema.optional(Schema.String),
+        before: Schema.optional(Schema.NullOr(Schema.String)),
       }),
       success: Session,
       error: [Forbidden, SessionNotFound],

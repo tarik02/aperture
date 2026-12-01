@@ -704,7 +704,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     caller: Caller,
     id: string,
     starred: boolean,
-    before: string | undefined,
+    before: string | null | undefined,
   ) {
     const session = yield* acted(caller, id);
     // Starred again with no place asked, it stays where it is.
@@ -717,7 +717,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         const others = (yield* store.starredOf(session.workspaceId, session.accountId)).filter(
           (one) => one !== id,
         );
-        const at = before === undefined ? -1 : others.indexOf(before);
+        const at = before === undefined || before === null ? -1 : others.indexOf(before);
         yield* store.star(
           id,
           !starred ? others : at === -1 ? [...others, id] : others.toSpliced(at, 0, id),

@@ -35,9 +35,17 @@ type SessionCardProps = {
   onSelect: ((selected: boolean, range: boolean) => void) | undefined;
   /** It is dragged to be starred, moved among the starred, or unstarred. */
   draggable: boolean;
+  /** It is being dragged: what is shown of it is where it would go. */
+  dragging: boolean;
 };
 
-export function SessionCard({ session, selected, onSelect, draggable }: SessionCardProps) {
+export function SessionCard({
+  session,
+  selected,
+  onSelect,
+  draggable,
+  dragging,
+}: SessionCardProps) {
   const picture = useSessionPicture(session, THUMBNAIL_WIDTH);
   const { target, tabs } = picture;
   const { actions, dialogs } = useSessionActions(session);
@@ -49,7 +57,7 @@ export function SessionCard({ session, selected, onSelect, draggable }: SessionC
   const [pinned, setPinned] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
-  const dragging = useSessionDrag(cardRef, session, draggable);
+  useSessionDrag(cardRef, session.id, draggable);
   const many = tabs.length > 1;
   const showsTabs = many && !dragging && (hovered || pinned);
 
@@ -73,7 +81,7 @@ export function SessionCard({ session, selected, onSelect, draggable }: SessionC
       <SessionContextMenu actions={actions}>
         <div
           ref={cardRef}
-          className={cn("aperture:relative", dragging && "aperture:opacity-50")}
+          className={cn("aperture:relative", dragging && "aperture:opacity-40")}
           onPointerEnter={onPointer}
           onPointerLeave={onPointer}
         >

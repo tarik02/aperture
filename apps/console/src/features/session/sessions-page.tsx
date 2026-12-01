@@ -3,7 +3,6 @@ import { ButtonGroup } from "@aperture-browser/ui/components/button-group";
 import { Input } from "@aperture-browser/ui/components/input";
 import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { Separator } from "@aperture-browser/ui/components/separator";
-import { cn } from "@aperture-browser/ui/utils";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import {
   AppWindow,
@@ -40,9 +39,12 @@ import {
   useStarSessionMutation,
 } from "#/features/session/session.mutations.ts";
 import {
+  type Placing,
+  placed,
   SessionDropZone,
-  StarredSlot,
-  useDraggedSession,
+  SessionSlot,
+  useCardsMoving,
+  useSessionPlacing,
 } from "#/features/session/starred-sessions.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
@@ -114,10 +116,6 @@ function GridHeading({ children }: { children: ReactNode }) {
     </h2>
   );
 }
-
-/** Where a dragged session is shown it is dropped: the part of the grid it is over. */
-const DROP_ZONE =
-  "aperture:-m-2 aperture:p-2 aperture:transition-colors aperture:data-over:bg-primary/5 aperture:data-over:ring-2 aperture:data-over:ring-primary/40";
 
 /** How wide the picture of a tab of the tabs' view is asked for. */
 const TAB_WIDTH = 320;
@@ -196,7 +194,6 @@ export function SessionsPage() {
   const resume = useBulkSessionActionMutation("resume");
   const remove = useBulkSessionActionMutation("delete");
   const star = useStarSessionMutation();
-  const dragged = useDraggedSession();
   const workspace = useSelectedWorkspace();
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
@@ -215,41 +212,65 @@ export function SessionsPage() {
   const searchInput = useRef<HTMLInputElement>(null);
   /** Where a range that Shift extends starts. */
   const anchor = useRef<string>(undefined);
+  const scroller = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useCardsMoving(grid);
 
   const sought = search.trim().toLowerCase();
   const owned = (sessions.data ?? []).filter(
     (session) => session.workspaceId === (workspace?.id ?? null),
   );
+  /** How the sessions that are not starred are ordered, as it is asked. */
+  const byOrder = (one: Session, other: Session) =>
+    order === "label"
+      ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
+      : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds;
   const ordered = owned
     .filter((session) => STATUS[status](session))
-    .toSorted(
-      (one, other) =>
-        starredFirst(one, other) ||
-        (order === "label"
-          ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
-          : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds),
-    );
+    .toSorted((one, other) => starredFirst(one, other) || byOrder(one, other));
   const shown = ordered.filter((session) => sought === "" || matches(session, sought));
-  const starred = shown.filter((session) => session.starPosition !== null);
-  const unstarred = shown.filter((session) => session.starPosition === null);
-  /** Puts a session before or after a starred one, among all that are starred here. */
-  const place = (id: string, by: string, side: "before" | "after") => {
-    const others = owned
-      .filter((session) => session.starPosition !== null && session.id !== id)
-      .toSorted(starredFirst)
-      .map((session) => session.id);
-    const at = others.indexOf(by) + (side === "after" ? 1 : 0);
-    star.mutate({ id, starred: true, before: others[at] });
+  /** All that are starred here, shown or not, in their order. */
+  const allStarred = owned
+    .filter((session) => session.starPosition !== null)
+    .toSorted(starredFirst)
+    .map((session) => session.id);
+  const place = (placing: Placing, wasStarred: boolean) => {
+    if (placing.into === "unstarred") {
+      if (wasStarred) {
+        star.mutate({ id: placing.id, starred: false });
+      }
+      return;
+    }
+    if (wasStarred && allStarred.indexOf(placing.id) === placing.at) {
+      return;
+    }
+    const others = allStarred.filter((one) => one !== placing.id);
+    star.mutate({ id: placing.id, starred: true, before: others[placing.at] ?? null });
   };
+  const { placing, dragged } = useSessionPlacing({
+    starred: allStarred,
+    scroller,
+    onPlace: place,
+  });
+  // A session that is dragged is shown where it would go.
+  const { starred, unstarred } = placed(
+    shown.filter((session) => session.starPosition !== null),
+    shown.filter((session) => session.starPosition === null),
+    owned,
+    placing,
+    byOrder,
+  );
   const card = (session: Session) => (
-    <SessionCard
-      key={session.id}
-      session={session}
-      selected={selected.has(session.id)}
-      // What is done with the selected is all a change to them.
-      onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
-      draggable={writes}
-    />
+    <SessionSlot key={session.id} session={session}>
+      <SessionCard
+        session={session}
+        selected={selected.has(session.id)}
+        // What is done with the selected is all a change to them.
+        onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
+        draggable={writes}
+        dragging={session.id === dragged}
+      />
+    </SessionSlot>
   );
   // What is selected and no longer shown is not acted on.
   const chosen = (view === "tabs" ? [] : shown)
@@ -390,6 +411,7 @@ export function SessionsPage() {
         </div>
       ) : null}
       <ScrollArea
+        viewportRef={scroller}
         className="aperture:min-h-0 aperture:flex-1"
         viewportClassName="aperture:flex aperture:flex-col"
       >
@@ -429,15 +451,9 @@ export function SessionsPage() {
               ) : null}
             </>
           ) : (
-            <>
-              {starred.length > 0 || (dragged !== undefined && !dragged.starred) ? (
-                <SessionDropZone
-                  data-console-starred=""
-                  aria-label="Starred"
-                  accepts={(one) => !one.starred}
-                  onDrop={(id) => star.mutate({ id, starred: true })}
-                  className={DROP_ZONE}
-                >
+            <div ref={grid} className="aperture:flex aperture:flex-col aperture:gap-4">
+              {starred.length > 0 || dragged !== undefined ? (
+                <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
                   <GridHeading>
                     <Star />
                     Starred
@@ -449,28 +465,17 @@ export function SessionsPage() {
                         : "Drop here to star it for everyone in the workspace"}
                     </div>
                   ) : (
-                    <div className={CARD_GRID}>
-                      {starred.map((session) => (
-                        <StarredSlot
-                          key={session.id}
-                          session={session}
-                          enabled={writes}
-                          onPlace={(id, side) => place(id, session.id, side)}
-                        >
-                          {card(session)}
-                        </StarredSlot>
-                      ))}
-                    </div>
+                    <div className={CARD_GRID}>{starred.map(card)}</div>
                   )}
                 </SessionDropZone>
               ) : null}
-              {unstarred.length > 0 || dragged?.starred === true ? (
+              {unstarred.length > 0 || dragged !== undefined ? (
                 <SessionDropZone
                   data-console-unstarred=""
                   aria-label="Sessions"
-                  accepts={(one) => one.starred}
-                  onDrop={(id) => star.mutate({ id, starred: false })}
-                  className={cn(DROP_ZONE, "aperture:min-h-32")}
+                  into="unstarred"
+                  // Room below the cards to drop one on, however few they are.
+                  className="aperture:min-h-40"
                 >
                   {starred.length > 0 || dragged !== undefined ? (
                     <GridHeading>Sessions</GridHeading>
@@ -478,7 +483,7 @@ export function SessionsPage() {
                   <div className={CARD_GRID}>{unstarred.map(card)}</div>
                 </SessionDropZone>
               ) : null}
-            </>
+            </div>
           )}
         </div>
       </ScrollArea>
