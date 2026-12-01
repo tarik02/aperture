@@ -92,6 +92,26 @@ fn policy() -> serde_json::Value {
 /// draws on one.
 const GPU_ROOTS: &[&str] = &["/run/opengl-driver", "/sys/dev/char", "/sys/devices"];
 
+/// Where the machine has told its GPU's drivers' loaders to look, which the browser's are
+/// told as well.
+const GPU_VARIABLES: &[&str] = &[
+    "GBM_BACKENDS_PATH",
+    "__EGL_VENDOR_LIBRARY_DIRS",
+    "__EGL_VENDOR_LIBRARY_FILENAMES",
+    "LIBVA_DRIVERS_PATH",
+    "LIBVA_DRIVER_NAME",
+];
+
+/// Where the libraries are that a GPU's drivers load by their names alone, for the
+/// browser: in the container image, those a container runtime adds for NVIDIA's GPUs. Not
+/// `LD_LIBRARY_PATH`, which names the runner's own.
+const GPU_LIBRARY_PATH: &str = "APERTURE_GPU_LIBRARY_PATH";
+
+/// Set where no `/proc` of the sandbox's own can be mounted, as in a container whose `/proc`
+/// has something mounted over it: the browser then shares the `/proc` it is started with,
+/// and the processes it shows.
+const SHARED_PROC: &str = "APERTURE_SHARED_PROC";
+
 /// Ports on the loopback of the browser's sandbox, which is its own: the browser's proxy,
 /// and where it serves DevTools.
 const PROXY_PORT: u16 = 1080;
@@ -243,14 +263,15 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
     } = *given;
     let profile = &spec.profile;
     let sockets = display.parent().context("the display has no directory")?;
+    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
+    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
+        // The processes the browser sees are then all of the container's, and their ids
+        // are the ones `/proc` knows them by.
+        true => command.args(["--bind", "/proc", "/proc"]),
+        false => command.args(["--unshare-pid", "--proc", "/proc"]),
+    };
     command.args([
-        "--die-with-parent",
-        "--unshare-uts",
-        "--unshare-pid",
-        "--unshare-ipc",
         "--clearenv",
-        "--proc",
-        "/proc",
         "--dev",
         "/dev",
         "--tmpfs",
@@ -282,6 +303,21 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
             if Path::new(described).exists() {
                 command.args(["--ro-bind", described, described]);
             }
+        }
+        // NVIDIA's driver talks to its kernel module through devices of its own as well.
+        for entry in fs::read_dir("/dev")?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("nvidia") {
+                let device = entry.path();
+                command.arg("--dev-bind").arg(&device).arg(&device);
+            }
+        }
+        for name in GPU_VARIABLES {
+            if let Some(value) = std::env::var_os(name) {
+                command.arg("--setenv").arg(name).arg(value);
+            }
+        }
+        if let Some(path) = std::env::var_os(GPU_LIBRARY_PATH) {
+            command.arg("--setenv").arg("LD_LIBRARY_PATH").arg(path);
         }
     }
     command.arg("--dir").arg(sockets);
