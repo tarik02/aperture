@@ -10,12 +10,25 @@ body {
 
 #root {
   box-sizing: border-box;
-  /* Less what the on-screen keyboard covers, where the browser does not take that off. */
-  height: calc(100dvh - var(--keyboard-inset, 0px));
+  /*
+   * The whole window, less what the on-screen keyboard covers where the browser does not
+   * take that off. Not by `100dvh`: a page opened from an iPhone's home screen was seen
+   * to be told less than the window's height by it, and to leave a band at its foot.
+   */
+  position: fixed;
+  inset: 0 0 var(--keyboard-inset, 0px);
   overflow: hidden;
-  /* Clear of what a phone's screen has at its edges: the page is laid out under them. */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+}
+
+/*
+ * Clear of what a phone's screen has at its edges: the page is laid out under them. What is
+ * left there has the workbench's own background, in its theme, and not the system's. Its foot
+ * the workbench keeps clear itself: a phone's picture goes on under it.
+ */
+#root > .aperture-root {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--background);
 }
 
 body {
@@ -27,4 +40,18 @@ body {
 
 #root {
   --aperture-font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+/*
+ * Under a phone's status bar, a solid edge of the page that stays where it is: iOS takes the
+ * status bar's colour from such an edge, and blurs nothing of the picture into it.
+ */
+#root > .aperture-root::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  height: env(safe-area-inset-top);
+  background: var(--background);
+  pointer-events: none;
 }

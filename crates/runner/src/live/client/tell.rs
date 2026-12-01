@@ -46,6 +46,23 @@ impl Client {
             .await
     }
 
+    /// A field that has the focus is for whoever typed into it: who drives the page's tab.
+    pub(super) async fn send_typing(&mut self, typing: pages::Typing) -> Result<(), axum::Error> {
+        let own = self.watches(&typing.target)
+            && self
+                .tab()
+                .is_some_and(|tab| self.live.presence.hold(self.member.id, tab, false));
+        if !own {
+            return Ok(());
+        }
+        let typing = pb::Typing {
+            editable: typing.editable,
+            ..Default::default()
+        };
+        self.send(server_message::Message::Typing(Box::new(typing)))
+            .await
+    }
+
     /// What is copied is whoever's copied it: who gave input last.
     pub(super) async fn send_copied(&mut self) -> Result<(), axum::Error> {
         let copied = self.clipboard.borrow_and_update().clone();

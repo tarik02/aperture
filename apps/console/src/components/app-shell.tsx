@@ -32,9 +32,12 @@ type AppShellProps = {
 // Less what the on-screen keyboard covers, where the browser does not take that off itself.
 const FILLS = "aperture:h-[calc(100dvh-var(--keyboard-inset,0px))]";
 
-/** Clear of what a phone's screen has at its edges, where the page is laid out under them. */
+/**
+ * Clear of what a phone's screen has at its edges, where the page is laid out under them.
+ * The workbench keeps its foot clear itself: a phone's picture goes on under it.
+ */
 const INSET =
-  "aperture:h-full aperture:min-h-0 aperture:overflow-hidden aperture:pr-[env(safe-area-inset-right)] aperture:pb-[env(safe-area-inset-bottom)] aperture:pl-[env(safe-area-inset-left)]";
+  "aperture:h-full aperture:min-h-0 aperture:overflow-hidden aperture:pr-[env(safe-area-inset-right)] aperture:pl-[env(safe-area-inset-left)]";
 
 const TITLE =
   "aperture:min-w-0 aperture:shrink-0 aperture:truncate aperture:pr-2 aperture:text-sm aperture:font-semibold aperture:max-sm:shrink";
@@ -80,7 +83,7 @@ export function AppShell({ layout, children }: AppShellProps) {
   return (
     <SidebarProvider key="page" className={FILLS}>
       <AppSidebar collapsible="icon" />
-      <SidebarInset className={INSET}>
+      <SidebarInset className={cn(INSET, "aperture:pb-[env(safe-area-inset-bottom)]")}>
         <header
           data-app-titlebar=""
           className="aperture:flex aperture:h-[calc(3rem+env(safe-area-inset-top))] aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-3 aperture:pt-[env(safe-area-inset-top)] aperture:max-sm:gap-1 aperture:max-sm:px-2"

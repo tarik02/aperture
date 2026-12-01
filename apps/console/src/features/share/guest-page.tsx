@@ -123,8 +123,9 @@ export function GuestPage({ shareId }: { shareId: string }) {
     <div
       data-console-guest="session"
       data-console-guest-tab={tab ?? undefined}
-      className="aperture:flex aperture:h-[calc(100dvh-var(--keyboard-inset,0px))] aperture:min-h-0 aperture:flex-col aperture:pt-[env(safe-area-inset-top)] aperture:pr-[env(safe-area-inset-right)] aperture:pb-[env(safe-area-inset-bottom)] aperture:pl-[env(safe-area-inset-left)]"
+      className="aperture:flex aperture:h-[calc(100dvh-var(--keyboard-inset,0px))] aperture:min-h-0 aperture:flex-col aperture:pt-[env(safe-area-inset-top)] aperture:pr-[env(safe-area-inset-right)] aperture:pl-[env(safe-area-inset-left)]"
     >
+      {/* The workbench keeps its foot clear itself: a phone's picture goes on under it. */}
       <Naming.Provider value={rename}>
         <ApertureSession
           key={`${path} ${name}`}

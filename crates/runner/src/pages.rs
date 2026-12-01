@@ -46,6 +46,13 @@ pub struct Menu {
     pub editable: bool,
 }
 
+/// A field to write into got the focus in a page, or the page's field lost it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Typing {
+    pub target: String,
+    pub editable: bool,
+}
+
 /// Where to take a page along its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Along {
@@ -62,15 +69,37 @@ const NEW_TAB: &str = "chrome://newtab/";
 /// The name pages call the runner by, and the name of the world of a page the runner's
 /// own script runs in, apart from the page's.
 const CALL: &str = "apertureMenu";
+/// The name pages tell by that a field to write into got the focus or lost it.
+const TYPING: &str = "apertureTyping";
 const WORLD: &str = "aperture";
 
 /// Tells of a right click the page made nothing of: pages with a menu of their own keep
 /// theirs. What was under the pointer is looked at when the click comes, and whether the
 /// page took it once the page has had it. The browser has a menu of its own for a field,
 /// kiosk or not, which is kept from opening where the page left the click alone.
+///
+/// Tells as well whether a field to write into has the focus, each time that changes. A
+/// frame tells of its own fields: a document whose focus is in a frame leaves the telling
+/// to the frame, which may be another page's, and says nothing of it.
 const SCRIPT: &str = r#"(() => {
   if (globalThis.apertureListens) return;
   globalThis.apertureListens = true;
+  const writes = "textarea, input:not([type=button], [type=checkbox], [type=color], [type=file], [type=hidden], [type=image], [type=radio], [type=range], [type=reset], [type=submit])";
+  // A page's own document tells at once: the field of the one before it is gone with it.
+  let typing = window === top ? undefined : false;
+  const looked = () => setTimeout(() => {
+    let focused = document.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    if (focused?.matches?.("iframe, frame")) return;
+    const now = focused instanceof HTMLElement
+      && (focused.isContentEditable || (focused.matches(writes) && !focused.readOnly && !focused.disabled));
+    if (now === typing) return;
+    typing = now;
+    apertureTyping(now ? "1" : "0");
+  });
+  addEventListener("focusin", looked, true);
+  addEventListener("focusout", looked, true);
+  looked();
   addEventListener("contextmenu", (event) => {
     const under = event.composedPath().filter((node) => node instanceof Element);
     const link = under.find((node) => node.matches("a[href], area[href]"));
@@ -250,6 +279,7 @@ pub struct Pages {
     uploads: bool,
     open: watch::Sender<Vec<Open>>,
     menus: broadcast::Sender<Menu>,
+    typing: broadcast::Sender<Typing>,
     /// The targets' pages by the DevTools session each is attached as.
     attached: Arc<watch::Sender<Vec<(String, String)>>>,
     /// Which ways the history of each target's page goes.
@@ -285,6 +315,7 @@ impl Pages {
             uploads,
             open: watch::Sender::new(Vec::new()),
             menus: broadcast::Sender::new(16),
+            typing: broadcast::Sender::new(16),
             attached: Arc::new(watch::Sender::new(Vec::new())),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
@@ -354,6 +385,11 @@ impl Pages {
     /// The menus pages are asked for, as they are.
     pub fn menus(&self) -> broadcast::Receiver<Menu> {
         self.menus.subscribe()
+    }
+
+    /// Whether a field to write into has the focus in a page, each time that changes.
+    pub fn typing(&self) -> broadcast::Receiver<Typing> {
+        self.typing.subscribe()
     }
 
     /// Answers a request with files, or with none, which leaves the page without. False
@@ -926,6 +962,10 @@ impl Follower {
                     Err(err) => warn!(page = target, %err, "a page's menu is not read"),
                 }
             }
+            "Runtime.bindingCalled" if event.params["name"] == TYPING => {
+                let editable = event.params["payload"] == "1";
+                drop(self.pages.typing.send(Typing { target, editable }));
+            }
             _ => {}
         }
     }
@@ -957,14 +997,17 @@ async fn attach(browser: &cdp::Client, page: &str) -> anyhow::Result<String> {
 }
 
 /// Has the documents of a page, or of a frame that is a page of its own, tell of a right
-/// click: those to come, and those there are, each frame of them.
+/// click and of the focus in a field: those to come, and those there are, each frame of
+/// them.
 async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
     let call = |method: &'static str, params: Value| browser.call_in(Some(session), method, params);
-    call(
-        "Runtime.addBinding",
-        json!({ "name": CALL, "executionContextName": WORLD }),
-    )
-    .await?;
+    for name in [CALL, TYPING] {
+        call(
+            "Runtime.addBinding",
+            json!({ "name": name, "executionContextName": WORLD }),
+        )
+        .await?;
+    }
     call(
         "Page.addScriptToEvaluateOnNewDocument",
         json!({ "source": SCRIPT, "worldName": WORLD }),

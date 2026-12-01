@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Image,
+  Keyboard,
   Link2,
   RefreshCw,
   TextSelect,
@@ -15,10 +16,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@aperture-browser/ui/components/dropdown-menu";
+import { useInputState } from "../hooks/use-actions.ts";
+import { usePhone } from "../hooks/use-media.ts";
 import { copyTextHere, pasteHere } from "../notices.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
+import { bringKeyboard, sessionKeys } from "./phone-keyboard.tsx";
 
 /**
  * The menu of a right click in the session. The session's browser shows none: the session
@@ -181,5 +185,34 @@ export function PageNavigationItems() {
         Reload
       </DropdownMenuItem>
     </>
+  );
+}
+
+/**
+ * On a phone, brings up its keyboard for the session: for the field that was pressed, or
+ * for what the page does with keys.
+ */
+export function PageKeyboardItem() {
+  const editable = useSessionSnapshot().menu?.editable ?? false;
+  const phone = usePhone();
+  const { gives } = useInputState();
+
+  if (!phone || !gives) {
+    return null;
+  }
+  return (
+    <DropdownMenuItem
+      data-session-page-keyboard=""
+      onClick={(event) => {
+        const keys = sessionKeys(event.currentTarget);
+        // Within the tap: a phone's keyboard comes for nothing later.
+        if (keys !== null) {
+          bringKeyboard(keys);
+        }
+      }}
+    >
+      <Keyboard />
+      {editable ? "Type here" : "Type into the session"}
+    </DropdownMenuItem>
   );
 }

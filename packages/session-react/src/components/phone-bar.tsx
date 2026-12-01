@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDrag } from "@use-gesture/react";
 import { ArrowLeft, Pencil, Search, X } from "lucide-react";
 import type { Member } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
@@ -13,6 +14,7 @@ import {
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import { useLast } from "@aperture-browser/ui/hooks/use-last";
+import { useWindowWidth } from "@aperture-browser/ui/keyboard-inset";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
 import { useAddress } from "../hooks/use-address.ts";
@@ -24,6 +26,7 @@ import { CompactContext } from "./browser-toolbar.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
+import { FieldKeyboard, usePictureTaps } from "./phone-keyboard.tsx";
 import { PhoneMenu, PhoneMenuContext, type PhoneMenuState } from "./phone-menu.tsx";
 import { useSessionFiles } from "./session-files.tsx";
 import { automationName, MemberAvatar, MemberDot } from "./session-presence.tsx";
@@ -148,41 +151,33 @@ function useBarPlace(stays: boolean) {
  * bar does with it, and the press that would follow a swipe is nobody's.
  */
 function useSwipe(lay: BarLay, swiped: (inward: boolean) => void, after = SWIPED_PX) {
-  const from = useRef<{ x: number; y: number; done: boolean } | undefined>(undefined);
-  return {
-    onPointerDown: (event: React.PointerEvent) => {
-      // What is pressed in a sheet opened from here is told here as well, and is no
-      // swipe of this.
-      const within = event.target instanceof Node && event.currentTarget.contains(event.target);
-      from.current = within ? { x: event.clientX, y: event.clientY, done: false } : undefined;
-    },
-    onPointerMove: (event: React.PointerEvent) => {
-      const began = from.current;
-      if (began === undefined || began.done) {
-        return;
-      }
-      const by = { x: event.clientX - began.x, y: event.clientY - began.y };
-      const [across, along] = lay === "foot" ? [by.y, by.x] : [by.x, by.y];
+  const bind = useDrag(
+    ({ xy, initial, cancel }) => {
+      const [x, y] = [xy[0] - initial[0], xy[1] - initial[1]];
+      const [across, along] = lay === "foot" ? [y, x] : [x, y];
       if (Math.abs(across) >= after && Math.abs(across) > Math.abs(along)) {
-        began.done = true;
+        cancel();
         swiped(lay === "left" ? across > 0 : across < 0);
       }
     },
-    // A press that ended as none, as one whose finger left the bar, begins no swipe later.
-    onPointerUp: () => {
-      if (from.current?.done === false) {
-        from.current = undefined;
+    // What moved less than a swipe is still a press of what is under the finger.
+    { filterTaps: true, tapsThreshold: after },
+  )();
+  // What is pressed in a sheet opened from here is told here as well, and is no swipe of
+  // this: such a press neither begins one, nor is its click taken for what a swipe leaves.
+  const within = (event: React.SyntheticEvent) =>
+    event.target instanceof Node && event.currentTarget.contains(event.target);
+  return {
+    ...bind,
+    onPointerDown: (event: React.PointerEvent) => {
+      if (within(event)) {
+        bind.onPointerDown?.(event);
       }
-    },
-    onPointerCancel: () => {
-      from.current = undefined;
     },
     onClickCapture: (event: React.MouseEvent) => {
-      if (from.current?.done === true) {
-        event.preventDefault();
-        event.stopPropagation();
+      if (within(event)) {
+        bind.onClickCapture?.(event);
       }
-      from.current = undefined;
     },
   };
 }
@@ -194,6 +189,8 @@ function useSwipe(lay: BarLay, swiped: (inward: boolean) => void, after = SWIPED
  */
 function useRoomBeside(root: React.RefObject<HTMLElement | null>, lay: BarLay): number {
   const [room, setRoom] = useState(0);
+  // The window may get wider or narrower around a workbench of the same size.
+  const width = useWindowWidth();
   useLayoutEffect(() => {
     const element = root.current;
     if (element === null || lay === "foot") {
@@ -202,18 +199,14 @@ function useRoomBeside(root: React.RefObject<HTMLElement | null>, lay: BarLay): 
     }
     const measure = () => {
       const box = element.getBoundingClientRect();
-      const beside = lay === "left" ? box.left : window.innerWidth - box.right;
+      const beside = lay === "left" ? box.left : width - box.right;
       setRoom(Math.max(0, Math.round(beside)));
     };
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(element);
-    window.addEventListener("resize", measure);
-    return () => {
-      resized.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [root, lay]);
+    return () => resized.disconnect();
+  }, [root, lay, width]);
   return room;
 }
 
@@ -246,6 +239,7 @@ export function PhoneWorkbench() {
   const room = useRoomBeside(root, lay);
   const stands = room >= RAIL_ROOM;
   const stage = useRef<HTMLDivElement>(null);
+  const taps = usePictureTaps();
   // The height the picture keeps while the address is typed: the keyboard that comes for
   // it covers the picture's foot, and is no reason to give the page another size.
   const [kept, setKept] = useState<{ readonly lay: BarLay; readonly height: number | string }>();
@@ -304,6 +298,7 @@ export function PhoneWorkbench() {
         >
           <div
             ref={stage}
+            onPointerUpCapture={taps.onPointerUpCapture}
             className="aperture:absolute aperture:inset-x-0 aperture:top-0 aperture:flex aperture:flex-col aperture:overflow-hidden"
             style={{ height: stageHeight }}
           >
@@ -326,6 +321,13 @@ export function PhoneWorkbench() {
             there={place === "away"}
             onShow={() => setPlace("shown")}
             onGone={() => setPlace("gone")}
+          />
+          <FieldKeyboard
+            root={stage}
+            tapped={taps.tapped}
+            hidden={editing || switching || people || menu || files.open || drawing}
+            above={lay === "foot" && place === "shown"}
+            onBrought={() => setPlace("away")}
           />
           {features.pageMenu ? <PageMenu /> : null}
           {features.recordings ? <KeptGallery /> : null}
@@ -408,7 +410,7 @@ function PhoneBar({
         MOVES,
         !rail &&
           (lay === "foot"
-            ? "aperture:inset-x-0 aperture:bottom-0 aperture:px-2 aperture:pb-1.5"
+            ? "aperture:inset-x-0 aperture:bottom-0 aperture:px-2 aperture:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--keyboard-inset,0px)))]"
             : // The keyboard is over the window's foot, so the address is typed at its head.
               "aperture:inset-x-0 aperture:top-0 aperture:px-2 aperture:pt-1.5"),
         rail && "aperture:inset-y-0 aperture:items-center aperture:px-1",
@@ -531,7 +533,7 @@ function BarMark({
       className={cn(
         "aperture:pointer-events-none aperture:absolute aperture:z-30 aperture:flex aperture:justify-center",
         foot
-          ? "aperture:inset-x-0 aperture:bottom-0 aperture:pb-0.5"
+          ? "aperture:inset-x-0 aperture:bottom-0 aperture:pb-[max(0.125rem,calc(env(safe-area-inset-bottom)-var(--keyboard-inset,0px)))]"
           : "aperture:inset-y-0 aperture:items-center aperture:px-0.5",
         lay === "left" && "aperture:left-0",
         lay === "right" && "aperture:right-0",

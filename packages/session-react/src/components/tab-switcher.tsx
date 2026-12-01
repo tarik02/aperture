@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useDrag } from "@use-gesture/react";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -15,6 +16,7 @@ import {
   DrawerTitle,
   type DrawerSide,
 } from "@aperture-browser/ui/components/drawer";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
@@ -175,6 +177,7 @@ function TabCard({
 }) {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card);
+  const swipe = useSwipeAway(card, closes, onClose);
   const label = tabLabel(target);
   const held = presence?.held.find((one) => one.tab === target.tab);
   const holder = presence?.members.find((member) => member.id === held?.holder);
@@ -196,10 +199,13 @@ function TabCard({
       role="listitem"
       data-tab-card={target.tab}
       data-active={active ? "" : undefined}
+      // Across is the card's to be swiped away by; the sheet is dragged along the other way.
+      data-base-ui-swipe-ignore="x"
       className={cn(
-        "aperture:relative aperture:flex aperture:min-w-0 aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10",
+        "aperture:relative aperture:flex aperture:min-w-0 aperture:touch-pan-y aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10",
         active && "aperture:ring-2 aperture:ring-primary",
       )}
+      {...swipe}
     >
       <button
         type="button"
@@ -252,6 +258,76 @@ function TabCard({
       </div>
     </div>
   );
+}
+
+/** How far across a finger goes on a card before it swipes the card and presses nothing. */
+const SWIPE_BEGINS_PX = 10;
+/** How much of its width a card is swiped before it goes as it is let go. */
+const SWIPE_CLOSES = 0.35;
+/** How fast a card is flung, in pixels a millisecond, to go however little it was swiped. */
+const FLUNG = 0.5;
+/** How long a card takes to go, or to come back. */
+const SWIPE_MOVES_MS = 180;
+/** How long a card that went waits for its tab to close before it is back. */
+const CLOSES_WITHIN_MS = 2000;
+
+/**
+ * A card that a finger swipes across, and that follows it: let go far enough or flung,
+ * it goes the way it was swiped and its tab is closed; or it comes back. A swipe that
+ * goes along the cards' way is theirs to scroll by, and a swipe presses nothing.
+ */
+function useSwipeAway(
+  card: React.RefObject<HTMLElement | null>,
+  closes: boolean,
+  onClose: () => void,
+) {
+  const [by, setBy] = useState<{ x: number; width: number; held: boolean }>();
+  const back = () =>
+    setBy((before) => (before === undefined ? before : { ...before, x: 0, held: false }));
+  const close = useDebouncedCallback(onClose, SWIPE_MOVES_MS);
+  // A tab that stays open has its card back.
+  const comeBack = useDebouncedCallback(back, CLOSES_WITHIN_MS);
+
+  const bind = useDrag(
+    ({ active, tap, canceled, xy, initial, swipe: [flung] }) => {
+      // All the way the finger went, not what of it was past where the swipe began.
+      const x = xy[0] - initial[0];
+      const width = card.current?.offsetWidth ?? 0;
+      if (tap || width === 0) {
+        return;
+      }
+      if (active) {
+        setBy({ x, width, held: true });
+      } else if (canceled || (flung === 0 && Math.abs(x) < width * SWIPE_CLOSES)) {
+        back();
+      } else {
+        setBy({ x: (flung === 0 ? Math.sign(x) : flung) * (width + 32), width, held: false });
+        close();
+        comeBack();
+      }
+    },
+    {
+      enabled: closes,
+      axis: "x",
+      filterTaps: true,
+      threshold: SWIPE_BEGINS_PX,
+      swipe: { velocity: FLUNG },
+    },
+  );
+
+  return {
+    ...bind(),
+    style:
+      by === undefined
+        ? undefined
+        : {
+            translate: `${by.x}px 0`,
+            opacity: 1 - Math.min(Math.abs(by.x) / by.width, 1) * 0.7,
+            transition: by.held
+              ? "none"
+              : `translate ${SWIPE_MOVES_MS}ms ease-out, opacity ${SWIPE_MOVES_MS}ms ease-out`,
+          },
+  };
 }
 
 /** What a tab's address says of where its page is from. */

@@ -78,6 +78,7 @@ message ServerMessage {
     Stroke stroke = 18;
     Paced paced = 19;
     Restoring restoring = 20;
+    Typing typing = 21;
   }
 }
 
@@ -501,6 +502,14 @@ message Menu {
   optional string text = 3;
   // There is a field to write into under the pointer.
   bool editable = 4;
+}
+
+// Whether a field to write into has the focus in the watched target's page: told when that
+// changes, as a tap into one or out of it does, to the client that drives the target's tab,
+// which may bring up a keyboard of its own for it. A client that comes to watch another tab
+// knows nothing of that one's until it changes there.
+message Typing {
+  bool editable = 1;
 }
 
 // Takes the watched target's page elsewhere.

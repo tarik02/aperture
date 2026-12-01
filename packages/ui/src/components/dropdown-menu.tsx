@@ -143,9 +143,11 @@ function SheetMenuContent({
   const container = usePortalContainer();
   const [pages, setPages] = React.useState<HTMLElement | null>(null);
   const [height, setHeight] = React.useState<number | string | null>(SHEET_HEIGHTS[0] ?? null);
-  // It comes in from the window's edge, which it is not at before it is there.
+  // It comes in from the window's edge, which it is not at before it is there: it opens
+  // once the sheet is in the window closed. The portal puts it there a moment after this
+  // is, the first time, and a sheet that is open as it gets there does not come in at all.
   const [entered, setEntered] = React.useState(false);
-  React.useEffect(() => setEntered(true), []);
+  const enter = React.useCallback(() => setEntered(true), []);
   if (menu === undefined) {
     throw new Error("A menu's sheet is shown outside a menu that is a sheet");
   }
@@ -172,6 +174,7 @@ function SheetMenuContent({
         onSnapPointChange={setHeight}
         {...(snaps ? { snapPoints: SHEET_HEIGHTS } : {})}
       >
+        <Mounted onMount={enter} />
         <DrawerFrame>
           <DrawerPrimitive.Popup
             data-menu-sheet=""
@@ -217,6 +220,12 @@ function SheetMenuContent({
       </Drawer>
     </MenuPrimitive.Portal>
   );
+}
+
+/** Tells once it is in the window. */
+function Mounted({ onMount }: { onMount: () => void }) {
+  React.useEffect(onMount, [onMount]);
+  return null;
 }
 
 function DropdownMenuPortal({ ...props }: MenuPrimitive.Portal.Props) {
