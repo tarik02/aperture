@@ -10,8 +10,13 @@ body {
 
 #root {
   box-sizing: border-box;
-  /* Less what the on-screen keyboard covers, where the browser does not take that off. */
-  height: calc(100dvh - var(--keyboard-inset, 0px));
+  /*
+   * The whole window, less what the on-screen keyboard covers where the browser does not
+   * take that off. Not by `100dvh`: a page opened from an iPhone's home screen was seen
+   * to be told less than the window's height by it, and to leave a band at its foot.
+   */
+  position: fixed;
+  inset: 0 0 var(--keyboard-inset, 0px);
   overflow: hidden;
 }
 
