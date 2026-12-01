@@ -336,7 +336,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
    * the page's menu shown where it is, and one alone that moves tells the page moved.
    */
   const touchscreen = (surface: HTMLElement) => {
-    const fingers = new Map<number, { readonly clientX: number; readonly clientY: number }>();
+    /**
+     * The fingers that are down, each by the slot the session knows it by: the smallest
+     * one free. A browser's own ids are no slots: Safari's are as large as it likes.
+     */
+    const fingers = new Map<
+      number,
+      { readonly slot: number; readonly clientX: number; readonly clientY: number }
+    >();
     let resting:
       | { readonly timer: ReturnType<typeof setTimeout>; readonly began: PointerEvent }
       | undefined;
@@ -346,8 +353,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     };
     signal.addEventListener("abort", still);
 
-    const tell = (event: PointerEvent, phase: TouchPhase, at = position(event)) => {
-      send({ case: "touch", value: { id: event.pointerId, phase, ...(at ?? { x: 0, y: 0 }) } });
+    const freeSlot = () => {
+      const taken = new Set([...fingers.values()].map((finger) => finger.slot));
+      let slot = 0;
+      while (taken.has(slot)) {
+        slot += 1;
+      }
+      return slot;
+    };
+
+    const tell = (slot: number, phase: TouchPhase, at: Point | undefined) => {
+      send({ case: "touch", value: { id: slot, phase, ...(at ?? { x: 0, y: 0 }) } });
     };
 
     const down = (event: PointerEvent) => {
@@ -359,8 +375,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       }
       wiring.dismissMenu();
       capturePointer(surface, event.pointerId);
-      fingers.set(event.pointerId, event);
-      tell(event, TouchPhase.DOWN, at);
+      const slot = freeSlot();
+      fingers.set(event.pointerId, { slot, clientX: event.clientX, clientY: event.clientY });
+      tell(slot, TouchPhase.DOWN, at);
       if (fingers.size === 1) {
         const began = { x: event.clientX, y: event.clientY };
         resting = { timer: setTimeout(() => wiring.menuAt(began), LONG_PRESS_MS), began: event };
@@ -372,9 +389,13 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       if (before === undefined) {
         return;
       }
-      fingers.set(event.pointerId, event);
+      fingers.set(event.pointerId, {
+        slot: before.slot,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
       const at = position(event);
-      tell(event, TouchPhase.MOVE, at);
+      tell(before.slot, TouchPhase.MOVE, at);
       if (resting !== undefined) {
         const strayed = Math.hypot(
           event.clientX - resting.began.clientX,
@@ -392,12 +413,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     };
 
     const up = (event: PointerEvent) => {
-      if (!fingers.delete(event.pointerId)) {
+      const finger = fingers.get(event.pointerId);
+      if (finger === undefined) {
         return;
       }
+      fingers.delete(event.pointerId);
       event.preventDefault();
       still();
-      tell(event, TouchPhase.UP);
+      tell(finger.slot, TouchPhase.UP, undefined);
     };
 
     // A finger the browser here stops following takes all the others with it.
@@ -407,7 +430,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       }
       fingers.clear();
       still();
-      tell(event, TouchPhase.CANCEL);
+      tell(0, TouchPhase.CANCEL, undefined);
     };
 
     return { down, move, up, cancel };
