@@ -42,6 +42,12 @@ export type Placing =
   | { readonly id: string; readonly into: "starred"; readonly at: number }
   | { readonly id: string; readonly into: "unstarred" };
 
+/**
+ * Where the picture of a session that was dropped last was in the window as it was let
+ * go, for its card to come down from there into its place.
+ */
+let landing: { readonly id: string; readonly left: number; readonly top: number } | undefined;
+
 /** Lets a session's card be dragged among the starred, into them, or out of them. */
 export function useSessionDrag(
   ref: RefObject<HTMLElement | null>,
@@ -143,6 +149,8 @@ export function useSessionPlacing({
   order.current = starred;
   const now = useRef<Placing>(undefined);
   const place = useEffectEvent(onPlace);
+  /** Where the card was taken hold of, from its corner: its picture hangs from the pointer so. */
+  const grab = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     const show = (next: Placing | undefined) => {
@@ -158,8 +166,13 @@ export function useSessionPlacing({
     };
     return monitorForElements({
       canMonitor: ({ source }) => isSessionDrag(source.data),
-      onDragStart: ({ source }) => {
+      onDragStart: ({ source, location }) => {
         if (isSessionDrag(source.data)) {
+          const box = source.element.getBoundingClientRect();
+          grab.current = {
+            x: location.initial.input.clientX - box.left,
+            y: location.initial.input.clientY - box.top,
+          };
           setDragged(source.data.sessionId);
           show(home(source.data.sessionId));
         }
@@ -201,6 +214,12 @@ export function useSessionPlacing({
           placed !== undefined &&
           location.current.dropTargets.length > 0
         ) {
+          // Dropped on nothing, the browser takes its picture back itself.
+          landing = {
+            id: placed.id,
+            left: location.current.input.clientX - grab.current.x,
+            top: location.current.input.clientY - grab.current.y,
+          };
           place(placed, order.current.includes(placed.id));
         }
         setPlacing(undefined);
@@ -258,10 +277,13 @@ export function placed(
 }
 
 const MOVE_MS = 200;
+const LAND_MS = 260;
+const EASING = "cubic-bezier(0.2, 0, 0, 1)";
 
 /**
  * Moves the cards within an element from where they were to where they are now, as they
- * take each other's places: each that has `data-console-session-slot`.
+ * take each other's places: each that has `data-console-session-slot`. One that was just
+ * dropped comes down from where its picture was let go.
  */
 export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
   const were = useRef(new Map<string, { x: number; y: number }>());
@@ -281,16 +303,42 @@ export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
       }
       now.set(id, at);
       const was = were.current.get(id);
-      if (was !== undefined && (was.x !== at.x || was.y !== at.y)) {
+      if (landing?.id === id) {
+        for (const moving of card.getAnimations()) {
+          moving.cancel();
+        }
+        const box = card.getBoundingClientRect();
+        // Over the others on its way.
+        card.style.position = "relative";
+        card.style.zIndex = "30";
+        card
+          .animate(
+            [
+              {
+                transform: `translate(${landing.left - box.left}px, ${landing.top - box.top}px) scale(1.03)`,
+                filter: "drop-shadow(0 12px 24px rgb(0 0 0 / 0.25))",
+              },
+              { transform: "none", filter: "drop-shadow(0 0 0 rgb(0 0 0 / 0))" },
+            ],
+            { duration: LAND_MS, easing: EASING },
+          )
+          .finished.finally(() => {
+            card.style.position = "";
+            card.style.zIndex = "";
+          })
+          // Cancelled by a move after it, which leaves the card where it is laid out.
+          .catch(() => undefined);
+      } else if (was !== undefined && (was.x !== at.x || was.y !== at.y)) {
         for (const moving of card.getAnimations()) {
           moving.cancel();
         }
         card.animate(
           [{ transform: `translate(${was.x - at.x}px, ${was.y - at.y}px)` }, { transform: "none" }],
-          { duration: MOVE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+          { duration: MOVE_MS, easing: EASING },
         );
       }
     }
+    landing = undefined;
     were.current = now;
   });
 }
