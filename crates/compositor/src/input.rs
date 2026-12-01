@@ -1,11 +1,14 @@
 use smithay::{
-    backend::input::{Axis, AxisSource, ButtonState, KeyState},
+    backend::input::{Axis, AxisSource, ButtonState, KeyState, TouchSlot},
     desktop::{Window, WindowSurfaceType},
     input::{
         keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, xkb},
         pointer::{
             AxisFrame, ButtonEvent, GrabStartData as PointerGrabStartData, MotionEvent,
             PointerHandle,
+        },
+        touch::{
+            DownEvent as TouchDownEvent, MotionEvent as TouchMotionEvent, TouchHandle, UpEvent,
         },
     },
     reexports::{
@@ -17,7 +20,7 @@ use smithay::{
 };
 
 use crate::{
-    Button, Input, data,
+    Button, Input, TouchPhase, WindowId, data,
     keymap::KeyPosition,
     render::frame_rect,
     state::{State, window_id},
@@ -162,6 +165,13 @@ impl State {
                 );
                 pointer.frame(self);
             }
+            Input::Touch {
+                window,
+                id,
+                phase,
+                x,
+                y,
+            } => self.touch_input(window, id, phase, (x, y).into()),
             Input::Key {
                 window,
                 code,
@@ -284,6 +294,66 @@ impl State {
             },
         );
         pointer.frame(self);
+    }
+
+    fn touch_input(
+        &mut self,
+        window: WindowId,
+        id: u32,
+        phase: TouchPhase,
+        point: Point<f64, Logical>,
+    ) {
+        let touch = self.touch();
+        let slot = TouchSlot::from(Some(id));
+        let time = self.time_msec();
+        match phase {
+            TouchPhase::Down | TouchPhase::Move => {
+                let Ok(window) = self.window(window) else {
+                    return;
+                };
+                let location = point + frame_rect(&window).loc.to_f64();
+                let under = window
+                    .surface_under(location, WindowSurfaceType::ALL)
+                    .map(|(surface, origin)| (surface, origin.to_f64()));
+                if phase == TouchPhase::Down {
+                    let serial = SERIAL_COUNTER.next_serial();
+                    touch.down(
+                        self,
+                        under,
+                        &TouchDownEvent {
+                            slot,
+                            location,
+                            serial,
+                            time,
+                        },
+                    );
+                    self.focus_window(&window);
+                } else {
+                    touch.motion(
+                        self,
+                        under,
+                        &TouchMotionEvent {
+                            slot,
+                            location,
+                            time,
+                        },
+                    );
+                }
+            }
+            TouchPhase::Up => {
+                let serial = SERIAL_COUNTER.next_serial();
+                touch.up(self, &UpEvent { slot, serial, time });
+            }
+            TouchPhase::Cancel => {
+                touch.cancel(self);
+                return;
+            }
+        }
+        touch.frame(self);
+    }
+
+    fn touch(&self) -> TouchHandle<Self> {
+        self.seat.get_touch().expect("seat has a touchscreen")
     }
 
     /// Types text key by key. Characters no key of the keymap produces are left out.

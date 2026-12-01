@@ -512,6 +512,9 @@ fn arguments(spec: &Spec, given: &Given) -> Vec<String> {
         // Fields take text as text, whatever keyboard it takes to write it.
         "--enable-wayland-ime",
         "--wayland-text-input-version=3",
+        // Pages are told of the touchscreen fingers come in by, whatever the browser makes
+        // of the compositor's.
+        "--touch-events=enabled",
         // No browser interface around the page, and none of the hints a fullscreen
         // window shows otherwise.
         "--kiosk",

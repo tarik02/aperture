@@ -87,6 +87,8 @@ export interface Features {
   readonly tunnel: Grant;
   /** The largest file that is put into the session, in bytes; any size where none. */
   readonly uploadMost: number | null;
+  /** Fingers go into the tab as on a touchscreen; or as the pointer and the wheel. */
+  readonly touch: boolean;
 }
 
 const NOTHING: Grant = { read: false, write: false };
@@ -105,6 +107,7 @@ export const NO_FEATURES: Features = {
   cdp: NOTHING,
   tunnel: NOTHING,
   uploadMost: null,
+  touch: false,
 };
 
 const grantOf = (grant: pb.Grant | undefined): Grant =>
@@ -123,6 +126,7 @@ export const featuresOf = (features: pb.Features): Features => ({
   cdp: grantOf(features.cdp),
   tunnel: grantOf(features.tunnel),
   uploadMost: features.uploadMost === undefined ? null : Number(features.uploadMost),
+  touch: features.touch,
 });
 
 /** How the session's automation moves the pointer in a tab that is being recorded. */
