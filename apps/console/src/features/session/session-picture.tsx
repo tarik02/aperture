@@ -145,9 +145,11 @@ export function SessionPicture({ source, className, markClassName }: SessionPict
     );
   }
   return (
+    // Dragged, the card it is on goes, and not the picture.
     <img
       alt=""
       src={loaded}
+      draggable={false}
       className={cn("aperture:size-full aperture:object-cover aperture:object-top", className)}
     />
   );

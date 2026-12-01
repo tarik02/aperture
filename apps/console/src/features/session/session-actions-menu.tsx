@@ -32,6 +32,8 @@ import {
   Plug,
   Share2,
   SlidersHorizontal,
+  Star,
+  StarOff,
   Tags,
   Trash2,
   Waypoints,
@@ -51,6 +53,7 @@ import {
   useDescribeSessionMutation,
   usePinSessionMutation,
   useSessionActionMutation,
+  useStarSessionMutation,
 } from "#/features/session/session.mutations.ts";
 import { SaveSnapshotDialog } from "#/features/snapshot/save-snapshot-dialog.tsx";
 import { useOnlooks } from "#/features/workspace/workspace.queries.ts";
@@ -82,6 +85,7 @@ export function useSessionActions(session: Session, onDeleted?: () => void) {
   const remove = useSessionActionMutation("delete");
   const describe = useDescribeSessionMutation();
   const pin = usePinSessionMutation();
+  const star = useStarSessionMutation();
   const [dialog, setDialog] = useState<
     "delete" | "snapshot" | "describe" | "proxy" | "details" | "mcp" | "share" | "settings" | null
   >(null);
@@ -122,6 +126,13 @@ export function useSessionActions(session: Session, onDeleted?: () => void) {
       label: "Settings",
       icon: SlidersHorizontal,
       onSelect: () => setDialog("settings"),
+    },
+    {
+      key: "star",
+      label: session.starPosition === null ? "Star" : "Unstar",
+      icon: session.starPosition === null ? Star : StarOff,
+      needs: "sessions:write",
+      onSelect: () => star.mutate({ id: session.id, starred: session.starPosition === null }),
     },
     {
       key: "pin",

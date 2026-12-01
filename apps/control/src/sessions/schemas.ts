@@ -27,6 +27,8 @@ export const Session = Schema.Struct({
   observedAt: Schema.DateTimeUtcFromDate,
   /** Whether it is kept from being deleted by itself. */
   pinned: Schema.Boolean,
+  /** Where it stands among the starred, shown above the others; none for one not starred. */
+  starPosition: Schema.NullOr(Schema.Number),
   /** Since when its node says it is suspended, while it says so. */
   suspendedSince: Schema.NullOr(Schema.DateTimeUtcFromDate),
   /** Suspended by its node for sitting idle, until someone reaches it. */

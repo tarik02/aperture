@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { noteAsked } from "#/features/session/new-sessions.ts";
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
+import type { Session } from "#/features/session/session.queries.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 type NewSessionOptions = {
@@ -93,6 +94,79 @@ export function usePinSessionMutation() {
     mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
       call((api) => api.sessions.pin({ params: { id }, payload: { pinned } })),
     onError: (error) => toastMutationError(error, "The session was not pinned"),
+    onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
+  });
+}
+
+export interface StarAsked {
+  readonly id: string;
+  readonly starred: boolean;
+  /** The starred session it goes before; at the end without one. */
+  readonly before?: string | undefined;
+}
+
+/**
+ * The sessions as they are once one is starred or unstarred, as the control plane makes
+ * them: the starred of its workspace, or of its account's own, numbered again in order.
+ */
+const restarred = (sessions: ReadonlyArray<Session>, asked: StarAsked) => {
+  const session = sessions.find((one) => one.id === asked.id);
+  if (session === undefined) {
+    return sessions;
+  }
+  const kin = (one: Session) =>
+    one.workspaceId === session.workspaceId &&
+    (session.workspaceId !== null || one.accountId === session.accountId);
+  const others = sessions
+    .filter((one) => kin(one) && one.starPosition !== null && one.id !== asked.id)
+    .toSorted((one, other) => (one.starPosition ?? 0) - (other.starPosition ?? 0))
+    .map((one) => one.id);
+  const at = asked.before === undefined ? -1 : others.indexOf(asked.before);
+  const order = !asked.starred
+    ? others
+    : at === -1
+      ? [...others, asked.id]
+      : others.toSpliced(at, 0, asked.id);
+  return sessions.map((one) => {
+    if (!kin(one)) {
+      return one;
+    }
+    const position = order.indexOf(one.id);
+    return { ...one, starPosition: position === -1 ? null : position };
+  });
+};
+
+/**
+ * Stars a session, which shows it above the others of its workspace to everyone in it,
+ * or unstars it: shown so at once, and put back where the control plane refuses.
+ */
+export function useStarSessionMutation() {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, starred, before }: StarAsked) =>
+      call((api) =>
+        api.sessions.star({
+          params: { id },
+          payload: before === undefined ? { starred } : { starred, before },
+        }),
+      ),
+    onMutate: async (asked) => {
+      await queries.cancelQueries({ queryKey: queryKeys.sessions, exact: true });
+      const was = queries.getQueryData<ReadonlyArray<Session>>(queryKeys.sessions);
+      if (was !== undefined) {
+        queries.setQueryData(queryKeys.sessions, restarred(was, asked));
+      }
+      return { was };
+    },
+    onError: (error, asked, context) => {
+      if (context?.was !== undefined) {
+        queries.setQueryData(queryKeys.sessions, context.was);
+      }
+      toastMutationError(
+        error,
+        asked.starred ? "The session was not starred" : "The session was not unstarred",
+      );
+    },
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
 }

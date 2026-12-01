@@ -72,6 +72,16 @@ export interface SessionsStoreShape {
     readonly running: boolean;
   }) => Effect.Effect<number>;
   /**
+   * The starred sessions of a workspace, or of an account's own without one, in the order
+   * they are shown.
+   */
+  readonly starredOf: (
+    workspaceId: string | null,
+    accountId: string | null,
+  ) => Effect.Effect<ReadonlyArray<string>>;
+  /** Unstars a session, and has those named be the starred of its kind, in that order. */
+  readonly star: (id: string, order: ReadonlyArray<string>) => Effect.Effect<void>;
+  /**
    * How many sessions of a workspace are pinned, of one account alone where it is named;
    * of an account's own, without one.
    */

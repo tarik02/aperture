@@ -3,6 +3,7 @@ import { ButtonGroup } from "@aperture-browser/ui/components/button-group";
 import { Input } from "@aperture-browser/ui/components/input";
 import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { Separator } from "@aperture-browser/ui/components/separator";
+import { cn } from "@aperture-browser/ui/utils";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import {
   AppWindow,
@@ -13,12 +14,13 @@ import {
   Play,
   Plus,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { filter, Filters } from "#/components/filter-menu.tsx";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
@@ -35,7 +37,13 @@ import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx"
 import {
   useBulkSessionActionMutation,
   useOpenNewSession,
+  useStarSessionMutation,
 } from "#/features/session/session.mutations.ts";
+import {
+  SessionDropZone,
+  StarredSlot,
+  useDraggedSession,
+} from "#/features/session/starred-sessions.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
 import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
@@ -91,6 +99,25 @@ const matches = (session: Session, sought: string) =>
     session.snapshotId ?? "",
     ...Object.entries(session.tags).flat(),
   ].some((text) => text.toLowerCase().includes(sought));
+
+/** The starred before the others, in their own order; the others as they are asked. */
+const starredFirst = (one: Session, other: Session) =>
+  one.starPosition === null || other.starPosition === null
+    ? (one.starPosition === null ? 1 : 0) - (other.starPosition === null ? 1 : 0)
+    : one.starPosition - other.starPosition;
+
+/** A heading over a part of the grid. */
+function GridHeading({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:px-1 aperture:pb-2 aperture:text-sm aperture:font-medium aperture:text-muted-foreground aperture:[&>svg]:size-4">
+      {children}
+    </h2>
+  );
+}
+
+/** Where a dragged session is shown it is dropped: the part of the grid it is over. */
+const DROP_ZONE =
+  "aperture:-m-2 aperture:p-2 aperture:transition-colors aperture:data-over:bg-primary/5 aperture:data-over:ring-2 aperture:data-over:ring-primary/40";
 
 /** How wide the picture of a tab of the tabs' view is asked for. */
 const TAB_WIDTH = 320;
@@ -168,6 +195,8 @@ export function SessionsPage() {
   const suspend = useBulkSessionActionMutation("suspend");
   const resume = useBulkSessionActionMutation("resume");
   const remove = useBulkSessionActionMutation("delete");
+  const star = useStarSessionMutation();
+  const dragged = useDraggedSession();
   const workspace = useSelectedWorkspace();
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
@@ -193,12 +222,35 @@ export function SessionsPage() {
   );
   const ordered = owned
     .filter((session) => STATUS[status](session))
-    .toSorted((one, other) =>
-      order === "label"
-        ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
-        : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds,
+    .toSorted(
+      (one, other) =>
+        starredFirst(one, other) ||
+        (order === "label"
+          ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
+          : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds),
     );
   const shown = ordered.filter((session) => sought === "" || matches(session, sought));
+  const starred = shown.filter((session) => session.starPosition !== null);
+  const unstarred = shown.filter((session) => session.starPosition === null);
+  /** Puts a session before or after a starred one, among all that are starred here. */
+  const place = (id: string, by: string, side: "before" | "after") => {
+    const others = owned
+      .filter((session) => session.starPosition !== null && session.id !== id)
+      .toSorted(starredFirst)
+      .map((session) => session.id);
+    const at = others.indexOf(by) + (side === "after" ? 1 : 0);
+    star.mutate({ id, starred: true, before: others[at] });
+  };
+  const card = (session: Session) => (
+    <SessionCard
+      key={session.id}
+      session={session}
+      selected={selected.has(session.id)}
+      // What is done with the selected is all a change to them.
+      onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
+      draggable={writes}
+    />
+  );
   // What is selected and no longer shown is not acted on.
   const chosen = (view === "tabs" ? [] : shown)
     .filter((session) => selected.has(session.id))
@@ -377,17 +429,56 @@ export function SessionsPage() {
               ) : null}
             </>
           ) : (
-            <div className={CARD_GRID}>
-              {shown.map((session) => (
-                <SessionCard
-                  key={session.id}
-                  session={session}
-                  selected={selected.has(session.id)}
-                  // What is done with the selected is all a change to them.
-                  onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
-                />
-              ))}
-            </div>
+            <>
+              {starred.length > 0 || (dragged !== undefined && !dragged.starred) ? (
+                <SessionDropZone
+                  data-console-starred=""
+                  aria-label="Starred"
+                  accepts={(one) => !one.starred}
+                  onDrop={(id) => star.mutate({ id, starred: true })}
+                  className={DROP_ZONE}
+                >
+                  <GridHeading>
+                    <Star />
+                    Starred
+                  </GridHeading>
+                  {starred.length === 0 ? (
+                    <div className="aperture:flex aperture:h-24 aperture:items-center aperture:justify-center aperture:rounded-xl aperture:border-2 aperture:border-dashed aperture:border-foreground/15 aperture:text-sm aperture:text-muted-foreground">
+                      {workspace === null
+                        ? "Drop here to star it"
+                        : "Drop here to star it for everyone in the workspace"}
+                    </div>
+                  ) : (
+                    <div className={CARD_GRID}>
+                      {starred.map((session) => (
+                        <StarredSlot
+                          key={session.id}
+                          session={session}
+                          enabled={writes}
+                          onPlace={(id, side) => place(id, session.id, side)}
+                        >
+                          {card(session)}
+                        </StarredSlot>
+                      ))}
+                    </div>
+                  )}
+                </SessionDropZone>
+              ) : null}
+              {unstarred.length > 0 || dragged?.starred === true ? (
+                <SessionDropZone
+                  data-console-unstarred=""
+                  aria-label="Sessions"
+                  accepts={(one) => one.starred}
+                  onDrop={(id) => star.mutate({ id, starred: false })}
+                  className={cn(DROP_ZONE, "aperture:min-h-32")}
+                >
+                  {starred.length > 0 || dragged !== undefined ? (
+                    <GridHeading>Sessions</GridHeading>
+                  ) : null}
+                  <div className={CARD_GRID}>{unstarred.map(card)}</div>
+                </SessionDropZone>
+              ) : null}
+            </>
           )}
         </div>
       </ScrollArea>

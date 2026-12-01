@@ -19,6 +19,7 @@ import {
 } from "#/features/session/session-picture.tsx";
 import type { Session } from "#/features/session/session.queries.ts";
 import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx";
+import { useSessionDrag } from "#/features/session/starred-sessions.tsx";
 import { when } from "#/lib/when.ts";
 
 const THUMBNAIL_WIDTH = 480;
@@ -32,9 +33,11 @@ type SessionCardProps = {
   selected: boolean;
   /** Selects it among the others; without, it is not selected. */
   onSelect: ((selected: boolean, range: boolean) => void) | undefined;
+  /** It is dragged to be starred, moved among the starred, or unstarred. */
+  draggable: boolean;
 };
 
-export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
+export function SessionCard({ session, selected, onSelect, draggable }: SessionCardProps) {
   const picture = useSessionPicture(session, THUMBNAIL_WIDTH);
   const { target, tabs } = picture;
   const { actions, dialogs } = useSessionActions(session);
@@ -46,8 +49,9 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
   const [pinned, setPinned] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
+  const dragging = useSessionDrag(cardRef, session, draggable);
   const many = tabs.length > 1;
-  const showsTabs = many && (hovered || pinned);
+  const showsTabs = many && !dragging && (hovered || pinned);
 
   const onPointer = (event: PointerEvent) => {
     if (event.pointerType === "mouse") {
@@ -69,7 +73,7 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
       <SessionContextMenu actions={actions}>
         <div
           ref={cardRef}
-          className="aperture:relative"
+          className={cn("aperture:relative", dragging && "aperture:opacity-50")}
           onPointerEnter={onPointer}
           onPointerLeave={onPointer}
         >
@@ -99,6 +103,8 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
                 to="/-/sessions/$sessionId"
                 params={{ sessionId: session.id }}
                 data-console-session-open
+                // The card is dragged, and not the link on it.
+                draggable={false}
                 onClick={open.onClick}
                 style={open.moving}
                 aria-label={`Open ${title}`}
