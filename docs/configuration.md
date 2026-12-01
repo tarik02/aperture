@@ -219,6 +219,8 @@ Each of the machine's is there only where the machine has it. Nothing else of th
 
 Outside `/etc` the browser sees, read only, `/usr`, `/lib`, `/lib64`, `/bin`, `/nix/store` and `/var/cache/fontconfig`, and with a GPU `/run/opengl-driver`, `/sys/dev/char`, `/sys/devices` and the `/dev/nvidia*` devices there are. With a GPU it is also given the runner's `GBM_BACKENDS_PATH`, `__EGL_VENDOR_LIBRARY_DIRS`, `__EGL_VENDOR_LIBRARY_FILENAMES`, `LIBVA_DRIVERS_PATH` and `LIBVA_DRIVER_NAME`, and `APERTURE_GPU_LIBRARY_PATH` as its `LD_LIBRARY_PATH`, which the container image sets to where a runtime puts NVIDIA's libraries. Whoever holds a session can read these through its DevTools, so nothing secret belongs in `/nix/store` or anywhere else that every user of the machine may read.
 
+The browser has processes and a `/proc` of its own. Where the runner has `APERTURE_SHARED_PROC=1`, it shares the runner's instead and sees the runner's other processes: for a container whose `/proc` has something mounted over it, where no other can be mounted (see [the container image](install.md#container-image)).
+
 ## Session features
 
 A feature is something a session offers only where it is turned on. A node's sessions offer what the node does and never more; a session tells its clients which it has, and what is off is refused to everyone.

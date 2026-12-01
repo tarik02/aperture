@@ -107,6 +107,11 @@ const GPU_VARIABLES: &[&str] = &[
 /// `LD_LIBRARY_PATH`, which names the runner's own.
 const GPU_LIBRARY_PATH: &str = "APERTURE_GPU_LIBRARY_PATH";
 
+/// Set where no `/proc` of the sandbox's own can be mounted, as in a container whose `/proc`
+/// has something mounted over it: the browser then shares the `/proc` it is started with,
+/// and the processes it shows.
+const SHARED_PROC: &str = "APERTURE_SHARED_PROC";
+
 /// Ports on the loopback of the browser's sandbox, which is its own: the browser's proxy,
 /// and where it serves DevTools.
 const PROXY_PORT: u16 = 1080;
@@ -258,14 +263,15 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
     } = *given;
     let profile = &spec.profile;
     let sockets = display.parent().context("the display has no directory")?;
+    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
+    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
+        // The processes the browser sees are then all of the container's, and their ids
+        // are the ones `/proc` knows them by.
+        true => command.args(["--bind", "/proc", "/proc"]),
+        false => command.args(["--unshare-pid", "--proc", "/proc"]),
+    };
     command.args([
-        "--die-with-parent",
-        "--unshare-uts",
-        "--unshare-pid",
-        "--unshare-ipc",
         "--clearenv",
-        "--proc",
-        "/proc",
         "--dev",
         "/dev",
         "--tmpfs",
