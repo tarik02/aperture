@@ -261,7 +261,7 @@ export function SessionsPage() {
     byOrder,
   );
   const card = (session: Session) => (
-    <SessionSlot key={session.id} session={session}>
+    <SessionSlot key={session.id} session={session} dragging={session.id === dragged}>
       <SessionCard
         session={session}
         selected={selected.has(session.id)}

@@ -84,7 +84,16 @@ function useOver(ref: RefObject<HTMLElement | null>, over: Over) {
 }
 
 /** A session's card in the grid, which a dragged one makes room beside. */
-export function SessionSlot({ session, children }: { session: Session; children: ReactNode }) {
+export function SessionSlot({
+  session,
+  dragging,
+  children,
+}: {
+  session: Session;
+  /** It is the one dragged: an empty card stands in its place, where it would go. */
+  dragging: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useOver(ref, {
     kind: "card",
@@ -92,8 +101,15 @@ export function SessionSlot({ session, children }: { session: Session; children:
     starred: session.starPosition !== null,
   });
   return (
-    <div ref={ref} data-console-session-slot={session.id}>
+    <div ref={ref} data-console-session-slot={session.id} className="aperture:relative">
       {children}
+      {dragging ? (
+        <div
+          aria-hidden
+          data-console-session-room
+          className="aperture:absolute aperture:inset-0 aperture:rounded-xl aperture:border-2 aperture:border-dashed aperture:border-foreground/20 aperture:bg-muted/50"
+        />
+      ) : null}
     </div>
   );
 }

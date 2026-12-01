@@ -35,7 +35,7 @@ type SessionCardProps = {
   onSelect: ((selected: boolean, range: boolean) => void) | undefined;
   /** It is dragged to be starred, moved among the starred, or unstarred. */
   draggable: boolean;
-  /** It is being dragged: what is shown of it is where it would go. */
+  /** It is being dragged: an empty card stands where it would go, in its place. */
   dragging: boolean;
 };
 
@@ -81,7 +81,8 @@ export function SessionCard({
       <SessionContextMenu actions={actions}>
         <div
           ref={cardRef}
-          className={cn("aperture:relative", dragging && "aperture:opacity-40")}
+          // Kept, with its picture, for when it is dropped.
+          className={cn("aperture:relative", dragging && "aperture:invisible")}
           onPointerEnter={onPointer}
           onPointerLeave={onPointer}
         >
