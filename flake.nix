@@ -702,6 +702,73 @@
           '';
         };
 
+        # Intel's and AMD's drivers for a session's container, which has none of the
+        # machine's. Nixpkgs' Mesa takes 1 GiB with all its drivers and LLVM; these two need
+        # neither, and the compilers Mesa builds itself with come from Nixpkgs' own build.
+        containerMesa =
+          (pkgs.mesa.override {
+            galliumDrivers = [
+              "iris"
+              "radeonsi"
+            ];
+            vulkanDrivers = [ ];
+            vulkanLayers = [ ];
+            withValgrind = false;
+          }).overrideAttrs
+            (old: {
+              outputs = [ "out" ];
+              mesonFlags =
+                lib.filter (
+                  flag:
+                  !lib.any (option: lib.hasPrefix "-D${option}=" flag) [
+                    "tools"
+                    "install-mesa-clc"
+                    "install-precomp-compiler"
+                    "gallium-rusticl"
+                    "teflon"
+                  ]
+                ) old.mesonFlags
+                ++ [
+                  "-Dllvm=disabled"
+                  "-Damd-use-llvm=false"
+                  "-Dgallium-rusticl=false"
+                  "-Dteflon=false"
+                  "-Dmesa-clc=system"
+                  "-Dprecomp-compiler=system"
+                ];
+              nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.mesa.cross_tools ];
+              postInstall = "";
+              postFixup = ''
+                for js in $out/share/glvnd/egl_vendor.d/*.json; do
+                  substituteInPlace "$js" --replace-fail '"libEGL_' '"'"$out/lib/libEGL_"
+                done
+                rm -f $out/lib/pkgconfig/dri.pc
+                for header in ${toString pkgs.mesa-gl-headers.headers}; do
+                  rm -f $out/$header
+                done
+                find $out -type d -empty -delete
+              '';
+            });
+
+        # Where a session's container has its GPU drivers: where NixOS has them, which the
+        # libraries that load them look in by default.
+        containerDrivers = pkgs.buildEnv {
+          name = "aperture-container-drivers";
+          paths = [ containerMesa ] ++ lib.optional pkgs.stdenv.hostPlatform.isx86_64 pkgs.intel-media-driver;
+        };
+
+        # Where a container runtime puts NVIDIA's libraries (CDI), as the machine has them,
+        # by distribution. The image has nothing of its own there.
+        containerNvidiaLibraries =
+          let
+            multiarch = "/usr/lib/${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-gnu";
+          in
+          [
+            multiarch
+            "/usr/lib64"
+            "/usr/lib"
+          ];
+
         # One session in a container: `aperture-runner serve`, with its directory at /data.
         # Its browser is sandboxed inside the container, with a /proc of its own, which a
         # container runtime does not let it mount over the one it masks: under podman it
@@ -717,17 +784,31 @@
           extraCommands = ''
             mkdir -p data tmp run
             chmod 1777 tmp
+            ln -s ${containerDrivers} run/opengl-driver
           '';
           config = {
             Entrypoint = [
               (lib.getExe aperture)
               "serve"
             ];
-            Env = [
-              "APERTURE_DATA=/data"
-              "APERTURE_LISTEN=0.0.0.0:7900"
-              "APERTURE_RUNTIME_DIR=/run/aperture"
-            ];
+            Env =
+              let
+                libraries = lib.concatStringsSep ":" containerNvidiaLibraries;
+              in
+              [
+                "APERTURE_DATA=/data"
+                "APERTURE_LISTEN=0.0.0.0:7900"
+                "APERTURE_RUNTIME_DIR=/run/aperture"
+                # This C library reads no cache of the machine's, where a container
+                # runtime would tell where it put NVIDIA's.
+                "LD_LIBRARY_PATH=${libraries}"
+                "APERTURE_GPU_LIBRARY_PATH=${libraries}"
+                "GBM_BACKENDS_PATH=${
+                  lib.concatMapStringsSep ":" (dir: "${dir}/gbm") (
+                    [ "/run/opengl-driver/lib" ] ++ containerNvidiaLibraries
+                  )
+                }"
+              ];
             ExposedPorts."7900/tcp" = { };
             Volumes."/data" = { };
             Labels = imageLabels;
