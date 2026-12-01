@@ -160,9 +160,8 @@ function SessionTabs({
       ? tabs
       : tabs.filter((tab) => tabMatches(tab, sought));
   const row = useRef<HTMLElement>(null);
-  const handle = useRef<HTMLButtonElement>(null);
   // Once there is a row: there is none until its tabs are known.
-  useSessionDrag(row, handle, session.id, draggable && shown.length > 0);
+  useSessionDrag(row, session.id, draggable && shown.length > 0);
   if (shown.length === 0) {
     return null;
   }
@@ -183,7 +182,7 @@ function SessionTabs({
         >
           <div className="aperture:flex aperture:w-48 aperture:shrink-0 aperture:flex-col aperture:gap-1 aperture:border-r aperture:border-foreground/10 aperture:py-1.5 aperture:pr-1 aperture:pl-3 aperture:max-md:w-auto aperture:max-md:border-r-0 aperture:max-md:border-b">
             <div className="aperture:-ml-2 aperture:flex aperture:items-center aperture:gap-0.5">
-              {draggable ? <DragHandle ref={handle} className="aperture:size-7" /> : null}
+              {draggable ? <DragHandle /> : null}
               <h2 className="aperture:min-w-0 aperture:flex-1 aperture:text-sm aperture:font-medium">
                 <Link
                   to="/-/sessions/$sessionId"

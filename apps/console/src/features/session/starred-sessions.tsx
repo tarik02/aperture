@@ -9,7 +9,6 @@ import { cn } from "@aperture-browser/ui/utils";
 import { GripVertical } from "lucide-react";
 import {
   type ReactNode,
-  type Ref,
   type RefObject,
   useEffect,
   useEffectEvent,
@@ -105,50 +104,55 @@ const drop = () => {
 /** How long after it was let go a card still comes down from there, once it is shown. */
 const LANDING_WITHIN_MS = 1000;
 
+/** What is pressed for itself, and not to drag the card it is on: its handle aside. */
+const CONTROLS =
+  'button:not([data-console-session-handle]), input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"]';
+
 /**
- * Lets a session's card be dragged among the starred, into them, or out of them, by its
- * handle: elsewhere, pressing the card opens it.
+ * Lets a session's card be dragged among the starred, into them, or out of them: by its
+ * handle, or anywhere on it but a control. Pressed and let go without a move, it opens.
  */
 export function useSessionDrag(
   ref: RefObject<HTMLElement | null>,
-  handle: RefObject<HTMLElement | null>,
   sessionId: string,
   enabled: boolean,
 ) {
   useEffect(() => {
     const element = ref.current;
-    const dragHandle = handle.current;
-    if (element === null || dragHandle === null || !enabled) {
+    if (element === null || !enabled) {
       return;
     }
-    return draggable({
+    // The drag is told where it was taken from by nothing else.
+    let pressed: Element | null = null;
+    const press = (event: PointerEvent) => {
+      pressed = event.target instanceof Element ? event.target : null;
+    };
+    element.addEventListener("pointerdown", press, { capture: true });
+    const stop = draggable({
       element,
-      dragHandle,
+      canDrag: () => pressed?.closest(CONTROLS) == null,
       getInitialData: (): SessionDrag => ({ kind: SESSION_DRAG, sessionId }),
       // The page draws the card that follows the pointer itself, see `lift`.
       onGenerateDragPreview: ({ nativeSetDragImage }) =>
         disableNativeDragPreview({ nativeSetDragImage }),
     });
-  }, [ref, handle, sessionId, enabled]);
+    return () => {
+      element.removeEventListener("pointerdown", press, { capture: true });
+      stop();
+    };
+  }, [ref, sessionId, enabled]);
 }
 
-/** What a session's card is dragged by. */
-export function DragHandle({
-  ref,
-  className,
-}: {
-  ref: Ref<HTMLButtonElement>;
-  className?: string;
-}) {
+/** What shows a session's card is dragged, and drags it as anywhere else on it does. */
+export function DragHandle({ className }: { className?: string }) {
   return (
     <button
-      ref={ref}
       type="button"
       data-console-session-handle
       aria-label="Drag to reorder"
       title="Drag to reorder"
       className={cn(
-        "aperture:flex aperture:size-8 aperture:shrink-0 aperture:cursor-grab aperture:items-center aperture:justify-center aperture:rounded-md aperture:text-muted-foreground aperture:outline-none aperture:hover:bg-muted aperture:hover:text-foreground aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50 aperture:active:cursor-grabbing aperture:[&>svg]:size-4",
+        "aperture:flex aperture:size-7 aperture:shrink-0 aperture:cursor-grab aperture:items-center aperture:justify-center aperture:rounded-md aperture:outline-none aperture:hover:bg-muted aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50 aperture:active:cursor-grabbing aperture:[&>svg]:size-4",
         className,
       )}
     >

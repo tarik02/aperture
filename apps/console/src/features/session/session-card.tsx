@@ -57,8 +57,7 @@ export function SessionCard({
   const [pinned, setPinned] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
-  const handle = useRef<HTMLButtonElement>(null);
-  useSessionDrag(cardRef, handle, session.id, draggable);
+  useSessionDrag(cardRef, session.id, draggable);
   const many = tabs.length > 1;
   const showsTabs = many && !dragging && (hovered || pinned);
 
@@ -179,8 +178,16 @@ export function SessionCard({
               <div
                 data-console-session-footer
                 // Lets a click through to the picture below it: only the menu is its own.
-                className="aperture:pointer-events-none aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:items-start aperture:gap-2 aperture:border-t aperture:border-foreground/10 aperture:bg-background/85 aperture:py-2 aperture:pr-1.5 aperture:pl-3 aperture:backdrop-blur-md"
+                className={cn(
+                  "aperture:pointer-events-none aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:items-start aperture:gap-2 aperture:border-t aperture:border-foreground/10 aperture:bg-background/85 aperture:py-2 aperture:pr-1.5 aperture:backdrop-blur-md",
+                  draggable ? "aperture:pl-1" : "aperture:pl-3",
+                )}
               >
+                {draggable ? (
+                  <span className="aperture:pointer-events-auto aperture:flex">
+                    <DragHandle />
+                  </span>
+                ) : null}
                 <div className="aperture:grid aperture:min-w-0 aperture:flex-1 aperture:gap-0.5">
                   <span
                     title={title}
@@ -202,7 +209,6 @@ export function SessionCard({
                   />
                 </div>
                 <span className="aperture:pointer-events-auto aperture:flex">
-                  {draggable ? <DragHandle ref={handle} /> : null}
                   <SessionActionsMenu actions={actions} />
                 </span>
               </div>
