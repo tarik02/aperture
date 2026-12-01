@@ -4,6 +4,8 @@ import {
   dropTargetForElements,
   monitorForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
+import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/element/preserve-offset-on-source";
+import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview";
 import {
   type ReactNode,
   type RefObject,
@@ -46,7 +48,12 @@ export type Placing =
  * Where the picture of a session that was dropped last was in the window as it was let
  * go, for its card to come down from there into its place.
  */
-let landing: { readonly id: string; readonly left: number; readonly top: number } | undefined;
+let landing:
+  | { readonly id: string; readonly left: number; readonly top: number; readonly at: number }
+  | undefined;
+
+/** How long after it was let go a card still comes down from there, once it is shown. */
+const LANDING_WITHIN_MS = 1000;
 
 /** Lets a session's card be dragged among the starred, into them, or out of them. */
 export function useSessionDrag(
@@ -62,6 +69,24 @@ export function useSessionDrag(
     return draggable({
       element,
       getInitialData: (): SessionDrag => ({ kind: SESSION_DRAG, sessionId }),
+      // The card alone, as it is laid out: not the tabs that hang below it on hover.
+      onGenerateDragPreview: ({ nativeSetDragImage, location, source }) => {
+        const card = source.element.querySelector("article");
+        if (card === null) {
+          return;
+        }
+        setCustomNativeDragPreview({
+          nativeSetDragImage,
+          getOffset: preserveOffsetOnSource({ element: card, input: location.current.input }),
+          render: ({ container }) => {
+            const box = card.getBoundingClientRect();
+            const copy = card.cloneNode(true) as HTMLElement;
+            copy.style.width = `${box.width}px`;
+            copy.style.height = `${box.height}px`;
+            container.append(copy);
+          },
+        });
+      },
     });
   }, [ref, sessionId, enabled]);
 }
@@ -184,7 +209,9 @@ export function useSessionPlacing({
       canMonitor: ({ source }) => isSessionDrag(source.data),
       onDragStart: ({ source, location }) => {
         if (isSessionDrag(source.data)) {
-          const box = source.element.getBoundingClientRect();
+          const box = (
+            source.element.querySelector("article") ?? source.element
+          ).getBoundingClientRect();
           grab.current = {
             x: location.initial.input.clientX - box.left,
             y: location.initial.input.clientY - box.top,
@@ -235,6 +262,7 @@ export function useSessionPlacing({
             id: placed.id,
             left: location.current.input.clientX - grab.current.x,
             top: location.current.input.clientY - grab.current.y,
+            at: performance.now(),
           };
           place(placed, order.current.includes(placed.id));
         }
@@ -319,22 +347,29 @@ export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
       }
       now.set(id, at);
       const was = were.current.get(id);
-      if (landing?.id === id) {
+      if (
+        landing?.id === id &&
+        // Not while its place is still held for it: it is not shown yet.
+        card.querySelector("[data-console-session-room]") === null
+      ) {
         for (const moving of card.getAnimations()) {
           moving.cancel();
         }
         const box = card.getBoundingClientRect();
+        const from = landing;
+        landing = undefined;
         // Over the others on its way.
         card.style.position = "relative";
         card.style.zIndex = "30";
         card
           .animate(
+            // Just as its picture was, which the browser shows a little see-through.
             [
               {
-                transform: `translate(${landing.left - box.left}px, ${landing.top - box.top}px) scale(1.03)`,
-                filter: "drop-shadow(0 12px 24px rgb(0 0 0 / 0.25))",
+                transform: `translate(${from.left - box.left}px, ${from.top - box.top}px)`,
+                opacity: 0.8,
               },
-              { transform: "none", filter: "drop-shadow(0 0 0 rgb(0 0 0 / 0))" },
+              { transform: "none", opacity: 1 },
             ],
             { duration: LAND_MS, easing: EASING },
           )
@@ -354,7 +389,9 @@ export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
         );
       }
     }
-    landing = undefined;
+    if (landing !== undefined && performance.now() - landing.at > LANDING_WITHIN_MS) {
+      landing = undefined;
+    }
     were.current = now;
   });
 }
