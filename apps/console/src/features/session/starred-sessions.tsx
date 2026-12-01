@@ -144,7 +144,7 @@ export function useSessionDrag(
 
 /**
  * What shows that a session's card is dragged, and drags it as anywhere else on it does.
- * Nothing to press: the card's menu stars and unstars it from the keyboard.
+ * Nothing to press: from the keyboard, the card's menu stars and unstars it.
  */
 export function DragHandle() {
   return (
@@ -218,21 +218,22 @@ const same = (one: Placing | undefined, other: Placing | undefined) =>
  * up, and not the pointer alone: the part of the list most of it is over, or the nearer
  * where it is over neither, and among the starred the card most of it is over, before or
  * after it as its middle is. `list` holds the parts, their cards laid along `axis`;
- * anywhere in `scroller` it is dropped where it is shown. `starred` is all the starred
- * sessions of the list, in their order, whatever of them is shown; `sessions` is what
- * they are read from. `onPlace` tells whether it changed anything.
+ * anywhere in `scroller` it is dropped where it is shown. `starredWith` is the starred
+ * a session is ordered among, in their order, whatever of them is shown: of its
+ * workspace, or of its account's own. `sessions` is what they are read from. `onPlace`
+ * tells whether it changed anything.
  */
 export function useSessionPlacing({
   list,
   axis,
-  starred,
+  starredWith,
   sessions,
   scroller,
   onPlace,
 }: {
   list: RefObject<HTMLElement | null>;
   axis: Axis;
-  starred: ReadonlyArray<string>;
+  starredWith: (id: string) => ReadonlyArray<string>;
   sessions: unknown;
   scroller: RefObject<HTMLElement | null>;
   onPlace: (placing: Placing, starredBefore: boolean) => boolean;
@@ -248,8 +249,8 @@ export function useSessionPlacing({
     setSettled(undefined);
   }
   const [dragged, setDragged] = useState<string>();
-  const order = useRef(starred);
-  order.current = starred;
+  const order = useRef(starredWith);
+  order.current = starredWith;
   const along = useRef(axis);
   along.current = axis;
   const now = useRef<Placing>(undefined);
@@ -278,7 +279,7 @@ export function useSessionPlacing({
     };
     /** Where it is shown before it is over anything: where it is. */
     const home = (id: string): Placing => {
-      const at = order.current.indexOf(id);
+      const at = order.current(id).indexOf(id);
       return at === -1 ? { id, into: "unstarred" } : { id, into: "starred", at };
     };
     /** Where the card held up would go, as much of it is over what. */
@@ -315,7 +316,7 @@ export function useSessionPlacing({
         show({ id, into: "unstarred" });
         return;
       }
-      const others = order.current.filter((one) => one !== id);
+      const others = order.current(id).filter((one) => one !== id);
       let most: HTMLElement | undefined;
       let mostOver = 0;
       for (const slot of starredPart?.querySelectorAll<HTMLElement>(
@@ -335,8 +336,9 @@ export function useSessionPlacing({
         }
         return;
       }
-      if (by === id) {
-        // Over the room it was given most, it stays there.
+      if (by === id || !others.includes(by)) {
+        // Over the room it was given most it stays there, and over one it is not ordered
+        // among, as another account's own, too.
         return;
       }
       const box = most.getBoundingClientRect();
@@ -346,7 +348,7 @@ export function useSessionPlacing({
           : held.top + held.height / 2 > box.top + box.height / 2;
       show({ id, into: "starred", at: others.indexOf(by) + (after ? 1 : 0) });
     };
-    return monitorForElements({
+    const stop = monitorForElements({
       canMonitor: ({ source }) => isSessionDrag(source.data),
       onDragStart: ({ source, location }) => {
         if (isSessionDrag(source.data)) {
@@ -391,7 +393,7 @@ export function useSessionPlacing({
           };
           if (location.current.dropTargets.length > 0) {
             settledFrom.current = read.current;
-            changed = place(placed, order.current.includes(placed.id));
+            changed = place(placed, order.current(placed.id).includes(placed.id));
           }
         }
         // All of it before the page is drawn again: the copy that was held up gives way to
@@ -404,6 +406,12 @@ export function useSessionPlacing({
         drop();
       },
     });
+    return () => {
+      stop();
+      // Gone in the middle of a drag, its copy goes too.
+      drop();
+      landing = undefined;
+    };
   }, [list]);
 
   useEffect(() => {
@@ -429,6 +437,7 @@ export function placed(
   all: ReadonlyArray<Session>,
   placing: Placing | undefined,
   byOrder: (one: Session, other: Session) => number,
+  starredWith: (id: string) => ReadonlyArray<string>,
 ) {
   const session = placing === undefined ? undefined : all.find((one) => one.id === placing.id);
   if (placing === undefined || session === undefined) {
@@ -442,12 +451,9 @@ export function placed(
       unstarred: [...unstarredOthers, session].toSorted(byOrder),
     };
   }
-  // Before the one it goes before among them all, where that one is shown.
-  const allOthers = all
-    .filter((one) => one.starPosition !== null && one.id !== placing.id)
-    .toSorted((one, other) => (one.starPosition ?? 0) - (other.starPosition ?? 0));
-  const before = allOthers[placing.at];
-  const at = before === undefined ? -1 : starredOthers.indexOf(before);
+  // Before the one it goes before among those it is ordered among, where that one is shown.
+  const before = starredWith(placing.id).filter((one) => one !== placing.id)[placing.at];
+  const at = before === undefined ? -1 : starredOthers.findIndex((one) => one.id === before);
   return {
     starred: at === -1 ? [...starredOthers, session] : starredOthers.toSpliced(at, 0, session),
     unstarred: unstarredOthers,
@@ -506,12 +512,21 @@ const glide = (
  * take each other's places: each that has `data-console-session-slot`. One that was just
  * dropped comes down from where its picture was let go.
  */
-export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
+export function useCardsMoving(ref: RefObject<HTMLElement | null>, layout: string) {
   const were = useRef(new Map<string, { x: number; y: number }>());
+  const laidOut = useRef(layout);
   useLayoutEffect(() => {
     const element = ref.current;
     if (element === null) {
       return;
+    }
+    // Laid out otherwise, nothing moved: it is all drawn anew.
+    if (laidOut.current !== layout) {
+      laidOut.current = layout;
+      were.current = new Map();
+    }
+    if (landing !== undefined && performance.now() - landing.at > LANDING_WITHIN_MS) {
+      landing = undefined;
     }
     const now = new Map<string, { x: number; y: number }>();
     for (const card of element.querySelectorAll<HTMLElement>("[data-console-session-slot]")) {
@@ -548,9 +563,6 @@ export function useCardsMoving(ref: RefObject<HTMLElement | null>) {
           MOVE_MS,
         );
       }
-    }
-    if (landing !== undefined && performance.now() - landing.at > LANDING_WITHIN_MS) {
-      landing = undefined;
     }
     were.current = now;
   });

@@ -265,6 +265,14 @@ function TabThumbnail({ session, tab }: { session: Session; tab: ShownTab }) {
         />
       </span>
       <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:text-xs">
+        {tab.watched ? (
+          // The tab the session opens on.
+          <span
+            aria-hidden
+            data-console-tab-watched
+            className="aperture:size-1.5 aperture:shrink-0 aperture:rounded-full aperture:bg-white aperture:shadow-[0_0_3px_rgb(0_0_0/0.6)]"
+          />
+        ) : null}
         <TabIcon source={tab.icon} className="aperture:size-3.5" />
         <span className="aperture:truncate">{title}</span>
       </span>
@@ -272,7 +280,6 @@ function TabThumbnail({ session, tab }: { session: Session; tab: ShownTab }) {
   );
 }
 
-/** A tab of a session as one of many: what it shows, and the session's tab it is. */
 /**
  * A tab of a session as one of a row: what it shows, as high as the row, with what it is
  * over the foot of it; and the session's tab it opens.

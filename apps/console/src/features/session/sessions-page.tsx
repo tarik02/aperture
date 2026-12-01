@@ -106,10 +106,18 @@ const matches = (session: Session, sought: string) =>
   ].some((text) => text.toLowerCase().includes(sought));
 
 /** The starred before the others, in their own order; the others as they are asked. */
-const starredFirst = (one: Session, other: Session) =>
-  one.starPosition === null || other.starPosition === null
-    ? (one.starPosition === null ? 1 : 0) - (other.starPosition === null ? 1 : 0)
-    : one.starPosition - other.starPosition;
+const starredFirst = (one: Session, other: Session) => {
+  if (one.starPosition === null || other.starPosition === null) {
+    return (one.starPosition === null ? 1 : 0) - (other.starPosition === null ? 1 : 0);
+  }
+  // Of no workspace, each account's own are starred in an order of their own, which an
+  // admin is shown one after the other.
+  if (one.workspaceId === null && one.accountId !== other.accountId) {
+    return (one.accountId ?? "") < (other.accountId ?? "") ? -1 : 1;
+  }
+  // Two at one place, as one restored may be, as the control plane has them.
+  return one.starPosition - other.starPosition || (one.id < other.id ? -1 : 1);
+};
 
 /** Where a session is dropped to be starred, while none is. */
 function StarHere({ workspaced }: { workspaced: boolean }) {
@@ -255,7 +263,7 @@ export function SessionsPage() {
   const anchor = useRef<string>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  useCardsMoving(grid);
+  useCardsMoving(grid, view);
 
   const sought = search.trim().toLowerCase();
   const owned = (sessions.data ?? []).filter(
@@ -270,11 +278,21 @@ export function SessionsPage() {
     .filter((session) => STATUS[status](session))
     .toSorted((one, other) => starredFirst(one, other) || byOrder(one, other));
   const shown = ordered.filter((session) => sought === "" || matches(session, sought));
-  /** All that are starred here, shown or not, in their order. */
-  const allStarred = owned
-    .filter((session) => session.starPosition !== null)
-    .toSorted(starredFirst)
-    .map((session) => session.id);
+  /**
+   * The starred a session is ordered among, shown or not, in their order: all those here,
+   * or where they are of no workspace, those of its account.
+   */
+  const starredWith = (id: string) => {
+    const accountId = owned.find((session) => session.id === id)?.accountId;
+    return owned
+      .filter(
+        (session) =>
+          session.starPosition !== null &&
+          (session.workspaceId !== null || session.accountId === accountId),
+      )
+      .toSorted(starredFirst)
+      .map((session) => session.id);
+  };
   const place = (placing: Placing, wasStarred: boolean) => {
     if (placing.into === "unstarred") {
       if (wasStarred) {
@@ -282,17 +300,18 @@ export function SessionsPage() {
       }
       return wasStarred;
     }
-    if (wasStarred && allStarred.indexOf(placing.id) === placing.at) {
+    const starredHere = starredWith(placing.id);
+    if (wasStarred && starredHere.indexOf(placing.id) === placing.at) {
       return false;
     }
-    const others = allStarred.filter((one) => one !== placing.id);
+    const others = starredHere.filter((one) => one !== placing.id);
     star({ id: placing.id, starred: true, before: others[placing.at] ?? null });
     return true;
   };
   const { placing, dragged } = useSessionPlacing({
     list: grid,
     axis: view === "tabs" ? "y" : "x",
-    starred: allStarred,
+    starredWith,
     sessions: sessions.data,
     scroller,
     onPlace: place,
@@ -304,6 +323,7 @@ export function SessionsPage() {
     owned,
     placing,
     byOrder,
+    starredWith,
   );
   // The same, as rows of tabs: of all that are shown, as a row is shown by the tabs sought.
   const rows = placed(
@@ -312,6 +332,7 @@ export function SessionsPage() {
     owned,
     placing,
     byOrder,
+    starredWith,
   );
   const row = (session: Session) => (
     <SessionTabs
@@ -507,7 +528,17 @@ export function SessionsPage() {
                 className="aperture:peer aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
               >
                 {rows.starred.length > 0 || dragged !== undefined ? (
-                  <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
+                  <SessionDropZone
+                    data-console-starred=""
+                    aria-label="Starred"
+                    into="starred"
+                    // A row is shown by the tabs sought: with none of them, nor is its part.
+                    className={
+                      dragged === undefined
+                        ? "aperture:not-has-[[data-console-session-slot]]:hidden"
+                        : undefined
+                    }
+                  >
                     <GridHeading>
                       <Star />
                       Starred

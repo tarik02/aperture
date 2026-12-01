@@ -153,6 +153,8 @@ export function useStarSession() {
   const queries = useQueryClient();
   const mutation = useMutation({
     mutationKey: STARRING,
+    // One after another, so that the control plane has them in the order they are shown.
+    scope: { id: "sessions-star" },
     mutationFn: ({ id, starred, before }: StarAsked & { was: unknown }) =>
       call((api) =>
         api.sessions.star({
@@ -163,7 +165,8 @@ export function useStarSession() {
     // An answer asked for before this is about what was before it.
     onMutate: () => queries.cancelQueries({ queryKey: queryKeys.sessions, exact: true }),
     onError: (error, asked) => {
-      if (asked.was !== undefined) {
+      // With others still to come what was before this is before them too: they ask anew.
+      if (asked.was !== undefined && queries.isMutating({ mutationKey: STARRING }) <= 1) {
         queries.setQueryData(queryKeys.sessions, asked.was);
       }
       toastMutationError(
@@ -171,17 +174,20 @@ export function useStarSession() {
         asked.starred ? "The session was not starred" : "The session was not unstarred",
       );
     },
-    onSettled: () =>
+    onSettled: () => {
       // The last of several asked at once: before it, what is told is about fewer of them.
-      queries.isMutating({ mutationKey: STARRING }) > 1
-        ? undefined
-        : queries.invalidateQueries({ queryKey: queryKeys.sessions }),
+      // Not waited for, or the sessions would be asked for again only once more is shown.
+      if (queries.isMutating({ mutationKey: STARRING }) <= 1) {
+        void queries.invalidateQueries({ queryKey: queryKeys.sessions });
+      }
+    },
   });
   return (asked: StarAsked) => {
     const was = queries.getQueryData<ReadonlyArray<Session>>(queryKeys.sessions);
+    // Under way before it is shown: the sessions are not asked for again in between.
+    mutation.mutate({ ...asked, was });
     if (was !== undefined) {
       queries.setQueryData(queryKeys.sessions, restarred(was, asked));
     }
-    mutation.mutate({ ...asked, was });
   };
 }
