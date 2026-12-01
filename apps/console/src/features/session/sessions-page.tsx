@@ -3,6 +3,7 @@ import { ButtonGroup } from "@aperture-browser/ui/components/button-group";
 import { Input } from "@aperture-browser/ui/components/input";
 import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { Separator } from "@aperture-browser/ui/components/separator";
+import { cn } from "@aperture-browser/ui/utils";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import {
   AppWindow,
@@ -44,6 +45,7 @@ import {
   SessionDropZone,
   SessionSlot,
   useCardsMoving,
+  useSessionDrag,
   useSessionPlacing,
 } from "#/features/session/starred-sessions.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
@@ -108,6 +110,15 @@ const starredFirst = (one: Session, other: Session) =>
     ? (one.starPosition === null ? 1 : 0) - (other.starPosition === null ? 1 : 0)
     : one.starPosition - other.starPosition;
 
+/** Where a session is dropped to be starred, while none is. */
+function StarHere({ workspaced }: { workspaced: boolean }) {
+  return (
+    <div className="aperture:flex aperture:h-24 aperture:items-center aperture:justify-center aperture:rounded-xl aperture:border-2 aperture:border-dashed aperture:border-foreground/15 aperture:text-sm aperture:text-muted-foreground">
+      {workspaced ? "Drop here to star it for everyone in the workspace" : "Drop here to star it"}
+    </div>
+  );
+}
+
 /** A heading over a part of the grid. */
 function GridHeading({ children }: { children: ReactNode }) {
   return (
@@ -117,43 +128,66 @@ function GridHeading({ children }: { children: ReactNode }) {
   );
 }
 
-/** How wide the picture of a tab of the tabs' view is asked for. */
-const TAB_WIDTH = 320;
+/** How wide the picture of a tab of the tabs' view is asked for: twice as wide as it is shown. */
+const TAB_WIDTH = 360;
 
 /** Whether a tab is one that is sought: by its page's title or address. */
 const tabMatches = (tab: { title: string; url: string }, sought: string) =>
   [tab.title, tab.url].some((text) => text.toLowerCase().includes(sought));
 
 /**
- * A session as a row: what it is, then its tabs side by side, those that are sought, all
- * of them where the session itself is. Nothing where none is.
+ * A session as a row: what it is, then its tabs side by side as high as the row, those
+ * that are sought, all of them where the session itself is. Nothing where none is.
  */
-function SessionTabs({ session, sought }: { session: Session; sought: string }) {
+function SessionTabs({
+  session,
+  sought,
+  draggable,
+  dragging,
+}: {
+  session: Session;
+  sought: string;
+  /** It is dragged to be starred, moved among the starred, or unstarred. */
+  draggable: boolean;
+  /** It is being dragged: an empty row stands where it would go, in its place. */
+  dragging: boolean;
+}) {
   const { tabs } = useSessionPicture(session, TAB_WIDTH);
   const { actions, dialogs } = useSessionActions(session);
   const shown =
     sought === "" || matches(session, sought)
       ? tabs
       : tabs.filter((tab) => tabMatches(tab, sought));
+  const row = useRef<HTMLElement>(null);
+  // Once there is a row: there is none until its tabs are known.
+  useSessionDrag(row, session.id, draggable && shown.length > 0);
   if (shown.length === 0) {
     return null;
   }
   const name = session.label ?? session.id;
   return (
-    <>
+    <SessionSlot session={session} dragging={dragging} axis="y">
       <SessionContextMenu actions={actions}>
         <section
+          ref={row}
           data-console-session-tabs-group={session.id}
+          data-console-drag-face
           aria-label={name}
-          className="aperture:grid aperture:gap-2 aperture:rounded-xl aperture:bg-card aperture:p-2 aperture:text-card-foreground aperture:ring-1 aperture:ring-foreground/10 aperture:md:grid-cols-[12rem_minmax(0,1fr)] aperture:md:gap-0"
+          className={cn(
+            "aperture:flex aperture:h-28 aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:text-card-foreground aperture:ring-1 aperture:ring-foreground/10 aperture:max-md:h-auto aperture:max-md:flex-col",
+            // Kept, with its pictures, for when it is dropped.
+            dragging && "aperture:invisible",
+          )}
         >
-          <div className="aperture:flex aperture:min-w-0 aperture:flex-col aperture:gap-1 aperture:px-1 aperture:pt-1 aperture:md:border-r aperture:md:border-foreground/10 aperture:md:pr-3">
-            <div className="aperture:flex aperture:items-start aperture:gap-1">
-              <h2 className="aperture:min-w-0 aperture:flex-1 aperture:pt-1 aperture:text-sm aperture:font-medium">
+          <div className="aperture:flex aperture:w-48 aperture:shrink-0 aperture:flex-col aperture:gap-1 aperture:border-r aperture:border-foreground/10 aperture:py-1.5 aperture:pr-1 aperture:pl-3 aperture:max-md:w-auto aperture:max-md:border-r-0 aperture:max-md:border-b">
+            <div className="aperture:flex aperture:items-center aperture:gap-1">
+              <h2 className="aperture:min-w-0 aperture:flex-1 aperture:text-sm aperture:font-medium">
                 <Link
                   to="/-/sessions/$sessionId"
                   params={{ sessionId: session.id }}
                   title={name}
+                  // The row is dragged, and not the link in it.
+                  draggable={false}
                   className="aperture:block aperture:truncate aperture:hover:underline"
                 >
                   {name}
@@ -167,14 +201,14 @@ function SessionTabs({ session, sought }: { session: Session; sought: string }) 
                 {tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`}
               </span>
             </div>
-            <span className="aperture:truncate aperture:font-mono aperture:text-[0.7rem] aperture:text-muted-foreground/80">
+            <span className="aperture:mt-auto aperture:truncate aperture:font-mono aperture:text-[0.7rem] aperture:text-muted-foreground/80 aperture:max-md:hidden">
               {session.id}
             </span>
           </div>
           {/* One row however many there are: the page scrolls by sessions, a row by tabs. */}
-          <ul className="aperture:flex aperture:snap-x aperture:gap-1 aperture:overflow-x-auto aperture:pb-1 aperture:[scrollbar-width:thin] aperture:md:pl-2">
+          <ul className="aperture:flex aperture:min-w-0 aperture:flex-1 aperture:snap-x aperture:divide-x aperture:divide-foreground/10 aperture:overflow-x-auto aperture:[scrollbar-width:thin] aperture:max-md:h-24 aperture:max-md:flex-none">
             {shown.map((tab) => (
-              <li key={tab.tab} className="aperture:w-40 aperture:shrink-0 aperture:snap-start">
+              <li key={tab.tab} className="aperture:h-full aperture:shrink-0 aperture:snap-start">
                 <TabCard session={session} tab={tab} />
               </li>
             ))}
@@ -182,7 +216,7 @@ function SessionTabs({ session, sought }: { session: Session; sought: string }) 
         </section>
       </SessionContextMenu>
       {dialogs}
-    </>
+    </SessionSlot>
   );
 }
 
@@ -261,6 +295,23 @@ export function SessionsPage() {
     owned,
     placing,
     byOrder,
+  );
+  // The same, as rows of tabs: of all that are shown, as a row is shown by the tabs sought.
+  const rows = placed(
+    ordered.filter((session) => session.starPosition !== null),
+    ordered.filter((session) => session.starPosition === null),
+    owned,
+    placing,
+    byOrder,
+  );
+  const row = (session: Session) => (
+    <SessionTabs
+      key={session.id}
+      session={session}
+      sought={sought}
+      draggable={writes}
+      dragging={session.id === dragged}
+    />
   );
   const card = (session: Session) => (
     <SessionSlot key={session.id} session={session} dragging={session.id === dragged}>
@@ -441,10 +492,41 @@ export function SessionsPage() {
             )
           ) : view === "tabs" ? (
             <>
-              <div data-console-tabs className="aperture:peer aperture:grid aperture:gap-3">
-                {ordered.map((session) => (
-                  <SessionTabs key={session.id} session={session} sought={sought} />
-                ))}
+              <div
+                ref={grid}
+                data-console-tabs
+                className="aperture:peer aperture:flex aperture:flex-col aperture:gap-4"
+              >
+                {rows.starred.length > 0 || dragged !== undefined ? (
+                  <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
+                    <GridHeading>
+                      <Star />
+                      Starred
+                    </GridHeading>
+                    {rows.starred.length === 0 ? (
+                      <StarHere workspaced={workspace !== null} />
+                    ) : (
+                      <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                        {rows.starred.map(row)}
+                      </div>
+                    )}
+                  </SessionDropZone>
+                ) : null}
+                {rows.unstarred.length > 0 || dragged !== undefined ? (
+                  <SessionDropZone
+                    data-console-unstarred=""
+                    aria-label="Sessions"
+                    into="unstarred"
+                    className="aperture:min-h-40"
+                  >
+                    {rows.starred.length > 0 || dragged !== undefined ? (
+                      <GridHeading>Sessions</GridHeading>
+                    ) : null}
+                    <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                      {rows.unstarred.map(row)}
+                    </div>
+                  </SessionDropZone>
+                ) : null}
               </div>
               {sought !== "" ? (
                 <div className="aperture:peer-has-[[data-console-session-tabs-group]]:hidden">
@@ -461,11 +543,7 @@ export function SessionsPage() {
                     Starred
                   </GridHeading>
                   {starred.length === 0 ? (
-                    <div className="aperture:flex aperture:h-24 aperture:items-center aperture:justify-center aperture:rounded-xl aperture:border-2 aperture:border-dashed aperture:border-foreground/15 aperture:text-sm aperture:text-muted-foreground">
-                      {workspace === null
-                        ? "Drop here to star it"
-                        : "Drop here to star it for everyone in the workspace"}
-                    </div>
+                    <StarHere workspaced={workspace !== null} />
                   ) : (
                     <div className={CARD_GRID}>{starred.map(card)}</div>
                   )}

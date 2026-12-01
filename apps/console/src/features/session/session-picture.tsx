@@ -163,6 +163,7 @@ export function TabIcon({ source, className }: { source: string | undefined; cla
       alt=""
       aria-hidden
       src={source}
+      draggable={false}
       onError={() => setMissing(source)}
       className={cn("aperture:size-4 aperture:shrink-0 aperture:object-contain", className)}
     />

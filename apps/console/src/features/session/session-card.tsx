@@ -98,6 +98,7 @@ export function SessionCard({
           )).toReversed()}
           <article
             data-console-session={session.id}
+            data-console-drag-face
             data-selected={selected ? "" : undefined}
             // One shape whatever it shows, so that a row of cards is level.
             className="aperture:group/card aperture:relative aperture:aspect-[4/3] aperture:rounded-xl aperture:bg-muted aperture:ring-1 aperture:ring-foreground/10 aperture:data-selected:ring-2 aperture:data-selected:ring-primary"
@@ -264,6 +265,10 @@ function TabThumbnail({ session, tab }: { session: Session; tab: ShownTab }) {
 }
 
 /** A tab of a session as one of many: what it shows, and the session's tab it is. */
+/**
+ * A tab of a session as one of a row: what it shows, as high as the row, with what it is
+ * over the foot of it; and the session's tab it opens.
+ */
 export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
   const open = useOpenSession(session.id, tab.picture, tab.tab);
   const title = tab.title || tab.url || `Tab ${tab.tab}`;
@@ -276,6 +281,8 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
       data-console-tab-session={session.id}
       data-console-tab-open
       data-watched={tab.watched ? "" : undefined}
+      // The row is dragged, and not the link in it.
+      draggable={false}
       onClick={open.onClick}
       aria-label={`Open ${title}`}
       title={
@@ -283,22 +290,19 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
           ? `${title}\n${tab.url}\nWatched last: the session opens on it`
           : `${title}\n${tab.url}`
       }
-      className="aperture:group/tab aperture:flex aperture:flex-col aperture:gap-1 aperture:rounded-lg aperture:p-1 aperture:outline-none aperture:hover:bg-muted aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50"
+      className="aperture:group/tab aperture:relative aperture:block aperture:aspect-[16/10] aperture:h-full aperture:overflow-hidden aperture:bg-muted aperture:outline-none aperture:after:pointer-events-none aperture:after:absolute aperture:after:inset-0 aperture:after:ring-inset aperture:focus-visible:after:ring-3 aperture:focus-visible:after:ring-ring/50 aperture:data-watched:after:ring-2 aperture:data-watched:after:ring-primary"
     >
-      <span
-        style={open.moving}
-        className="aperture:aspect-[16/10] aperture:overflow-hidden aperture:rounded-md aperture:bg-muted aperture:ring-1 aperture:ring-foreground/10 aperture:group-data-watched/tab:ring-2 aperture:group-data-watched/tab:ring-primary"
-      >
+      <span style={open.moving} className="aperture:absolute aperture:inset-0">
         <SessionPicture
           source={tab.picture}
           markClassName="aperture:size-5"
           className={cn(
-            "aperture:transition-[filter] aperture:duration-100",
+            "aperture:transition-[filter] aperture:duration-100 aperture:group-hover/tab:brightness-95",
             open.opening && "aperture:blur-xs",
           )}
         />
       </span>
-      <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:px-0.5 aperture:text-xs">
+      <span className="aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:bg-background/85 aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:backdrop-blur-md">
         <TabIcon source={tab.icon} className="aperture:size-3.5" />
         <span className="aperture:truncate">{title}</span>
       </span>

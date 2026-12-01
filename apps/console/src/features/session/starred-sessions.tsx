@@ -28,9 +28,20 @@ interface SessionDrag extends Record<string | symbol, unknown> {
 const isSessionDrag = (data: Record<string | symbol, unknown>): data is SessionDrag =>
   data.kind === SESSION_DRAG;
 
+type Axis = "x" | "y";
+
+/** What of a session's card is drawn as it is dragged: what is marked so, or all of it. */
+const faceOf = (element: Element) => element.querySelector("[data-console-drag-face]") ?? element;
+
 /** What a dragged session is over: a card, or the part of the grid it is in. */
 type Over =
-  | { readonly kind: "card"; readonly sessionId: string; readonly starred: boolean }
+  | {
+      readonly kind: "card";
+      readonly sessionId: string;
+      readonly starred: boolean;
+      /** Along which the cards it is among are laid: a grid's rows, or a column of rows. */
+      readonly axis: Axis;
+    }
   | { readonly kind: "starred" }
   | { readonly kind: "unstarred" };
 
@@ -148,11 +159,13 @@ function useOver(ref: RefObject<HTMLElement | null>, over: Over) {
 export function SessionSlot({
   session,
   dragging,
+  axis = "x",
   children,
 }: {
   session: Session;
   /** It is the one dragged: an empty card stands in its place, where it would go. */
   dragging: boolean;
+  axis?: Axis;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -160,6 +173,7 @@ export function SessionSlot({
     kind: "card",
     sessionId: session.id,
     starred: session.starPosition !== null,
+    axis,
   });
   return (
     <div ref={ref} data-console-session-slot={session.id} className="aperture:relative">
@@ -195,10 +209,12 @@ export function SessionDropZone({
   );
 }
 
-/** Which half of a card the pointer is over: a grid of cards reads along its rows. */
-const afterMiddle = (element: Element, clientX: number) => {
+/** Whether the pointer is over the second half of a card, along the way the cards are laid. */
+const afterMiddle = (element: Element, input: { clientX: number; clientY: number }, axis: Axis) => {
   const box = element.getBoundingClientRect();
-  return clientX >= box.left + box.width / 2;
+  return axis === "x"
+    ? input.clientX >= box.left + box.width / 2
+    : input.clientY >= box.top + box.height / 2;
 };
 
 const same = (one: Placing | undefined, other: Placing | undefined) =>
@@ -260,7 +276,7 @@ export function useSessionPlacing({
       canMonitor: ({ source }) => isSessionDrag(source.data),
       onDragStart: ({ source, location }) => {
         if (isSessionDrag(source.data)) {
-          const card = source.element.querySelector("article") ?? source.element;
+          const card = faceOf(source.element);
           const box = card.getBoundingClientRect();
           grab.current = {
             x: location.initial.input.clientX - box.left,
@@ -299,7 +315,7 @@ export function useSessionPlacing({
         } else if (over.kind === "card") {
           const at =
             others.indexOf(over.sessionId) +
-            (afterMiddle(target.element, location.current.input.clientX) ? 1 : 0);
+            (afterMiddle(target.element, location.current.input, over.axis) ? 1 : 0);
           show({ id, into: "starred", at });
         } else if (over.kind === "starred" && now.current?.into !== "starred") {
           // Between the starred cards, it stays where it was shown among them.
