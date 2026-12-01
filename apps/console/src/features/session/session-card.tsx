@@ -19,6 +19,7 @@ import {
 } from "#/features/session/session-picture.tsx";
 import type { Session } from "#/features/session/session.queries.ts";
 import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx";
+import { DragHandle, useSessionDrag } from "#/features/session/starred-sessions.tsx";
 import { when } from "#/lib/when.ts";
 
 const THUMBNAIL_WIDTH = 480;
@@ -32,9 +33,19 @@ type SessionCardProps = {
   selected: boolean;
   /** Selects it among the others; without, it is not selected. */
   onSelect: ((selected: boolean, range: boolean) => void) | undefined;
+  /** It is dragged to be starred, moved among the starred, or unstarred. */
+  draggable: boolean;
+  /** It is being dragged: an empty card stands where it would go, in its place. */
+  dragging: boolean;
 };
 
-export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
+export function SessionCard({
+  session,
+  selected,
+  onSelect,
+  draggable,
+  dragging,
+}: SessionCardProps) {
   const picture = useSessionPicture(session, THUMBNAIL_WIDTH);
   const { target, tabs } = picture;
   const { actions, dialogs } = useSessionActions(session);
@@ -46,8 +57,9 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
   const [pinned, setPinned] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const tabsButton = useRef<HTMLButtonElement>(null);
+  useSessionDrag(cardRef, session.id, draggable);
   const many = tabs.length > 1;
-  const showsTabs = many && (hovered || pinned);
+  const showsTabs = many && !dragging && (hovered || pinned);
 
   const onPointer = (event: PointerEvent) => {
     if (event.pointerType === "mouse") {
@@ -69,7 +81,8 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
       <SessionContextMenu actions={actions}>
         <div
           ref={cardRef}
-          className="aperture:relative"
+          // Kept, with its picture, for when it is dropped.
+          className={cn("aperture:relative", dragging && "aperture:invisible")}
           onPointerEnter={onPointer}
           onPointerLeave={onPointer}
         >
@@ -85,6 +98,7 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
           )).toReversed()}
           <article
             data-console-session={session.id}
+            data-console-drag-face
             data-selected={selected ? "" : undefined}
             // One shape whatever it shows, so that a row of cards is level.
             className="aperture:group/card aperture:relative aperture:aspect-[4/3] aperture:rounded-xl aperture:bg-muted aperture:ring-1 aperture:ring-foreground/10 aperture:data-selected:ring-2 aperture:data-selected:ring-primary"
@@ -99,6 +113,8 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
                 to="/-/sessions/$sessionId"
                 params={{ sessionId: session.id }}
                 data-console-session-open
+                // The card is dragged, and not the link on it.
+                draggable={false}
                 onClick={open.onClick}
                 style={open.moving}
                 aria-label={`Open ${title}`}
@@ -162,8 +178,16 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
               <div
                 data-console-session-footer
                 // Lets a click through to the picture below it: only the menu is its own.
-                className="aperture:pointer-events-none aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:items-start aperture:gap-2 aperture:border-t aperture:border-foreground/10 aperture:bg-background/85 aperture:py-2 aperture:pr-1.5 aperture:pl-3 aperture:backdrop-blur-md"
+                className={cn(
+                  "aperture:pointer-events-none aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:items-start aperture:gap-2 aperture:border-t aperture:border-foreground/10 aperture:bg-background/85 aperture:py-2 aperture:pr-1.5 aperture:backdrop-blur-md",
+                  draggable ? "aperture:pl-1" : "aperture:pl-3",
+                )}
               >
+                {draggable ? (
+                  <span className="aperture:pointer-events-auto aperture:flex">
+                    <DragHandle />
+                  </span>
+                ) : null}
                 <div className="aperture:grid aperture:min-w-0 aperture:flex-1 aperture:gap-0.5">
                   <span
                     title={title}
@@ -184,7 +208,7 @@ export function SessionCard({ session, selected, onSelect }: SessionCardProps) {
                     className="aperture:flex-nowrap aperture:pt-0.5"
                   />
                 </div>
-                <span className="aperture:pointer-events-auto">
+                <span className="aperture:pointer-events-auto aperture:flex">
                   <SessionActionsMenu actions={actions} />
                 </span>
               </div>
@@ -241,6 +265,14 @@ function TabThumbnail({ session, tab }: { session: Session; tab: ShownTab }) {
         />
       </span>
       <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:text-xs">
+        {tab.watched ? (
+          // The tab the session opens on.
+          <span
+            aria-hidden
+            data-console-tab-watched
+            className="aperture:size-1.5 aperture:shrink-0 aperture:rounded-full aperture:bg-white aperture:shadow-[0_0_3px_rgb(0_0_0/0.6)]"
+          />
+        ) : null}
         <TabIcon source={tab.icon} className="aperture:size-3.5" />
         <span className="aperture:truncate">{title}</span>
       </span>
@@ -248,7 +280,10 @@ function TabThumbnail({ session, tab }: { session: Session; tab: ShownTab }) {
   );
 }
 
-/** A tab of a session as one of many: what it shows, and the session's tab it is. */
+/**
+ * A tab of a session as one of a row: what it shows, as high as the row, with what it is
+ * over the foot of it; and the session's tab it opens.
+ */
 export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
   const open = useOpenSession(session.id, tab.picture, tab.tab);
   const title = tab.title || tab.url || `Tab ${tab.tab}`;
@@ -261,6 +296,8 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
       data-console-tab-session={session.id}
       data-console-tab-open
       data-watched={tab.watched ? "" : undefined}
+      // The row is dragged, and not the link in it.
+      draggable={false}
       onClick={open.onClick}
       aria-label={`Open ${title}`}
       title={
@@ -268,22 +305,20 @@ export function TabCard({ session, tab }: { session: Session; tab: ShownTab }) {
           ? `${title}\n${tab.url}\nWatched last: the session opens on it`
           : `${title}\n${tab.url}`
       }
-      className="aperture:group/tab aperture:flex aperture:flex-col aperture:gap-1 aperture:rounded-lg aperture:p-1 aperture:outline-none aperture:hover:bg-muted aperture:focus-visible:ring-3 aperture:focus-visible:ring-ring/50"
+      className="aperture:group/tab aperture:relative aperture:block aperture:aspect-[16/10] aperture:h-full aperture:overflow-hidden aperture:bg-muted aperture:outline-none aperture:focus-visible:after:pointer-events-none aperture:focus-visible:after:absolute aperture:focus-visible:after:inset-0 aperture:focus-visible:after:ring-3 aperture:focus-visible:after:ring-ring/50 aperture:focus-visible:after:ring-inset"
     >
-      <span
-        style={open.moving}
-        className="aperture:aspect-[16/10] aperture:overflow-hidden aperture:rounded-md aperture:bg-muted aperture:ring-1 aperture:ring-foreground/10 aperture:group-data-watched/tab:ring-2 aperture:group-data-watched/tab:ring-primary"
-      >
+      <span style={open.moving} className="aperture:absolute aperture:inset-0">
         <SessionPicture
           source={tab.picture}
           markClassName="aperture:size-5"
           className={cn(
-            "aperture:transition-[filter] aperture:duration-100",
+            "aperture:transition-[filter] aperture:duration-100 aperture:group-hover/tab:brightness-95",
             open.opening && "aperture:blur-xs",
           )}
         />
       </span>
-      <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:px-0.5 aperture:text-xs">
+      {/* Light on whatever the page shows, by the shadow under it. */}
+      <span className="aperture:absolute aperture:inset-x-0 aperture:bottom-0 aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:font-medium aperture:text-white aperture:[text-shadow:0_0_3px_rgb(0_0_0/0.55),0_1px_2px_rgb(0_0_0/0.5)]">
         <TabIcon source={tab.icon} className="aperture:size-3.5" />
         <span className="aperture:truncate">{title}</span>
       </span>

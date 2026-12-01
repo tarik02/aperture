@@ -3,6 +3,7 @@ import { ButtonGroup } from "@aperture-browser/ui/components/button-group";
 import { Input } from "@aperture-browser/ui/components/input";
 import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { Separator } from "@aperture-browser/ui/components/separator";
+import { cn } from "@aperture-browser/ui/utils";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import {
   AppWindow,
@@ -13,12 +14,13 @@ import {
   Play,
   Plus,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { filter, Filters } from "#/components/filter-menu.tsx";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
@@ -35,13 +37,25 @@ import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx"
 import {
   useBulkSessionActionMutation,
   useOpenNewSession,
+  useStarSession,
 } from "#/features/session/session.mutations.ts";
+import {
+  type Placing,
+  placed,
+  SessionDropZone,
+  DragHandle,
+  SessionSlot,
+  useCardsMoving,
+  useSessionDrag,
+  useSessionPlacing,
+} from "#/features/session/starred-sessions.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
 import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
 import { CARD_GRID, CardsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { useListSearch, useSearchText } from "#/lib/list-search.ts";
+import { useStoredChoice } from "#/lib/stored-choice.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { ListEmpty, ListNoMatch } from "#/components/list-empty.tsx";
 
@@ -50,7 +64,6 @@ export const SESSIONS_SEARCH = {
   q: "text",
   status: ["all", "active", "suspended", "failed"],
   sort: ["created", "label"],
-  view: ["sessions", "tabs"],
 } as const;
 
 const VIEWS = [
@@ -92,43 +105,99 @@ const matches = (session: Session, sought: string) =>
     ...Object.entries(session.tags).flat(),
   ].some((text) => text.toLowerCase().includes(sought));
 
-/** How wide the picture of a tab of the tabs' view is asked for. */
-const TAB_WIDTH = 320;
+/** The starred before the others, in their own order; the others as they are asked. */
+const starredFirst = (one: Session, other: Session) => {
+  if (one.starPosition === null || other.starPosition === null) {
+    return (one.starPosition === null ? 1 : 0) - (other.starPosition === null ? 1 : 0);
+  }
+  // Of no workspace, each account's own are starred in an order of their own, which an
+  // admin is shown one after the other.
+  if (one.workspaceId === null && one.accountId !== other.accountId) {
+    return (one.accountId ?? "") < (other.accountId ?? "") ? -1 : 1;
+  }
+  // Two at one place, as one restored may be, as the control plane has them.
+  return one.starPosition - other.starPosition || (one.id < other.id ? -1 : 1);
+};
+
+/** Where a session is dropped to be starred, while none is. */
+function StarHere({ workspaced }: { workspaced: boolean }) {
+  return (
+    <div className="aperture:flex aperture:h-24 aperture:items-center aperture:justify-center aperture:rounded-xl aperture:border-2 aperture:border-dashed aperture:border-foreground/15 aperture:text-sm aperture:text-muted-foreground">
+      {workspaced ? "Drop here to star it for everyone in the workspace" : "Drop here to star it"}
+    </div>
+  );
+}
+
+/** A heading over a part of the grid. */
+function GridHeading({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:px-1 aperture:pb-2 aperture:text-sm aperture:font-medium aperture:text-muted-foreground aperture:[&>svg]:size-4">
+      {children}
+    </h2>
+  );
+}
+
+/** How wide the picture of a tab of the tabs' view is asked for: twice as wide as it is shown. */
+const TAB_WIDTH = 360;
 
 /** Whether a tab is one that is sought: by its page's title or address. */
 const tabMatches = (tab: { title: string; url: string }, sought: string) =>
   [tab.title, tab.url].some((text) => text.toLowerCase().includes(sought));
 
 /**
- * A session as a row: what it is, then its tabs side by side, those that are sought, all
- * of them where the session itself is. Nothing where none is.
+ * A session as a row: what it is, then its tabs side by side as high as the row, those
+ * that are sought, all of them where the session itself is. Nothing where none is.
  */
-function SessionTabs({ session, sought }: { session: Session; sought: string }) {
+function SessionTabs({
+  session,
+  sought,
+  draggable,
+  dragging,
+}: {
+  session: Session;
+  sought: string;
+  /** It is dragged to be starred, moved among the starred, or unstarred. */
+  draggable: boolean;
+  /** It is being dragged: an empty row stands where it would go, in its place. */
+  dragging: boolean;
+}) {
   const { tabs } = useSessionPicture(session, TAB_WIDTH);
   const { actions, dialogs } = useSessionActions(session);
   const shown =
     sought === "" || matches(session, sought)
       ? tabs
       : tabs.filter((tab) => tabMatches(tab, sought));
+  const row = useRef<HTMLElement>(null);
+  // Once there is a row: there is none until its tabs are known.
+  useSessionDrag(row, session.id, draggable && shown.length > 0);
   if (shown.length === 0) {
     return null;
   }
   const name = session.label ?? session.id;
   return (
-    <>
+    <SessionSlot session={session} dragging={dragging}>
       <SessionContextMenu actions={actions}>
         <section
+          ref={row}
           data-console-session-tabs-group={session.id}
+          data-console-drag-face
           aria-label={name}
-          className="aperture:grid aperture:gap-2 aperture:rounded-xl aperture:bg-card aperture:p-2 aperture:text-card-foreground aperture:ring-1 aperture:ring-foreground/10 aperture:md:grid-cols-[12rem_minmax(0,1fr)] aperture:md:gap-0"
+          className={cn(
+            "aperture:flex aperture:h-28 aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:text-card-foreground aperture:ring-1 aperture:ring-foreground/10 aperture:max-md:h-auto aperture:max-md:flex-col",
+            // Kept, with its pictures, for when it is dropped.
+            dragging && "aperture:invisible",
+          )}
         >
-          <div className="aperture:flex aperture:min-w-0 aperture:flex-col aperture:gap-1 aperture:px-1 aperture:pt-1 aperture:md:border-r aperture:md:border-foreground/10 aperture:md:pr-3">
-            <div className="aperture:flex aperture:items-start aperture:gap-1">
-              <h2 className="aperture:min-w-0 aperture:flex-1 aperture:pt-1 aperture:text-sm aperture:font-medium">
+          <div className="aperture:flex aperture:w-48 aperture:shrink-0 aperture:flex-col aperture:gap-1 aperture:border-r aperture:border-foreground/10 aperture:py-1.5 aperture:pr-1 aperture:pl-3 aperture:max-md:w-auto aperture:max-md:border-r-0 aperture:max-md:border-b">
+            <div className="aperture:-ml-2 aperture:flex aperture:items-center aperture:gap-0.5">
+              {draggable ? <DragHandle /> : null}
+              <h2 className="aperture:min-w-0 aperture:flex-1 aperture:text-sm aperture:font-medium">
                 <Link
                   to="/-/sessions/$sessionId"
                   params={{ sessionId: session.id }}
                   title={name}
+                  // The row is dragged, and not the link in it.
+                  draggable={false}
                   className="aperture:block aperture:truncate aperture:hover:underline"
                 >
                   {name}
@@ -142,14 +211,14 @@ function SessionTabs({ session, sought }: { session: Session; sought: string }) 
                 {tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`}
               </span>
             </div>
-            <span className="aperture:truncate aperture:font-mono aperture:text-[0.7rem] aperture:text-muted-foreground/80">
+            <span className="aperture:mt-auto aperture:truncate aperture:font-mono aperture:text-[0.7rem] aperture:text-muted-foreground/80 aperture:max-md:hidden">
               {session.id}
             </span>
           </div>
           {/* One row however many there are: the page scrolls by sessions, a row by tabs. */}
-          <ul className="aperture:flex aperture:snap-x aperture:gap-1 aperture:overflow-x-auto aperture:pb-1 aperture:[scrollbar-width:thin] aperture:md:pl-2">
+          <ul className="aperture:flex aperture:min-w-0 aperture:flex-1 aperture:snap-x aperture:divide-x aperture:divide-foreground/10 aperture:overflow-x-auto aperture:[scrollbar-width:thin] aperture:max-md:h-24 aperture:max-md:flex-none">
             {shown.map((tab) => (
-              <li key={tab.tab} className="aperture:w-40 aperture:shrink-0 aperture:snap-start">
+              <li key={tab.tab} className="aperture:h-full aperture:shrink-0 aperture:snap-start">
                 <TabCard session={session} tab={tab} />
               </li>
             ))}
@@ -157,7 +226,7 @@ function SessionTabs({ session, sought }: { session: Session; sought: string }) 
         </section>
       </SessionContextMenu>
       {dialogs}
-    </>
+    </SessionSlot>
   );
 }
 
@@ -168,11 +237,17 @@ export function SessionsPage() {
   const suspend = useBulkSessionActionMutation("suspend");
   const resume = useBulkSessionActionMutation("resume");
   const remove = useBulkSessionActionMutation("delete");
+  const star = useStarSession();
   const workspace = useSelectedWorkspace();
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("sessions:write") && !onlooks;
-  const [{ q, status, sort: order, view }, setList] = useListSearch(SESSIONS_SEARCH);
+  const [{ q, status, sort: order }, setList] = useListSearch(SESSIONS_SEARCH);
+  const [view, setView] = useStoredChoice(
+    "aperture.console.sessions-view",
+    VIEWS.map((one) => one.value),
+    "sessions",
+  );
   const [search, setSearch] = useSearchText(q, (text) => setList({ q: text }));
   const setStatus = (next: Status) => setList({ status: next });
   const setOrder = (next: Order) => setList({ sort: next });
@@ -186,19 +261,100 @@ export function SessionsPage() {
   const searchInput = useRef<HTMLInputElement>(null);
   /** Where a range that Shift extends starts. */
   const anchor = useRef<string>(undefined);
+  const scroller = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  useCardsMoving(grid, view);
 
   const sought = search.trim().toLowerCase();
   const owned = (sessions.data ?? []).filter(
     (session) => session.workspaceId === (workspace?.id ?? null),
   );
+  /** How the sessions that are not starred are ordered, as it is asked. */
+  const byOrder = (one: Session, other: Session) =>
+    order === "label"
+      ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
+      : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds;
   const ordered = owned
     .filter((session) => STATUS[status](session))
-    .toSorted((one, other) =>
-      order === "label"
-        ? (one.label ?? one.id).localeCompare(other.label ?? other.id)
-        : other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds,
-    );
+    .toSorted((one, other) => starredFirst(one, other) || byOrder(one, other));
   const shown = ordered.filter((session) => sought === "" || matches(session, sought));
+  /**
+   * The starred a session is ordered among, shown or not, in their order: all those here,
+   * or where they are of no workspace, those of its account.
+   */
+  const starredWith = (id: string) => {
+    const accountId = owned.find((session) => session.id === id)?.accountId;
+    return owned
+      .filter(
+        (session) =>
+          session.starPosition !== null &&
+          (session.workspaceId !== null || session.accountId === accountId),
+      )
+      .toSorted(starredFirst)
+      .map((session) => session.id);
+  };
+  const place = (placing: Placing, wasStarred: boolean) => {
+    if (placing.into === "unstarred") {
+      if (wasStarred) {
+        star({ id: placing.id, starred: false });
+      }
+      return wasStarred;
+    }
+    const starredHere = starredWith(placing.id);
+    if (wasStarred && starredHere.indexOf(placing.id) === placing.at) {
+      return false;
+    }
+    const others = starredHere.filter((one) => one !== placing.id);
+    star({ id: placing.id, starred: true, before: others[placing.at] ?? null });
+    return true;
+  };
+  const { placing, dragged } = useSessionPlacing({
+    list: grid,
+    axis: view === "tabs" ? "y" : "x",
+    starredWith,
+    sessions: sessions.data,
+    scroller,
+    onPlace: place,
+  });
+  // A session that is dragged is shown where it would go.
+  const { starred, unstarred } = placed(
+    shown.filter((session) => session.starPosition !== null),
+    shown.filter((session) => session.starPosition === null),
+    owned,
+    placing,
+    byOrder,
+    starredWith,
+  );
+  // The same, as rows of tabs: of all that are shown, as a row is shown by the tabs sought.
+  const rows = placed(
+    ordered.filter((session) => session.starPosition !== null),
+    ordered.filter((session) => session.starPosition === null),
+    owned,
+    placing,
+    byOrder,
+    starredWith,
+  );
+  const row = (session: Session) => (
+    <SessionTabs
+      key={session.id}
+      session={session}
+      sought={sought}
+      draggable={writes}
+      dragging={session.id === dragged}
+    />
+  );
+  const card = (session: Session) => (
+    <SessionSlot key={session.id} session={session} dragging={session.id === dragged}>
+      <SessionCard
+        session={session}
+        selected={selected.has(session.id)}
+        // What is done with the selected is all a change to them.
+        onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
+        draggable={writes}
+        dragging={session.id === dragged}
+      />
+    </SessionSlot>
+  );
   // What is selected and no longer shown is not acted on.
   const chosen = (view === "tabs" ? [] : shown)
     .filter((session) => selected.has(session.id))
@@ -275,7 +431,7 @@ export function SessionsPage() {
           value={[view]}
           // One of the two is always chosen: pressing the chosen one leaves it so.
           onValueChange={([next]) =>
-            setList({ view: VIEWS.find((one) => one.value === next)?.value ?? view })
+            setView(VIEWS.find((one) => one.value === next)?.value ?? view)
           }
         >
           {VIEWS.map((one) => (
@@ -338,6 +494,7 @@ export function SessionsPage() {
         </div>
       ) : null}
       <ScrollArea
+        viewportRef={scroller}
         className="aperture:min-h-0 aperture:flex-1"
         viewportClassName="aperture:flex aperture:flex-col"
       >
@@ -365,10 +522,52 @@ export function SessionsPage() {
             )
           ) : view === "tabs" ? (
             <>
-              <div data-console-tabs className="aperture:peer aperture:grid aperture:gap-3">
-                {ordered.map((session) => (
-                  <SessionTabs key={session.id} session={session} sought={sought} />
-                ))}
+              <div
+                ref={grid}
+                data-console-tabs
+                className="aperture:peer aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
+              >
+                {rows.starred.length > 0 || dragged !== undefined ? (
+                  <SessionDropZone
+                    data-console-starred=""
+                    aria-label="Starred"
+                    into="starred"
+                    // A row is shown by the tabs sought: with none of them, nor is its part.
+                    className={
+                      dragged === undefined
+                        ? "aperture:not-has-[[data-console-session-slot]]:hidden"
+                        : undefined
+                    }
+                  >
+                    <GridHeading>
+                      <Star />
+                      Starred
+                    </GridHeading>
+                    {rows.starred.length === 0 ? (
+                      <StarHere workspaced={workspace !== null} />
+                    ) : (
+                      <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                        {rows.starred.map(row)}
+                      </div>
+                    )}
+                  </SessionDropZone>
+                ) : null}
+                {rows.unstarred.length > 0 || dragged !== undefined ? (
+                  <SessionDropZone
+                    data-console-unstarred=""
+                    aria-label="Sessions"
+                    into="unstarred"
+                    // Down to the foot of the page: dropped low, it is dropped here.
+                    className="aperture:min-h-40 aperture:flex-1"
+                  >
+                    {rows.starred.length > 0 || dragged !== undefined ? (
+                      <GridHeading>Sessions</GridHeading>
+                    ) : null}
+                    <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                      {rows.unstarred.map(row)}
+                    </div>
+                  </SessionDropZone>
+                ) : null}
               </div>
               {sought !== "" ? (
                 <div className="aperture:peer-has-[[data-console-session-tabs-group]]:hidden">
@@ -377,16 +576,37 @@ export function SessionsPage() {
               ) : null}
             </>
           ) : (
-            <div className={CARD_GRID}>
-              {shown.map((session) => (
-                <SessionCard
-                  key={session.id}
-                  session={session}
-                  selected={selected.has(session.id)}
-                  // What is done with the selected is all a change to them.
-                  onSelect={writes ? (on, range) => select(session.id, on, range) : undefined}
-                />
-              ))}
+            <div
+              ref={grid}
+              className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
+            >
+              {starred.length > 0 || dragged !== undefined ? (
+                <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
+                  <GridHeading>
+                    <Star />
+                    Starred
+                  </GridHeading>
+                  {starred.length === 0 ? (
+                    <StarHere workspaced={workspace !== null} />
+                  ) : (
+                    <div className={CARD_GRID}>{starred.map(card)}</div>
+                  )}
+                </SessionDropZone>
+              ) : null}
+              {unstarred.length > 0 || dragged !== undefined ? (
+                <SessionDropZone
+                  data-console-unstarred=""
+                  aria-label="Sessions"
+                  into="unstarred"
+                  // Down to the foot of the page: dropped low, it is dropped here.
+                  className="aperture:min-h-40 aperture:flex-1"
+                >
+                  {starred.length > 0 || dragged !== undefined ? (
+                    <GridHeading>Sessions</GridHeading>
+                  ) : null}
+                  <div className={CARD_GRID}>{unstarred.map(card)}</div>
+                </SessionDropZone>
+              ) : null}
             </div>
           )}
         </div>

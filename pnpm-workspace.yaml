@@ -10,6 +10,8 @@ onlyBuiltDependencies:
 
 catalog:
   "@atlaskit/pragmatic-drag-and-drop": "^2.0.1"
+  # Its 3.0.1 and later want the core's 3.
+  "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.0.0"
   "@base-ui/react": "^1.9.0"
   "@use-gesture/react": "^10.3.1"
   bcryptjs: 3.0.3

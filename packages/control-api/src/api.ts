@@ -216,6 +216,12 @@ export const Session = Schema.Struct({
   path: Schema.NullOr(Schema.String),
   /** Whether it is kept from being deleted by itself, as its settings would have it. */
   pinned: Schema.Boolean,
+  /**
+   * Where it stands among the starred sessions of its workspace, or of its account's own,
+   * which are shown above the others: lowest first. None for one that is not starred.
+   * Starring is how it is shown, and has nothing to do with how long it stays.
+   */
+  starPosition: Schema.NullOr(Schema.Number),
   /** Since when its node says it is suspended, while it says so. */
   suspendedSince: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
@@ -715,6 +721,20 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
       payload: Schema.Struct({ pinned: Schema.Boolean }),
       success: Session,
       error: [Forbidden, SessionNotFound, QuotaExceeded],
+    }),
+    HttpApiEndpoint.put("star", "/sessions/:id/star", {
+      params: session,
+      payload: Schema.Struct({
+        starred: Schema.Boolean,
+        /**
+         * The starred session it is put before, or `null` for the end, where the one named
+         * is not starred too. Left out, a session that is starred already stays where it
+         * is, and one that is not goes at the end.
+         */
+        before: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+      success: Session,
+      error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.delete("delete", "/sessions/:id", { params: session, error: ofNode }),
     HttpApiEndpoint.post("createTicket", "/sessions/:id/tickets", {

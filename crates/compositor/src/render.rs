@@ -132,15 +132,29 @@ fn allocator(
     Ok(Some((allocator, modifiers)))
 }
 
+/// On the first device that works: one GPU may be listed by more than one driver, such as
+/// NVIDIA's by its own and by Mesa's, which has none for it.
 fn gles() -> anyhow::Result<(GlesRenderer, Gpu)> {
-    let (device, node, path) = EGLDevice::enumerate()
-        .context("failed to list EGL devices")?
-        .find_map(|device| {
-            let node = device.try_get_render_node().ok().flatten()?;
-            let path = node.dev_path()?;
-            Some((device, node, path))
-        })
-        .context("no EGL device with a render node")?;
+    let mut failed = None;
+    for device in EGLDevice::enumerate().context("failed to list EGL devices")? {
+        let Some(node) = device.try_get_render_node().ok().flatten() else {
+            continue;
+        };
+        let Some(path) = node.dev_path() else {
+            continue;
+        };
+        match gles_on(device, node, path) {
+            Ok(drawn) => return Ok(drawn),
+            Err(err) => {
+                warn!("cannot draw on an EGL device: {err:#}");
+                failed = Some(err);
+            }
+        }
+    }
+    Err(failed.unwrap_or_else(|| anyhow::anyhow!("no EGL device with a render node")))
+}
+
+fn gles_on(device: EGLDevice, node: DrmNode, path: PathBuf) -> anyhow::Result<(GlesRenderer, Gpu)> {
     // Safety: the display outlives every context and renderer made from it.
     let display = unsafe { EGLDisplay::new(device) }.context("failed to open the EGL display")?;
     let context = EGLContext::new(&display).context("failed to create an EGL context")?;

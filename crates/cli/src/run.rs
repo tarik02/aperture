@@ -49,6 +49,22 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
+    /// Draw the session on this machine's GPU, in a container: NVIDIA's GPUs where the
+    /// container runtime is told of them (CDI), Intel's and AMD's through `/dev/dri`
+    /// otherwise.
+    #[arg(long)]
+    gpu: bool,
+    /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
+    /// `--gpu` picks: `nvidia.com/gpu=0`, `/dev/dri/renderD129`. May be repeated; implies
+    /// `--gpu`.
+    #[arg(long = "device", value_name = "DEVICE")]
+    devices: Vec<String>,
+    /// Let the browser's sandbox share the container's `/proc` rather than mount one of its
+    /// own, which a container with something mounted over its `/proc` cannot: one given
+    /// NVIDIA's GPU by a CDI spec with the `disable-device-node-modification` hook. The
+    /// browser then sees the container's other processes. Implies a container.
+    #[arg(long)]
+    shared_proc: bool,
     /// Print the workbench's address, and open no browser at it.
     #[arg(long)]
     no_open: bool,
@@ -128,7 +144,14 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
         features.push("tunnel".to_owned());
     }
-    let in_container = run.container || run.runtime.is_some() || run.image.is_some();
+    // The runner downloaded here takes no GPU: its drivers would be the machine's, built
+    // against another C library than its own.
+    let in_container = run.container
+        || run.runtime.is_some()
+        || run.image.is_some()
+        || run.gpu
+        || !run.devices.is_empty()
+        || run.shared_proc;
     let mut started = match in_container {
         #[cfg(target_os = "linux")]
         false => match local(&run, &features).await? {
@@ -398,6 +421,41 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
             .arg("--env")
             .arg(format!("APERTURE_FEATURES={}", features.join(",")));
     }
+    if run.shared_proc {
+        command.args(["--env", "APERTURE_SHARED_PROC=1"]);
+    }
+    if run.gpu || !run.devices.is_empty() {
+        if kind == "container" {
+            anyhow::bail!("Apple's `container` gives a session no GPU: run it in podman or Docker");
+        }
+        let devices = match run.devices.is_empty() {
+            true => vec![default_gpu().to_owned()],
+            false => run.devices.clone(),
+        };
+        for device in &devices {
+            command.arg("--device").arg(device);
+        }
+        if !run.shared_proc
+            && devices.iter().any(|device| !device.starts_with('/'))
+            && let Some(spec) = cdi_over_proc()
+        {
+            anyhow::bail!(
+                "{spec} mounts over the container's /proc (its `{CDI_OVER_PROC}` hook), \
+                 and the session's sandbox can then mount no /proc of its own. Make the spec \
+                 again without that hook:\n\n    \
+                 sudo nvidia-ctk cdi generate --disable-hook {CDI_OVER_PROC} --output {spec}\n\n\
+                 or run with `--shared-proc`, where the browser shares the container's /proc \
+                 and sees its other processes.",
+                spec = spec.display(),
+            );
+        }
+        // Rootless, the container's user is in none of the groups the machine's GPU is
+        // for, unless it keeps those of whoever runs it.
+        if kind == "podman" && devices.iter().any(|device| device.starts_with('/')) {
+            command.args(["--group-add", "keep-groups"]);
+        }
+        info!(?devices, "the session draws on the GPU");
+    }
     command.arg(&image);
     let child = command
         .spawn()
@@ -409,6 +467,38 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         token,
         stop: Stop::Container { runtime, name },
     })
+}
+
+/// Where podman and Docker read what devices there are beyond those in `/dev` (CDI).
+const CDI_DIRS: &[&str] = &["/etc/cdi", "/var/run/cdi"];
+
+/// All NVIDIA's GPUs where a CDI spec tells of them, which `nvidia-ctk cdi generate`
+/// writes; the machine's other GPUs otherwise.
+fn default_gpu() -> &'static str {
+    let nvidia = CDI_DIRS
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path()).ok())
+        .any(|spec| spec.contains("nvidia.com/gpu"));
+    match nvidia {
+        true => "nvidia.com/gpu=all",
+        false => "/dev/dri",
+    }
+}
+
+/// The hook of NVIDIA's CDI specs that mounts a file of its own over one in the container's
+/// `/proc`, after which no other `/proc` can be mounted in it.
+const CDI_OVER_PROC: &str = "disable-device-node-modification";
+
+/// The CDI spec on this machine with [`CDI_OVER_PROC`], if any.
+fn cdi_over_proc() -> Option<PathBuf> {
+    CDI_DIRS
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .find(|path| std::fs::read_to_string(path).is_ok_and(|spec| spec.contains(CDI_OVER_PROC)))
 }
 
 /// Where sessions run here are kept.

@@ -122,6 +122,32 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
     yield* sql`UPDATE live_sessions SET pinned = ${pinned} WHERE id = ${id}`.pipe(done);
   });
 
+  const starredOf = Effect.fn("SessionsStore.starredOf")(function* (
+    workspaceId: string | null,
+    accountId: string | null,
+  ) {
+    const rows = yield* sql`
+      SELECT id FROM live_sessions
+      WHERE star_position IS NOT NULL AND ${
+        workspaceId === null
+          ? sql`workspace_id IS NULL AND account_id = ${accountId}`
+          : sql`workspace_id = ${workspaceId}`
+      }
+      ORDER BY star_position, id
+    `.pipe(all(Id));
+    return rows.map((row) => row.id);
+  });
+
+  const star = Effect.fn("SessionsStore.star")(function* (
+    id: string,
+    order: ReadonlyArray<string>,
+  ) {
+    yield* sql`UPDATE live_sessions SET star_position = NULL WHERE id = ${id}`.pipe(done);
+    for (const [position, one] of order.entries()) {
+      yield* sql`UPDATE live_sessions SET star_position = ${position} WHERE id = ${one}`.pipe(done);
+    }
+  });
+
   const pinnedOf = Effect.fn("SessionsStore.pinnedOf")(function* (
     workspaceId: string | null,
     accountId: string | null,
@@ -287,6 +313,8 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
     desire,
     pin,
     pinnedOf,
+    starredOf,
+    star,
     count,
     alone,
     delete: delete_,

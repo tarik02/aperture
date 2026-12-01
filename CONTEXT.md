@@ -174,6 +174,10 @@ _Avoid_: Policy, option (which is a program's own, from its environment)
 **Pinned**:
 A session that is never deleted by itself, whatever its settings say of how long sessions live. Whether a pinned session is also kept from being asleep is a setting of its own.
 
+**Starred**:
+A session shown above the others in the session list, in an order of its own that anyone who acts on it changes by dragging. What is starred in a workspace is starred for all its members; of an account's own sessions, for that account. It is how a session is shown and nothing else: a starred session is deleted as any other is, and a pinned one is shown as any other is.
+_Avoid_: Pinned (which is how long a session stays), favorite
+
 **Asleep**:
 Suspended by the executor for sitting idle, and resumed when someone reaches the session again. A session suspended on request stays suspended. An asleep session is counted among those that run.
 _Avoid_: Hibernated, paused

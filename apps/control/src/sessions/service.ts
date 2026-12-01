@@ -119,6 +119,17 @@ export interface SessionsShape {
     pinned: boolean,
   ) => Effect.Effect<Session, SessionNotFound | Forbidden | QuotaExceeded>;
   /**
+   * Stars a session, which shows it above the others of its workspace to all who have it,
+   * before the starred one named or at the end where that is `null`; or unstars it. With
+   * nothing said of where, a starred one stays where it is.
+   */
+  readonly star: (
+    caller: Caller,
+    id: string,
+    starred: boolean,
+    before: string | null | undefined,
+  ) => Effect.Effect<Session, SessionNotFound | Forbidden>;
+  /**
    * A ticket for the caller's account into the session, and the session's workbench with
    * it: on its node where that has an address of its own, and otherwise below `origin`,
    * where the proxy before the nodes is.
