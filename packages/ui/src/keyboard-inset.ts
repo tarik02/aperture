@@ -1,4 +1,20 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+
+/**
+ * Calls `tell` as what is seen of the window changes: as the window is resized, as an
+ * on-screen keyboard comes or goes, and as the browser moves what is seen within it.
+ */
+export function subscribeViewport(tell: () => void): () => void {
+  const viewport = window.visualViewport;
+  viewport?.addEventListener("resize", tell);
+  viewport?.addEventListener("scroll", tell);
+  window.addEventListener("resize", tell);
+  return () => {
+    viewport?.removeEventListener("resize", tell);
+    viewport?.removeEventListener("scroll", tell);
+    window.removeEventListener("resize", tell);
+  };
+}
 
 /**
  * Tells the styles what of the window the on-screen keyboard leaves to be seen, where the
@@ -38,12 +54,10 @@ export function useKeyboardInset() {
       });
     };
     tell();
-    viewport.addEventListener("resize", tell);
-    viewport.addEventListener("scroll", tell);
+    const unsubscribe = subscribeViewport(tell);
     return () => {
       cancelAnimationFrame(revealing);
-      viewport.removeEventListener("resize", tell);
-      viewport.removeEventListener("scroll", tell);
+      unsubscribe();
       root.style.removeProperty("--keyboard-inset");
       root.style.removeProperty("--keyboard-top");
     };
@@ -55,18 +69,9 @@ export function useKeyboardInset() {
  * is placed by a script, and stays clear of it.
  */
 export function useKeyboardCovered() {
-  const subscribe = useCallback((tell: () => void) => {
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", tell);
-    viewport?.addEventListener("scroll", tell);
-    return () => {
-      viewport?.removeEventListener("resize", tell);
-      viewport?.removeEventListener("scroll", tell);
-    };
-  }, []);
   // One string, so that what is told is the same until it changes.
   const told = useSyncExternalStore(
-    subscribe,
+    subscribeViewport,
     () => {
       const viewport = window.visualViewport;
       if (viewport === null || Math.abs(viewport.scale - 1) >= 0.01) {
@@ -101,14 +106,10 @@ const keyboardUp = (): boolean => {
  * keyboard, or lays the page out behind it.
  */
 export function useKeyboardUp(): boolean {
-  const subscribe = useCallback((tell: () => void) => {
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", tell);
-    window.addEventListener("resize", tell);
-    return () => {
-      viewport?.removeEventListener("resize", tell);
-      window.removeEventListener("resize", tell);
-    };
-  }, []);
-  return useSyncExternalStore(subscribe, keyboardUp, () => false);
+  return useSyncExternalStore(subscribeViewport, keyboardUp, () => false);
+}
+
+/** How wide the window is, as it changes. */
+export function useWindowWidth(): number {
+  return useSyncExternalStore(subscribeViewport, () => window.innerWidth, () => 0);
 }

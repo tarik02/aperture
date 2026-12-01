@@ -1,5 +1,6 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { Keyboard } from "lucide-react";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useKeyboardUp } from "@aperture-browser/ui/keyboard-inset";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
@@ -34,6 +35,20 @@ export function bringKeyboard(keys: HTMLElement) {
 }
 
 /**
+ * When the picture was last tapped, for what holds the picture to be told of: a field of
+ * the page that gets the focus right after got it by that tap.
+ */
+export function usePictureTaps() {
+  const tapped = useRef(Number.NEGATIVE_INFINITY);
+  const onPointerUpCapture = useCallback((event: React.PointerEvent) => {
+    if (event.target instanceof Element && event.target.matches("[data-aperture-surface]")) {
+      tapped.current = performance.now();
+    }
+  }, []);
+  return { tapped, onPointerUpCapture };
+}
+
+/**
  * The keyboard for a field of the page: what the page tells has the focus, as a tap on
  * the picture into a field leaves it.
  *
@@ -44,12 +59,15 @@ export function bringKeyboard(keys: HTMLElement) {
  */
 export function FieldKeyboard({
   root,
+  tapped,
   hidden,
   above,
   onBrought,
 }: {
   /** What the picture and its keys are in. */
   root: RefObject<HTMLElement | null>;
+  /** When the picture was last tapped, as `usePictureTaps` tells. */
+  tapped: RefObject<number>;
   /** Something else of the workbench is used, and the button stays away. */
   hidden: boolean;
   /** The button stands above the bar across the picture's foot. */
@@ -59,24 +77,16 @@ export function FieldKeyboard({
   const { typing } = useSessionSnapshot();
   const { gives } = useInputState();
   const up = useKeyboardUp();
-  const tapped = useRef(Number.NEGATIVE_INFINITY);
   const forField = useRef(false);
   const keys = () =>
     root.current?.querySelector<HTMLTextAreaElement>("[data-aperture-surface=keys]") ?? null;
-
-  useEffect(() => {
-    const element = root.current;
-    if (element === null) {
-      return undefined;
+  const leave = useDebouncedCallback(() => {
+    forField.current = false;
+    const field = keys();
+    if (field !== null && field.ownerDocument.activeElement === field) {
+      field.blur();
     }
-    const tap = (event: PointerEvent) => {
-      if (event.target instanceof Element && event.target.matches("[data-aperture-surface]")) {
-        tapped.current = performance.now();
-      }
-    };
-    element.addEventListener("pointerup", tap, true);
-    return () => element.removeEventListener("pointerup", tap, true);
-  }, [root]);
+  }, FIELD_LEFT_MS);
 
   useEffect(() => {
     const field = root.current?.querySelector<HTMLElement>("[data-aperture-surface=keys]");
@@ -91,17 +101,11 @@ export function FieldKeyboard({
       }
       return undefined;
     }
-    if (!forField.current) {
-      return undefined;
+    if (forField.current) {
+      leave();
     }
-    const leaves = setTimeout(() => {
-      forField.current = false;
-      if (field.ownerDocument.activeElement === field) {
-        field.blur();
-      }
-    }, FIELD_LEFT_MS);
-    return () => clearTimeout(leaves);
-  }, [root, typing, gives]);
+    return leave.cancel;
+  }, [root, tapped, typing, gives, leave]);
 
   if (!typing || !gives || up || hidden) {
     return null;

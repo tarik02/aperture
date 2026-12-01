@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useDrag } from "@use-gesture/react";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -15,6 +16,7 @@ import {
   DrawerTitle,
   type DrawerSide,
 } from "@aperture-browser/ui/components/drawer";
+import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
@@ -175,7 +177,7 @@ function TabCard({
 }) {
   const card = useRef<HTMLDivElement>(null);
   const inView = useInView(card);
-  const swipe = useSwipeAway(closes, onClose);
+  const swipe = useSwipeAway(card, closes, onClose);
   const label = tabLabel(target);
   const held = presence?.held.find((one) => one.tab === target.tab);
   const holder = presence?.members.find((member) => member.id === held?.holder);
@@ -274,22 +276,47 @@ const CLOSES_WITHIN_MS = 2000;
  * it goes the way it was swiped and its tab is closed; or it comes back. A swipe that
  * goes along the cards' way is theirs to scroll by, and a swipe presses nothing.
  */
-function useSwipeAway(closes: boolean, onClose: () => void) {
+function useSwipeAway(
+  card: React.RefObject<HTMLElement | null>,
+  closes: boolean,
+  onClose: () => void,
+) {
   const [by, setBy] = useState<{ x: number; width: number; held: boolean }>();
-  const from = useRef<{
-    id: number;
-    x: number;
-    y: number;
-    width: number;
-    across: boolean;
-    last: { x: number; at: number };
-    speed: number;
-  }>(undefined);
-  const swiped = useRef(false);
   const back = () =>
     setBy((before) => (before === undefined ? before : { ...before, x: 0, held: false }));
+  const close = useDebouncedCallback(onClose, SWIPE_MOVES_MS);
+  // A tab that stays open has its card back.
+  const comeBack = useDebouncedCallback(back, CLOSES_WITHIN_MS);
+
+  const bind = useDrag(
+    ({ active, tap, canceled, xy, initial, swipe: [flung] }) => {
+      // All the way the finger went, not what of it was past where the swipe began.
+      const x = xy[0] - initial[0];
+      const width = card.current?.offsetWidth ?? 0;
+      if (tap || width === 0) {
+        return;
+      }
+      if (active) {
+        setBy({ x, width, held: true });
+      } else if (canceled || (flung === 0 && Math.abs(x) < width * SWIPE_CLOSES)) {
+        back();
+      } else {
+        setBy({ x: (flung === 0 ? Math.sign(x) : flung) * (width + 32), width, held: false });
+        close();
+        comeBack();
+      }
+    },
+    {
+      enabled: closes,
+      axis: "x",
+      filterTaps: true,
+      threshold: SWIPE_BEGINS_PX,
+      swipe: { velocity: FLUNG },
+    },
+  );
 
   return {
+    ...bind(),
     style:
       by === undefined
         ? undefined
@@ -300,77 +327,6 @@ function useSwipeAway(closes: boolean, onClose: () => void) {
               ? "none"
               : `translate ${SWIPE_MOVES_MS}ms ease-out, opacity ${SWIPE_MOVES_MS}ms ease-out`,
           },
-    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-      swiped.current = false;
-      if (!closes || !event.isPrimary || event.button !== 0) {
-        from.current = undefined;
-        return;
-      }
-      from.current = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        width: event.currentTarget.offsetWidth,
-        across: false,
-        last: { x: event.clientX, at: event.timeStamp },
-        speed: 0,
-      };
-    },
-    onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
-      const began = from.current;
-      if (began === undefined || began.id !== event.pointerId) {
-        return;
-      }
-      const x = event.clientX - began.x;
-      const y = event.clientY - began.y;
-      if (!began.across) {
-        if (Math.abs(y) >= SWIPE_BEGINS_PX && Math.abs(y) >= Math.abs(x)) {
-          from.current = undefined;
-          return;
-        }
-        if (Math.abs(x) < SWIPE_BEGINS_PX || Math.abs(x) <= Math.abs(y)) {
-          return;
-        }
-        began.across = true;
-        swiped.current = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
-      const elapsed = Math.max(event.timeStamp - began.last.at, 1);
-      // Evened out over the last moves: the last one alone is no measure of a fling.
-      began.speed = began.speed * 0.5 + ((event.clientX - began.last.x) / elapsed) * 0.5;
-      began.last = { x: event.clientX, at: event.timeStamp };
-      setBy({ x, width: began.width, held: true });
-    },
-    onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
-      const began = from.current;
-      from.current = undefined;
-      if (began === undefined || !began.across) {
-        return;
-      }
-      const x = event.clientX - began.x;
-      const flung = Math.abs(began.speed) >= FLUNG && Math.sign(began.speed) === Math.sign(x);
-      if (Math.abs(x) < began.width * SWIPE_CLOSES && !flung) {
-        back();
-        return;
-      }
-      setBy({ x: Math.sign(x) * (began.width + 32), width: began.width, held: false });
-      setTimeout(onClose, SWIPE_MOVES_MS);
-      // A tab that stays open has its card back.
-      setTimeout(back, CLOSES_WITHIN_MS);
-    },
-    onPointerCancel: () => {
-      if (from.current?.across === true) {
-        back();
-      }
-      from.current = undefined;
-    },
-    onClickCapture: (event: React.MouseEvent) => {
-      if (swiped.current) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-      swiped.current = false;
-    },
   };
 }
 
