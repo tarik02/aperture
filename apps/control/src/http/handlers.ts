@@ -519,6 +519,11 @@ const sessions = HttpApiBuilder.group(
           sessions.pin(caller, params.id, payload.pinned),
         ).pipe(Effect.flatMap(tell.one)),
       )
+      .handle("star", ({ params, payload }) =>
+        Effect.flatMap(scoped("sessions:write"), (caller) =>
+          sessions.star(caller, params.id, payload.starred, payload.before),
+        ).pipe(Effect.flatMap(tell.one)),
+      )
       .handle("delete", ({ params }) =>
         Effect.flatMap(scoped("sessions:write"), (caller) => sessions.delete(caller, params.id)),
       )

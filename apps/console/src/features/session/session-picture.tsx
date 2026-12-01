@@ -145,9 +145,11 @@ export function SessionPicture({ source, className, markClassName }: SessionPict
     );
   }
   return (
+    // Dragged, the card it is on goes, and not the picture.
     <img
       alt=""
       src={loaded}
+      draggable={false}
       className={cn("aperture:size-full aperture:object-cover aperture:object-top", className)}
     />
   );
@@ -161,6 +163,7 @@ export function TabIcon({ source, className }: { source: string | undefined; cla
       alt=""
       aria-hidden
       src={source}
+      draggable={false}
       onError={() => setMissing(source)}
       className={cn("aperture:size-4 aperture:shrink-0 aperture:object-contain", className)}
     />

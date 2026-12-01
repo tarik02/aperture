@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { noteAsked } from "#/features/session/new-sessions.ts";
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
+import type { Session } from "#/features/session/session.queries.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 type NewSessionOptions = {
@@ -95,4 +96,98 @@ export function usePinSessionMutation() {
     onError: (error) => toastMutationError(error, "The session was not pinned"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
+}
+
+interface StarAsked {
+  readonly id: string;
+  readonly starred: boolean;
+  /** The starred session it goes before, or `null` for the end; left out, it stays where it is. */
+  readonly before?: string | null | undefined;
+}
+
+/**
+ * The sessions as they are once one is starred or unstarred, as the control plane makes
+ * them: the starred of its workspace, or of its account's own, numbered again in order.
+ */
+const restarred = (sessions: ReadonlyArray<Session>, asked: StarAsked) => {
+  const session = sessions.find((one) => one.id === asked.id);
+  if (session === undefined) {
+    return sessions;
+  }
+  const kin = (one: Session) =>
+    one.workspaceId === session.workspaceId &&
+    (session.workspaceId !== null || one.accountId === session.accountId);
+  const others = sessions
+    .filter((one) => kin(one) && one.starPosition !== null && one.id !== asked.id)
+    .toSorted((one, other) => (one.starPosition ?? 0) - (other.starPosition ?? 0))
+    .map((one) => one.id);
+  if (asked.starred && asked.before === undefined && session.starPosition !== null) {
+    return sessions;
+  }
+  const at =
+    asked.before === undefined || asked.before === null ? -1 : others.indexOf(asked.before);
+  const order = !asked.starred
+    ? others
+    : at === -1
+      ? [...others, asked.id]
+      : others.toSpliced(at, 0, asked.id);
+  return sessions.map((one) => {
+    if (!kin(one)) {
+      return one;
+    }
+    const position = order.indexOf(one.id);
+    return { ...one, starPosition: position === -1 ? null : position };
+  });
+};
+
+/** What stars and unstars sessions, while any of it is under way. */
+export const STARRING = ["sessions", "star"] as const;
+
+/**
+ * Stars a session, which shows it above the others of its workspace to everyone in it,
+ * or unstars it. It is shown so at once, in the same turn as whatever asked for it, so
+ * that a card dropped where it was shown stays there; and put back where the control
+ * plane refuses.
+ */
+export function useStarSession() {
+  const queries = useQueryClient();
+  const mutation = useMutation({
+    mutationKey: STARRING,
+    // One after another, so that the control plane has them in the order they are shown.
+    scope: { id: "sessions-star" },
+    mutationFn: ({ id, starred, before }: StarAsked & { was: unknown }) =>
+      call((api) =>
+        api.sessions.star({
+          params: { id },
+          payload: before === undefined ? { starred } : { starred, before },
+        }),
+      ),
+    // An answer asked for before this is about what was before it.
+    onMutate: () => queries.cancelQueries({ queryKey: queryKeys.sessions, exact: true }),
+    onError: (error, asked) => {
+      // With others still to come what was before this is before them too: they ask anew.
+      if (asked.was !== undefined && queries.isMutating({ mutationKey: STARRING }) <= 1) {
+        queries.setQueryData(queryKeys.sessions, asked.was);
+      }
+      toastMutationError(
+        error,
+        asked.starred ? "The session was not starred" : "The session was not unstarred",
+      );
+    },
+    onSettled: () => {
+      // The last of several asked at once: before it, what is told is about fewer of them.
+      // Not waited for, or the sessions would be asked for again only once more is shown.
+      if (queries.isMutating({ mutationKey: STARRING }) <= 1) {
+        void queries.invalidateQueries({ queryKey: queryKeys.sessions });
+      }
+    },
+  });
+  return (asked: StarAsked) => {
+    const was = queries.getQueryData<ReadonlyArray<Session>>(queryKeys.sessions);
+    // Under way before it is shown: the sessions are not asked for again in between.
+    mutation.mutate({ ...asked, was });
+    if (was !== undefined) {
+      queries.setQueryData(queryKeys.sessions, restarred(was, asked));
+    }
+  };
 }

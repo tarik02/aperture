@@ -700,6 +700,33 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     return yield* current(id);
   });
 
+  const star = Effect.fn("Sessions.star")(function* (
+    caller: Caller,
+    id: string,
+    starred: boolean,
+    before: string | null | undefined,
+  ) {
+    const session = yield* acted(caller, id);
+    // Starred again with no place asked, it stays where it is.
+    if (starred === (session.starPosition !== null) && (!starred || before === undefined)) {
+      return session;
+    }
+    yield* store.alone(
+      session,
+      Effect.gen(function* () {
+        const others = (yield* store.starredOf(session.workspaceId, session.accountId)).filter(
+          (one) => one !== id,
+        );
+        const at = before === undefined || before === null ? -1 : others.indexOf(before);
+        yield* store.star(
+          id,
+          !starred ? others : at === -1 ? [...others, id] : others.toSpliced(at, 0, id),
+        );
+      }),
+    );
+    return yield* current(id);
+  });
+
   /** Where a session is reached from outside: on its node, or through the proxy before it. */
   const reachedAt = (node: Node, id: string, origin: string) =>
     node.publicUrl === null
@@ -920,6 +947,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     delete: delete_,
     expire,
     pin,
+    star,
     admit,
     fileLink,
     heard,
