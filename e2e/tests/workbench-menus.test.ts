@@ -25,6 +25,7 @@ import {
   openByAutomation,
   openMenu,
   pictureAt,
+  pictureKeepsUp,
   selectTab,
 } from "../src/workbench.ts";
 
@@ -83,6 +84,9 @@ const dragPicture = (
 /** Double-clicks the left button on the picture at a point of the tab. */
 const doubleClickPicture = (page: Page, x: number, y: number) =>
   Effect.gen(function* () {
+    // A tab just opened is shown at another shape for a moment: the presses, at one point of
+    // the window, would come to points of the tab apart, and be two clicks, not a double one.
+    yield* pictureKeepsUp(page);
     const at = yield* pictureAt(page, x, y);
     yield* page.mouse("mouseMoved", at.x, at.y);
     for (const clickCount of [1, 2]) {

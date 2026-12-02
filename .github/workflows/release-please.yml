@@ -18,8 +18,13 @@ jobs:
     name: release PR / release
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
+      checked: ${{ steps.checked.outputs.checked }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.channel.outputs.version }}
       channel: ${{ steps.channel.outputs.channel }}
@@ -58,11 +63,42 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
 
-  # Nothing of a release is published from a tree whose sessions do not run.
+      # The release's pull request had its sessions checked. Where this commit is the very
+      # tree that pull request's head was, those checks were of it, and checking it again
+      # only lets a check that fails now and then hold the release back.
+      - name: Find the checks of the release's tree
+        id: checked
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tree="$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha)"
+          checked=false
+          for head in $(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); do
+            if [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" != "$tree" ]; then
+              continue
+            fi
+            if gh api "repos/$REPO/commits/$head/check-runs?per_page=100" --jq '
+              [.check_runs[] | select(.app.slug == "github-actions" and (.name | startswith("e2e / ")))]
+              | any(.name == "e2e / e2e sessions" and .conclusion == "success")
+                and all(.conclusion == "success" or .conclusion == "skipped")
+            ' | grep -qx true; then
+              echo "The sessions of $head, whose tree this is, were checked."
+              checked=true
+            fi
+          done
+          echo "checked=$checked" >> "$GITHUB_OUTPUT"
+
+  # Nothing of a release is published from a tree whose sessions do not run: they are
+  # checked here unless they were of this tree in the release's pull request.
   e2e:
     name: e2e
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: >-
+      needs.release-please.outputs.release_created == 'true' &&
+      needs.release-please.outputs.checked != 'true'
     uses: ./.github/workflows/e2e.yml
 
   publish:
@@ -70,6 +106,11 @@ jobs:
     needs:
       - release-please
       - e2e
+    if: >-
+      !cancelled() &&
+      needs.release-please.result == 'success' &&
+      needs.release-please.outputs.release_created == 'true' &&
+      (needs.e2e.result == 'success' || needs.e2e.result == 'skipped')
     permissions:
       actions: write
       attestations: write
