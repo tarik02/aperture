@@ -946,6 +946,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     dismissMenu: () => update({ menu: undefined }),
     dragged: dragged.emit,
+    touchscreen: () => snapshot.features.touch,
     resized: () => fit(true),
     failed: (what, cause) => {
       runFork(Effect.logWarning(`${what} did not reach the session`, cause));

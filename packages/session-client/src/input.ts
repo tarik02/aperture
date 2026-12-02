@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { form, png, texts } from "./clipboard.ts";
-import { MouseButton } from "./gen/aperture/live/v1/live_pb.ts";
+import { MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
 import { KEY, KEYS, type Keyboard, US } from "./keys.ts";
 import type { ClipboardForm, PictureWay } from "./model.ts";
 import type { Outgoing } from "./socket.ts";
@@ -41,6 +41,8 @@ export interface Wiring {
   readonly dismissMenu: () => void;
   /** A finger moved the page by this much, in the target's pixels, or flung it on. */
   readonly dragged: (by: Point) => void;
+  /** Fingers go into the tab as on a touchscreen, and not as the pointer and the wheel. */
+  readonly touchscreen: () => boolean;
   /** The stage has another size. */
   readonly resized: () => void;
   readonly failed: (what: string, cause: unknown) => void;
@@ -328,6 +330,112 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     return { down, move, up: up(true), cancel: up(false) };
   };
 
+  /**
+   * Fingers as a touchscreen's, where the session takes them: the browser scrolls, flings,
+   * zooms and presses by them as under fingers of its own. A finger that rests still has
+   * the page's menu shown where it is, and one alone that moves tells the page moved.
+   */
+  const touchscreen = (surface: HTMLElement) => {
+    /**
+     * The fingers that are down, each by the slot the session knows it by: the smallest
+     * one free. A browser's own ids are no slots: Safari's are as large as it likes.
+     */
+    const fingers = new Map<
+      number,
+      { readonly slot: number; readonly clientX: number; readonly clientY: number }
+    >();
+    let resting:
+      | { readonly timer: ReturnType<typeof setTimeout>; readonly began: PointerEvent }
+      | undefined;
+    const still = () => {
+      clearTimeout(resting?.timer);
+      resting = undefined;
+    };
+    signal.addEventListener("abort", still);
+
+    const freeSlot = () => {
+      const taken = new Set([...fingers.values()].map((finger) => finger.slot));
+      let slot = 0;
+      while (taken.has(slot)) {
+        slot += 1;
+      }
+      return slot;
+    };
+
+    const tell = (slot: number, phase: TouchPhase, at: Point | undefined) => {
+      send({ case: "touch", value: { id: slot, phase, ...(at ?? { x: 0, y: 0 }) } });
+    };
+
+    const down = (event: PointerEvent) => {
+      event.preventDefault();
+      still();
+      const at = position(event);
+      if (at === undefined) {
+        return;
+      }
+      wiring.dismissMenu();
+      capturePointer(surface, event.pointerId);
+      const slot = freeSlot();
+      fingers.set(event.pointerId, { slot, clientX: event.clientX, clientY: event.clientY });
+      tell(slot, TouchPhase.DOWN, at);
+      if (fingers.size === 1) {
+        const began = { x: event.clientX, y: event.clientY };
+        resting = { timer: setTimeout(() => wiring.menuAt(began), LONG_PRESS_MS), began: event };
+      }
+    };
+
+    const move = (event: PointerEvent) => {
+      const before = fingers.get(event.pointerId);
+      if (before === undefined) {
+        return;
+      }
+      fingers.set(event.pointerId, {
+        slot: before.slot,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+      const at = position(event);
+      tell(before.slot, TouchPhase.MOVE, at);
+      if (resting !== undefined) {
+        const strayed = Math.hypot(
+          event.clientX - resting.began.clientX,
+          event.clientY - resting.began.clientY,
+        );
+        if (fingers.size > 1 || strayed > TAP_SLOP) {
+          still();
+        }
+      }
+      const from = position(before);
+      if (fingers.size === 1 && from !== undefined && at !== undefined) {
+        // The page goes with the finger: it was moved the other way.
+        wiring.dragged({ x: from.x - at.x, y: from.y - at.y });
+      }
+    };
+
+    const up = (event: PointerEvent) => {
+      const finger = fingers.get(event.pointerId);
+      if (finger === undefined) {
+        return;
+      }
+      fingers.delete(event.pointerId);
+      event.preventDefault();
+      still();
+      tell(finger.slot, TouchPhase.UP, undefined);
+    };
+
+    // A finger the browser here stops following takes all the others with it.
+    const cancel = (event: PointerEvent) => {
+      if (!fingers.has(event.pointerId)) {
+        return;
+      }
+      fingers.clear();
+      still();
+      tell(0, TouchPhase.CANCEL, undefined);
+    };
+
+    return { down, move, up, cancel };
+  };
+
   const dropped = async (at: Point, files: readonly File[], carried: readonly ClipboardForm[]) => {
     const forms = files.length > 0 ? [await wiring.listed(files)] : carried;
     if (forms.length > 0) {
@@ -337,7 +445,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
 
   const pictures: HTMLElement[] = [video, canvas];
   for (const surface of pictures) {
-    const finger = touches(surface);
+    const asPointer = touches(surface);
+    const asTouch = touchscreen(surface);
+    const finger = () => (wiring.touchscreen() ? asTouch : asPointer);
     const byFinger = (event: PointerEvent) => event.pointerType === "touch";
     const pressed = button(surface, true);
     const released = button(surface, false);
@@ -345,7 +455,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       "pointermove",
       (event) => {
         if (byFinger(event)) {
-          finger.move(event);
+          finger().move(event);
           return;
         }
         const at = position(event);
@@ -360,17 +470,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     });
     surface.addEventListener(
       "pointerdown",
-      (event) => (byFinger(event) ? finger.down(event) : pressed(event)),
+      (event) => (byFinger(event) ? finger().down(event) : pressed(event)),
       { signal },
     );
     surface.addEventListener(
       "pointerup",
-      (event) => (byFinger(event) ? finger.up(event) : released(event)),
+      (event) => (byFinger(event) ? finger().up(event) : released(event)),
       { signal },
     );
     surface.addEventListener(
       "pointercancel",
-      (event) => (byFinger(event) ? finger.cancel(event) : undefined),
+      (event) => (byFinger(event) ? finger().cancel(event) : undefined),
       { signal },
     );
     surface.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });

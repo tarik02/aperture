@@ -10,7 +10,7 @@ use std::{
 };
 
 use anyhow::{Context as _, bail, ensure};
-use aperture_compositor::{Button, Cursor, Form, Forms, Input, WindowId, data};
+use aperture_compositor::{Button, Cursor, Form, Forms, Input, TouchPhase, WindowId, data};
 use aperture_runner::{Access, Area};
 use axum::extract::ws::{Message as Frame, WebSocket};
 use buffa::Message as _;
@@ -473,6 +473,7 @@ impl Client {
             Message::PointerMotion(_)
             | Message::PointerButton(_)
             | Message::PointerScroll(_)
+            | Message::Touch(_)
             | Message::PointerLeave(_)
             | Message::Key(_)
             | Message::Text(_)
@@ -487,6 +488,10 @@ impl Client {
                 let lets_go = match &message {
                     Message::Key(key) => !key.pressed,
                     Message::PointerButton(button) => !button.pressed,
+                    Message::Touch(touch) => !matches!(
+                        touch.phase.as_known(),
+                        Some(pb::TouchPhase::TOUCH_PHASE_DOWN | pb::TouchPhase::TOUCH_PHASE_MOVE)
+                    ),
                     _ => false,
                 };
                 if lets_go || self.restored().is_ok() {
@@ -867,6 +872,22 @@ impl Client {
                 dy: m.dy,
             },
             Message::PointerLeave(_) => Input::PointerLeave,
+            Message::Touch(m) => {
+                let phase = match m.phase.as_known() {
+                    Some(pb::TouchPhase::TOUCH_PHASE_DOWN) => TouchPhase::Down,
+                    Some(pb::TouchPhase::TOUCH_PHASE_MOVE) => TouchPhase::Move,
+                    Some(pb::TouchPhase::TOUCH_PHASE_UP) => TouchPhase::Up,
+                    Some(pb::TouchPhase::TOUCH_PHASE_CANCEL) => TouchPhase::Cancel,
+                    Some(pb::TouchPhase::TOUCH_PHASE_UNSPECIFIED) | None => return,
+                };
+                Input::Touch {
+                    window,
+                    id: m.id,
+                    phase,
+                    x: m.x * zoom,
+                    y: m.y * zoom,
+                }
+            }
             Message::Key(m) => Input::Key {
                 window,
                 code: m.code,

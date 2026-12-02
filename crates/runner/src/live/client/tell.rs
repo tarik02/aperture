@@ -134,6 +134,7 @@ impl Client {
             cdp: buffa::MessageField::some(self.told(Area::Cdp)),
             tunnel: buffa::MessageField::some(self.told(Area::Tunnel)),
             upload_most: *self.upload_most.borrow_and_update(),
+            touch: true,
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

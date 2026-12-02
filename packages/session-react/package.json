@@ -45,8 +45,8 @@
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",
     "@base-ui/react": "catalog:",
-    "@use-gesture/react": "catalog:",
     "@tanstack/react-hotkeys": "catalog:",
+    "@use-gesture/react": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
     "lucide-react": "catalog:",

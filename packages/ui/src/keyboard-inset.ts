@@ -111,5 +111,9 @@ export function useKeyboardUp(): boolean {
 
 /** How wide the window is, as it changes. */
 export function useWindowWidth(): number {
-  return useSyncExternalStore(subscribeViewport, () => window.innerWidth, () => 0);
+  return useSyncExternalStore(
+    subscribeViewport,
+    () => window.innerWidth,
+    () => 0,
+  );
 }
