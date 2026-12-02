@@ -1,3 +1,16 @@
+export {};
+
+declare const self: ServiceWorkerGlobalScope;
+
+interface RouterRule {
+  readonly condition: { readonly urlPattern: { readonly pathname: string } };
+  readonly source: "network";
+}
+
+interface InstallEventWithRoutes extends ExtendableEvent {
+  readonly addRoutes?: (rules: ReadonlyArray<RouterRule>) => Promise<void>;
+}
+
 const SHELL = "aperture-shell";
 const ASSETS = "aperture-assets";
 const SHELL_KEY = "/index.html";
@@ -5,17 +18,17 @@ const SHELL_KEY = "/index.html";
 // What the control plane and the nodes answer themselves is never the worker's to keep
 // or to answer for: it goes to the network as if there were no worker.
 const LIVE = ["/api/", "/n/", "/mcp/", "/oauth/", "/.well-known/"];
-const live = (pathname) =>
+const live = (pathname: string) =>
   pathname === "/mcp" || LIVE.some((prefix) => pathname.startsWith(prefix));
 
-self.addEventListener("install", (event) => {
-  self.skipWaiting();
+self.addEventListener("install", (event: InstallEventWithRoutes) => {
+  void self.skipWaiting();
   // A browser that can be told so does not even wake the worker for them.
   try {
     const routed = event.addRoutes?.(
       [...LIVE.map((prefix) => `${prefix}*`), "/mcp"].map((pathname) => ({
         condition: { urlPattern: { pathname } },
-        source: "network",
+        source: "network" as const,
       })),
     );
     event.waitUntil(Promise.resolve(routed).catch(() => undefined));
@@ -28,14 +41,14 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-const isPage = (response) =>
+const isPage = (response: Response) =>
   response.ok && (response.headers.get("content-type") ?? "").startsWith("text/html");
 
 /**
  * Keeps the page that was just served for a time without a network. A page that differs from
  * the one kept is another build, whose assets have other names: the old ones are dropped.
  */
-async function keepShell(response) {
+async function keepShell(response: Response): Promise<void> {
   const shell = await caches.open(SHELL);
   const kept = await shell.match(SHELL_KEY);
   const [before, now] = await Promise.all([kept?.text(), response.clone().text()]);
@@ -48,10 +61,13 @@ async function keepShell(response) {
   await shell.put(SHELL_KEY, response);
 }
 
-async function page(event) {
-  let response;
+async function page(event: FetchEvent): Promise<Response> {
+  let response: Response;
   try {
-    response = await fetch(event.request);
+    // Bypass any stale HTTP cache entry for this path and replace it with the server's
+    // uncacheable answer, so an old cached entry (such as "/" behind a client redirect)
+    // cannot keep replaying on every PWA launch.
+    response = await fetch(event.request, { cache: "reload" });
   } catch (error) {
     const kept = await (await caches.open(SHELL)).match(SHELL_KEY);
     if (kept === undefined) {
@@ -66,7 +82,7 @@ async function page(event) {
   return response;
 }
 
-async function asset(event) {
+async function asset(event: FetchEvent): Promise<Response> {
   const assets = await caches.open(ASSETS);
   const kept = await assets.match(event.request);
   if (kept !== undefined) {
