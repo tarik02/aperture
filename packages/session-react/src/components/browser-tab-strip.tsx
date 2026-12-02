@@ -126,9 +126,8 @@ function useStripOverflow(
 }
 
 /** Converts vertical mouse-wheel scrolling over the tab strip into horizontal scrolling. */
-function useHorizontalWheel(viewportRef: RefObject<HTMLDivElement | null>) {
+function useHorizontalWheel(viewport: HTMLDivElement | null) {
   useEffect(() => {
-    const viewport = viewportRef.current;
     if (viewport === null) {
       return undefined;
     }
@@ -151,7 +150,7 @@ function useHorizontalWheel(viewportRef: RefObject<HTMLDivElement | null>) {
 
     viewport.addEventListener("wheel", onWheel, { passive: false });
     return () => viewport.removeEventListener("wheel", onWheel);
-  }, [viewportRef]);
+  }, [viewport]);
 }
 
 /**
@@ -511,6 +510,11 @@ export function BrowserTabStrip() {
   );
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const setViewport = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportElement(node);
+  }, []);
   const tabsRef = useRef<HTMLDivElement>(null);
   const { targets, presence } = snapshot;
 
@@ -529,7 +533,7 @@ export function BrowserTabStrip() {
   });
 
   const overflow = useStripOverflow(viewportRef, tabsRef, targets.length);
-  useHorizontalWheel(viewportRef);
+  useHorizontalWheel(viewportElement);
   useRevealSelected(viewportRef, snapshot.selected, drag !== null);
 
   if (targets.length === 0) {
@@ -555,7 +559,7 @@ export function BrowserTabStrip() {
         className="aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-end"
       >
         <div
-          ref={viewportRef}
+          ref={setViewport}
           data-browser-tab-strip-viewport=""
           data-overflow-start={overflow.start ? "" : undefined}
           data-overflow-end={overflow.end ? "" : undefined}
