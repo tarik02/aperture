@@ -186,6 +186,16 @@ pub enum Button {
     Forward,
 }
 
+/// What a finger on a touchscreen does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+    /// Every finger is gone without being lifted: what they were doing is undone.
+    Cancel,
+}
+
 /// Input to a window. Positions are in the window's logical pixels, from the origin of its
 /// frame.
 #[derive(Debug, Clone)]
@@ -211,6 +221,15 @@ pub enum Input {
         dy: f64,
     },
     PointerLeave,
+    /// A finger on the window, as on a touchscreen. `id` tells the fingers that are down
+    /// apart; `x` and `y` are not looked at as it is lifted or cancelled.
+    Touch {
+        window: WindowId,
+        id: u32,
+        phase: TouchPhase,
+        x: f64,
+        y: f64,
+    },
     /// A physical key, by its Linux evdev code.
     Key {
         window: WindowId,

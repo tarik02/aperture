@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use aperture_compositor::{Button, Handle, Input, WindowId};
+use aperture_compositor::{Button, Handle, Input, TouchPhase, WindowId};
 use aperture_runner::{Access, Area};
 use tokio::{
     sync::{broadcast, watch},
@@ -158,6 +158,8 @@ struct Hands {
     keys: BTreeSet<u32>,
     buttons: Vec<Button>,
     at: Option<(WindowId, f64, f64)>,
+    /// The fingers that are down, and the window they went down in.
+    touches: Option<(WindowId, BTreeSet<u32>)>,
 }
 
 #[derive(Default)]
@@ -368,7 +370,13 @@ impl Presence {
         let mut state = self.state.lock().expect("not poisoned");
         let passing = matches!(
             input,
-            Input::PointerMotion { .. } | Input::PointerLeave | Input::Key { pressed: false, .. }
+            Input::PointerMotion { .. }
+                | Input::PointerLeave
+                | Input::Key { pressed: false, .. }
+                | Input::Touch {
+                    phase: TouchPhase::Move | TouchPhase::Up | TouchPhase::Cancel,
+                    ..
+                }
         );
         let held = self.hold_in(&mut state, id, tab, !passing);
         self.tell(&state);
@@ -389,11 +397,25 @@ impl Presence {
         // A key the member has down comes up wherever they are by then: the tab they
         // pressed it in may be another's since, or they may watch another one, as after
         // Control and a click on a link, and the key would stay down in the session.
-        let lets_go = matches!(
-            input,
-            Input::Key { code, pressed: false, .. }
-                if state.hands.get(&id).is_some_and(|hands| hands.keys.contains(&code))
-        );
+        let lets_go = match &input {
+            Input::Key {
+                code,
+                pressed: false,
+                ..
+            } => state
+                .hands
+                .get(&id)
+                .is_some_and(|hands| hands.keys.contains(code)),
+            // So does a finger, and it is lifted where it went down.
+            Input::Touch {
+                phase: TouchPhase::Up | TouchPhase::Cancel,
+                ..
+            } => state
+                .hands
+                .get(&id)
+                .is_some_and(|hands| hands.touches.is_some()),
+            _ => false,
+        };
         if (!held && !lets_go) || (!turn && matches!(input, Input::PointerLeave)) {
             return false;
         }
@@ -404,12 +426,13 @@ impl Presence {
                     | Input::PointerButton { .. }
                     | Input::PointerScroll { .. }
                     | Input::Drop { .. }
+                    | Input::Touch { .. }
             );
-            // Another's drag goes on until they let go: the pointer is theirs meanwhile.
-            let dragging = state
-                .hands
-                .iter()
-                .any(|(other, hands)| *other != id && !hands.buttons.is_empty());
+            // Another's drag goes on until they let go: the pointer is theirs meanwhile,
+            // and so is the touchscreen while their fingers are on it.
+            let dragging = state.hands.iter().any(|(other, hands)| {
+                *other != id && (!hands.buttons.is_empty() || hands.touches.is_some())
+            });
             if pointer && dragging {
                 return false;
             }
@@ -443,6 +466,26 @@ impl Presence {
                 }
                 hands.at = Some((*window, *x, *y));
             }
+            Input::Touch {
+                window, id, phase, ..
+            } => match phase {
+                TouchPhase::Down => {
+                    let (_, fingers) = hands
+                        .touches
+                        .get_or_insert_with(|| (*window, BTreeSet::new()));
+                    fingers.insert(*id);
+                }
+                TouchPhase::Move => {}
+                TouchPhase::Up => {
+                    if let Some((_, fingers)) = &mut hands.touches {
+                        fingers.remove(id);
+                        if fingers.is_empty() {
+                            hands.touches = None;
+                        }
+                    }
+                }
+                TouchPhase::Cancel => hands.touches = None,
+            },
             _ => {}
         }
         self.compositor.input(input);
@@ -475,6 +518,7 @@ impl Presence {
         if let Some(hands) = state.hands.get_mut(&id) {
             hands.keys.clear();
             hands.buttons.clear();
+            hands.touches = None;
         }
     }
 
@@ -520,6 +564,15 @@ impl Presence {
                     pressed: false,
                 });
             }
+        }
+        if let Some((window, _)) = hands.touches.take() {
+            self.compositor.input(Input::Touch {
+                window,
+                id: 0,
+                phase: TouchPhase::Cancel,
+                x: 0.0,
+                y: 0.0,
+            });
         }
         hands.keys.clear();
     }
@@ -641,6 +694,7 @@ fn window_of(input: &Input) -> Option<WindowId> {
         | Input::PointerScroll { window, .. }
         | Input::Key { window, .. }
         | Input::Drop { window, .. }
+        | Input::Touch { window, .. }
         | Input::Text { window, .. } => Some(*window),
         Input::PointerLeave => None,
     }

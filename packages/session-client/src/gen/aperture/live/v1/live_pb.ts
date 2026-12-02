@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file aperture/live/v1/live.proto.
  */
 export const file_aperture_live_v1_live: GenFile = /*@__PURE__*/
-  fileDesc("ChthcGVydHVyZS9saXZlL3YxL2xpdmUucHJvdG8SEGFwZXJ0dXJlLmxpdmUudjEijAkKDUNsaWVudE1lc3NhZ2USKgoGc2VsZWN0GAEgASgLMhguYXBlcnR1cmUubGl2ZS52MS5TZWxlY3RIABI5Cg5wb2ludGVyX21vdGlvbhgCIAEoCzIfLmFwZXJ0dXJlLmxpdmUudjEuUG9pbnRlck1vdGlvbkgAEjkKDnBvaW50ZXJfYnV0dG9uGAMgASgLMh8uYXBlcnR1cmUubGl2ZS52MS5Qb2ludGVyQnV0dG9uSAASOQoOcG9pbnRlcl9zY3JvbGwYBCABKAsyHy5hcGVydHVyZS5saXZlLnYxLlBvaW50ZXJTY3JvbGxIABI3Cg1wb2ludGVyX2xlYXZlGAUgASgLMh4uYXBlcnR1cmUubGl2ZS52MS5Qb2ludGVyTGVhdmVIABIkCgNrZXkYBiABKAsyFS5hcGVydHVyZS5saXZlLnYxLktleUgAEiYKBHRleHQYByABKAsyFi5hcGVydHVyZS5saXZlLnYxLlRleHRIABIuCgh2aWV3cG9ydBgIIAEoCzIaLmFwZXJ0dXJlLmxpdmUudjEuVmlld3BvcnRIABIoCgVoZWxsbxgJIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuSGVsbG9IABIvCglydGNfb2ZmZXIYCiABKAsyGi5hcGVydHVyZS5saXZlLnYxLlJ0Y09mZmVySAASMwoLdmlkZW9fc2hvd24YCyABKAsyHC5hcGVydHVyZS5saXZlLnYxLlZpZGVvU2hvd25IABIwCgljbGlwYm9hcmQYDCABKAsyGy5hcGVydHVyZS5saXZlLnYxLkNsaXBib2FyZEgAEiYKBGRyb3AYDSABKAsyFi5hcGVydHVyZS5saXZlLnYxLkRyb3BIABI1CgxmaWxlc19jaG9zZW4YDiABKAsyHS5hcGVydHVyZS5saXZlLnYxLkZpbGVzQ2hvc2VuSAASKAoFbGVhc2UYDyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkxlYXNlSAASIgoCZ28YECABKAsyFC5hcGVydHVyZS5saXZlLnYxLkdvSAASNQoMY29weV9waWN0dXJlGBEgASgLMh0uYXBlcnR1cmUubGl2ZS52MS5Db3B5UGljdHVyZUgAEigKBWNsb3NlGBIgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5DbG9zZUgAEioKBmZvbGxvdxgTIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRm9sbG93SAASJgoEZHJhdxgUIAEoCzIWLmFwZXJ0dXJlLmxpdmUudjEuRHJhd0gAEi4KCHBvaW50aW5nGBUgASgLMhouYXBlcnR1cmUubGl2ZS52MS5Qb2ludGluZ0gAEioKBmRldmljZRgWIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRGV2aWNlSAASLQoIc2V0X21vZGUYFyABKAsyGS5hcGVydHVyZS5saXZlLnYxLlNldE1vZGVIABItCghtb3ZlX3RhYhgYIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuTW92ZVRhYkgAQgkKB21lc3NhZ2UigggKDVNlcnZlck1lc3NhZ2USLAoHdGFyZ2V0cxgBIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuVGFyZ2V0c0gAEi4KCHNlbGVjdGVkGAIgASgLMhouYXBlcnR1cmUubGl2ZS52MS5TZWxlY3RlZEgAEioKBmN1cnNvchgDIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuQ3Vyc29ySAASMQoKcnRjX2Fuc3dlchgEIAEoCzIbLmFwZXJ0dXJlLmxpdmUudjEuUnRjQW5zd2VySAASJgoEdGlsZRgFIAEoCzIWLmFwZXJ0dXJlLmxpdmUudjEuVGlsZUgAEjMKC3J0Y19yZWZ1c2VkGAYgASgLMhwuYXBlcnR1cmUubGl2ZS52MS5SdGNSZWZ1c2VkSAASMwoLdmlkZW9fZnJhbWUYByABKAsyHC5hcGVydHVyZS5saXZlLnYxLlZpZGVvRnJhbWVIABI1Cgx2aWRlb19zdGF0dXMYCCABKAsyHS5hcGVydHVyZS5saXZlLnYxLlZpZGVvU3RhdHVzSAASMAoJY2xpcGJvYXJkGAkgASgLMhsuYXBlcnR1cmUubGl2ZS52MS5DbGlwYm9hcmRIABIwCglkb3dubG9hZHMYCiABKAsyGy5hcGVydHVyZS5saXZlLnYxLkRvd25sb2Fkc0gAEjcKDWZpbGVfcmVxdWVzdHMYCyABKAsyHi5hcGVydHVyZS5saXZlLnYxLkZpbGVSZXF1ZXN0c0gAEi4KCHByZXNlbmNlGAwgASgLMhouYXBlcnR1cmUubGl2ZS52MS5QcmVzZW5jZUgAEiYKBG1lbnUYDSABKAsyFi5hcGVydHVyZS5saXZlLnYxLk1lbnVIABItCgVhdWRpbxgOIAEoCzIcLmFwZXJ0dXJlLmxpdmUudjEuQXVkaW9GcmFtZUgAEi4KCGZlYXR1cmVzGA8gASgLMhouYXBlcnR1cmUubGl2ZS52MS5GZWF0dXJlc0gAEioKBmZhaWxlZBgQIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRmFpbGVkSAASLAoHcG9pbnRlchgRIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuUG9pbnRlckgAEioKBnN0cm9rZRgSIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuU3Ryb2tlSAASKAoFcGFjZWQYEyABKAsyFy5hcGVydHVyZS5saXZlLnYxLlBhY2VkSAASMAoJcmVzdG9yaW5nGBQgASgLMhsuYXBlcnR1cmUubGl2ZS52MS5SZXN0b3JpbmdIABIqCgZ0eXBpbmcYFSABKAsyGC5hcGVydHVyZS5saXZlLnYxLlR5cGluZ0gAQgkKB21lc3NhZ2UibwoJUmVzdG9yaW5nEhAKCHVuZGVyd2F5GAEgASgIEgwKBHRhYnMYAiABKA0SDwoHY29va2llcxgDIAEoDRIPCgdvcmlnaW5zGAQgASgNEhQKB2ZhaWx1cmUYBSABKAlIAIgBAUIKCghfZmFpbHVyZSItCgVQYWNlZBIkCgRwYWNlGAEgASgOMhYuYXBlcnR1cmUubGl2ZS52MS5QYWNlIvcDCghGZWF0dXJlcxImCgVpbnB1dBgJIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJQoEdGFicxgKIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJgoFbGVhc2UYCyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EiYKBXNvdW5kGAEgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIoCgd1cGxvYWRzGAIgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIqCglkb3dubG9hZHMYAyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EisKCnJlY29yZGluZ3MYBCABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EioKCWNsaXBib2FyZBgFIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJAoDbWNwGAYgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIkCgNjZHAYByABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EicKBnR1bm5lbBgIIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSGAoLdXBsb2FkX21vc3QYDCABKARIAIgBAUIOCgxfdXBsb2FkX21vc3QiJAoFR3JhbnQSDAoEcmVhZBgBIAEoCBINCgV3cml0ZRgCIAEoCCLVAQoFSGVsbG8SKAoGcGl4ZWxzGAEgASgOMhguYXBlcnR1cmUubGl2ZS52MS5QaXhlbHMSLgoHZm9ybWF0cxgCIAMoDjIdLmFwZXJ0dXJlLmxpdmUudjEuVmlkZW9Gb3JtYXQSLwoHcXVhbGl0eRgDIAEoDjIeLmFwZXJ0dXJlLmxpdmUudjEuVmlkZW9RdWFsaXR5EhAKA2ZwcxgEIAEoDUgAiAEBEg0KBWF1ZGlvGAUgASgIEhAKA3RhYhgGIAEoDUgBiAEBQgYKBF9mcHNCBgoEX3RhYiJ6CgtWaWRlb1N0YXR1cxItCgZmb3JtYXQYASABKA4yHS5hcGVydHVyZS5saXZlLnYxLlZpZGVvRm9ybWF0Ei8KB3F1YWxpdHkYAiABKA4yHi5hcGVydHVyZS5saXZlLnYxLlZpZGVvUXVhbGl0eRILCgNmcHMYAyABKA0iKwoKQXVkaW9GcmFtZRIPCgd0aW1lX3VzGAEgASgEEgwKBGRhdGEYAiABKAwiHQoKVmlkZW9TaG93bhIPCgd0aW1lX3VzGAEgASgEIhcKCFJ0Y09mZmVyEgsKA3NkcBgBIAEoCSIYCglSdGNBbnN3ZXISCwoDc2RwGAEgASgJIhwKClJ0Y1JlZnVzZWQSDgoGcmVhc29uGAEgASgJIpgBCgpWaWRlb0ZyYW1lEgsKA3RhYhgBIAEoDRIQCghrZXlmcmFtZRgCIAEoCBIPCgd0aW1lX3VzGAMgASgEEgwKBGRhdGEYBCABKAwSLQoGZm9ybWF0GAUgASgOMh0uYXBlcnR1cmUubGl2ZS52MS5WaWRlb0Zvcm1hdBINCgV3aWR0aBgGIAEoDRIOCgZoZWlnaHQYByABKA0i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chIPCgVuYW1lZBgBIAEoCUgAEjEKBmhpZGRlbhgCIAEoCzIfLmFwZXJ0dXJlLmxpdmUudjEuQ3Vyc29yLkhpZGRlbkgAGggKBkhpZGRlbkIICgZjdXJzb3IqTAoEUGFjZRIUChBQQUNFX1VOU1BFQ0lGSUVEEAASEAoMUEFDRV9JTlNUQU5UEAESDQoJUEFDRV9GQVNUEAISDQoJUEFDRV9TTE9XEAMqxQEKC1ZpZGVvRm9ybWF0EhwKGFZJREVPX0ZPUk1BVF9VTlNQRUNJRklFRBAAEhUKEVZJREVPX0ZPUk1BVF9IMjY0EAESHAoYVklERU9fRk9STUFUX0ZVTExfQ0hST01BEAISFQoRVklERU9fRk9STUFUX0gyNjUQAxIUChBWSURFT19GT1JNQVRfVlA5EAQSIAocVklERU9fRk9STUFUX1ZQOV9GVUxMX0NIUk9NQRAFEhQKEFZJREVPX0ZPUk1BVF9BVjEQBip2CgxWaWRlb1F1YWxpdHkSHQoZVklERU9fUVVBTElUWV9VTlNQRUNJRklFRBAAEhUKEVZJREVPX1FVQUxJVFlfTE9XEAESGAoUVklERU9fUVVBTElUWV9NRURJVU0QAhIWChJWSURFT19RVUFMSVRZX0ZVTEwQAypXCgZQaXhlbHMSFgoSUElYRUxTX1VOU1BFQ0lGSUVEEAASEAoMUElYRUxTX1ZJREVPEAESEAoMUElYRUxTX1RJTEVTEAISEQoNUElYRUxTX0ZSQU1FUxADKqQBCgtNb3VzZUJ1dHRvbhIcChhNT1VTRV9CVVRUT05fVU5TUEVDSUZJRUQQABIVChFNT1VTRV9CVVRUT05fTEVGVBABEhYKEk1PVVNFX0JVVFRPTl9SSUdIVBACEhcKE01PVVNFX0JVVFRPTl9NSURETEUQAxIVChFNT1VTRV9CVVRUT05fQkFDSxAEEhgKFE1PVVNFX0JVVFRPTl9GT1JXQVJEEAUqfwoNRG93bmxvYWRTdGF0ZRIeChpET1dOTE9BRF9TVEFURV9VTlNQRUNJRklFRBAAEhoKFkRPV05MT0FEX1NUQVRFX1JVTk5JTkcQARIXChNET1dOTE9BRF9TVEFURV9ET05FEAISGQoVRE9XTkxPQURfU1RBVEVfRkFJTEVEEAMqcAoLU3Ryb2tlUGhhc2USHAoYU1RST0tFX1BIQVNFX1VOU1BFQ0lGSUVEEAASFgoSU1RST0tFX1BIQVNFX1NUQVJUEAESFQoRU1RST0tFX1BIQVNFX01PVkUQAhIUChBTVFJPS0VfUEhBU0VfRU5EEAMqTQoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9WSUVXEAESEAoMUk9MRV9DT05UUk9MEAISDgoKUk9MRV9BRE1JThADKosBCgtMZWFzZUFjdGlvbhIcChhMRUFTRV9BQ1RJT05fVU5TUEVDSUZJRUQQABIVChFMRUFTRV9BQ1RJT05fVEFLRRABEhgKFExFQVNFX0FDVElPTl9SRUxFQVNFEAISFgoSTEVBU0VfQUNUSU9OX0FMTE9XEAMSFQoRTEVBU0VfQUNUSU9OX0tFRVAQBCpTCgVBbG9uZxIVChFBTE9OR19VTlNQRUNJRklFRBAAEg4KCkFMT05HX0JBQ0sQARIRCg1BTE9OR19GT1JXQVJEEAISEAoMQUxPTkdfUkVMT0FEEAMqpwEKBUFza2VkEhUKEUFTS0VEX1VOU1BFQ0lGSUVEEAASDAoIQVNLRURfR08QARIPCgtBU0tFRF9DTE9TRRACEhYKEkFTS0VEX0NPUFlfUElDVFVSRRADEhYKEkFTS0VEX0ZJTEVTX0NIT1NFThAEEhAKDEFTS0VEX0ZPTExPVxAFEhIKDkFTS0VEX1NFVF9NT0RFEAYSEgoOQVNLRURfTU9WRV9UQUIQBypmCghQYWdlTW9kZRIZChVQQUdFX01PREVfVU5TUEVDSUZJRUQQABISCg5QQUdFX01PREVfQVVUTxABEhUKEVBBR0VfTU9ERV9ERVNLVE9QEAISFAoQUEFHRV9NT0RFX01PQklMRRADYgZwcm90bzM");
+  fileDesc("ChthcGVydHVyZS9saXZlL3YxL2xpdmUucHJvdG8SEGFwZXJ0dXJlLmxpdmUudjEitgkKDUNsaWVudE1lc3NhZ2USKgoGc2VsZWN0GAEgASgLMhguYXBlcnR1cmUubGl2ZS52MS5TZWxlY3RIABI5Cg5wb2ludGVyX21vdGlvbhgCIAEoCzIfLmFwZXJ0dXJlLmxpdmUudjEuUG9pbnRlck1vdGlvbkgAEjkKDnBvaW50ZXJfYnV0dG9uGAMgASgLMh8uYXBlcnR1cmUubGl2ZS52MS5Qb2ludGVyQnV0dG9uSAASOQoOcG9pbnRlcl9zY3JvbGwYBCABKAsyHy5hcGVydHVyZS5saXZlLnYxLlBvaW50ZXJTY3JvbGxIABI3Cg1wb2ludGVyX2xlYXZlGAUgASgLMh4uYXBlcnR1cmUubGl2ZS52MS5Qb2ludGVyTGVhdmVIABIkCgNrZXkYBiABKAsyFS5hcGVydHVyZS5saXZlLnYxLktleUgAEiYKBHRleHQYByABKAsyFi5hcGVydHVyZS5saXZlLnYxLlRleHRIABIuCgh2aWV3cG9ydBgIIAEoCzIaLmFwZXJ0dXJlLmxpdmUudjEuVmlld3BvcnRIABIoCgVoZWxsbxgJIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuSGVsbG9IABIvCglydGNfb2ZmZXIYCiABKAsyGi5hcGVydHVyZS5saXZlLnYxLlJ0Y09mZmVySAASMwoLdmlkZW9fc2hvd24YCyABKAsyHC5hcGVydHVyZS5saXZlLnYxLlZpZGVvU2hvd25IABIwCgljbGlwYm9hcmQYDCABKAsyGy5hcGVydHVyZS5saXZlLnYxLkNsaXBib2FyZEgAEiYKBGRyb3AYDSABKAsyFi5hcGVydHVyZS5saXZlLnYxLkRyb3BIABI1CgxmaWxlc19jaG9zZW4YDiABKAsyHS5hcGVydHVyZS5saXZlLnYxLkZpbGVzQ2hvc2VuSAASKAoFbGVhc2UYDyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkxlYXNlSAASIgoCZ28YECABKAsyFC5hcGVydHVyZS5saXZlLnYxLkdvSAASNQoMY29weV9waWN0dXJlGBEgASgLMh0uYXBlcnR1cmUubGl2ZS52MS5Db3B5UGljdHVyZUgAEigKBWNsb3NlGBIgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5DbG9zZUgAEioKBmZvbGxvdxgTIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRm9sbG93SAASJgoEZHJhdxgUIAEoCzIWLmFwZXJ0dXJlLmxpdmUudjEuRHJhd0gAEi4KCHBvaW50aW5nGBUgASgLMhouYXBlcnR1cmUubGl2ZS52MS5Qb2ludGluZ0gAEioKBmRldmljZRgWIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRGV2aWNlSAASLQoIc2V0X21vZGUYFyABKAsyGS5hcGVydHVyZS5saXZlLnYxLlNldE1vZGVIABIoCgV0b3VjaBgYIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuVG91Y2hIABItCghtb3ZlX3RhYhgZIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuTW92ZVRhYkgAQgkKB21lc3NhZ2UigggKDVNlcnZlck1lc3NhZ2USLAoHdGFyZ2V0cxgBIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuVGFyZ2V0c0gAEi4KCHNlbGVjdGVkGAIgASgLMhouYXBlcnR1cmUubGl2ZS52MS5TZWxlY3RlZEgAEioKBmN1cnNvchgDIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuQ3Vyc29ySAASMQoKcnRjX2Fuc3dlchgEIAEoCzIbLmFwZXJ0dXJlLmxpdmUudjEuUnRjQW5zd2VySAASJgoEdGlsZRgFIAEoCzIWLmFwZXJ0dXJlLmxpdmUudjEuVGlsZUgAEjMKC3J0Y19yZWZ1c2VkGAYgASgLMhwuYXBlcnR1cmUubGl2ZS52MS5SdGNSZWZ1c2VkSAASMwoLdmlkZW9fZnJhbWUYByABKAsyHC5hcGVydHVyZS5saXZlLnYxLlZpZGVvRnJhbWVIABI1Cgx2aWRlb19zdGF0dXMYCCABKAsyHS5hcGVydHVyZS5saXZlLnYxLlZpZGVvU3RhdHVzSAASMAoJY2xpcGJvYXJkGAkgASgLMhsuYXBlcnR1cmUubGl2ZS52MS5DbGlwYm9hcmRIABIwCglkb3dubG9hZHMYCiABKAsyGy5hcGVydHVyZS5saXZlLnYxLkRvd25sb2Fkc0gAEjcKDWZpbGVfcmVxdWVzdHMYCyABKAsyHi5hcGVydHVyZS5saXZlLnYxLkZpbGVSZXF1ZXN0c0gAEi4KCHByZXNlbmNlGAwgASgLMhouYXBlcnR1cmUubGl2ZS52MS5QcmVzZW5jZUgAEiYKBG1lbnUYDSABKAsyFi5hcGVydHVyZS5saXZlLnYxLk1lbnVIABItCgVhdWRpbxgOIAEoCzIcLmFwZXJ0dXJlLmxpdmUudjEuQXVkaW9GcmFtZUgAEi4KCGZlYXR1cmVzGA8gASgLMhouYXBlcnR1cmUubGl2ZS52MS5GZWF0dXJlc0gAEioKBmZhaWxlZBgQIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuRmFpbGVkSAASLAoHcG9pbnRlchgRIAEoCzIZLmFwZXJ0dXJlLmxpdmUudjEuUG9pbnRlckgAEioKBnN0cm9rZRgSIAEoCzIYLmFwZXJ0dXJlLmxpdmUudjEuU3Ryb2tlSAASKAoFcGFjZWQYEyABKAsyFy5hcGVydHVyZS5saXZlLnYxLlBhY2VkSAASMAoJcmVzdG9yaW5nGBQgASgLMhsuYXBlcnR1cmUubGl2ZS52MS5SZXN0b3JpbmdIABIqCgZ0eXBpbmcYFSABKAsyGC5hcGVydHVyZS5saXZlLnYxLlR5cGluZ0gAQgkKB21lc3NhZ2UibwoJUmVzdG9yaW5nEhAKCHVuZGVyd2F5GAEgASgIEgwKBHRhYnMYAiABKA0SDwoHY29va2llcxgDIAEoDRIPCgdvcmlnaW5zGAQgASgNEhQKB2ZhaWx1cmUYBSABKAlIAIgBAUIKCghfZmFpbHVyZSItCgVQYWNlZBIkCgRwYWNlGAEgASgOMhYuYXBlcnR1cmUubGl2ZS52MS5QYWNlIoYECghGZWF0dXJlcxImCgVpbnB1dBgJIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJQoEdGFicxgKIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJgoFbGVhc2UYCyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EiYKBXNvdW5kGAEgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIoCgd1cGxvYWRzGAIgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIqCglkb3dubG9hZHMYAyABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EisKCnJlY29yZGluZ3MYBCABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EioKCWNsaXBib2FyZBgFIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSJAoDbWNwGAYgASgLMhcuYXBlcnR1cmUubGl2ZS52MS5HcmFudBIkCgNjZHAYByABKAsyFy5hcGVydHVyZS5saXZlLnYxLkdyYW50EicKBnR1bm5lbBgIIAEoCzIXLmFwZXJ0dXJlLmxpdmUudjEuR3JhbnQSGAoLdXBsb2FkX21vc3QYDCABKARIAIgBARINCgV0b3VjaBgNIAEoCEIOCgxfdXBsb2FkX21vc3QiJAoFR3JhbnQSDAoEcmVhZBgBIAEoCBINCgV3cml0ZRgCIAEoCCLVAQoFSGVsbG8SKAoGcGl4ZWxzGAEgASgOMhguYXBlcnR1cmUubGl2ZS52MS5QaXhlbHMSLgoHZm9ybWF0cxgCIAMoDjIdLmFwZXJ0dXJlLmxpdmUudjEuVmlkZW9Gb3JtYXQSLwoHcXVhbGl0eRgDIAEoDjIeLmFwZXJ0dXJlLmxpdmUudjEuVmlkZW9RdWFsaXR5EhAKA2ZwcxgEIAEoDUgAiAEBEg0KBWF1ZGlvGAUgASgIEhAKA3RhYhgGIAEoDUgBiAEBQgYKBF9mcHNCBgoEX3RhYiJ6CgtWaWRlb1N0YXR1cxItCgZmb3JtYXQYASABKA4yHS5hcGVydHVyZS5saXZlLnYxLlZpZGVvRm9ybWF0Ei8KB3F1YWxpdHkYAiABKA4yHi5hcGVydHVyZS5saXZlLnYxLlZpZGVvUXVhbGl0eRILCgNmcHMYAyABKA0iKwoKQXVkaW9GcmFtZRIPCgd0aW1lX3VzGAEgASgEEgwKBGRhdGEYAiABKAwiHQoKVmlkZW9TaG93bhIPCgd0aW1lX3VzGAEgASgEIhcKCFJ0Y09mZmVyEgsKA3NkcBgBIAEoCSIYCglSdGNBbnN3ZXISCwoDc2RwGAEgASgJIhwKClJ0Y1JlZnVzZWQSDgoGcmVhc29uGAEgASgJIpgBCgpWaWRlb0ZyYW1lEgsKA3RhYhgBIAEoDRIQCghrZXlmcmFtZRgCIAEoCBIPCgd0aW1lX3VzGAMgASgEEgwKBGRhdGEYBCABKAwSLQoGZm9ybWF0GAUgASgOMh0uYXBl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MS5QYWdlTW9kZRIOCgZtb2JpbGUYDCABKAgSEAoIb3duX3NpemUYDSABKAgiNAoHVGFyZ2V0cxIpCgd0YXJnZXRzGAEgAygLMhguYXBlcnR1cmUubGl2ZS52MS5UYXJnZXQiJAoIU2VsZWN0ZWQSEAoDdGFiGAEgASgNSACIAQFCBgoEX3RhYiJgCgZDdXJzb3ISDwoFbmFtZWQYASABKAlIABIxCgZoaWRkZW4YAiABKAsyHy5hcGVydHVyZS5saXZlLnYxLkN1cnNvci5IaWRkZW5IABoICgZIaWRkZW5CCAoGY3Vyc29yKkwKBFBhY2USFAoQUEFDRV9VTlNQRUNJRklFRBAAEhAKDFBBQ0VfSU5TVEFOVBABEg0KCVBBQ0VfRkFTVBACEg0KCVBBQ0VfU0xPVxADKsUBCgtWaWRlb0Zvcm1hdBIcChhWSURFT19GT1JNQVRfVU5TUEVDSUZJRUQQABIVChFWSURFT19GT1JNQVRfSDI2NBABEhwKGFZJREVPX0ZPUk1BVF9GVUxMX0NIUk9NQRACEhUKEVZJREVPX0ZPUk1BVF9IMjY1EAMSFAoQVklERU9fRk9STUFUX1ZQORAEEiAKHFZJREVPX0ZPUk1BVF9WUDlfRlVMTF9DSFJPTUEQBRIUChBWSURFT19GT1JNQVRfQVYxEAYqdgoMVmlkZW9RdWFsaXR5Eh0KGVZJREVPX1FVQUxJVFlfVU5TUEVDSUZJRUQQABIVChFWSURFT19RVUFMSVRZX0xPVxABEhgKFFZJREVPX1FVQUxJVFlfTUVESVVNEAISFgoSVklERU9fUVVBTElUWV9GVUxMEAMqVwoGUGl4ZWxzEhYKElBJWEVMU19VTlNQRUNJRklFRBAAEhAKDFBJWEVMU19WSURFTxABEhAKDFBJWEVMU19USUxFUxACEhEKDVBJWEVMU19GUkFNRVMQAyqkAQoLTW91c2VCdXR0b24SHAoYTU9VU0VfQlVUVE9OX1VOU1BFQ0lGSUVEEAASFQoRTU9VU0VfQlVUVE9OX0xFRlQQARIWChJNT1VTRV9CVVRUT05fUklHSFQQAhIXChNNT1VTRV9CVVRUT05fTUlERExFEAMSFQoRTU9VU0VfQlVUVE9OX0JBQ0sQBBIYChRNT1VTRV9CVVRUT05fRk9SV0FSRBAFKoEBCgpUb3VjaFBoYXNlEhsKF1RPVUNIX1BIQVNFX1VOU1BFQ0lGSUVEEAASFAoQVE9VQ0hfUEhBU0VfRE9XThABEhQKEFRPVUNIX1BIQVNFX01PVkUQAhISCg5UT1VDSF9QSEFTRV9VUBADEhYKElRPVUNIX1BIQVNFX0NBTkNFTBAEKn8KDURvd25sb2FkU3RhdGUSHgoaRE9XTkxPQURfU1RBVEVfVU5TUEVDSUZJRUQQABIaChZET1dOTE9BRF9TVEFURV9SVU5OSU5HEAESFwoTRE9XTkxPQURfU1RBVEVfRE9ORRACEhkKFURPV05MT0FEX1NUQVRFX0ZBSUxFRBADKnAKC1N0cm9rZVBoYXNlEhwKGFNUUk9LRV9QSEFTRV9VTlNQRUNJRklFRBAAEhYKElNUUk9LRV9QSEFTRV9TVEFSVBABEhUKEVNUUk9LRV9QSEFTRV9NT1ZFEAISFAoQU1RST0tFX1BIQVNFX0VORBADKk0KBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg0KCVJPTEVfVklFVxABEhAKDFJPTEVfQ09OVFJPTBACEg4KClJPTEVfQURNSU4QAyqLAQoLTGVhc2VBY3Rpb24SHAoYTEVBU0VfQUNUSU9OX1VOU1BFQ0lGSUVEEAASFQoRTEVBU0VfQUNUSU9OX1RBS0UQARIYChRMRUFTRV9BQ1RJT05fUkVMRUFTRRACEhYKEkxFQVNFX0FDVElPTl9BTExPVxADEhUKEUxFQVNFX0FDVElPTl9LRUVQEAQqUwoFQWxvbmcSFQoRQUxPTkdfVU5TUEVDSUZJRUQQABIOCgpBTE9OR19CQUNLEAESEQoNQUxPTkdfRk9SV0FSRBACEhAKDEFMT05HX1JFTE9BRBADKqcBCgVBc2tlZBIVChFBU0tFRF9VTlNQRUNJRklFRBAAEgwKCEFTS0VEX0dPEAESDwoLQVNLRURfQ0xPU0UQAhIWChJBU0tFRF9DT1BZX1BJQ1RVUkUQAxIWChJBU0tFRF9GSUxFU19DSE9TRU4QBBIQCgxBU0tFRF9GT0xMT1cQBRISCg5BU0tFRF9TRVRfTU9ERRAGEhIKDkFTS0VEX01PVkVfVEFCEAcqZgoIUGFnZU1vZGUSGQoVUEFHRV9NT0RFX1VOU1BFQ0lGSUVEEAASEgoOUEFHRV9NT0RFX0FVVE8QARIVChFQQUdFX01PREVfREVTS1RPUBACEhQKEFBBR0VfTU9ERV9NT0JJTEUQA2IGcHJvdG8z");
 
 /**
  * @generated from message aperture.live.v1.ClientMessage
@@ -165,7 +165,15 @@ export type ClientMessage = Message<"aperture.live.v1.ClientMessage"> & {
     case: "setMode";
   } | {
     /**
-     * @generated from field: aperture.live.v1.MoveTab move_tab = 24;
+     * Only where `features.touch` says the session takes it.
+     *
+     * @generated from field: aperture.live.v1.Touch touch = 24;
+     */
+    value: Touch;
+    case: "touch";
+  } | {
+    /**
+     * @generated from field: aperture.live.v1.MoveTab move_tab = 25;
      */
     value: MoveTab;
     case: "moveTab";
@@ -488,6 +496,15 @@ export type Features = Message<"aperture.live.v1.Features"> & {
    * @generated from field: optional uint64 upload_most = 12;
    */
   uploadMost?: bigint | undefined;
+
+  /**
+   * `touch` is taken: fingers go into the tab as on a touchscreen, and the browser scrolls,
+   * flings and zooms by them itself. Without, a client tells what fingers do as the
+   * pointer and the wheel.
+   *
+   * @generated from field: bool touch = 13;
+   */
+  touch: boolean;
 };
 
 /**
@@ -944,6 +961,44 @@ export const PointerLeaveSchema: GenMessage<PointerLeave> = /*@__PURE__*/
   messageDesc(file_aperture_live_v1_live, 19);
 
 /**
+ * A finger on the page, as on a touchscreen.
+ *
+ * @generated from message aperture.live.v1.Touch
+ */
+export type Touch = Message<"aperture.live.v1.Touch"> & {
+  /**
+   * Tells the fingers that are down at once apart. Not looked at for `TOUCH_PHASE_CANCEL`.
+   *
+   * @generated from field: uint32 id = 1;
+   */
+  id: number;
+
+  /**
+   * @generated from field: aperture.live.v1.TouchPhase phase = 2;
+   */
+  phase: TouchPhase;
+
+  /**
+   * Not looked at as it is lifted or cancelled.
+   *
+   * @generated from field: double x = 3;
+   */
+  x: number;
+
+  /**
+   * @generated from field: double y = 4;
+   */
+  y: number;
+};
+
+/**
+ * Describes the message aperture.live.v1.Touch.
+ * Use `create(TouchSchema)` to create a new message.
+ */
+export const TouchSchema: GenMessage<Touch> = /*@__PURE__*/
+  messageDesc(file_aperture_live_v1_live, 20);
+
+/**
  * @generated from message aperture.live.v1.Key
  */
 export type Key = Message<"aperture.live.v1.Key"> & {
@@ -965,7 +1020,7 @@ export type Key = Message<"aperture.live.v1.Key"> & {
  * Use `create(KeySchema)` to create a new message.
  */
 export const KeySchema: GenMessage<Key> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 20);
+  messageDesc(file_aperture_live_v1_live, 21);
 
 /**
  * Text as it is, whatever keyboard it takes to write: what a phone's keyboard or an input
@@ -996,7 +1051,7 @@ export type Text = Message<"aperture.live.v1.Text"> & {
  * Use `create(TextSchema)` to create a new message.
  */
 export const TextSchema: GenMessage<Text> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 21);
+  messageDesc(file_aperture_live_v1_live, 22);
 
 /**
  * What the session's browser downloaded since the session started, oldest first; the
@@ -1017,7 +1072,7 @@ export type Downloads = Message<"aperture.live.v1.Downloads"> & {
  * Use `create(DownloadsSchema)` to create a new message.
  */
 export const DownloadsSchema: GenMessage<Downloads> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 22);
+  messageDesc(file_aperture_live_v1_live, 23);
 
 /**
  * @generated from message aperture.live.v1.Download
@@ -1064,7 +1119,7 @@ export type Download = Message<"aperture.live.v1.Download"> & {
  * Use `create(DownloadSchema)` to create a new message.
  */
 export const DownloadSchema: GenMessage<Download> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 23);
+  messageDesc(file_aperture_live_v1_live, 24);
 
 /**
  * Who is in the session and who drives which tab. Sent in answer to `hello` and whenever
@@ -1102,7 +1157,7 @@ export type Presence = Message<"aperture.live.v1.Presence"> & {
  * Use `create(PresenceSchema)` to create a new message.
  */
 export const PresenceSchema: GenMessage<Presence> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 24);
+  messageDesc(file_aperture_live_v1_live, 25);
 
 /**
  * @generated from message aperture.live.v1.Member
@@ -1150,7 +1205,7 @@ export type Member = Message<"aperture.live.v1.Member"> & {
  * Use `create(MemberSchema)` to create a new message.
  */
 export const MemberSchema: GenMessage<Member> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 25);
+  messageDesc(file_aperture_live_v1_live, 26);
 
 /**
  * Follows a member: the client watches the tab the member watches, also when the member
@@ -1171,7 +1226,7 @@ export type Follow = Message<"aperture.live.v1.Follow"> & {
  * Use `create(FollowSchema)` to create a new message.
  */
 export const FollowSchema: GenMessage<Follow> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 26);
+  messageDesc(file_aperture_live_v1_live, 27);
 
 /**
  * Where another member's pointer is on the tab the client watches, in the tab's logical
@@ -1200,7 +1255,7 @@ export type Pointer = Message<"aperture.live.v1.Pointer"> & {
  * Use `create(PointerSchema)` to create a new message.
  */
 export const PointerSchema: GenMessage<Pointer> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 27);
+  messageDesc(file_aperture_live_v1_live, 28);
 
 /**
  * @generated from message aperture.live.v1.Point
@@ -1222,7 +1277,7 @@ export type Point = Message<"aperture.live.v1.Point"> & {
  * Use `create(PointSchema)` to create a new message.
  */
 export const PointSchema: GenMessage<Point> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 28);
+  messageDesc(file_aperture_live_v1_live, 29);
 
 /**
  * Where the client's pointer is over the tab it watches while what it does there is no
@@ -1244,7 +1299,7 @@ export type Pointing = Message<"aperture.live.v1.Pointing"> & {
  * Use `create(PointingSchema)` to create a new message.
  */
 export const PointingSchema: GenMessage<Pointing> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 29);
+  messageDesc(file_aperture_live_v1_live, 30);
 
 /**
  * A point of a stroke the client draws over the tab it watches, in the tab's logical
@@ -1283,7 +1338,7 @@ export type Draw = Message<"aperture.live.v1.Draw"> & {
  * Use `create(DrawSchema)` to create a new message.
  */
 export const DrawSchema: GenMessage<Draw> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 30);
+  messageDesc(file_aperture_live_v1_live, 31);
 
 /**
  * A point of a stroke another member draws over the tab the client watches.
@@ -1322,7 +1377,7 @@ export type Stroke = Message<"aperture.live.v1.Stroke"> & {
  * Use `create(StrokeSchema)` to create a new message.
  */
 export const StrokeSchema: GenMessage<Stroke> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 31);
+  messageDesc(file_aperture_live_v1_live, 32);
 
 /**
  * @generated from message aperture.live.v1.HeldTab
@@ -1353,7 +1408,7 @@ export type HeldTab = Message<"aperture.live.v1.HeldTab"> & {
  * Use `create(HeldTabSchema)` to create a new message.
  */
 export const HeldTabSchema: GenMessage<HeldTab> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 32);
+  messageDesc(file_aperture_live_v1_live, 33);
 
 /**
  * About the tab the client watches.
@@ -1372,7 +1427,7 @@ export type Lease = Message<"aperture.live.v1.Lease"> & {
  * Use `create(LeaseSchema)` to create a new message.
  */
 export const LeaseSchema: GenMessage<Lease> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 33);
+  messageDesc(file_aperture_live_v1_live, 34);
 
 /**
  * The watched target's page was asked for its menu, as by a right click, and showed none
@@ -1416,7 +1471,7 @@ export type Menu = Message<"aperture.live.v1.Menu"> & {
  * Use `create(MenuSchema)` to create a new message.
  */
 export const MenuSchema: GenMessage<Menu> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 34);
+  messageDesc(file_aperture_live_v1_live, 35);
 
 /**
  * Whether a field to write into has the focus in the watched target's page: told when that
@@ -1438,7 +1493,7 @@ export type Typing = Message<"aperture.live.v1.Typing"> & {
  * Use `create(TypingSchema)` to create a new message.
  */
 export const TypingSchema: GenMessage<Typing> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 35);
+  messageDesc(file_aperture_live_v1_live, 36);
 
 /**
  * Takes the watched target's page elsewhere.
@@ -1485,7 +1540,7 @@ export type Go = Message<"aperture.live.v1.Go"> & {
  * Use `create(GoSchema)` to create a new message.
  */
 export const GoSchema: GenMessage<Go> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 36);
+  messageDesc(file_aperture_live_v1_live, 37);
 
 /**
  * Closes a target's tab, for a client that may give it input: one nobody else holds.
@@ -1504,7 +1559,7 @@ export type Close = Message<"aperture.live.v1.Close"> & {
  * Use `create(CloseSchema)` to create a new message.
  */
 export const CloseSchema: GenMessage<Close> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 37);
+  messageDesc(file_aperture_live_v1_live, 38);
 
 /**
  * Moves a tab to another place in the strip: before `before`, or to the end when left out.
@@ -1528,7 +1583,7 @@ export type MoveTab = Message<"aperture.live.v1.MoveTab"> & {
  * Use `create(MoveTabSchema)` to create a new message.
  */
 export const MoveTabSchema: GenMessage<MoveTab> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 38);
+  messageDesc(file_aperture_live_v1_live, 39);
 
 /**
  * Something a client asked for was not done. What is done is not answered: it shows in
@@ -1555,7 +1610,7 @@ export type Failed = Message<"aperture.live.v1.Failed"> & {
  * Use `create(FailedSchema)` to create a new message.
  */
 export const FailedSchema: GenMessage<Failed> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 39);
+  messageDesc(file_aperture_live_v1_live, 40);
 
 /**
  * What the client is used from. A client says so after `hello`, and again when it changes.
@@ -1577,7 +1632,7 @@ export type Device = Message<"aperture.live.v1.Device"> & {
  * Use `create(DeviceSchema)` to create a new message.
  */
 export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 40);
+  messageDesc(file_aperture_live_v1_live, 41);
 
 /**
  * Sets the mode of the tab the client watches, for a client that holds it. Where that
@@ -1597,7 +1652,7 @@ export type SetMode = Message<"aperture.live.v1.SetMode"> & {
  * Use `create(SetModeSchema)` to create a new message.
  */
 export const SetModeSchema: GenMessage<SetMode> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 41);
+  messageDesc(file_aperture_live_v1_live, 42);
 
 /**
  * Asks for a picture the watched target's page shows. The session answers with
@@ -1617,7 +1672,7 @@ export type CopyPicture = Message<"aperture.live.v1.CopyPicture"> & {
  * Use `create(CopyPictureSchema)` to create a new message.
  */
 export const CopyPictureSchema: GenMessage<CopyPicture> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 42);
+  messageDesc(file_aperture_live_v1_live, 43);
 
 /**
  * The pages that ask for files and have no answer yet, as a page does when a file input
@@ -1638,7 +1693,7 @@ export type FileRequests = Message<"aperture.live.v1.FileRequests"> & {
  * Use `create(FileRequestsSchema)` to create a new message.
  */
 export const FileRequestsSchema: GenMessage<FileRequests> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 43);
+  messageDesc(file_aperture_live_v1_live, 44);
 
 /**
  * @generated from message aperture.live.v1.FileRequest
@@ -1669,7 +1724,7 @@ export type FileRequest = Message<"aperture.live.v1.FileRequest"> & {
  * Use `create(FileRequestSchema)` to create a new message.
  */
 export const FileRequestSchema: GenMessage<FileRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 44);
+  messageDesc(file_aperture_live_v1_live, 45);
 
 /**
  * Answers a page's request for files with files a client put into the session first (see
@@ -1695,7 +1750,7 @@ export type FilesChosen = Message<"aperture.live.v1.FilesChosen"> & {
  * Use `create(FilesChosenSchema)` to create a new message.
  */
 export const FilesChosenSchema: GenMessage<FilesChosen> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 45);
+  messageDesc(file_aperture_live_v1_live, 46);
 
 /**
  * Drops content onto the watched target at a position, as one who dragged it there would:
@@ -1728,7 +1783,7 @@ export type Drop = Message<"aperture.live.v1.Drop"> & {
  * Use `create(DropSchema)` to create a new message.
  */
 export const DropSchema: GenMessage<Drop> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 46);
+  messageDesc(file_aperture_live_v1_live, 47);
 
 /**
  * Content that is copied or dragged: the same content in each form it is had in, at most
@@ -1748,7 +1803,7 @@ export type Clipboard = Message<"aperture.live.v1.Clipboard"> & {
  * Use `create(ClipboardSchema)` to create a new message.
  */
 export const ClipboardSchema: GenMessage<Clipboard> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 47);
+  messageDesc(file_aperture_live_v1_live, 48);
 
 /**
  * @generated from message aperture.live.v1.Clipboard.Form
@@ -1775,7 +1830,7 @@ export type Clipboard_Form = Message<"aperture.live.v1.Clipboard.Form"> & {
  * Use `create(Clipboard_FormSchema)` to create a new message.
  */
 export const Clipboard_FormSchema: GenMessage<Clipboard_Form> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 47, 0);
+  messageDesc(file_aperture_live_v1_live, 48, 0);
 
 /**
  * The viewport of the target the client watches: the size its page gets, in logical (CSS)
@@ -1812,7 +1867,7 @@ export type Viewport = Message<"aperture.live.v1.Viewport"> & {
  * Use `create(ViewportSchema)` to create a new message.
  */
 export const ViewportSchema: GenMessage<Viewport> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 48);
+  messageDesc(file_aperture_live_v1_live, 49);
 
 /**
  * A browser target: a page of the session's browser, shown in a window of its own. It is
@@ -1914,7 +1969,7 @@ export type Target = Message<"aperture.live.v1.Target"> & {
  * Use `create(TargetSchema)` to create a new message.
  */
 export const TargetSchema: GenMessage<Target> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 49);
+  messageDesc(file_aperture_live_v1_live, 50);
 
 /**
  * Every target of the session, in the tab strip's order. Sent after `hello` and whenever
@@ -1934,7 +1989,7 @@ export type Targets = Message<"aperture.live.v1.Targets"> & {
  * Use `create(TargetsSchema)` to create a new message.
  */
 export const TargetsSchema: GenMessage<Targets> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 50);
+  messageDesc(file_aperture_live_v1_live, 51);
 
 /**
  * The tab the client's video shows from now on; none when the session has no target.
@@ -1953,7 +2008,7 @@ export type Selected = Message<"aperture.live.v1.Selected"> & {
  * Use `create(SelectedSchema)` to create a new message.
  */
 export const SelectedSchema: GenMessage<Selected> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 51);
+  messageDesc(file_aperture_live_v1_live, 52);
 
 /**
  * @generated from message aperture.live.v1.Cursor
@@ -1984,7 +2039,7 @@ export type Cursor = Message<"aperture.live.v1.Cursor"> & {
  * Use `create(CursorSchema)` to create a new message.
  */
 export const CursorSchema: GenMessage<Cursor> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 52);
+  messageDesc(file_aperture_live_v1_live, 53);
 
 /**
  * @generated from message aperture.live.v1.Cursor.Hidden
@@ -1997,7 +2052,7 @@ export type Cursor_Hidden = Message<"aperture.live.v1.Cursor.Hidden"> & {
  * Use `create(Cursor_HiddenSchema)` to create a new message.
  */
 export const Cursor_HiddenSchema: GenMessage<Cursor_Hidden> = /*@__PURE__*/
-  messageDesc(file_aperture_live_v1_live, 52, 0);
+  messageDesc(file_aperture_live_v1_live, 53, 0);
 
 /**
  * @generated from enum aperture.live.v1.Pace
@@ -2223,6 +2278,45 @@ export const MouseButtonSchema: GenEnum<MouseButton> = /*@__PURE__*/
   enumDesc(file_aperture_live_v1_live, 4);
 
 /**
+ * @generated from enum aperture.live.v1.TouchPhase
+ */
+export enum TouchPhase {
+  /**
+   * @generated from enum value: TOUCH_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: TOUCH_PHASE_DOWN = 1;
+   */
+  DOWN = 1,
+
+  /**
+   * @generated from enum value: TOUCH_PHASE_MOVE = 2;
+   */
+  MOVE = 2,
+
+  /**
+   * @generated from enum value: TOUCH_PHASE_UP = 3;
+   */
+  UP = 3,
+
+  /**
+   * Every finger is gone without being lifted, as when the client stops following them:
+   * what they were doing is undone.
+   *
+   * @generated from enum value: TOUCH_PHASE_CANCEL = 4;
+   */
+  CANCEL = 4,
+}
+
+/**
+ * Describes the enum aperture.live.v1.TouchPhase.
+ */
+export const TouchPhaseSchema: GenEnum<TouchPhase> = /*@__PURE__*/
+  enumDesc(file_aperture_live_v1_live, 5);
+
+/**
  * @generated from enum aperture.live.v1.DownloadState
  */
 export enum DownloadState {
@@ -2251,7 +2345,7 @@ export enum DownloadState {
  * Describes the enum aperture.live.v1.DownloadState.
  */
 export const DownloadStateSchema: GenEnum<DownloadState> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 5);
+  enumDesc(file_aperture_live_v1_live, 6);
 
 /**
  * @generated from enum aperture.live.v1.StrokePhase
@@ -2282,7 +2376,7 @@ export enum StrokePhase {
  * Describes the enum aperture.live.v1.StrokePhase.
  */
 export const StrokePhaseSchema: GenEnum<StrokePhase> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 6);
+  enumDesc(file_aperture_live_v1_live, 7);
 
 /**
  * @generated from enum aperture.live.v1.Role
@@ -2319,7 +2413,7 @@ export enum Role {
  * Describes the enum aperture.live.v1.Role.
  */
 export const RoleSchema: GenEnum<Role> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 7);
+  enumDesc(file_aperture_live_v1_live, 8);
 
 /**
  * @generated from enum aperture.live.v1.LeaseAction
@@ -2363,7 +2457,7 @@ export enum LeaseAction {
  * Describes the enum aperture.live.v1.LeaseAction.
  */
 export const LeaseActionSchema: GenEnum<LeaseAction> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 8);
+  enumDesc(file_aperture_live_v1_live, 9);
 
 /**
  * Where along a page's history.
@@ -2396,7 +2490,7 @@ export enum Along {
  * Describes the enum aperture.live.v1.Along.
  */
 export const AlongSchema: GenEnum<Along> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 9);
+  enumDesc(file_aperture_live_v1_live, 10);
 
 /**
  * @generated from enum aperture.live.v1.Asked
@@ -2447,7 +2541,7 @@ export enum Asked {
  * Describes the enum aperture.live.v1.Asked.
  */
 export const AskedSchema: GenEnum<Asked> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 10);
+  enumDesc(file_aperture_live_v1_live, 11);
 
 /**
  * How a tab's pages are shown.
@@ -2489,5 +2583,5 @@ export enum PageMode {
  * Describes the enum aperture.live.v1.PageMode.
  */
 export const PageModeSchema: GenEnum<PageMode> = /*@__PURE__*/
-  enumDesc(file_aperture_live_v1_live, 11);
+  enumDesc(file_aperture_live_v1_live, 12);
 

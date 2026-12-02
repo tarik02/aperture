@@ -238,6 +238,9 @@ impl State {
         )
         .context("failed to create the keyboard")?;
         seat.add_pointer();
+        // A browser takes fingers as its own on a touchscreen: it scrolls, flings and
+        // zooms by them, and pages get touch events.
+        seat.add_touch();
 
         let output = Output::new(
             "aperture-0".into(),

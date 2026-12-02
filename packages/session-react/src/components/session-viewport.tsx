@@ -118,6 +118,11 @@ export function SessionViewport({ className, style, children }: SessionViewportP
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
+        // A finger that rests on the picture is the page's: a phone would select the text
+        // of the workbench around it and offer its own menu for it.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
         ...style,
       }}
     >
@@ -158,6 +163,9 @@ export function SessionViewport({ className, style, children }: SessionViewportP
           resize: "none",
           // A phone zooms into a field whose text is smaller than this.
           fontSize: 16,
+          // iOS types into no field that cannot be selected.
+          userSelect: "text",
+          WebkitUserSelect: "text",
         }}
       />
       {children}
