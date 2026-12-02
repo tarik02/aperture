@@ -274,23 +274,19 @@ impl Client {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    self.send_targets().await?;
-                    // A client watches nothing before its hello says which tab it would.
-                    if self.greeted && self.select(None).await? {
-                        self.send_selected().await?;
-                    }
+                    self.tell_targets().await?;
                 }
                 changed = self.history.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    self.send_targets().await?;
+                    self.tell_targets().await?;
                 }
                 changed = self.sounding.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    self.send_targets().await?;
+                    self.tell_targets().await?;
                 }
                 changed = self.cursor.changed() => {
                     if changed.is_err() {
@@ -790,6 +786,18 @@ impl Client {
         };
         self.send(server_message::Message::Failed(Box::new(failed)))
             .await
+    }
+
+    /// Tells the client of the targets, and settles which one it watches among them. The
+    /// targets are taken as seen by whatever tells of them: a tab that closes changes its
+    /// history too, and what is told for that may be what has the targets' change seen.
+    async fn tell_targets(&mut self) -> Result<(), axum::Error> {
+        self.send_targets().await?;
+        // A client watches nothing before its hello says which tab it would.
+        if self.greeted && self.select(None).await? {
+            self.send_selected().await?;
+        }
+        Ok(())
     }
 
     /// Goes to the tab the member the client follows watches, where that is another.

@@ -251,12 +251,10 @@ impl Sessions {
             };
             for session in sessions {
                 let id = &session.record.id;
-                let (Some(allowed), Some(since)) = (session.limits.idle(), session.idle_since_ms)
-                else {
+                let Some(idle) = sat_idle(&session) else {
                     continue;
                 };
-                let idle = Duration::from_millis(now_ms().saturating_sub(since));
-                if idle < allowed || self.is_busy(&session).await {
+                if self.is_busy(&session).await {
                     continue;
                 }
                 info!(session = %id, ?idle, "session sat idle; suspending it");
@@ -600,6 +598,10 @@ impl Sessions {
     async fn sleep(&self, id: &str) -> Result<()> {
         self.store.session(id)?;
         let _busy = self.busy(id).await;
+        // It was found idle before its turn came: whoever woke or reached it meanwhile used it.
+        if sat_idle(&self.get(id)?).is_none() {
+            return Ok(());
+        }
         // Before it stops: whoever reaches it while it does waits and resumes it.
         self.store.set_session_asleep(id, true)?;
         if self.stop(id).await? {
@@ -905,6 +907,14 @@ impl Sessions {
     /// Starts it as one that is given a storage state next, where `restoring`: it says
     /// from its first moment that it is being restored.
     async fn start_as(&self, id: &str, restoring: bool, kind: Start) -> Result<()> {
+        self.launch(id, restoring, kind).await?;
+        // It sits idle from when it serves: a start that takes long is no time it went unused,
+        // and what found it idle meanwhile is waiting for its turn to suspend it.
+        self.touch(id, 0);
+        Ok(())
+    }
+
+    async fn launch(&self, id: &str, restoring: bool, kind: Start) -> Result<()> {
         let runtime = self.runtime_dir(id);
         let io = |err| Error::Io(runtime.clone(), err);
         if is_alive(&runtime).map_err(io)? {
@@ -1346,6 +1356,15 @@ fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// How long the session sat idle, where that is longer than it may.
+fn sat_idle(session: &Session) -> Option<Duration> {
+    let (Some(allowed), Some(since)) = (session.limits.idle(), session.idle_since_ms) else {
+        return None;
+    };
+    let idle = Duration::from_millis(now_ms().saturating_sub(since));
+    (idle >= allowed).then_some(idle)
 }
 
 /// What is kept of one recording or screenshot: its files, which are named by its id.

@@ -119,6 +119,9 @@ const Listed = Schema.fromJsonString(
 
 const PNG_WIDTH_AT = 16;
 
+/** How many fingers a phone's page is told its screen takes. */
+const PHONE_TOUCHES = 5;
+
 suite(session)("how a tab's pages are shown, with a desktop, a phone and the automation", (it) => {
   let bob: Page;
   let ada: Page;
@@ -190,7 +193,11 @@ suite(session)("how a tab's pages are shown, with a desktop, a phone and the aut
       desk = yield* says(tab);
       expect(desk.agent).not.toContain("Mobile");
       expect(desk.mobile).toBe(false);
-      expect(desk.touches).toBe(0);
+      // The session's screen takes fingers, as a laptop's may: its pages are told of the
+      // touchscreen, and the mouse is what points.
+      expect(desk.touches).toBeGreaterThan(0);
+      expect(desk.touches).not.toBe(PHONE_TOUCHES);
+      expect(desk.coarse).toBe(false);
       expect(desk.asked["sec-ch-ua-mobile"]).toBe("?0");
       expect(yield* snapshot(bob, "[s.phone, watched.mode, watched.mobile].join()")).toBe(
         "false,auto,false",
@@ -242,7 +249,7 @@ suite(session)("how a tab's pages are shown, with a desktop, a phone and the aut
         says(tab).pipe(Effect.map((said) => said.width === 390 && said)),
       );
       expect(now.loaded).toBe(desk.loaded);
-      expect(now.touches).toBe(5);
+      expect(now.touches).toBe(PHONE_TOUCHES);
       expect(now.coarse).toBe(true);
     }),
   );
@@ -295,7 +302,7 @@ suite(session)("how a tab's pages are shown, with a desktop, a phone and the aut
       expect(yield* aDesktops(bob)).toBe(true);
       const back = yield* until(
         "the page being a desktop's",
-        says(tab).pipe(Effect.map((said) => said.touches === 0 && said)),
+        says(tab).pipe(Effect.map((said) => said.touches === desk.touches && !said.coarse && said)),
       );
       expect(back.agent).toBe(desk.agent);
       expect(back.platform).toBe(desk.platform);
