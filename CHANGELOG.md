@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0-beta.10](https://github.com/tarik02/aperture/compare/v1.0.0-beta.9...v1.0.0-beta.10) (2026-12-02)
+
+
+### Features
+
+* **session:** fingers on a phone go into the page as a touchscreen's ([#298](https://github.com/tarik02/aperture/issues/298)) ([30e1d59](https://github.com/tarik02/aperture/commit/30e1d59bf72b09deb4d7de72f51bbf6ef24a1b90))
+* **tabs:** server-side tab order, tab bar scroll refactor, and drag-and-drop ([#299](https://github.com/tarik02/aperture/issues/299)) ([e0b3700](https://github.com/tarik02/aperture/commit/e0b3700088746388517122a606f75c8c5c38f3ec))
+* **workbench:** phone keyboard for page fields, swipe tabs closed, picture under the home indicator ([#296](https://github.com/tarik02/aperture/issues/296)) ([e467608](https://github.com/tarik02/aperture/commit/e46760823944ae19085830e7e44de43f54939741))
+
+
+### Bug Fixes
+
+* **console:** reload loads the deployed build, not the page kept from before ([#300](https://github.com/tarik02/aperture/issues/300)) ([9a21a2d](https://github.com/tarik02/aperture/commit/9a21a2df150c4809361262477c133bb3d01393c8))
+* settle the e2e checks that fail on master and now and then ([#302](https://github.com/tarik02/aperture/issues/302)) ([bb0e572](https://github.com/tarik02/aperture/commit/bb0e572c76534a86bf99703b9d0243067c12228e))
+
 ## [1.0.0-beta.9](https://github.com/tarik02/aperture/compare/v1.0.0-beta.8...v1.0.0-beta.9) (2026-12-01)
 
 
