@@ -181,8 +181,10 @@ export function BrowserTabStrip() {
           data-overflow-start={overflow.start ? "" : undefined}
           data-overflow-end={overflow.end ? "" : undefined}
           style={maskImage === undefined ? undefined : { maskImage, WebkitMaskImage: maskImage }}
+          // Above the "+" that slides to its place: from where it was it may cross a tab,
+          // which then still takes the press.
           className={cn(
-            "aperture:h-full aperture:min-w-0 aperture:flex-[0_1_auto] aperture:[scrollbar-width:none] aperture:[&::-webkit-scrollbar]:hidden",
+            "aperture:relative aperture:z-10 aperture:h-full aperture:min-w-0 aperture:flex-[0_1_auto] aperture:[scrollbar-width:none] aperture:[&::-webkit-scrollbar]:hidden",
             overflows && "aperture:overflow-x-auto aperture:overflow-y-hidden",
           )}
         >
