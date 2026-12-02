@@ -1,14 +1,17 @@
-import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
 import {
-  draggable,
-  dropTargetForElements,
-  monitorForElements,
-} from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
-import { disableNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/element/disable-native-drag-preview";
+  type DragEndEvent,
+  type DragMoveEvent,
+  type DragStartEvent,
+  PointerActivationConstraints,
+  PointerSensor,
+} from "@dnd-kit/dom";
+import { DragDropProvider, DragOverlay, useDraggable } from "@dnd-kit/react";
 import { GripVertical } from "lucide-react";
 import {
+  type MouseEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -17,17 +20,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { Session } from "#/features/session/session.queries.ts";
-
-const SESSION_DRAG = "aperture-session";
-
-/** A session's card as it is dragged. */
-interface SessionDrag extends Record<string | symbol, unknown> {
-  readonly kind: typeof SESSION_DRAG;
-  readonly sessionId: string;
-}
-
-const isSessionDrag = (data: Record<string | symbol, unknown>): data is SessionDrag =>
-  data.kind === SESSION_DRAG;
 
 /** Along which the cards are laid: a grid's rows, or a column of rows. */
 type Axis = "x" | "y";
@@ -52,17 +44,35 @@ let landing:
 /** The shadow of a card that is held up, which it loses as it comes down. */
 const LIFTED = "drop-shadow(0 16px 24px rgb(0 0 0 / 0.22))";
 
-/**
- * A copy of a dragged session's card, without the tabs that hang below it on hover, that
- * follows the pointer in place of the browser's picture of it: the browser's is see-through
- * and goes on its own as it is let go, which the card coming down would blink after.
- */
-let lifted: HTMLElement | undefined;
+/** How long after it was let go a card still comes down from there, once it is shown. */
+const LANDING_WITHIN_MS = 1000;
 
-const lift = (card: Element, left: number, top: number) => {
-  const box = card.getBoundingClientRect();
+/** What is pressed for itself, and not to drag the card it is on. */
+const CONTROLS =
+  'button, input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"]';
+
+const SESSION_SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event, source) => {
+      if (!(event.target instanceof Element)) {
+        return true;
+      }
+      const control = event.target.closest(CONTROLS);
+      return control !== null && control !== source.element;
+    },
+  }),
+];
+
+/**
+ * Clones a session card's face without its hover tabs or console data attributes, so it
+ * can be shown inside the drag overlay without matching card selectors or taking input.
+ */
+const cloneFace = (card: Element): HTMLElement => {
   const copy = card.cloneNode(true) as HTMLElement;
-  // Found by nothing that looks for the card itself, and pressed by nobody.
   for (const one of [copy, ...copy.querySelectorAll("*")]) {
     for (const name of one.getAttributeNames()) {
       if (name.startsWith("data-console-")) {
@@ -72,40 +82,23 @@ const lift = (card: Element, left: number, top: number) => {
   }
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
-  Object.assign(copy.style, {
-    position: "fixed",
-    left: "0",
-    top: "0",
-    margin: "0",
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    zIndex: "50",
-    pointerEvents: "none",
-    filter: LIFTED,
-    willChange: "transform",
-  });
-  document.body.append(copy);
-  lifted = copy;
-  follow(left, top);
+  copy.style.margin = "0";
+  copy.style.width = "100%";
+  copy.style.height = "100%";
+  return copy;
 };
 
-const follow = (left: number, top: number) => {
-  if (lifted !== undefined) {
-    lifted.style.transform = `translate(${left}px, ${top}px)`;
-  }
-};
-
-const drop = () => {
-  lifted?.remove();
-  lifted = undefined;
-};
-
-/** How long after it was let go a card still comes down from there, once it is shown. */
-const LANDING_WITHIN_MS = 1000;
-
-/** What is pressed for itself, and not to drag the card it is on. */
-const CONTROLS =
-  'button, input, select, textarea, label, [role="button"], [role="menuitem"], [contenteditable="true"]';
+function ClonedFace({ node }: { node: HTMLElement }) {
+  const hostRef = useCallback(
+    (host: HTMLDivElement | null) => {
+      if (host !== null) {
+        host.replaceChildren(node);
+      }
+    },
+    [node],
+  );
+  return <div ref={hostRef} className="aperture:size-full" />;
+}
 
 /**
  * Lets a session's card be dragged among the starred, into them, or out of them: by its
@@ -116,30 +109,11 @@ export function useSessionDrag(
   sessionId: string,
   enabled: boolean,
 ) {
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null || !enabled) {
-      return;
-    }
-    // The drag is told where it was taken from by nothing else.
-    let pressed: Element | null = null;
-    const press = (event: PointerEvent) => {
-      pressed = event.target instanceof Element ? event.target : null;
-    };
-    element.addEventListener("pointerdown", press, { capture: true });
-    const stop = draggable({
-      element,
-      canDrag: () => pressed?.closest(CONTROLS) == null,
-      getInitialData: (): SessionDrag => ({ kind: SESSION_DRAG, sessionId }),
-      // The page draws the card that follows the pointer itself, see `lift`.
-      onGenerateDragPreview: ({ nativeSetDragImage }) =>
-        disableNativeDragPreview({ nativeSetDragImage }),
-    });
-    return () => {
-      element.removeEventListener("pointerdown", press, { capture: true });
-      stop();
-    };
-  }, [ref, sessionId, enabled]);
+  useDraggable({
+    id: sessionId,
+    element: ref,
+    disabled: !enabled,
+  });
 }
 
 /**
@@ -202,8 +176,17 @@ export function SessionDropZone({
   );
 }
 
+type Rect = {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 /** How much of one box is over another. */
-const overlap = (one: DOMRect, other: DOMRect) =>
+const overlap = (one: Rect, other: Rect) =>
   Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) *
   Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
 
@@ -211,6 +194,45 @@ const same = (one: Placing | undefined, other: Placing | undefined) =>
   one?.id === other?.id &&
   one?.into === other?.into &&
   (one?.into !== "starred" || other?.into !== "starred" || one.at === other.at);
+
+export interface SessionDragState {
+  readonly placing: Placing | undefined;
+  readonly dragged: string | undefined;
+  readonly preview: HTMLElement | null;
+  readonly onDragStart: (event: DragStartEvent) => void;
+  readonly onDragMove: (event: DragMoveEvent) => void;
+  readonly onDragEnd: (event: DragEndEvent) => void;
+  readonly onClickCapture: (event: MouseEvent) => void;
+}
+
+/** Provides drag-and-drop, auto-scroll, and the lifted card overlay for session cards. */
+export function SessionDragProvider({
+  state,
+  children,
+}: {
+  state: SessionDragState;
+  children: ReactNode;
+}) {
+  return (
+    <DragDropProvider
+      sensors={SESSION_SENSORS}
+      onDragStart={state.onDragStart}
+      onDragMove={state.onDragMove}
+      onDragEnd={state.onDragEnd}
+    >
+      <div className="aperture:contents" onClickCapture={state.onClickCapture}>
+        {children}
+      </div>
+      <DragOverlay
+        dropAnimation={null}
+        className="aperture:pointer-events-none"
+        style={{ filter: LIFTED }}
+      >
+        {state.preview === null ? null : <ClonedFace node={state.preview} />}
+      </DragOverlay>
+    </DragDropProvider>
+  );
+}
 
 /**
  * Follows a session that is dragged: where it would go, which the list shows it at, and
@@ -237,7 +259,7 @@ export function useSessionPlacing({
   sessions: unknown;
   scroller: RefObject<HTMLElement | null>;
   onPlace: (placing: Placing, starredBefore: boolean) => boolean;
-}) {
+}): SessionDragState {
   const [placing, setPlacing] = useState<Placing>();
   /**
    * Where one was dropped, shown so until the sessions are read anew: they are told of
@@ -249,6 +271,8 @@ export function useSessionPlacing({
     setSettled(undefined);
   }
   const [dragged, setDragged] = useState<string>();
+  const [preview, setPreview] = useState<HTMLElement | null>(null);
+  const suppressClickRef = useRef(false);
   const order = useRef(starredWith);
   order.current = starredWith;
   const along = useRef(axis);
@@ -258,35 +282,32 @@ export function useSessionPlacing({
   /** The sessions as they were read last, which a drop is shown over until they change. */
   const read = useRef(sessions);
   read.current = sessions;
-  /** Where the card was taken hold of, from its corner: its picture hangs from the pointer so. */
-  const grab = useRef({ x: 0, y: 0 });
 
-  // Dropped anywhere on the page the list scrolls in, between its parts and below them
-  // too, it is dropped where it was shown.
-  useEffect(() => {
-    const element = scroller.current;
-    return element === null
-      ? undefined
-      : dropTargetForElements({ element, canDrop: ({ source }) => isSessionDrag(source.data) });
-  }, [scroller]);
+  useEffect(
+    () => () => {
+      landing = undefined;
+    },
+    [],
+  );
 
-  useEffect(() => {
-    const show = (next: Placing | undefined) => {
-      if (!same(now.current, next)) {
-        now.current = next;
-        setPlacing(next);
-      }
-    };
-    /** Where it is shown before it is over anything: where it is. */
-    const home = (id: string): Placing => {
-      const at = order.current(id).indexOf(id);
-      return at === -1 ? { id, into: "unstarred" } : { id, into: "starred", at };
-    };
-    /** Where the card held up would go, as much of it is over what. */
-    const aim = (id: string) => {
-      const held = lifted?.getBoundingClientRect();
+  const show = useCallback((next: Placing | undefined) => {
+    if (!same(now.current, next)) {
+      now.current = next;
+      setPlacing(next);
+    }
+  }, []);
+
+  /** Where it is shown before it is over anything: where it is. */
+  const home = useCallback((id: string): Placing => {
+    const at = order.current(id).indexOf(id);
+    return at === -1 ? { id, into: "unstarred" } : { id, into: "starred", at };
+  }, []);
+
+  /** Where the card held up would go, as much of it is over what. */
+  const aim = useCallback(
+    (id: string, held: Rect) => {
       const root = list.current;
-      if (held === undefined || root === null) {
+      if (root === null) {
         return;
       }
       const part = (into: "starred" | "unstarred") =>
@@ -300,11 +321,11 @@ export function useSessionPlacing({
       // Over neither, it goes to the nearer: below them all, it is unstarred.
       const nearer = () => {
         const middle = held.top + held.height / 2;
-        const away = (part: Element | null) => {
-          if (part === null) {
+        const away = (section: Element | null) => {
+          if (section === null) {
             return Number.POSITIVE_INFINITY;
           }
-          const box = part.getBoundingClientRect();
+          const box = section.getBoundingClientRect();
           return Math.max(box.top - middle, middle - box.bottom, 0);
         };
         return away(unstarredPart) <= away(starredPart) ? "unstarred" : "starred";
@@ -347,84 +368,96 @@ export function useSessionPlacing({
           ? held.left + held.width / 2 > box.left + box.width / 2
           : held.top + held.height / 2 > box.top + box.height / 2;
       show({ id, into: "starred", at: others.indexOf(by) + (after ? 1 : 0) });
-    };
-    const stop = monitorForElements({
-      canMonitor: ({ source }) => isSessionDrag(source.data),
-      onDragStart: ({ source, location }) => {
-        if (isSessionDrag(source.data)) {
-          const card = faceOf(source.element);
-          const box = card.getBoundingClientRect();
-          grab.current = {
-            x: location.initial.input.clientX - box.left,
-            y: location.initial.input.clientY - box.top,
-          };
-          lift(
-            card,
-            location.current.input.clientX - grab.current.x,
-            location.current.input.clientY - grab.current.y,
-          );
-          setDragged(source.data.sessionId);
-          show(home(source.data.sessionId));
-        }
-      },
-      onDrag: ({ source, location }) => {
-        if (!isSessionDrag(source.data)) {
-          return;
-        }
-        follow(
-          location.current.input.clientX - grab.current.x,
-          location.current.input.clientY - grab.current.y,
-        );
-        aim(source.data.sessionId);
-      },
-      onDrop: ({ source, location }) => {
-        const placed = now.current;
-        now.current = undefined;
-        let changed = false;
-        if (isSessionDrag(source.data) && placed !== undefined) {
-          // From where the copy is drawn, which the drop tells of a little otherwise.
-          const held = lifted?.getBoundingClientRect();
+    },
+    [list, show],
+  );
+
+  const onDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const { source } = event.operation;
+      if (source === null || source.element === undefined) {
+        return;
+      }
+      const id = String(source.id);
+      suppressClickRef.current = true;
+      setPreview(cloneFace(faceOf(source.element)));
+      setDragged(id);
+      show(home(id));
+    },
+    [home, show],
+  );
+
+  const onDragMove = useCallback(
+    (event: DragMoveEvent) => {
+      const { source, shape } = event.operation;
+      if (source === null || shape === null) {
+        return;
+      }
+      aim(String(source.id), shape.current.boundingRectangle);
+    },
+    [aim],
+  );
+
+  const onDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { shape, position } = event.operation;
+      const placed = now.current;
+      now.current = undefined;
+      let changed = false;
+      if (placed !== undefined) {
+        const held = shape?.current.boundingRectangle;
+        if (held !== undefined) {
           // Dropped off the list, it goes back to where it was, and comes down there.
           landing = {
             id: placed.id,
-            left: held?.left ?? location.current.input.clientX - grab.current.x,
-            top: held?.top ?? location.current.input.clientY - grab.current.y,
+            left: held.left,
+            top: held.top,
             at: performance.now(),
           };
-          if (location.current.dropTargets.length > 0) {
-            settledFrom.current = read.current;
-            changed = place(placed, order.current(placed.id).includes(placed.id));
-          }
         }
-        // All of it before the page is drawn again: the copy that was held up gives way to
-        // the card, shown where it was dropped and coming down from where the copy was.
-        flushSync(() => {
-          setSettled(changed ? placed : undefined);
-          setPlacing(undefined);
-          setDragged(undefined);
-        });
-        drop();
-      },
-    });
-    return () => {
-      stop();
-      // Gone in the middle of a drag, its copy goes too.
-      drop();
-      landing = undefined;
-    };
-  }, [list]);
+        const bounds = scroller.current?.getBoundingClientRect();
+        const inside =
+          bounds === undefined ||
+          (position.current.x >= bounds.left &&
+            position.current.x <= bounds.right &&
+            position.current.y >= bounds.top &&
+            position.current.y <= bounds.bottom);
+        if (!event.canceled && inside) {
+          settledFrom.current = read.current;
+          changed = place(placed, order.current(placed.id).includes(placed.id));
+        }
+      }
+      // All of it before the page is drawn again: the overlay gives way to the card,
+      // shown where it was dropped and coming down from where the overlay was.
+      flushSync(() => {
+        setSettled(changed ? placed : undefined);
+        setPlacing(undefined);
+        setDragged(undefined);
+        setPreview(null);
+      });
+      requestAnimationFrame(() => {
+        suppressClickRef.current = false;
+      });
+    },
+    [scroller],
+  );
 
-  useEffect(() => {
-    const element = scroller.current;
-    return element === null
-      ? undefined
-      : autoScrollForElements({
-          element,
-          canScroll: ({ source }) => isSessionDrag(source.data),
-        });
-  }, [scroller]);
+  const onClickCapture = useCallback((event: MouseEvent) => {
+    if (suppressClickRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, []);
 
-  return { placing: placing ?? settled, dragged };
+  return {
+    placing: placing ?? settled,
+    dragged,
+    preview,
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+    onClickCapture,
+  };
 }
 
 /**
