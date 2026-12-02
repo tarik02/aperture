@@ -7,9 +7,11 @@ export function registerServiceWorker() {
     return;
   }
   const register = () => {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((error: unknown) => {
-      console.warn("service worker registration failed", error);
-    });
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .catch((error: unknown) => {
+        console.warn("service worker registration failed", error);
+      });
   };
   if (document.readyState === "complete") {
     register();

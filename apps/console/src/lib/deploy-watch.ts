@@ -24,7 +24,7 @@ const loaded = (entry: string) =>
 const deployedEntry = (signal: AbortSignal) =>
   consoleRuntime.runPromise(
     HttpClient.get("/", { headers: { accept: "text/html" } }).pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, { cache: "no-store" }),
+      Effect.provideService(FetchHttpClient.RequestInit, { cache: "reload" }),
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap((response) => response.text),
       Effect.map((html) => ENTRY_SCRIPT.exec(html)?.[1] ?? null),

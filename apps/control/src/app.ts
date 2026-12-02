@@ -2,7 +2,11 @@ import { Api, PREFIX } from "@aperture-browser/control-api";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Effect from "effect/Effect";
+import * as HttpHeaders from "effect/http/Headers";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
@@ -93,10 +97,33 @@ const api = HttpApiBuilder.layer(Api, { openapiPath: `${PREFIX}/openapi.json` })
 /**
  * The console, where the settings name one: every path that is nothing else's is its page.
  * Its files are dated 1970 in the Nix store, so their validators, made of size and date, do not
- * tell one build's page from another of the same length: a reload was answered "not modified"
- * with the old page. What has no hash in its name is therefore never kept; what has one is
- * kept for good.
+ * tell one build's page from another of the same length: even with `no-store`, `HttpStaticServer`
+ * still emits `ETag` and `Last-Modified` and answers conditional requests with `304 Not Modified`,
+ * keeping a previously cached page or worker alive. What has no hash in its name is therefore
+ * served without validators and never answered `304`; what has one is kept for good.
  */
+const unhashedConsole = (root: string) =>
+  HttpRouter.use(
+    Effect.fn(function* (router) {
+      const files = yield* HttpStaticServer.make({ root, spa: true, cacheControl: "no-store" });
+      yield* router.add("GET", "/*", (request) => {
+        const fresh = request.modify({
+          headers: HttpHeaders.removeMany(request.headers, ["if-none-match", "if-modified-since"]),
+        });
+        return files.pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, fresh),
+          Effect.catch(HttpServerRespondable.toResponse),
+          Effect.map((response) =>
+            response.pipe(
+              HttpServerResponse.removeHeader("etag"),
+              HttpServerResponse.removeHeader("last-modified"),
+            ),
+          ),
+        );
+      });
+    }),
+  );
+
 const consolePages = Layer.unwrap(
   Effect.gen(function* () {
     const settings = yield* Settings;
@@ -104,7 +131,7 @@ const consolePages = Layer.unwrap(
       onNone: () => Layer.empty,
       onSome: (root) =>
         Layer.mergeAll(
-          HttpStaticServer.layer({ root, spa: true, cacheControl: "no-store" }),
+          unhashedConsole(root),
           HttpStaticServer.layer({
             root: `${root}/assets`,
             prefix: "/assets",

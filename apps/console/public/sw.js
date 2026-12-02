@@ -51,7 +51,10 @@ async function keepShell(response) {
 async function page(event) {
   let response;
   try {
-    response = await fetch(event.request);
+    // Bypass any stale HTTP cache entry for this path and replace it with the server's
+    // uncacheable answer, so an old cached entry (such as "/" behind a client redirect)
+    // cannot keep replaying on every PWA launch.
+    response = await fetch(event.request, { cache: "reload" });
   } catch (error) {
     const kept = await (await caches.open(SHELL)).match(SHELL_KEY);
     if (kept === undefined) {
