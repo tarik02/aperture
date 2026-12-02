@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface HorizontalOverflow {
   readonly start: boolean;
@@ -13,7 +13,7 @@ export function useHorizontalOverflow(
 ): HorizontalOverflow {
   const [overflow, setOverflow] = useState<HorizontalOverflow>({ start: false, end: false });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (viewport === null || content === null) {
       return undefined;
     }

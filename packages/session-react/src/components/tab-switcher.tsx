@@ -49,6 +49,7 @@ const CARD_SENSORS = [
 ];
 
 const CARD_MODIFIERS = [RestrictToWindow];
+const CARD_TRANSITION = { idle: true } as const;
 
 /** The picture each tab was last shown with, which is there at once the next time. */
 const lastPictures = new Map<string, { readonly tag: string | null; readonly url: string }>();
@@ -240,6 +241,7 @@ function TabCard({
     id: target.tab,
     index,
     disabled: !canReorder,
+    transition: CARD_TRANSITION,
   });
   const setCardRef = useCallback(
     (node: HTMLDivElement | null) => {

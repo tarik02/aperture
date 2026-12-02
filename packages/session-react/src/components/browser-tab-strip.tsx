@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RestrictToHorizontalAxis } from "@dnd-kit/abstract/modifiers";
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
@@ -36,6 +36,11 @@ import { MemberDot } from "./session-presence.tsx";
 
 const VISIBLE_WATCHERS = 3;
 const FADE_PX = 20;
+const TAB_TRANSITION = {
+  duration: 250,
+  easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+  idle: true,
+} as const;
 
 const TAB_SENSORS = [
   PointerSensor.configure({
@@ -60,6 +65,8 @@ export function BrowserTabStrip() {
   );
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
   const viewportRef = useRef<HTMLDivElement>(null);
+  const newButtonRef = useRef<HTMLDivElement>(null);
+  const lastNewLeftRef = useRef<{ count: number; left: number } | null>(null);
   const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
   const [tabsElement, setTabsElement] = useState<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -86,6 +93,7 @@ export function BrowserTabStrip() {
   }, [previewHandle]);
 
   const overflow = useHorizontalOverflow(viewportElement, tabsElement, targets.length);
+  const overflows = overflow.start || overflow.end;
   useHorizontalWheel(viewportElement);
   useRevealHorizontal(
     viewportElement,
@@ -94,6 +102,51 @@ export function BrowserTabStrip() {
       : `[data-browser-tab][data-tab="${snapshot.selected}"]`,
     { padding: FADE_PX, paused: dragging },
   );
+
+  // Keep the recorded "+" position fresh across resizes so FLIP only animates tab-count changes.
+  useEffect(() => {
+    const sync = () => {
+      const element = newButtonRef.current;
+      if (element !== null && lastNewLeftRef.current !== null) {
+        lastNewLeftRef.current = {
+          count: lastNewLeftRef.current.count,
+          left: element.getBoundingClientRect().left,
+        };
+      }
+    };
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  // Slide the trailing "+" button alongside tabs when opening/closing tabs shifts the strip end.
+  useLayoutEffect(() => {
+    const element = newButtonRef.current;
+    if (element === null) {
+      lastNewLeftRef.current = null;
+      return;
+    }
+    const nextLeft = element.getBoundingClientRect().left;
+    const prev = lastNewLeftRef.current;
+    lastNewLeftRef.current = { count: targets.length, left: nextLeft };
+    if (prev === null || prev.count === targets.length || dragging) {
+      return;
+    }
+    const dx = prev.left - nextLeft;
+    if (Math.abs(dx) < 1) {
+      return;
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    if (reduced || typeof element.animate !== "function") {
+      return;
+    }
+    for (const animation of element.getAnimations()) {
+      animation.cancel();
+    }
+    element.animate([{ transform: `translate3d(${dx}px, 0, 0)` }, { transform: "none" }], {
+      duration: TAB_TRANSITION.duration,
+      easing: TAB_TRANSITION.easing,
+    });
+  }, [targets.length, dragging]);
 
   if (targets.length === 0) {
     return (
@@ -128,7 +181,10 @@ export function BrowserTabStrip() {
           data-overflow-start={overflow.start ? "" : undefined}
           data-overflow-end={overflow.end ? "" : undefined}
           style={maskImage === undefined ? undefined : { maskImage, WebkitMaskImage: maskImage }}
-          className="aperture:h-full aperture:min-w-0 aperture:flex-[0_1_auto] aperture:overflow-x-auto aperture:overflow-y-hidden aperture:[scrollbar-width:none] aperture:[&::-webkit-scrollbar]:hidden"
+          className={cn(
+            "aperture:h-full aperture:min-w-0 aperture:flex-[0_1_auto] aperture:[scrollbar-width:none] aperture:[&::-webkit-scrollbar]:hidden",
+            overflows && "aperture:overflow-x-auto aperture:overflow-y-hidden",
+          )}
         >
           <DragDropProvider
             sensors={TAB_SENSORS}
@@ -182,6 +238,7 @@ export function BrowserTabStrip() {
           </DragDropProvider>
         </div>
         <div
+          ref={newButtonRef}
           data-browser-tab-strip-new=""
           className="aperture:flex aperture:h-full aperture:shrink-0 aperture:items-end aperture:pr-1 aperture:pb-0.5 aperture:pointer-coarse:items-center aperture:pointer-coarse:pb-0"
         >
@@ -238,6 +295,7 @@ function BrowserTab({
     id: target.tab,
     index,
     disabled: !canReorder,
+    transition: TAB_TRANSITION,
   });
   const held = presence?.held.find((one) => one.tab === target.tab);
   const watchers =
