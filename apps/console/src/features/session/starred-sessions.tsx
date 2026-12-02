@@ -57,8 +57,13 @@ const SESSION_SENSORS = [
       event.pointerType === "touch"
         ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
         : [new PointerActivationConstraints.Distance({ value: 5 })],
-    preventActivation: (event) =>
-      !(event.target instanceof Element) || event.target.closest(CONTROLS) !== null,
+    preventActivation: (event, source) => {
+      if (!(event.target instanceof Element)) {
+        return true;
+      }
+      const control = event.target.closest(CONTROLS);
+      return control !== null && control !== source.element;
+    },
   }),
 ];
 
