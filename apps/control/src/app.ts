@@ -90,13 +90,27 @@ const api = HttpApiBuilder.layer(Api, { openapiPath: `${PREFIX}/openapi.json` })
   Layer.provide(Authorization.layer),
 );
 
-/** The console, where the settings name one: every path that is nothing else's is its page. */
+/**
+ * The console, where the settings name one: every path that is nothing else's is its page.
+ * Its files are dated 1970 in the Nix store, so their validators, made of size and date, do not
+ * tell one build's page from another of the same length: a reload was answered "not modified"
+ * with the old page. What has no hash in its name is therefore never kept; what has one is
+ * kept for good.
+ */
 const consolePages = Layer.unwrap(
   Effect.gen(function* () {
     const settings = yield* Settings;
     return Option.match(settings.consoleDir, {
       onNone: () => Layer.empty,
-      onSome: (root) => HttpStaticServer.layer({ root, spa: true }),
+      onSome: (root) =>
+        Layer.mergeAll(
+          HttpStaticServer.layer({ root, spa: true, cacheControl: "no-store" }),
+          HttpStaticServer.layer({
+            root: `${root}/assets`,
+            prefix: "/assets",
+            cacheControl: "public, max-age=31536000, immutable",
+          }),
+        ),
     });
   }),
 );
