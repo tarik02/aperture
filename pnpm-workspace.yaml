@@ -13,6 +13,9 @@ catalog:
   # Its 3.0.1 and later want the core's 3.
   "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.0.0"
   "@base-ui/react": "^1.9.0"
+  "@dnd-kit/abstract": "^0.5.3"
+  "@dnd-kit/dom": "^0.5.3"
+  "@dnd-kit/react": "^0.5.3"
   "@use-gesture/react": "^10.3.1"
   bcryptjs: 3.0.3
   better-auth: 1.7.25

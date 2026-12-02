@@ -160,9 +160,9 @@ pub struct State {
     pub key_table: KeyTable,
     /// The viewport of windows that were given none of their own.
     pub viewport: Viewport,
-    viewports: HashMap<WindowId, Viewport>,
-    /// The tag of the next window to open, see `Handle::expect`.
-    pub expected: Option<String>,
+    pub(crate) viewports: HashMap<WindowId, Viewport>,
+    /// The tag and initial viewport of the next window to open, see `Handle::expect`.
+    pub expected: Option<(String, Option<Viewport>)>,
     /// The pointer's image, as the client under it last set it.
     cursor_status: CursorImageStatus,
     cursor_theme: Theme,

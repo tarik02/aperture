@@ -147,8 +147,11 @@ impl XdgShellHandler for State {
         let id = self.allocate_window_id();
         let window = Window::new_wayland_window(surface);
         window.user_data().insert_if_missing(|| id);
-        if let Some(tag) = self.expected.take() {
+        if let Some((tag, viewport)) = self.expected.take() {
             window.user_data().insert_if_missing(|| Tag(tag));
+            if let Some(viewport) = viewport {
+                self.viewports.insert(id, viewport);
+            }
         }
         self.space.map_element(window, (0, 0), false);
         info!(id = id.0, "window opened");

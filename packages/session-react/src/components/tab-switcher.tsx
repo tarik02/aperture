@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { RestrictToWindow } from "@dnd-kit/dom/modifiers";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useDrag } from "@use-gesture/react";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -32,6 +36,20 @@ const HEIGHTS = [0.5, 1];
 /** How often the picture of a tab that is in view is asked for again. */
 const PICTURE_EVERY_MS = 4000;
 const MAX_PICTURES = 64;
+
+const CARD_SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event) =>
+      !(event.target instanceof Element) || event.target.closest("[data-tab-card-close]") !== null,
+  }),
+];
+
+const CARD_MODIFIERS = [RestrictToWindow];
+const CARD_TRANSITION = { idle: true } as const;
 
 /** The picture each tab was last shown with, which is there at once the next time. */
 const lastPictures = new Map<string, { readonly tag: string | null; readonly url: string }>();
@@ -72,6 +90,9 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
   const { changes } = useInputState();
   const snaps = side === "bottom";
   const { targets, presence } = snapshot;
+  const [reordering, setReordering] = useState(false);
+  const suppressClickRef = useRef(false);
+  const canReorder = open && changes && targets.length > 1;
   const [drawer, setDrawer] = useState<{ open: boolean; height: number | string | null }>({
     open,
     height: HEIGHTS[0] ?? null,
@@ -108,7 +129,8 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
             {targets.length === 1 ? "1 tab" : `${targets.length} tabs`}
           </DrawerTitle>
           <DrawerDescription className="aperture:sr-only">
-            The session's tabs. Choose one to watch it.
+            The session's tabs. Choose one to watch it, swipe one away to close it, or press and
+            hold to move it.
           </DrawerDescription>
           <Button
             type="button"
@@ -124,32 +146,67 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
             New tab
           </Button>
         </div>
-        <DrawerBody
-          role="list"
-          className={cn(
-            "aperture:grid aperture:auto-rows-min aperture:gap-3 aperture:px-3 aperture:pt-1 aperture:pb-[max(1rem,env(safe-area-inset-bottom))]",
-            snaps
-              ? "aperture:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]"
-              : "aperture:grid-cols-2",
-          )}
+        <DragDropProvider
+          sensors={CARD_SENSORS}
+          modifiers={CARD_MODIFIERS}
+          onDragStart={() => {
+            suppressClickRef.current = true;
+            setReordering(true);
+          }}
+          onDragEnd={(event) => {
+            setReordering(false);
+            requestAnimationFrame(() => {
+              suppressClickRef.current = false;
+            });
+            if (event.canceled) {
+              return;
+            }
+            const { source } = event.operation;
+            if (!isSortable(source) || source.initialIndex === source.index) {
+              return;
+            }
+            const tab = Number(source.id);
+            const without = targets.filter((target) => target.tab !== tab);
+            session.moveTab(tab, without[source.index]?.tab);
+          }}
         >
-          {targets.map((target) => (
-            <TabCard
-              key={target.tab}
-              target={target}
-              active={target.tab === snapshot.selected}
-              presence={features.presence ? presence : undefined}
-              faviconSrc={targetFaviconUrl(target)}
-              wide={!snaps}
-              closes={changes}
-              onSelect={() => {
-                session.select(target.tab);
-                onOpenChange(false);
-              }}
-              onClose={() => session.closeTab(target.tab)}
-            />
-          ))}
-        </DrawerBody>
+          <DrawerBody
+            role="list"
+            data-reordering={reordering ? "" : undefined}
+            data-base-ui-swipe-ignore={reordering ? "" : undefined}
+            onClickCapture={(event) => {
+              if (suppressClickRef.current) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            className={cn(
+              "aperture:relative aperture:grid aperture:auto-rows-min aperture:gap-3 aperture:px-3 aperture:pt-1 aperture:pb-[max(1rem,env(safe-area-inset-bottom))]",
+              snaps
+                ? "aperture:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]"
+                : "aperture:grid-cols-2",
+            )}
+          >
+            {targets.map((target, index) => (
+              <TabCard
+                key={target.tab}
+                target={target}
+                index={index}
+                active={target.tab === snapshot.selected}
+                presence={features.presence ? presence : undefined}
+                faviconSrc={targetFaviconUrl(target)}
+                wide={!snaps}
+                closes={changes && !reordering}
+                canReorder={canReorder}
+                onSelect={() => {
+                  session.select(target.tab);
+                  onOpenChange(false);
+                }}
+                onClose={() => session.closeTab(target.tab)}
+              />
+            ))}
+          </DrawerBody>
+        </DragDropProvider>
       </DrawerContent>
     </Drawer>
   );
@@ -157,25 +214,42 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
 
 function TabCard({
   target,
+  index,
   active,
   presence,
   faviconSrc,
   wide,
   closes,
+  canReorder,
   onSelect,
   onClose,
 }: {
   target: Target;
+  index: number;
   active: boolean;
   presence: Presence | undefined;
   faviconSrc: string | undefined;
   /** The picture is as a page on a phone held on its side: wider than tall. */
   wide: boolean;
   closes: boolean;
+  canReorder: boolean;
   onSelect: () => void;
   onClose: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  const { ref: sortableRef, isDragSource } = useSortable({
+    id: target.tab,
+    index,
+    disabled: !canReorder,
+    transition: CARD_TRANSITION,
+  });
+  const setCardRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      card.current = node;
+      sortableRef(node);
+    },
+    [sortableRef],
+  );
   const inView = useInView(card);
   const swipe = useSwipeAway(card, closes, onClose);
   const label = tabLabel(target);
@@ -195,15 +269,19 @@ function TabCard({
 
   return (
     <div
-      ref={card}
+      ref={setCardRef}
       role="listitem"
       data-tab-card={target.tab}
       data-active={active ? "" : undefined}
-      // Across is the card's to be swiped away by; the sheet is dragged along the other way.
-      data-base-ui-swipe-ignore="x"
+      data-dragging={isDragSource ? "" : undefined}
+      // Across is the card's to be swiped away by; all axes while reordering.
+      data-base-ui-swipe-ignore={isDragSource ? "" : "x"}
       className={cn(
-        "aperture:relative aperture:flex aperture:min-w-0 aperture:touch-pan-y aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10",
-        active && "aperture:ring-2 aperture:ring-primary",
+        "aperture:relative aperture:flex aperture:min-w-0 aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10 aperture:select-none",
+        isDragSource
+          ? "aperture:touch-none aperture:shadow-xl aperture:ring-2 aperture:ring-primary"
+          : "aperture:touch-pan-y",
+        active && !isDragSource && "aperture:ring-2 aperture:ring-primary",
       )}
       {...swipe}
     >
@@ -282,14 +360,27 @@ function useSwipeAway(
   onClose: () => void,
 ) {
   const [by, setBy] = useState<{ x: number; width: number; held: boolean }>();
+  const closesRef = useRef(closes);
+  closesRef.current = closes;
   const back = () =>
     setBy((before) => (before === undefined ? before : { ...before, x: 0, held: false }));
   const close = useDebouncedCallback(onClose, SWIPE_MOVES_MS);
   // A tab that stays open has its card back.
   const comeBack = useDebouncedCallback(back, CLOSES_WITHIN_MS);
 
+  useEffect(() => {
+    if (!closes) {
+      setBy(undefined);
+    }
+  }, [closes]);
+
   const bind = useDrag(
-    ({ active, tap, canceled, xy, initial, swipe: [flung] }) => {
+    ({ active, tap, canceled, cancel, xy, initial, swipe: [flung] }) => {
+      if (!closesRef.current) {
+        cancel();
+        setBy(undefined);
+        return;
+      }
       // All the way the finger went, not what of it was past where the swipe began.
       const x = xy[0] - initial[0];
       const width = card.current?.offsetWidth ?? 0;

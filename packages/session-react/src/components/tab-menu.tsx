@@ -26,7 +26,7 @@ export function TabDuplicateItem({ target }: WorkbenchSlotProps) {
   return (
     <ContextMenuItem
       disabled={!changes || url === ""}
-      onClick={() => session.go({ url }, { newTab: true })}
+      onClick={() => session.go({ url }, { newTab: true, after: target?.tab })}
     >
       Duplicate
     </ContextMenuItem>

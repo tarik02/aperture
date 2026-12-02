@@ -10,7 +10,9 @@ use std::{
 };
 
 use anyhow::{Context as _, bail, ensure};
-use aperture_compositor::{Button, Cursor, Form, Forms, Input, TouchPhase, WindowId, data};
+use aperture_compositor::{
+    Button, Cursor, Form, Forms, Input, TouchPhase, Viewport, WindowId, data,
+};
 use aperture_runner::{Access, Area};
 use axum::extract::ws::{Message as Frame, WebSocket};
 use buffa::Message as _;
@@ -95,6 +97,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         live,
         socket,
         phone: false,
+        viewport: None,
         greeted: false,
         json: false,
         pixels: pb::Pixels::PIXELS_UNSPECIFIED,
@@ -153,6 +156,8 @@ struct Client {
     socket: WebSocket,
     /// The client is used from a phone, as it says.
     phone: bool,
+    /// The viewport this client last asked for, so tabs it opens start at its size.
+    viewport: Option<Viewport>,
     /// The client said hello.
     greeted: bool,
     /// The client's last message came as JSON text.
@@ -438,6 +443,13 @@ impl Client {
                 };
                 self.answer(pb::Asked::ASKED_CLOSE, closed).await
             }
+            Message::MoveTab(moved) => {
+                let moved = match self.restored() {
+                    Ok(()) => self.move_tab(moved.tab, moved.before),
+                    Err(held) => Err(held),
+                };
+                self.answer(pb::Asked::ASKED_MOVE_TAB, moved).await
+            }
             Message::CopyPicture(picture) => match self.picture(&picture.url).await {
                 Ok(picture) => {
                     self.send(server_message::Message::Clipboard(Box::new(picture)))
@@ -566,7 +578,17 @@ impl Client {
     /// Gives the watched target another size, for a client that holds its tab. A tab of a
     /// size of its own is sized by one that held it already, and taken by none for it:
     /// a client fits the tab it watches to its window without being asked.
-    fn resize(&self, viewport: &pb::Viewport) {
+    fn resize(&mut self, viewport: &pb::Viewport) {
+        let scale = viewport
+            .scale
+            .or_else(|| self.viewport.map(|before| before.scale))
+            .or_else(|| self.target().map(|target| target.scale))
+            .unwrap_or(1.0);
+        self.viewport = Some(Viewport {
+            width: viewport.width,
+            height: viewport.height,
+            scale,
+        });
         let holds = || match self.tab() {
             Some(tab) if self.target().is_some_and(|target| target.own) => {
                 self.live.presence.hold(self.member.id, tab, false)
@@ -654,9 +676,20 @@ impl Client {
                 Some(pb::go::To::Along(_)) => bail!("a new tab has no history to go along"),
                 None => String::new(),
             };
-            // A tab opened from one that is shown as on a phone is shown so too.
-            let like = self.target().as_ref().map(Like::of);
-            self.opened = Some(pages.open_tab(&url, like).await?);
+            // A tab opened from one that is shown as on a phone is shown so too; on a
+            // desktop it starts at this client's viewport instead of flashing a default one.
+            let mut like = self.target().as_ref().map(Like::of).unwrap_or(Like {
+                mode: Mode::Auto,
+                mobile: self.phone,
+                viewport: None,
+                own: false,
+            });
+            if !like.mobile
+                && let Some(viewport) = self.viewport
+            {
+                like.viewport = Some(viewport);
+            }
+            self.opened = Some(pages.open_tab(&url, Some(like), go.after).await?);
             return Ok(());
         }
         // Where a tab goes is no input to its page: it takes no lease.
@@ -690,6 +723,13 @@ impl Client {
             return Ok(());
         };
         self.live.pages.close(&target).await
+    }
+
+    fn move_tab(&self, tab: u32, before: Option<u32>) -> anyhow::Result<()> {
+        ensure!(self.grant(Area::Tabs).write, NOT_ALLOWED);
+        ensure!(self.only.is_none(), ONE_TAB);
+        self.live.tabs.move_tab(tab, before);
+        Ok(())
     }
 
     /// A picture the watched page shows, as what the session copied.
@@ -921,6 +961,7 @@ impl Client {
             | Message::Go(_)
             | Message::CopyPicture(_)
             | Message::Close(_)
+            | Message::MoveTab(_)
             | Message::Follow(_)
             | Message::Draw(_)
             | Message::Pointing(_)
@@ -995,7 +1036,7 @@ impl Client {
                     .or(popped)
                     .or(kept)
                     .or_else(|| targets.iter().find(|target| Some(target.tab) == watched))
-                    .or(targets.last()),
+                    .or_else(|| targets.iter().max_by_key(|target| target.tab)),
             }
             .map(|target| (target.id.clone(), target.window));
             self.known = targets.iter().map(|target| target.id.clone()).collect();

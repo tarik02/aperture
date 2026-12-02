@@ -192,6 +192,7 @@ function useClipboardNotices() {
 const NOT_DONE = {
   go: "The page did not open",
   close: "The tab was not closed",
+  moveTab: "The tab was not moved",
   copyPicture: "The picture was not copied",
   chooseFiles: "The page did not get the files",
   follow: "That member is not followed",

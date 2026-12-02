@@ -45,6 +45,9 @@
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",
     "@base-ui/react": "catalog:",
+    "@dnd-kit/abstract": "catalog:",
+    "@dnd-kit/dom": "catalog:",
+    "@dnd-kit/react": "catalog:",
     "@tanstack/react-hotkeys": "catalog:",
     "@use-gesture/react": "catalog:",
     "class-variance-authority": "catalog:",

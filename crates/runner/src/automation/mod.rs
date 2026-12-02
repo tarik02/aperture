@@ -540,7 +540,7 @@ impl Session {
 impl Browser for Session {
     async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
         let url = url.unwrap_or("about:blank");
-        let id = match self.shown.open(url, None).await {
+        let id = match self.shown.open(url, None, None).await {
             Ok(id) => id,
             Err(err) => {
                 tracing::warn!(

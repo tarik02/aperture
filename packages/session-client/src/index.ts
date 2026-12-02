@@ -111,6 +111,8 @@ export interface Session {
   readonly go: (to: Destination, options?: GoOptions) => void;
   readonly newTab: () => void;
   readonly closeTab: (tab: number) => void;
+  /** Moves `tab` before `before`, or to the end of the strip when left out. */
+  readonly moveTab: (tab: number, before?: number) => void;
   /**
    * `fit` has the watched target's viewport follow the attached stage's size. With
    * `whenFree` the fitting waits until the tab is this member's to size: until it holds the
@@ -271,6 +273,7 @@ export const connect = (options: ConnectOptions): Session => {
     go: (to, given) => Effect.runSync(session.go(to, given)),
     newTab: () => Effect.runSync(session.newTab),
     closeTab: (tab) => Effect.runSync(session.closeTab(tab)),
+    moveTab: (tab, before) => Effect.runSync(session.moveTab(tab, before)),
     setViewport: (viewport, options) => Effect.runSync(session.setViewport(viewport, options)),
     setScale: (scale) => Effect.runSync(session.setScale(scale)),
     setMode: (mode) => Effect.runSync(session.setMode(mode)),

@@ -132,11 +132,27 @@ impl Like {
             mode: target.mode,
             mobile: target.mobile,
             own: false,
-            viewport: target.mobile.then_some(Viewport {
+            viewport: (target.mobile || !target.own).then_some(Viewport {
                 width: target.width,
                 height: target.height,
                 scale: target.scale,
             }),
+        }
+    }
+
+    /// The viewport a new window starts with for this tab, accounting for the narrowest
+    /// window Chromium makes on mobile.
+    fn window_viewport(&self) -> Option<Viewport> {
+        let asked = self.viewport.or(self.mobile.then_some(PHONE))?.bounded();
+        if self.mobile && asked.width < NARROWEST {
+            let zoom = f64::from(NARROWEST) / f64::from(asked.width);
+            Some(Viewport {
+                width: NARROWEST,
+                height: (f64::from(asked.height) * zoom).round() as u32,
+                scale: asked.scale / zoom,
+            })
+        } else {
+            Some(asked)
         }
     }
 }
@@ -223,7 +239,7 @@ impl Ready {
         Like {
             mode: self.mode,
             mobile: self.mobile,
-            viewport: self.asked.filter(|_| self.mobile || self.own),
+            viewport: self.asked,
             own: self.own,
         }
     }
@@ -302,6 +318,8 @@ struct Kept {
 struct State {
     bindings: HashMap<i64, Binding>,
     ready: HashMap<String, Ready>,
+    /// The tabs in the strip's order, by their numbers.
+    order: Vec<u32>,
     last_tab: u32,
     /// The tab that was watched last, which stays it for as long as the session has it.
     watched: Option<u32>,
@@ -313,6 +331,8 @@ struct State {
     frozen: bool,
     /// How pages that are yet to be targets are shown once they are, by their ids.
     expected: HashMap<String, Like>,
+    /// Which tab a page that is yet to be a target opens right after, by its id.
+    after: HashMap<String, u32>,
     /// Since when pages that are not targets have been in a window, by their ids.
     strays: HashMap<String, Instant>,
     /// Those of them to open again in windows of their own.
@@ -331,6 +351,68 @@ impl State {
             .iter()
             .find(|(_, ready)| ready.browser_tab == tab)
             .map(|(id, _)| id.clone())
+    }
+
+    /// Where `tab` stands in the strip, for sorting.
+    fn position(&self, tab: u32) -> (usize, u32) {
+        let at = self
+            .order
+            .iter()
+            .position(|&one| one == tab)
+            .unwrap_or(usize::MAX);
+        (at, tab)
+    }
+
+    /// Puts `tab` into the strip's order if it is not already there: right after `after`
+    /// where named and present, otherwise at the end.
+    fn place_in(order: &mut Vec<u32>, tab: u32, after: Option<u32>) {
+        if order.contains(&tab) {
+            return;
+        }
+        if let Some(at) = after.and_then(|after| order.iter().position(|&one| one == after)) {
+            order.insert(at + 1, tab);
+        } else {
+            order.push(tab);
+        }
+    }
+
+    /// Moves `tab` before `before`, or to the end when none is named. Tells whether the
+    /// order changed.
+    fn move_tab(&mut self, tab: u32, before: Option<u32>) -> bool {
+        if !self.ready.values().any(|ready| ready.tab == tab) {
+            return false;
+        }
+        if !self.order.contains(&tab) {
+            self.order.push(tab);
+        }
+        if before == Some(tab) {
+            return false;
+        }
+        if let Some(before) = before
+            && !self.order.contains(&before)
+        {
+            return false;
+        }
+        let previous = self.order.clone();
+        self.order.retain(|&one| one != tab);
+        if let Some(at) = before.and_then(|before| self.order.iter().position(|&one| one == before))
+        {
+            self.order.insert(at, tab);
+        } else {
+            self.order.push(tab);
+        }
+        self.order != previous
+    }
+
+    /// Drops tabs from the strip's order that are neither open nor still returning.
+    fn prune_order(&mut self) {
+        if self.frozen {
+            return;
+        }
+        self.order.retain(|tab| {
+            self.ready.values().any(|ready| ready.tab == *tab)
+                || self.returning.iter().any(|kept| kept.tab == *tab)
+        });
     }
 }
 
@@ -462,15 +544,40 @@ impl Tabs {
     }
 
     /// Opens a tab in a window of its own, without the extension moving it to one, and
-    /// gives its page, which is shown `like` that where given.
-    pub async fn open(&self, url: &str, like: Option<Like>) -> anyhow::Result<String> {
-        self.0.open_window(url, None, like).await
+    /// gives its page, which is shown `like` that where given and placed right after
+    /// `after` where given.
+    pub async fn open(
+        &self,
+        url: &str,
+        like: Option<Like>,
+        after: Option<u32>,
+    ) -> anyhow::Result<String> {
+        self.0.open_window(url, None, like, after).await
     }
 
     /// The page, which is yet to be a target, is shown this way once it is one.
     pub fn expect(&self, page: String, like: Like) {
         let mut state = self.0.state.lock().expect("not poisoned");
         state.expected.insert(page, like);
+    }
+
+    /// The page, which is yet to be a target, opens right after `after` once it is one.
+    pub fn place_after(&self, page: String, after: u32) {
+        let mut state = self.0.state.lock().expect("not poisoned");
+        state.after.insert(page, after);
+    }
+
+    /// Moves `tab` before `before`, or to the end of the strip when none is named.
+    pub fn move_tab(&self, tab: u32, before: Option<u32>) {
+        let changed = self
+            .0
+            .state
+            .lock()
+            .expect("not poisoned")
+            .move_tab(tab, before);
+        if changed {
+            self.0.publish();
+        }
     }
 
     /// The tab is the one watched last, as someone chose it to watch or the session's
@@ -529,6 +636,7 @@ impl Registry {
             Err(err) => return Err(err),
         };
         let state = State {
+            order: before.tabs.iter().map(|tab| tab.tab).collect(),
             last_tab: before.last,
             watched: before.watched,
             returning: before.tabs.clone(),
@@ -610,7 +718,11 @@ impl Registry {
         tokio::spawn(async move {
             sleep(RETURN_WITHIN).await;
             if let Some(inner) = inner.upgrade() {
-                inner.state.lock().expect("not poisoned").returning.clear();
+                {
+                    let mut state = inner.state.lock().expect("not poisoned");
+                    state.returning.clear();
+                    state.prune_order();
+                }
                 inner.publish();
             }
         });
@@ -734,7 +846,7 @@ impl Inner {
                 let turn = timeout(SETTLE_WITHIN, self.windows.clone().lock_owned())
                     .await
                     .context("another window is still opening")?;
-                self.compositor.expect(nonce.clone()).await?;
+                self.compositor.expect(nonce.clone(), None).await?;
                 held.insert(nonce, turn);
                 Ok(())
             }
@@ -839,6 +951,7 @@ impl Inner {
                     state
                         .ready
                         .retain(|_, ready| ready.chromium_window != window_id);
+                    state.prune_order();
                 }
                 self.publish();
                 Ok(())
@@ -904,6 +1017,7 @@ impl Inner {
         url: &str,
         opener: Option<String>,
         like: Option<Like>,
+        after: Option<u32>,
     ) -> anyhow::Result<String> {
         let browser = self
             .browser
@@ -915,7 +1029,8 @@ impl Inner {
             .context("another window is still opening")?;
         let _opening = Opening::start(&self.state);
         let nonce = uuid::Uuid::new_v4().to_string();
-        self.compositor.expect(nonce.clone()).await?;
+        let initial = like.as_ref().and_then(Like::window_viewport);
+        self.compositor.expect(nonce.clone(), initial).await?;
         let created = browser
             .call(
                 "Target.createTarget",
@@ -965,6 +1080,9 @@ impl Inner {
         if let Some(like) = like {
             state.expected.insert(page.clone(), like);
         }
+        if let Some(after) = after {
+            state.after.insert(page.clone(), after);
+        }
         Ok(page)
     }
 
@@ -979,13 +1097,16 @@ impl Inner {
             STRAY_FOR.as_secs()
         );
         // Shown as the page left was to be; otherwise as its opener is.
-        let like = self
-            .state
-            .lock()
-            .expect("not poisoned")
-            .expected
-            .remove(&stray.id);
-        let page = self.open_window(&stray.url, stray.opener, like).await?;
+        let (like, after) = {
+            let mut state = self.state.lock().expect("not poisoned");
+            (
+                state.expected.remove(&stray.id),
+                state.after.remove(&stray.id),
+            )
+        };
+        let page = self
+            .open_window(&stray.url, stray.opener, like, after)
+            .await?;
         self.state
             .lock()
             .expect("not poisoned")
@@ -1015,16 +1136,16 @@ impl Inner {
         Ok(())
     }
 
-    /// Tells watchers the targets whose windows have content, in the order their tabs were
-    /// made: a tab keeps its number when its session is resumed, and its place with it,
-    /// though the browser brings the pages back in whatever order they load.
+    /// Tells watchers the targets whose windows have content, in the strip's order: a tab
+    /// keeps its number and its place when its session is resumed, though the browser brings
+    /// the pages back in whatever order they load.
     fn publish(&self) {
         let windows = self.compositor.windows();
         let windows = windows.borrow();
         let mut state = self.state.lock().expect("not poisoned");
         let state = &mut *state;
         let mut ready: Vec<(&String, &Ready)> = state.ready.iter().collect();
-        ready.sort_by_key(|(_, ready)| ready.tab);
+        ready.sort_by_key(|(_, ready)| state.position(ready.tab));
         let targets: Vec<Target> = ready
             .into_iter()
             .filter_map(|(id, ready)| {
@@ -1067,9 +1188,11 @@ impl Inner {
                 mobile: target.mobile,
                 own: target.own,
             });
+            let mut tabs: Vec<KeptTab> = here.chain(state.returning.iter().cloned()).collect();
+            tabs.sort_by_key(|kept| state.position(kept.tab));
             let kept = Kept {
                 last: state.last_tab,
-                tabs: here.chain(state.returning.iter().cloned()).collect(),
+                tabs,
                 watched: state.watched,
             };
             if kept != state.kept {
@@ -1139,14 +1262,14 @@ impl State {
                 .position(|kept| kept.url == page.url)
                 .map(|at| self.returning.remove(at));
             let expected = self.expected.remove(&page.id);
+            let place_after = self.after.remove(&page.id);
             // A tab a page opened is shown as its opener is, and has its size where that
             // is a phone's or its own.
             let opened_by = page.opener.clone().or_else(|| binding.opener.clone());
-            let opener = opened_by
-                .as_ref()
-                .and_then(|opener| self.ready.get(opener))
-                .map(Ready::like);
-            let (tab, like) = match back {
+            let opener_ready = opened_by.as_ref().and_then(|opener| self.ready.get(opener));
+            let opener = opener_ready.map(Ready::like);
+            let opener_tab = opener_ready.map(|ready| ready.tab);
+            let (tab, like, after) = match back {
                 Some(back) => {
                     let like = Like {
                         mode: back.mode,
@@ -1158,7 +1281,7 @@ impl State {
                         }),
                         own: back.own,
                     };
-                    (back.tab, like)
+                    (back.tab, like, None)
                 }
                 None => {
                     self.last_tab += 1;
@@ -1168,9 +1291,10 @@ impl State {
                         viewport: None,
                         own: false,
                     });
-                    (self.last_tab, like)
+                    (self.last_tab, like, place_after.or(opener_tab))
                 }
             };
+            Self::place_in(&mut self.order, tab, after);
             let mut ready = Ready {
                 chromium_window: *chromium_window,
                 window: binding.window,
@@ -1209,6 +1333,9 @@ impl State {
         // A page that is gone before it was a target is expected no longer.
         self.expected
             .retain(|id, _| pages.iter().any(|page| page.id == *id));
+        self.after
+            .retain(|id, _| pages.iter().any(|page| page.id == *id));
+        self.prune_order();
         (fresh, placed)
     }
 }

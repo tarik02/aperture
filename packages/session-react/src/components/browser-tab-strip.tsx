@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { RestrictToHorizontalAxis } from "@dnd-kit/abstract/modifiers";
+import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { RestrictToElement } from "@dnd-kit/dom/modifiers";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { Globe2, Paperclip, Plus, Volume2, VolumeX, X } from "lucide-react";
 import type { Member, Presence, Target } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
@@ -14,8 +19,13 @@ import {
   HoverCardTrigger,
   type HoverCardHandle,
 } from "@aperture-browser/ui/components/hover-card";
-import { ScrollArea } from "@aperture-browser/ui/components/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
+import {
+  horizontalFadeMask,
+  useHorizontalOverflow,
+  useHorizontalWheel,
+  useRevealHorizontal,
+} from "@aperture-browser/ui/hooks/use-horizontal-scroll";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState, useTabSound } from "../hooks/use-actions.ts";
 import { recordingRuns } from "../hooks/use-recordings.ts";
@@ -25,8 +35,25 @@ import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
 
 const VISIBLE_WATCHERS = 3;
+const FADE_PX = 20;
+const TAB_TRANSITION = {
+  duration: 250,
+  easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+  idle: true,
+} as const;
 
-/** One tab per target. Tabs keep the order the session tells them in: it has no other. */
+const TAB_SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event) =>
+      !(event.target instanceof Element) || event.target.closest('[data-slot="button"]') !== null,
+  }),
+];
+
+/** One tab per target, in the session's strip order, draggable to reorder. */
 export function BrowserTabStrip() {
   const session = useSession();
   const snapshot = useSessionSnapshot();
@@ -37,19 +64,95 @@ export function BrowserTabStrip() {
     recordings.recordings.filter(recordingRuns).map((recording) => recording.tab),
   );
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const newButtonRef = useRef<HTMLDivElement>(null);
+  const lastNewLeftRef = useRef<{ count: number; left: number } | null>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const [tabsElement, setTabsElement] = useState<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const suppressClickRef = useRef(false);
+  const setViewport = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportElement(node);
+  }, []);
   const { targets, presence } = snapshot;
+  const canReorder = open && changes && targets.length > 1;
 
-  const closePreview = () => {
+  const modifiers = useMemo(
+    () => [
+      RestrictToHorizontalAxis,
+      RestrictToElement.configure({ element: () => viewportRef.current }),
+    ],
+    [],
+  );
+
+  const closePreview = useCallback(() => {
     if (previewHandle.isOpen) {
       previewHandle.close();
     }
-  };
+  }, [previewHandle]);
+
+  const overflow = useHorizontalOverflow(viewportElement, tabsElement, targets.length);
+  const overflows = overflow.start || overflow.end;
+  useHorizontalWheel(viewportElement);
+  useRevealHorizontal(
+    viewportElement,
+    snapshot.selected === undefined
+      ? undefined
+      : `[data-browser-tab][data-tab="${snapshot.selected}"]`,
+    { padding: FADE_PX, paused: dragging },
+  );
+
+  // Keep the recorded "+" position fresh across resizes so FLIP only animates tab-count changes.
+  useEffect(() => {
+    const sync = () => {
+      const element = newButtonRef.current;
+      if (element !== null && lastNewLeftRef.current !== null) {
+        lastNewLeftRef.current = {
+          count: lastNewLeftRef.current.count,
+          left: element.getBoundingClientRect().left,
+        };
+      }
+    };
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
+
+  // Slide the trailing "+" button alongside tabs when opening/closing tabs shifts the strip end.
+  useLayoutEffect(() => {
+    const element = newButtonRef.current;
+    if (element === null) {
+      lastNewLeftRef.current = null;
+      return;
+    }
+    const nextLeft = element.getBoundingClientRect().left;
+    const prev = lastNewLeftRef.current;
+    lastNewLeftRef.current = { count: targets.length, left: nextLeft };
+    if (prev === null || prev.count === targets.length || dragging) {
+      return;
+    }
+    const dx = prev.left - nextLeft;
+    if (Math.abs(dx) < 1) {
+      return;
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    if (reduced || typeof element.animate !== "function") {
+      return;
+    }
+    for (const animation of element.getAnimations()) {
+      animation.cancel();
+    }
+    element.animate([{ transform: `translate3d(${dx}px, 0, 0)` }, { transform: "none" }], {
+      duration: TAB_TRANSITION.duration,
+      easing: TAB_TRANSITION.easing,
+    });
+  }, [targets.length, dragging]);
 
   if (targets.length === 0) {
     return (
       <div
         data-browser-tab-strip=""
-        className="aperture:flex aperture:h-8 aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-2 aperture:px-2 aperture:text-xs aperture:text-muted-foreground"
+        className="aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-2 aperture:px-2 aperture:text-xs aperture:text-muted-foreground"
       >
         <span>No tabs</span>
         <NewTabButton disabled={!changes} onCreate={() => session.newTab()} />
@@ -57,39 +160,96 @@ export function BrowserTabStrip() {
     );
   }
 
+  const maskImage = horizontalFadeMask(overflow, FADE_PX);
+
   return (
     <>
-      <ScrollArea
+      <div
         data-browser-tab-strip=""
-        scrollbars="horizontal"
-        // A finger moves the tabs themselves: a bar over them would only cover them.
-        className="aperture:h-8 aperture:min-w-0 aperture:flex-1 aperture:pointer-coarse:h-10 aperture:pointer-coarse:[&>[data-slot=scroll-area-scrollbar]]:hidden"
+        data-dragging={dragging ? "" : undefined}
+        onClickCapture={(event) => {
+          if (suppressClickRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+        className="aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-end"
       >
         <div
-          data-browser-tab-strip-tabs=""
-          // Under a finger a tab is as tall as the strip: nothing of it is too small to press.
-          className="aperture:flex aperture:min-w-max aperture:items-end aperture:gap-0.5 aperture:px-1 aperture:pt-1 aperture:pointer-coarse:pt-0"
+          ref={setViewport}
+          data-browser-tab-strip-viewport=""
+          data-overflow-start={overflow.start ? "" : undefined}
+          data-overflow-end={overflow.end ? "" : undefined}
+          style={maskImage === undefined ? undefined : { maskImage, WebkitMaskImage: maskImage }}
+          className={cn(
+            "aperture:h-full aperture:min-w-0 aperture:flex-[0_1_auto] aperture:[scrollbar-width:none] aperture:[&::-webkit-scrollbar]:hidden",
+            overflows && "aperture:overflow-x-auto aperture:overflow-y-hidden",
+          )}
         >
-          {targets.map((target) => (
-            <BrowserTab
-              key={target.tab}
-              target={target}
-              active={target.tab === snapshot.selected}
-              recording={recordingTabs.has(target.tab)}
-              asksForFiles={snapshot.fileRequests.some((request) => request.tab === target.tab)}
-              presence={showPresence ? presence : undefined}
-              faviconSrc={targetFaviconUrl(target)}
-              disabled={!open}
-              changes={changes}
-              previewHandle={previewHandle}
-              onPreviewClose={closePreview}
-            />
-          ))}
+          <DragDropProvider
+            sensors={TAB_SENSORS}
+            modifiers={modifiers}
+            onDragStart={() => {
+              suppressClickRef.current = true;
+              setDragging(true);
+              closePreview();
+            }}
+            onDragEnd={(event) => {
+              setDragging(false);
+              requestAnimationFrame(() => {
+                suppressClickRef.current = false;
+              });
+              if (event.canceled) {
+                return;
+              }
+              const { source } = event.operation;
+              if (!isSortable(source) || source.initialIndex === source.index) {
+                return;
+              }
+              const tab = Number(source.id);
+              const without = targets.filter((target) => target.tab !== tab);
+              session.moveTab(tab, without[source.index]?.tab);
+            }}
+          >
+            <div
+              ref={setTabsElement}
+              data-browser-tab-strip-tabs=""
+              // Under a finger a tab is as tall as the strip: nothing of it is too small to press.
+              className="aperture:flex aperture:h-full aperture:items-end aperture:gap-0.5 aperture:pt-1 aperture:pl-1 aperture:after:w-1 aperture:after:shrink-0 aperture:pointer-coarse:pt-0"
+            >
+              {targets.map((target, index) => (
+                <BrowserTab
+                  key={target.tab}
+                  target={target}
+                  index={index}
+                  active={target.tab === snapshot.selected}
+                  recording={recordingTabs.has(target.tab)}
+                  asksForFiles={snapshot.fileRequests.some((request) => request.tab === target.tab)}
+                  presence={showPresence ? presence : undefined}
+                  faviconSrc={targetFaviconUrl(target)}
+                  disabled={!open}
+                  changes={changes}
+                  canReorder={canReorder}
+                  previewHandle={previewHandle}
+                  onPreviewClose={closePreview}
+                />
+              ))}
+            </div>
+          </DragDropProvider>
+        </div>
+        <div
+          ref={newButtonRef}
+          data-browser-tab-strip-new=""
+          className="aperture:flex aperture:h-full aperture:shrink-0 aperture:items-end aperture:pr-1 aperture:pb-0.5 aperture:pointer-coarse:items-center aperture:pointer-coarse:pb-0"
+        >
           <NewTabButton disabled={!changes} onCreate={() => session.newTab()} />
         </div>
-      </ScrollArea>
+      </div>
       <HoverCard handle={previewHandle}>
         {({ payload }) => {
+          if (dragging) {
+            return null;
+          }
           const target = targets.find((current) => current.tab === payload);
           // The watched tab is in full view already.
           if (target === undefined || target.tab === snapshot.selected) {
@@ -104,6 +264,7 @@ export function BrowserTabStrip() {
 
 function BrowserTab({
   target,
+  index,
   active,
   recording,
   asksForFiles,
@@ -111,31 +272,32 @@ function BrowserTab({
   faviconSrc,
   disabled,
   changes,
+  canReorder,
   previewHandle,
   onPreviewClose,
 }: {
   target: Target;
+  index: number;
   active: boolean;
   recording: boolean;
   asksForFiles: boolean;
   presence: Presence | undefined;
   faviconSrc: string | undefined;
   disabled: boolean;
-  /** This member may open and close tabs. */
+  /** This member may open, move and close tabs. */
   changes: boolean;
+  canReorder: boolean;
   previewHandle: HoverCardHandle<number>;
   onPreviewClose: () => void;
 }) {
   const session = useSession();
-  const tabRef = useRef<HTMLDivElement>(null);
+  const { ref, isDragSource } = useSortable({
+    id: target.tab,
+    index,
+    disabled: !canReorder,
+    transition: TAB_TRANSITION,
+  });
   const held = presence?.held.find((one) => one.tab === target.tab);
-
-  // The watched tab is in sight, also when it was selected elsewhere or the strip is narrow.
-  useEffect(() => {
-    if (active) {
-      tabRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [active]);
   const watchers =
     presence?.members.filter(
       (member) =>
@@ -146,15 +308,18 @@ function BrowserTab({
 
   const tab = (
     <div
-      ref={tabRef}
+      ref={ref}
       data-browser-tab=""
       data-tab={target.tab}
       data-active={active ? "" : undefined}
+      data-dragging={isDragSource ? "" : undefined}
       className={cn(
-        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:pointer-coarse:h-10 aperture:w-52 aperture:max-w-[38vw] aperture:min-w-28 aperture:items-center aperture:gap-1.5 aperture:rounded-t-lg aperture:border aperture:border-b-0 aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none",
+        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:max-w-[min(13rem,38vw)] aperture:min-w-28 aperture:flex-[1_1_13rem] aperture:items-center aperture:gap-1.5 aperture:rounded-t-lg aperture:border aperture:border-b-0 aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none aperture:pointer-coarse:h-full",
         active
           ? "aperture:border-border aperture:bg-background aperture:text-foreground"
           : "aperture:border-transparent aperture:bg-muted/55 aperture:text-muted-foreground aperture:hover:bg-muted",
+        isDragSource &&
+          "aperture:cursor-grabbing aperture:border-border aperture:bg-background aperture:shadow-md",
       )}
       onMouseDown={(event) => {
         // A middle click closes the tab and does not start the browser's scrolling.
@@ -287,7 +452,7 @@ function NewTabButton({ disabled, onCreate }: { disabled: boolean; onCreate: () 
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="aperture:mb-px aperture:shrink-0"
+            className="aperture:shrink-0"
             aria-label="New tab"
             disabled={disabled}
             onClick={onCreate}

@@ -78,7 +78,8 @@ function useAct() {
 /** For a click on a link. */
 export function PageLinkItems() {
   const session = useSession();
-  const link = useSessionSnapshot().menu?.link;
+  const { menu, selected } = useSessionSnapshot();
+  const link = menu?.link;
   const { features } = useWorkbench();
   const act = useAct();
 
@@ -88,7 +89,9 @@ export function PageLinkItems() {
   return (
     <>
       {features.tabs ? (
-        <DropdownMenuItem onClick={act(() => session.go({ url: link }, { newTab: true }))}>
+        <DropdownMenuItem
+          onClick={act(() => session.go({ url: link }, { newTab: true, after: selected }))}
+        >
           <ExternalLink />
           Open link in new tab
         </DropdownMenuItem>
@@ -104,7 +107,8 @@ export function PageLinkItems() {
 /** For a click on a picture. */
 export function PagePictureItems() {
   const session = useSession();
-  const image = useSessionSnapshot().menu?.image;
+  const { menu, selected } = useSessionSnapshot();
+  const image = menu?.image;
   const { features } = useWorkbench();
   const act = useAct();
 
@@ -114,7 +118,9 @@ export function PagePictureItems() {
   return (
     <>
       {features.tabs ? (
-        <DropdownMenuItem onClick={act(() => session.go({ url: image }, { newTab: true }))}>
+        <DropdownMenuItem
+          onClick={act(() => session.go({ url: image }, { newTab: true, after: selected }))}
+        >
           <ExternalLink />
           Open picture in new tab
         </DropdownMenuItem>

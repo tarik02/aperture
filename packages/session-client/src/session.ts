@@ -83,6 +83,8 @@ export type Destination = { readonly url: string } | { readonly along: Along };
 export interface GoOptions {
   /** The page opens in a new tab rather than in the target's. */
   readonly newTab?: boolean | undefined;
+  /** Opens the new tab right after this tab instead of at the end. */
+  readonly after?: number | undefined;
 }
 
 /**
@@ -157,6 +159,8 @@ export interface SessionService {
   readonly go: (to: Destination, options?: GoOptions) => Effect.Effect<void>;
   readonly newTab: Effect.Effect<void>;
   readonly closeTab: (tab: number) => Effect.Effect<void>;
+  /** Moves `tab` before `before`, or to the end of the strip when left out. */
+  readonly moveTab: (tab: number, before?: number) => Effect.Effect<void>;
   /**
    * `fit` has the watched target's viewport follow the attached stage's size. With
    * `whenFree` the fitting waits its turn, see [`FitOptions`].
@@ -1092,18 +1096,33 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Effect.sync(() => send({ case: "pointing", value: at === undefined ? {} : { at } })),
 
     select: (tab) => Effect.sync(() => send({ case: "select", value: { tab } })),
-    go: (to, { newTab = false } = {}) =>
+    go: (to, { newTab = false, after } = {}) =>
       Effect.sync(() => {
         const destination =
           "url" in to
             ? { case: "url" as const, value: to.url }
             : { case: "along" as const, value: ALONGS[to.along] };
-        send({ case: "go", value: { to: destination, newTab } });
+        send({
+          case: "go",
+          value:
+            after === undefined ? { to: destination, newTab } : { to: destination, newTab, after },
+        });
       }),
     newTab: Effect.sync(() =>
       send({ case: "go", value: { to: { case: "url", value: "" }, newTab: true } }),
     ),
     closeTab: (tab) => Effect.sync(() => send({ case: "close", value: { tab } })),
+    moveTab: (tab, before) =>
+      Effect.sync(() => {
+        const next = reorderTargets(snapshot.targets, tab, before);
+        if (next === undefined) {
+          return;
+        }
+        if (snapshot.connection.state === "open" && snapshot.features.tabs.write) {
+          update({ targets: next });
+        }
+        send({ case: "moveTab", value: before === undefined ? { tab } : { tab, before } });
+      }),
     setViewport: (viewport, options) =>
       Effect.sync(() => {
         fitting = viewport === "fit";
@@ -1208,3 +1227,28 @@ export class Session extends Context.Service<Session, SessionService>()(
 export const layer = (options: ConnectOptions) => Layer.effect(Session, make(options));
 /** The narrowest the session's browser makes a window: asked for less, it stays this wide. */
 const NARROWEST = 500;
+
+/** Places `tab` before `before` (or at the end), or undefined when that changes nothing. */
+const reorderTargets = (
+  targets: readonly Target[],
+  tab: number,
+  before: number | undefined,
+): readonly Target[] | undefined => {
+  if (before === tab) {
+    return undefined;
+  }
+  const from = targets.findIndex((target) => target.tab === tab);
+  const moved = from < 0 ? undefined : targets[from];
+  if (moved === undefined) {
+    return undefined;
+  }
+  const rest = targets.filter((target) => target.tab !== tab);
+  if (before === undefined) {
+    return from === targets.length - 1 ? undefined : [...rest, moved];
+  }
+  const at = rest.findIndex((target) => target.tab === before);
+  if (at < 0 || at === from) {
+    return undefined;
+  }
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+};

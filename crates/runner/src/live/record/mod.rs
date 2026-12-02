@@ -328,7 +328,7 @@ impl Recordings {
             let targets = self.0.targets.borrow();
             match target {
                 Some(named) => crate::targets::named(&targets, named),
-                None => targets.last(),
+                None => targets.iter().max_by_key(|target| target.tab),
             }
             .cloned()
             .ok_or(Error::NoTarget)?

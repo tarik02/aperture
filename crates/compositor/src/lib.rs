@@ -392,17 +392,25 @@ impl Handle {
     }
 
     /// Tags the next window that opens with `tag`, so whoever is about to make the client
-    /// open one can tell it from the others. One window is expected at a time. Done once
-    /// the compositor has the tag: a window the client is asked to open after it would
-    /// otherwise come to the compositor first now and then, and open untagged.
-    pub async fn expect(&self, tag: String) -> Result<(), Error> {
-        self.call(move |state| state.expected = Some(tag)).await
+    /// open one can tell it from the others. Where `viewport` is given, the window starts
+    /// with that viewport on its first configure instead of the compositor's default. One
+    /// window is expected at a time. Done once the compositor has the tag: a window the
+    /// client is asked to open after it would otherwise come to the compositor first now
+    /// and then, and open untagged.
+    pub async fn expect(&self, tag: String, viewport: Option<Viewport>) -> Result<(), Error> {
+        let viewport = viewport.map(Viewport::bounded);
+        self.call(move |state| state.expected = Some((tag, viewport)))
+            .await
     }
 
     /// Stops expecting the window tagged `tag`, when it has not opened yet.
     pub fn forget(&self, tag: String) {
         self.submit(move |state| {
-            if state.expected.as_ref() == Some(&tag) {
+            if state
+                .expected
+                .as_ref()
+                .is_some_and(|(expected, _)| expected == &tag)
+            {
                 state.expected = None;
             }
         });
