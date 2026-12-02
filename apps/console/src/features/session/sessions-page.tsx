@@ -42,6 +42,7 @@ import {
 import {
   type Placing,
   placed,
+  SessionDragProvider,
   SessionDropZone,
   DragHandle,
   SessionSlot,
@@ -308,7 +309,7 @@ export function SessionsPage() {
     star({ id: placing.id, starred: true, before: others[placing.at] ?? null });
     return true;
   };
-  const { placing, dragged } = useSessionPlacing({
+  const drag = useSessionPlacing({
     list: grid,
     axis: view === "tabs" ? "y" : "x",
     starredWith,
@@ -316,6 +317,7 @@ export function SessionsPage() {
     scroller,
     onPlace: place,
   });
+  const { placing, dragged } = drag;
   // A session that is dragged is shown where it would go.
   const { starred, unstarred } = placed(
     shown.filter((session) => session.starPosition !== null),
@@ -493,66 +495,108 @@ export function SessionsPage() {
           </Button>
         </div>
       ) : null}
-      <ScrollArea
-        viewportRef={scroller}
-        className="aperture:min-h-0 aperture:flex-1"
-        viewportClassName="aperture:flex aperture:flex-col"
-      >
-        <div className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4 aperture:p-4 aperture:max-sm:p-3">
-          <OnlookedNote />
-          {sessions.isError ? (
-            <p role="alert" className="aperture:text-sm aperture:text-destructive">
-              {told(sessions.error)}
-            </p>
-          ) : null}
-          {sessions.isPending ? (
-            <CardsSkeleton />
-          ) : sessions.data !== undefined && (view === "tabs" ? ordered : shown).length === 0 ? (
-            owned.length > 0 && narrowed ? (
-              <ListNoMatch title="No session matches" onClear={clearFilters} />
-            ) : (
-              <ListEmpty icon={AppWindow} title="No sessions yet">
-                {makes ? (
-                  <Button size="sm" onClick={openPlain}>
-                    <Plus />
-                    New session
-                  </Button>
+      <SessionDragProvider state={drag}>
+        <ScrollArea
+          viewportRef={scroller}
+          className="aperture:min-h-0 aperture:flex-1"
+          viewportClassName="aperture:flex aperture:flex-col"
+        >
+          <div className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4 aperture:p-4 aperture:max-sm:p-3">
+            <OnlookedNote />
+            {sessions.isError ? (
+              <p role="alert" className="aperture:text-sm aperture:text-destructive">
+                {told(sessions.error)}
+              </p>
+            ) : null}
+            {sessions.isPending ? (
+              <CardsSkeleton />
+            ) : sessions.data !== undefined && (view === "tabs" ? ordered : shown).length === 0 ? (
+              owned.length > 0 && narrowed ? (
+                <ListNoMatch title="No session matches" onClear={clearFilters} />
+              ) : (
+                <ListEmpty icon={AppWindow} title="No sessions yet">
+                  {makes ? (
+                    <Button size="sm" onClick={openPlain}>
+                      <Plus />
+                      New session
+                    </Button>
+                  ) : null}
+                </ListEmpty>
+              )
+            ) : view === "tabs" ? (
+              <>
+                <div
+                  ref={grid}
+                  data-console-tabs
+                  className="aperture:peer aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
+                >
+                  {rows.starred.length > 0 || dragged !== undefined ? (
+                    <SessionDropZone
+                      data-console-starred=""
+                      aria-label="Starred"
+                      into="starred"
+                      // A row is shown by the tabs sought: with none of them, nor is its part.
+                      className={
+                        dragged === undefined
+                          ? "aperture:not-has-[[data-console-session-slot]]:hidden"
+                          : undefined
+                      }
+                    >
+                      <GridHeading>
+                        <Star />
+                        Starred
+                      </GridHeading>
+                      {rows.starred.length === 0 ? (
+                        <StarHere workspaced={workspace !== null} />
+                      ) : (
+                        <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                          {rows.starred.map(row)}
+                        </div>
+                      )}
+                    </SessionDropZone>
+                  ) : null}
+                  {rows.unstarred.length > 0 || dragged !== undefined ? (
+                    <SessionDropZone
+                      data-console-unstarred=""
+                      aria-label="Sessions"
+                      into="unstarred"
+                      // Down to the foot of the page: dropped low, it is dropped here.
+                      className="aperture:min-h-40 aperture:flex-1"
+                    >
+                      {rows.starred.length > 0 || dragged !== undefined ? (
+                        <GridHeading>Sessions</GridHeading>
+                      ) : null}
+                      <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
+                        {rows.unstarred.map(row)}
+                      </div>
+                    </SessionDropZone>
+                  ) : null}
+                </div>
+                {sought !== "" ? (
+                  <div className="aperture:peer-has-[[data-console-session-tabs-group]]:hidden">
+                    <ListNoMatch title="No matching tabs" onClear={clearFilters} />
+                  </div>
                 ) : null}
-              </ListEmpty>
-            )
-          ) : view === "tabs" ? (
-            <>
+              </>
+            ) : (
               <div
                 ref={grid}
-                data-console-tabs
-                className="aperture:peer aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
+                className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
               >
-                {rows.starred.length > 0 || dragged !== undefined ? (
-                  <SessionDropZone
-                    data-console-starred=""
-                    aria-label="Starred"
-                    into="starred"
-                    // A row is shown by the tabs sought: with none of them, nor is its part.
-                    className={
-                      dragged === undefined
-                        ? "aperture:not-has-[[data-console-session-slot]]:hidden"
-                        : undefined
-                    }
-                  >
+                {starred.length > 0 || dragged !== undefined ? (
+                  <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
                     <GridHeading>
                       <Star />
                       Starred
                     </GridHeading>
-                    {rows.starred.length === 0 ? (
+                    {starred.length === 0 ? (
                       <StarHere workspaced={workspace !== null} />
                     ) : (
-                      <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
-                        {rows.starred.map(row)}
-                      </div>
+                      <div className={CARD_GRID}>{starred.map(card)}</div>
                     )}
                   </SessionDropZone>
                 ) : null}
-                {rows.unstarred.length > 0 || dragged !== undefined ? (
+                {unstarred.length > 0 || dragged !== undefined ? (
                   <SessionDropZone
                     data-console-unstarred=""
                     aria-label="Sessions"
@@ -560,57 +604,17 @@ export function SessionsPage() {
                     // Down to the foot of the page: dropped low, it is dropped here.
                     className="aperture:min-h-40 aperture:flex-1"
                   >
-                    {rows.starred.length > 0 || dragged !== undefined ? (
+                    {starred.length > 0 || dragged !== undefined ? (
                       <GridHeading>Sessions</GridHeading>
                     ) : null}
-                    <div className="aperture:grid aperture:grid-cols-[minmax(0,1fr)] aperture:gap-2">
-                      {rows.unstarred.map(row)}
-                    </div>
+                    <div className={CARD_GRID}>{unstarred.map(card)}</div>
                   </SessionDropZone>
                 ) : null}
               </div>
-              {sought !== "" ? (
-                <div className="aperture:peer-has-[[data-console-session-tabs-group]]:hidden">
-                  <ListNoMatch title="No matching tabs" onClear={clearFilters} />
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <div
-              ref={grid}
-              className="aperture:flex aperture:flex-1 aperture:flex-col aperture:gap-4"
-            >
-              {starred.length > 0 || dragged !== undefined ? (
-                <SessionDropZone data-console-starred="" aria-label="Starred" into="starred">
-                  <GridHeading>
-                    <Star />
-                    Starred
-                  </GridHeading>
-                  {starred.length === 0 ? (
-                    <StarHere workspaced={workspace !== null} />
-                  ) : (
-                    <div className={CARD_GRID}>{starred.map(card)}</div>
-                  )}
-                </SessionDropZone>
-              ) : null}
-              {unstarred.length > 0 || dragged !== undefined ? (
-                <SessionDropZone
-                  data-console-unstarred=""
-                  aria-label="Sessions"
-                  into="unstarred"
-                  // Down to the foot of the page: dropped low, it is dropped here.
-                  className="aperture:min-h-40 aperture:flex-1"
-                >
-                  {starred.length > 0 || dragged !== undefined ? (
-                    <GridHeading>Sessions</GridHeading>
-                  ) : null}
-                  <div className={CARD_GRID}>{unstarred.map(card)}</div>
-                </SessionDropZone>
-              ) : null}
-            </div>
-          )}
-        </div>
-      </ScrollArea>
+            )}
+          </div>
+        </ScrollArea>
+      </SessionDragProvider>
       {chosen.length > 0 ? (
         // Over the middle of the page, whatever the sidebar takes of the window, and at
         // hand however far the sessions are scrolled.
