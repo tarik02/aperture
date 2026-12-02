@@ -1,11 +1,8 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { RestrictToWindow } from "@dnd-kit/dom/modifiers";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useDrag } from "@use-gesture/react";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -26,7 +23,6 @@ import {
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
-import { useGridReorder } from "@aperture-browser/ui/hooks/use-pointer-reorder";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
@@ -41,10 +37,18 @@ const HEIGHTS = [0.5, 1];
 const PICTURE_EVERY_MS = 4000;
 const MAX_PICTURES = 64;
 
-const readCardTabId = (element: HTMLElement): number | undefined => {
-  const id = Number(element.dataset.tabCard);
-  return Number.isFinite(id) ? id : undefined;
-};
+const CARD_SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event) =>
+      !(event.target instanceof Element) || event.target.closest("[data-tab-card-close]") !== null,
+  }),
+];
+
+const CARD_MODIFIERS = [RestrictToWindow];
 
 /** The picture each tab was last shown with, which is there at once the next time. */
 const lastPictures = new Map<string, { readonly tag: string | null; readonly url: string }>();
@@ -85,8 +89,9 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
   const { changes } = useInputState();
   const snaps = side === "bottom";
   const { targets, presence } = snapshot;
-  const gridRef = useRef<HTMLDivElement>(null);
-  const tabIds = useMemo(() => targets.map((target) => target.tab), [targets]);
+  const [reordering, setReordering] = useState(false);
+  const suppressClickRef = useRef(false);
+  const canReorder = open && changes && targets.length > 1;
   const [drawer, setDrawer] = useState<{ open: boolean; height: number | string | null }>({
     open,
     height: HEIGHTS[0] ?? null,
@@ -99,27 +104,6 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
   }
   const height = drawer.height;
   const setHeight = (next: number | string | null) => setDrawer({ open, height: next });
-
-  const {
-    drag: reorder,
-    startFromPointer,
-    onClickCapture,
-  } = useGridReorder({
-    gridRef,
-    ids: tabIds,
-    enabled: open && changes && targets.length > 1,
-    itemSelector: "[data-tab-card]",
-    readId: readCardTabId,
-    ignoreSelector: "[data-tab-card-close]",
-    onReorder: (tab, before) => session.moveTab(tab, before),
-  });
-
-  const shownTargets =
-    reorder === null
-      ? targets
-      : reorder.order
-          .map((tab) => targets.find((target) => target.tab === tab))
-          .filter((target): target is Target => target !== undefined);
 
   return (
     <Drawer
@@ -161,41 +145,67 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
             New tab
           </Button>
         </div>
-        <DrawerBody
-          ref={gridRef}
-          role="list"
-          data-reordering={reorder !== null ? "" : undefined}
-          data-base-ui-swipe-ignore={reorder !== null ? "" : undefined}
-          onClickCapture={onClickCapture}
-          className={cn(
-            "aperture:relative aperture:grid aperture:auto-rows-min aperture:gap-3 aperture:px-3 aperture:pt-1 aperture:pb-[max(1rem,env(safe-area-inset-bottom))]",
-            snaps
-              ? "aperture:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]"
-              : "aperture:grid-cols-2",
-          )}
+        <DragDropProvider
+          sensors={CARD_SENSORS}
+          modifiers={CARD_MODIFIERS}
+          onDragStart={() => {
+            suppressClickRef.current = true;
+            setReordering(true);
+          }}
+          onDragEnd={(event) => {
+            setReordering(false);
+            requestAnimationFrame(() => {
+              suppressClickRef.current = false;
+            });
+            if (event.canceled) {
+              return;
+            }
+            const { source } = event.operation;
+            if (!isSortable(source) || source.initialIndex === source.index) {
+              return;
+            }
+            const tab = Number(source.id);
+            const without = targets.filter((target) => target.tab !== tab);
+            session.moveTab(tab, without[source.index]?.tab);
+          }}
         >
-          {shownTargets.map((target) => (
-            <TabCard
-              key={target.tab}
-              target={target}
-              active={target.tab === snapshot.selected}
-              presence={features.presence ? presence : undefined}
-              faviconSrc={targetFaviconUrl(target)}
-              wide={!snaps}
-              closes={changes && reorder === null}
-              dragging={reorder?.id === target.tab}
-              dragOffset={
-                reorder?.id === target.tab ? { dx: reorder.dx, dy: reorder.dy } : undefined
+          <DrawerBody
+            role="list"
+            data-reordering={reordering ? "" : undefined}
+            data-base-ui-swipe-ignore={reordering ? "" : undefined}
+            onClickCapture={(event) => {
+              if (suppressClickRef.current) {
+                event.preventDefault();
+                event.stopPropagation();
               }
-              onPointerDown={startFromPointer}
-              onSelect={() => {
-                session.select(target.tab);
-                onOpenChange(false);
-              }}
-              onClose={() => session.closeTab(target.tab)}
-            />
-          ))}
-        </DrawerBody>
+            }}
+            className={cn(
+              "aperture:relative aperture:grid aperture:auto-rows-min aperture:gap-3 aperture:px-3 aperture:pt-1 aperture:pb-[max(1rem,env(safe-area-inset-bottom))]",
+              snaps
+                ? "aperture:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]"
+                : "aperture:grid-cols-2",
+            )}
+          >
+            {targets.map((target, index) => (
+              <TabCard
+                key={target.tab}
+                target={target}
+                index={index}
+                active={target.tab === snapshot.selected}
+                presence={features.presence ? presence : undefined}
+                faviconSrc={targetFaviconUrl(target)}
+                wide={!snaps}
+                closes={changes && !reordering}
+                canReorder={canReorder}
+                onSelect={() => {
+                  session.select(target.tab);
+                  onOpenChange(false);
+                }}
+                onClose={() => session.closeTab(target.tab)}
+              />
+            ))}
+          </DrawerBody>
+        </DragDropProvider>
       </DrawerContent>
     </Drawer>
   );
@@ -203,31 +213,41 @@ export function TabSwitcher({ side = "bottom", open, onOpenChange }: TabSwitcher
 
 function TabCard({
   target,
+  index,
   active,
   presence,
   faviconSrc,
   wide,
   closes,
-  dragging,
-  dragOffset,
-  onPointerDown,
+  canReorder,
   onSelect,
   onClose,
 }: {
   target: Target;
+  index: number;
   active: boolean;
   presence: Presence | undefined;
   faviconSrc: string | undefined;
   /** The picture is as a page on a phone held on its side: wider than tall. */
   wide: boolean;
   closes: boolean;
-  dragging: boolean;
-  dragOffset: { readonly dx: number; readonly dy: number } | undefined;
-  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>, tab: number) => void;
+  canReorder: boolean;
   onSelect: () => void;
   onClose: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  const { ref: sortableRef, isDragSource } = useSortable({
+    id: target.tab,
+    index,
+    disabled: !canReorder,
+  });
+  const setCardRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      card.current = node;
+      sortableRef(node);
+    },
+    [sortableRef],
+  );
   const inView = useInView(card);
   const swipe = useSwipeAway(card, closes, onClose);
   const label = tabLabel(target);
@@ -245,36 +265,23 @@ function TabCard({
           ? automationName(holder)
           : holder.name;
 
-  const dragStyle: CSSProperties | undefined =
-    dragOffset === undefined
-      ? undefined
-      : {
-          transform: `translate3d(${dragOffset.dx}px, ${dragOffset.dy}px, 0) scale(1.04)`,
-          zIndex: 30,
-        };
-
   return (
     <div
-      ref={card}
+      ref={setCardRef}
       role="listitem"
       data-tab-card={target.tab}
       data-active={active ? "" : undefined}
-      data-dragging={dragging ? "" : undefined}
+      data-dragging={isDragSource ? "" : undefined}
       // Across is the card's to be swiped away by; all axes while reordering.
-      data-base-ui-swipe-ignore={dragging ? "" : "x"}
+      data-base-ui-swipe-ignore={isDragSource ? "" : "x"}
       className={cn(
         "aperture:relative aperture:flex aperture:min-w-0 aperture:flex-col aperture:overflow-hidden aperture:rounded-xl aperture:bg-card aperture:ring-1 aperture:ring-foreground/10 aperture:select-none",
-        dragging
+        isDragSource
           ? "aperture:touch-none aperture:shadow-xl aperture:ring-2 aperture:ring-primary"
           : "aperture:touch-pan-y",
-        active && !dragging && "aperture:ring-2 aperture:ring-primary",
+        active && !isDragSource && "aperture:ring-2 aperture:ring-primary",
       )}
       {...swipe}
-      style={dragStyle ?? swipe.style}
-      onPointerDown={(event) => {
-        swipe.onPointerDown?.(event);
-        onPointerDown(event, target.tab);
-      }}
     >
       <button
         type="button"
