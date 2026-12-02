@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -51,6 +52,9 @@ const AUTOSCROLL_EDGE_PX = 36;
 
 /** Fastest edge auto-scroll speed while dragging a tab, in pixels per frame. */
 const AUTOSCROLL_MAX_PX = 12;
+
+/** Duration of sibling displacement and drop-landing transforms. */
+const DRAG_MOVE_MS = 160;
 
 interface TabDragState {
   readonly tab: number;
@@ -211,6 +215,7 @@ function useTabDrag({
   const [drag, setDrag] = useState<TabDragState | null>(null);
   const suppressClick = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const landingRef = useRef<{ tab: number; left: number } | null>(null);
 
   const notifyStart = useEffectEvent(onDragStart);
   const commitReorder = useEffectEvent(onReorder);
@@ -223,6 +228,36 @@ function useTabDrag({
   }, [targetsKey, enabled]);
 
   useEffect(() => () => cleanupRef.current?.(), []);
+
+  // Glide the dropped tab smoothly from its release position into its settled slot.
+  useLayoutEffect(() => {
+    if (drag !== null) {
+      return;
+    }
+    const landing = landingRef.current;
+    const viewport = viewportRef.current;
+    if (landing === null || viewport === null) {
+      return;
+    }
+    landingRef.current = null;
+    const node = viewport.querySelector<HTMLElement>(
+      `[data-browser-tab][data-tab="${landing.tab}"]`,
+    );
+    if (node === null) {
+      return;
+    }
+    const deltaX = landing.left - node.getBoundingClientRect().left;
+    if (Math.abs(deltaX) < 0.5) {
+      return;
+    }
+    node.animate(
+      [
+        { transform: `translate3d(${deltaX}px, 0, 0)`, zIndex: "20" },
+        { transform: "translate3d(0, 0, 0)", zIndex: "20" },
+      ],
+      { duration: DRAG_MOVE_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+    );
+  }, [drag, targetsKey, viewportRef]);
 
   const startFromPointer = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, tab: number) => {
@@ -273,19 +308,20 @@ function useTabDrag({
         if (draggedSlot === undefined) {
           return;
         }
-        const dragCenter = draggedSlot.center + offset;
+        const dragLeft = draggedSlot.left + offset;
+        const dragRight = dragLeft + draggedSlot.width;
         let over = from;
         if (offset > 0) {
           for (let index = from + 1; index < slots.length; index += 1) {
             const slot = slots[index];
-            if (slot !== undefined && dragCenter > slot.center) {
+            if (slot !== undefined && dragRight > slot.center) {
               over = index;
             }
           }
         } else if (offset < 0) {
           for (let index = from - 1; index >= 0; index -= 1) {
             const slot = slots[index];
-            if (slot !== undefined && dragCenter < slot.center) {
+            if (slot !== undefined && dragLeft < slot.center) {
               over = index;
             }
           }
@@ -438,6 +474,13 @@ function useTabDrag({
         compute();
       };
 
+      const rememberLanding = () => {
+        if (!active) {
+          return;
+        }
+        landingRef.current = { tab, left: element.getBoundingClientRect().left };
+      };
+
       const onPointerUp = (up: PointerEvent) => {
         if (up.pointerId !== pointerId) {
           return;
@@ -446,6 +489,7 @@ function useTabDrag({
         const dropFrom = from;
         const dropOver = currentOver;
         const dropSlots = slots;
+        rememberLanding();
         cleanup();
         if (!wasActive) {
           return;
@@ -463,12 +507,14 @@ function useTabDrag({
       };
 
       const onCancel = () => {
+        rememberLanding();
         cleanup();
       };
 
       const onKeyDown = (key: KeyboardEvent) => {
         if (key.key === "Escape" && active) {
           key.preventDefault();
+          rememberLanding();
           cleanup();
         }
       };
@@ -634,7 +680,7 @@ function dragStyleFor(index: number, drag: TabDragState | null): CSSProperties |
   }
   return {
     transform: `translate3d(${displace}px, 0, 0)`,
-    transition: "transform 160ms cubic-bezier(0.2, 0, 0, 1)",
+    transition: `transform ${DRAG_MOVE_MS}ms cubic-bezier(0.2, 0, 0, 1)`,
   };
 }
 

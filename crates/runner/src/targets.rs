@@ -132,11 +132,27 @@ impl Like {
             mode: target.mode,
             mobile: target.mobile,
             own: false,
-            viewport: target.mobile.then_some(Viewport {
+            viewport: (target.mobile || !target.own).then_some(Viewport {
                 width: target.width,
                 height: target.height,
                 scale: target.scale,
             }),
+        }
+    }
+
+    /// The viewport a new window starts with for this tab, accounting for the narrowest
+    /// window Chromium makes on mobile.
+    fn window_viewport(&self) -> Option<Viewport> {
+        let asked = self.viewport.or(self.mobile.then_some(PHONE))?.bounded();
+        if self.mobile && asked.width < NARROWEST {
+            let zoom = f64::from(NARROWEST) / f64::from(asked.width);
+            Some(Viewport {
+                width: NARROWEST,
+                height: (f64::from(asked.height) * zoom).round() as u32,
+                scale: asked.scale / zoom,
+            })
+        } else {
+            Some(asked)
         }
     }
 }
@@ -223,7 +239,7 @@ impl Ready {
         Like {
             mode: self.mode,
             mobile: self.mobile,
-            viewport: self.asked.filter(|_| self.mobile || self.own),
+            viewport: self.asked,
             own: self.own,
         }
     }
@@ -830,7 +846,7 @@ impl Inner {
                 let turn = timeout(SETTLE_WITHIN, self.windows.clone().lock_owned())
                     .await
                     .context("another window is still opening")?;
-                self.compositor.expect(nonce.clone()).await?;
+                self.compositor.expect(nonce.clone(), None).await?;
                 held.insert(nonce, turn);
                 Ok(())
             }
@@ -1013,7 +1029,8 @@ impl Inner {
             .context("another window is still opening")?;
         let _opening = Opening::start(&self.state);
         let nonce = uuid::Uuid::new_v4().to_string();
-        self.compositor.expect(nonce.clone()).await?;
+        let initial = like.as_ref().and_then(Like::window_viewport);
+        self.compositor.expect(nonce.clone(), initial).await?;
         let created = browser
             .call(
                 "Target.createTarget",

@@ -98,6 +98,7 @@ function useCardReorder({
   const suppressClick = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
   const flipRects = useRef<Map<number, { left: number; top: number }>>(new Map());
+  const landingRef = useRef<{ tab: number; left: number; top: number } | null>(null);
   const grabRef = useRef<{
     tab: number;
     grabX: number;
@@ -115,12 +116,43 @@ function useCardReorder({
 
   useEffect(() => () => cleanupRef.current?.(), []);
 
-  // Re-anchor the dragged card to the pointer after its grid slot changes, and FLIP siblings.
+  // Re-anchor the dragged card to the pointer after its grid slot changes, FLIP siblings,
+  // and glide the released card smoothly down into its settled slot.
   const orderKey = reorder?.order.join(",") ?? "";
+  const reordering = reorder !== null;
   useLayoutEffect(() => {
     const grid = gridRef.current;
+    if (grid === null) {
+      flipRects.current.clear();
+      return;
+    }
+
+    if (!reordering) {
+      flipRects.current.clear();
+      const landing = landingRef.current;
+      if (landing === null) {
+        return;
+      }
+      landingRef.current = null;
+      const node = grid.querySelector<HTMLElement>(`[data-tab-card="${landing.tab}"]`);
+      if (node === null) {
+        return;
+      }
+      const after = node.getBoundingClientRect();
+      const dx = landing.left - after.left;
+      const dy = landing.top - after.top;
+      node.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0) scale(1.04)`, zIndex: "30" },
+          { transform: "translate3d(0, 0, 0) scale(1)", zIndex: "30" },
+        ],
+        { duration: REORDER_FLIP_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      );
+      return;
+    }
+
     const grab = grabRef.current;
-    if (grid === null || grab === null || orderKey === "") {
+    if (grab === null || orderKey === "") {
       flipRects.current.clear();
       return;
     }
@@ -166,7 +198,7 @@ function useCardReorder({
           : { ...current, dx, dy },
       );
     }
-  }, [gridRef, orderKey]);
+  }, [gridRef, orderKey, reordering, targetsKey]);
 
   const startFromPointer = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, tab: number) => {
@@ -375,12 +407,24 @@ function useCardReorder({
         updatePosition();
       };
 
+      const rememberLanding = () => {
+        if (!active) {
+          return;
+        }
+        const card = grid.querySelector<HTMLElement>(`[data-tab-card="${tab}"]`);
+        if (card !== null) {
+          const rect = card.getBoundingClientRect();
+          landingRef.current = { tab, left: rect.left, top: rect.top };
+        }
+      };
+
       const onPointerUp = (up: PointerEvent) => {
         if (up.pointerId !== pointerId) {
           return;
         }
         const wasActive = active;
         const finalOrder = currentOrder;
+        rememberLanding();
         cleanup();
         if (!wasActive) {
           return;
@@ -398,12 +442,14 @@ function useCardReorder({
       };
 
       const onCancel = () => {
+        rememberLanding();
         cleanup();
       };
 
       const onKeyDown = (key: KeyboardEvent) => {
         if (key.key === "Escape" && active) {
           key.preventDefault();
+          rememberLanding();
           cleanup();
         }
       };
