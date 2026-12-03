@@ -107,7 +107,7 @@ export function BrowserViewport({ className }: BrowserViewportProps) {
           Waiting for a tab
         </Placeholder>
       ) : null}
-      {open && showLease ? <MemberMarks key={snapshot.selected} /> : null}
+      {open && showLease ? <MemberMarks /> : null}
       {open && showLease ? <LeaseOverlay /> : null}
       {open && showLease && lease.state === "view-only" ? (
         <div

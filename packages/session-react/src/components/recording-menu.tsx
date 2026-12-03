@@ -356,7 +356,7 @@ export function RecordingSettingsItems() {
   );
 }
 
-/** The session's pace: how automation moves the pointer in what is recorded. */
+/** The session's pace: how automation moves the pointer and types. */
 export function AutomationPaceItem() {
   const { features } = useWorkbench();
   const session = useSession();
@@ -400,9 +400,7 @@ export function AutomationPaceItem() {
             <Described title="Instant">The pointer jumps straight to each action.</Described>
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="fast" closeOnClick={false}>
-            <Described title="Fast">
-              In a recorded tab the pointer travels there, quickly but so that the eye can follow.
-            </Described>
+            <Described title="Fast">The pointer travels quickly enough to keep up with.</Described>
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="slow" closeOnClick={false}>
             <Described title="Slow">Unhurried travel and longer pauses, for demos.</Described>

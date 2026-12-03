@@ -422,8 +422,10 @@ pub fn placed(events: &[Event], segments: &[Segment], video: Video) -> Vec<Event
 
 pub struct Plan {
     pub pieces: Vec<Piece>,
-    /// ffmpeg's filter chain, from the raw video to the edited one.
+    /// Places the raw video on the edited clock.
     pub filter: String,
+    /// The effects that go after the cursor has been drawn on that clock.
+    pub effects: String,
     /// The same for the sound.
     pub sound: String,
     /// The script the chain reads as `ripples.ass`, when clicks are marked.
@@ -486,17 +488,21 @@ pub fn plan(
     chain.push("format=yuv420p".to_owned());
 
     let (cues, ripples, zooms) = effects(&pieces, events, options.ripple, video);
+    let mut effects = Vec::new();
     // Ripples are part of the page's picture and zoom with it; captions are over the frame
     // and do not.
     let ripples = (!ripples.is_empty()).then(|| {
-        chain.push("ass=ripples.ass".to_owned());
+        effects.push("ass=ripples.ass".to_owned());
         subtitles(&[], &ripples, video)
     });
-    chain.extend(focus_filters(zooms, width, height, fps));
+    effects.extend(focus_filters(zooms, width, height, fps));
     let captions = (!cues.is_empty()).then(|| {
-        chain.push("ass=captions.ass".to_owned());
+        effects.push("ass=captions.ass".to_owned());
         subtitles(&cues, &[], video)
     });
+    if effects.is_empty() {
+        effects.push("null".to_owned());
+    }
     let mut sound = Vec::new();
     if pieces != [whole] {
         sound.extend(remap_sound_filters(&pieces));
@@ -506,6 +512,7 @@ pub fn plan(
     Ok(Plan {
         pieces,
         filter: chain.join(","),
+        effects: effects.join(","),
         sound: sound.join(","),
         ripples,
         captions,

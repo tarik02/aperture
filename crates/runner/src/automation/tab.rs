@@ -24,7 +24,7 @@ use crate::{
     cdp,
     live::record::Recordings,
     pace::{Pace, Paced},
-    presence::{MemberId, Presence},
+    presence::{Mark, MemberId, Presence, Shown},
     targets::Target,
 };
 
@@ -195,17 +195,7 @@ impl TabSession {
             .map(|target| target.window)
     }
 
-    /// The session's pace, while the tab is being recorded: nothing is slowed for a tab
-    /// that nothing records.
-    pub fn pace(&self) -> Option<Pace> {
-        self.recordings
-            .records(&self.target)
-            .then(|| self.pace.get())
-    }
-
-    /// Inserts text a character at a time, as typing looks, where the browser would insert
-    /// it at once: what a recording at a pace shows of a field being filled. False when the
-    /// text is to go in at once after all.
+    /// Inserts text a character at a time as the session's pace allows.
     async fn type_out(&self, text: &str, pace: Pace) -> Result<bool, CdpError> {
         let Some(gaps) = pace.keystrokes(text).filter(|gaps| gaps.len() >= 2) else {
             return Ok(false);
@@ -322,7 +312,7 @@ impl TabSession {
         };
         self.take(&mut turn, actor, tab, came).await?;
         let zoom = self.zoom();
-        self.presence.input(
+        self.input(
             actor,
             tab,
             Input::PointerMotion {
@@ -336,6 +326,23 @@ impl TabSession {
             .note(Some(&self.target), "move", now, json!({ "x": x, "y": y }));
         turn.last = Some((came, Instant::now()));
         Ok(())
+    }
+
+    fn input(&self, actor: MemberId, tab: u32, input: Input) {
+        let at = match &input {
+            Input::PointerMotion { x, y, .. } | Input::PointerButton { x, y, .. } => Some((*x, *y)),
+            _ => None,
+        };
+        if self.presence.input(actor, tab, input)
+            && let Some((x, y)) = at
+        {
+            let zoom = self.zoom();
+            self.presence.show(Mark {
+                member: actor,
+                tab,
+                what: Shown::Pointer(Some((x / zoom, y / zoom))),
+            });
+        }
     }
 
     /// The page's pixels, which a window has more of where the page is narrower than a
@@ -459,10 +466,13 @@ impl TabSession {
             _ => {}
         }
         let travelled = matches!(input, Input::PointerMotion { .. });
-        self.presence.input(actor, self.tab()?, input);
+        self.input(actor, self.tab()?, input);
         // A slower pace draws each step of the pointer's way out by as much.
-        if travelled && let Some(pace) = self.pace() {
-            sleep(TRAVEL_STEP.mul_f64(pace.travel() - 1.0)).await;
+        if travelled {
+            let extra = self.pace.get().travel() - 1.0;
+            if extra > 0.0 {
+                sleep(TRAVEL_STEP.mul_f64(extra)).await;
+            }
         }
         // The command is done once the page has seen the input.
         if settles {
@@ -493,7 +503,7 @@ impl Cdp for TabSession {
         match method {
             TYPE_KEYS => {
                 let text = params["text"].as_str().unwrap_or_default();
-                let pace = self.pace().unwrap_or(Pace::Instant);
+                let pace = self.pace.get();
                 self.type_keys(text, pace).await?;
                 return Ok(json!({}));
             }
@@ -557,9 +567,8 @@ impl Cdp for TabSession {
         }
         if method == "Input.insertText"
             && session_id.is_none()
-            && let Some(pace) = self.pace()
             && let Some(text) = params["text"].as_str()
-            && self.type_out(text, pace).await?
+            && self.type_out(text, self.pace.get()).await?
         {
             return Ok(json!({}));
         }

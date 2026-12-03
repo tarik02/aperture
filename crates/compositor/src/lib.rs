@@ -171,10 +171,42 @@ pub type Frames = watch::Receiver<Option<Arc<Frame>>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cursor {
-    /// Nothing to show: the pointer has no image, or it is drawn into the frames.
+    /// The pointer has no image.
     Hidden,
     /// A CSS cursor name.
     Named(&'static str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CursorShape {
+    Named(&'static str),
+    Surface,
+}
+
+/// A cursor image at the window's pixel scale, with premultiplied RGBA.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct CursorSprite {
+    pub shape: CursorShape,
+    pub width: u32,
+    pub height: u32,
+    pub hotspot: (i32, i32),
+    pub rgba: Vec<u8>,
+}
+
+/// Where the cursor's hotspot is, in pixels from the top left of the window's frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionedCursor {
+    pub window: WindowId,
+    pub x: i32,
+    pub y: i32,
+    pub sprite: Arc<CursorSprite>,
+}
+
+/// The cursor on the same clock as the video, including transitions to hidden.
+#[derive(Debug, Clone, Default)]
+pub struct CursorFrame {
+    pub time: Duration,
+    pub pointer: Option<PositionedCursor>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +305,7 @@ pub struct Handle {
     jobs: channel::Sender<Job>,
     windows: watch::Receiver<Vec<WindowInfo>>,
     cursor: watch::Receiver<Cursor>,
+    cursor_frames: watch::Sender<CursorFrame>,
     clipboard: watch::Receiver<Option<Forms>>,
     render_node: Option<PathBuf>,
     started: Instant,
@@ -298,6 +331,7 @@ pub fn start(config: Config) -> anyhow::Result<Handle> {
                     let _ = started.send(Ok((
                         state.windows_tx.subscribe(),
                         state.cursor_tx.subscribe(),
+                        state.cursor_frames.clone(),
                         state.clipboard_tx.subscribe(),
                         state.render_node.clone(),
                     )));
@@ -312,13 +346,14 @@ pub fn start(config: Config) -> anyhow::Result<Handle> {
                 tracing::error!(%err, "the compositor stopped");
             }
         })?;
-    let (windows, cursor, clipboard, render_node) = starting
+    let (windows, cursor, cursor_frames, clipboard, render_node) = starting
         .recv()
         .map_err(|_| anyhow::anyhow!("the compositor thread ended while starting"))??;
     Ok(Handle {
         jobs,
         windows,
         cursor,
+        cursor_frames,
         clipboard,
         render_node,
         started: clock,
@@ -341,6 +376,10 @@ impl Handle {
 
     pub fn cursor(&self) -> watch::Receiver<Cursor> {
         self.cursor.clone()
+    }
+
+    pub fn cursor_frames(&self) -> watch::Receiver<CursorFrame> {
+        self.cursor_frames.subscribe()
     }
 
     /// A window is drawn only while someone holds its frames.
@@ -419,13 +458,6 @@ impl Handle {
     /// Now, on the clock frames are stamped with.
     pub fn elapsed(&self) -> Duration {
         self.started.elapsed()
-    }
-
-    /// Draws the pointer into the frames of the window it is over, for those who cannot
-    /// draw it themselves, such as a recording. Watchers are told the cursor is hidden
-    /// meanwhile, so that none shows it twice.
-    pub fn draw_pointer(&self, drawn: bool) {
-        self.submit(move |state| state.draw_pointer(drawn));
     }
 
     /// Gives a window its own viewport, as near to this one as it can be given.

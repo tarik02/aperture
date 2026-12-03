@@ -55,7 +55,7 @@ pub enum Place {
     Selector(String),
 }
 
-/// The pointer attention moves, in the recorded target's CSS px.
+/// The pointer an annotation moves, in the recorded target's CSS px.
 #[async_trait]
 pub trait Pointer: Send + Sync {
     /// Goes to `x`,`y` along a way the eye can follow, where the session's pace has one.
@@ -116,9 +116,8 @@ pub struct Annotation {
 }
 
 impl Recordings {
-    /// Adds the annotation of `kind` to a running recording: `caption`, `focus`,
-    /// `reset_focus`, `attention`, which moves `pointer` where one is given, `mark`, `speed`
-    /// or `discard`. Says what it did.
+    /// Adds an annotation to a running recording. Focus on an element and attention use
+    /// the automation's pointer where one is given.
     pub async fn annotate(
         &self,
         kind: &str,
@@ -133,15 +132,16 @@ impl Recordings {
                 Ok("captioned")
             }
             "focus" => {
-                let pointer = asked.pointer.unwrap_or(false);
-                let subject = match (asked.rect, asked.selector, pointer) {
+                let follows_pointer = asked.pointer.unwrap_or(false);
+                let subject = match (asked.rect, asked.selector, follows_pointer) {
                     (Some(rect), None, false) => Subject::Rect(rect),
                     (None, Some(selector), false) => Subject::Selector(selector),
                     (None, None, true) => Subject::Pointer,
                     _ => bail!("pass exactly one of `rect`, `selector` and `pointer`"),
                 };
                 let zoom = asked.zoom.context("pass the `zoom` factor")?;
-                self.focus(id, subject, zoom, asked.duration_ms).await?;
+                self.focus(id, subject, zoom, asked.duration_ms, pointer)
+                    .await?;
                 Ok("focused")
             }
             "reset_focus" => {
@@ -212,6 +212,7 @@ impl Recordings {
         subject: Subject,
         zoom: f64,
         duration_ms: Option<u64>,
+        pointer: Option<&dyn Pointer>,
     ) -> anyhow::Result<()> {
         ensure!(
             zoom > 1.0 && zoom <= FOCUS_MAX_ZOOM,
@@ -230,9 +231,14 @@ impl Recordings {
             Subject::Rect(rect) => (rect, None, None),
             Subject::Selector(selector) => {
                 let rect = self
-                    .measure(&target, &selector)
+                    .measure(&target, &selector, pointer.is_some())
                     .await?
                     .context("the selector matched no element")?;
+                if let Some(pointer) = pointer {
+                    pointer
+                        .travel(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+                        .await?;
+                }
                 (rect, Some("element"), Some(selector))
             }
             Subject::Pointer => (
@@ -253,6 +259,10 @@ impl Recordings {
             ensure!(
                 entry.recording.state == State::Recording,
                 "the recording stopped"
+            );
+            ensure!(
+                entry.recording.target == target,
+                "the recording changed tabs"
             );
             self.close_focus(entry, None, "replaced");
             entry.focuses += 1;
@@ -331,7 +341,7 @@ impl Recordings {
             Place::Point { x, y } => (x, y),
             Place::Selector(selector) => {
                 let rect = self
-                    .measure(&target, &selector)
+                    .measure(&target, &selector, false)
                     .await?
                     .context("the selector matched no element")?;
                 (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
@@ -513,7 +523,7 @@ impl Recordings {
         loop {
             sleep(FOCUS_TRACK_EVERY).await;
             // The page may be navigating: a look that fails is no end of the focus.
-            let rect = probe.rect(&selector).await.ok().flatten();
+            let rect = probe.rect(&selector, false).await.ok().flatten();
             let mut recordings = self.0.recordings.lock().expect("not poisoned");
             let focus = recordings
                 .get_mut(&id)
@@ -534,9 +544,14 @@ impl Recordings {
     }
 
     /// Where an element is in the target's viewport; none when there is no such element.
-    async fn measure(&self, target: &str, selector: &str) -> anyhow::Result<Option<Rect>> {
+    async fn measure(
+        &self,
+        target: &str,
+        selector: &str,
+        scroll: bool,
+    ) -> anyhow::Result<Option<Rect>> {
         let probe = Probe::attach(&self.0.browser, target).await?;
-        let rect = probe.rect(selector).await;
+        let rect = probe.rect(selector, scroll).await;
         probe.detach().await;
         rect
     }
@@ -608,10 +623,11 @@ impl<'a> Probe<'a> {
         Ok(Self { browser, session })
     }
 
-    async fn rect(&self, selector: &str) -> anyhow::Result<Option<Rect>> {
+    async fn rect(&self, selector: &str, scroll: bool) -> anyhow::Result<Option<Rect>> {
         let selector = serde_json::to_string(selector)?;
         let expression = format!(
             "(() => {{ const e = document.querySelector({selector}); if (!e) return null; \
+             if ({scroll}) e.scrollIntoView({{ block: 'nearest', inline: 'nearest', behavior: 'instant' }}); \
              const r = e.getBoundingClientRect(); \
              return {{ x: r.x, y: r.y, width: r.width, height: r.height }}; }})()"
         );

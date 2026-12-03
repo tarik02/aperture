@@ -79,6 +79,7 @@ impl CompositorHandler for State {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
+            self.cursor_committed(&root);
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
                 // A window takes the keyboard once it has content. Given it earlier, the

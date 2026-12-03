@@ -16,12 +16,10 @@ use smithay::{
         drm::DrmNode,
         egl::{EGLContext, EGLDevice, EGLDisplay},
         renderer::{
-            Bind, ExportMem, ImportAll, ImportDma, ImportMem, Offscreen, Texture,
+            Bind, ExportMem, ImportAll, ImportDma, Offscreen, Texture,
             damage::OutputDamageTracker,
             element::{
                 AsRenderElements, Kind,
-                memory::MemoryRenderBufferRenderElement,
-                render_elements,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
             gles::{GlesRenderer, GlesTexture},
@@ -29,18 +27,12 @@ use smithay::{
         },
     },
     desktop::{PopupManager, Window, utils::bbox_from_surface_tree},
-    reexports::pixman::Image,
+    reexports::{pixman::Image, wayland_server::protocol::wl_surface::WlSurface},
     utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform},
 };
 use tracing::{info, warn};
 
-use crate::{Error, GpuBuffer, cursor::PointerImage};
-
-render_elements! {
-    FrameElement<R> where R: ImportAll + ImportMem;
-    Surface=WaylandSurfaceRenderElement<R>,
-    Pointer=MemoryRenderBufferRenderElement<R>,
-}
+use crate::{CursorShape, CursorSprite, Error, GpuBuffer, cursor::MAX_SPRITE};
 
 /// What draws the windows: the GPU, through GLES on a render node, or the CPU, through
 /// pixman, where no GPU works.
@@ -102,6 +94,84 @@ impl Renderer {
             Self::Pixman(_) => false,
         }
     }
+
+    pub fn cursor_surface(
+        &mut self,
+        surface: &WlSurface,
+        hotspot: Point<i32, Logical>,
+        scale: f64,
+    ) -> Result<Option<CursorSprite>, Error> {
+        let rect = bbox_from_surface_tree(surface, (0, 0));
+        let size = rect.size.to_physical_precise_round(scale);
+        let bound = MAX_SPRITE as i32;
+        if !(1..=bound).contains(&size.w) || !(1..=bound).contains(&size.h) {
+            return Ok(None);
+        }
+        let buffer = size.to_logical(1).to_buffer(1, Transform::Normal);
+        let at = Point::<i32, Logical>::from((-rect.loc.x, -rect.loc.y))
+            .to_physical_precise_round(scale);
+        let hotspot = (hotspot - rect.loc).to_physical_precise_round(scale);
+        let rgba = match self {
+            Self::Gles(gles) => {
+                let mut target = Offscreen::<GlesTexture>::create_buffer(
+                    &mut gles.renderer,
+                    Fourcc::Abgr8888,
+                    buffer,
+                )
+                .map_err(render_error)?;
+                cursor_pixels(&mut gles.renderer, &mut target, surface, size, at, scale)?
+            }
+            Self::Pixman(renderer) => {
+                let mut target = renderer
+                    .create_buffer(Fourcc::Abgr8888, buffer)
+                    .map_err(render_error)?;
+                cursor_pixels(renderer, &mut target, surface, size, at, scale)?
+            }
+        };
+        Ok(Some(CursorSprite {
+            shape: CursorShape::Surface,
+            width: size.w as u32,
+            height: size.h as u32,
+            hotspot: (hotspot.x, hotspot.y),
+            rgba,
+        }))
+    }
+}
+
+fn cursor_pixels<R, T>(
+    renderer: &mut R,
+    buffer: &mut T,
+    surface: &WlSurface,
+    size: Size<i32, Physical>,
+    at: Point<i32, Physical>,
+    scale: f64,
+) -> Result<Vec<u8>, Error>
+where
+    R: smithay::backend::renderer::Renderer + ImportAll + Bind<T> + ExportMem,
+    R::TextureId: Texture + Clone + Send + 'static,
+    R::Error: std::error::Error + 'static,
+{
+    let elements = render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(
+        renderer,
+        surface,
+        at,
+        Scale::from(scale),
+        1.0,
+        Kind::Cursor,
+    );
+    let mut target = renderer.bind(buffer).map_err(render_error)?;
+    let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
+    tracker
+        .render_output(renderer, &mut target, 0, &elements, [0.0; 4])
+        .map_err(|err| Error::Render(format!("{err:?}")))?;
+    let region = Rectangle::from_size(size.to_logical(1).to_buffer(1, Transform::Normal));
+    let mapping = renderer
+        .copy_framebuffer(&target, region, Fourcc::Abgr8888)
+        .map_err(render_error)?;
+    Ok(renderer
+        .map_texture(&mapping)
+        .map_err(render_error)?
+        .to_vec())
 }
 
 /// What makes buffers on the GPU's render node that the renderer draws into and that have
@@ -286,10 +356,6 @@ pub struct WindowFrame {
     shared: Option<GpuBuffer>,
 }
 
-/// The pointer to draw over a window: where it is, in the window's surface coordinates,
-/// and what it looks like.
-pub type Pointer<'a> = (Point<f64, Logical>, &'a PointerImage);
-
 impl WindowFrame {
     fn new(
         renderer: &mut Renderer,
@@ -341,8 +407,7 @@ impl WindowFrame {
     }
 
     /// Renders `window` into `frame` at `scale` pixels to a logical one, reallocating it
-    /// when the frame's size or scale changed, with the
-    /// pointer on top where one is given. Returns what changed, nothing when the window
+    /// when the frame's size or scale changed. Returns what changed, nothing when the window
     /// looks as it did. A window without content leaves no frame.
     ///
     /// With `share` the frame stays on the GPU for others to take, where the renderer can
@@ -354,7 +419,6 @@ impl WindowFrame {
         renderer: &mut Renderer,
         window: &Window,
         scale: f64,
-        pointer: Option<Pointer<'_>>,
         share: bool,
         read_back: bool,
     ) -> Result<Option<Change>, Error> {
@@ -390,7 +454,6 @@ impl WindowFrame {
                 window,
                 rect,
                 scale,
-                pointer,
                 Some(pixels),
             )?,
             (Renderer::Gles(gles), Buffer::Shared(pool)) => {
@@ -407,7 +470,6 @@ impl WindowFrame {
                     window,
                     rect,
                     scale,
-                    pointer,
                     read_back.then_some(pixels),
                 );
                 match drawn {
@@ -435,7 +497,6 @@ impl WindowFrame {
                 window,
                 rect,
                 scale,
-                pointer,
                 Some(pixels),
             )?,
             _ => unreachable!("frames are made by the renderer that draws them"),
@@ -457,7 +518,6 @@ enum Drawn {
 
 /// Draws the window into `buffer` and reads what changed back into `pixels`, where there
 /// are any to read into.
-#[allow(clippy::too_many_arguments)]
 fn draw<R, T>(
     renderer: &mut R,
     buffer: &mut T,
@@ -466,60 +526,21 @@ fn draw<R, T>(
     window: &Window,
     rect: Rectangle<i32, Logical>,
     scale: f64,
-    pointer: Option<Pointer<'_>>,
     pixels: Option<&mut Vec<u8>>,
 ) -> Result<Drawn, Error>
 where
-    R: smithay::backend::renderer::Renderer + ImportAll + ImportMem + Bind<T> + ExportMem,
+    R: smithay::backend::renderer::Renderer + ImportAll + Bind<T> + ExportMem,
     R::TextureId: Texture + Clone + Send + 'static,
     R::Error: std::error::Error + 'static,
 {
     let size: Size<i32, Physical> = rect.size.to_physical_precise_round(scale);
     let location: Point<i32, Physical> =
         Point::<i32, Logical>::from((-rect.loc.x, -rect.loc.y)).to_physical_precise_round(scale);
-    // Front to back: the pointer is over everything.
-    let mut elements: Vec<FrameElement<R>> = Vec::new();
-    if let Some((position, image)) = pointer {
-        let position = position - rect.loc.to_f64();
-        match image {
-            PointerImage::Themed(buffer, hotspot) => {
-                let at = (position - hotspot.to_f64()).to_physical(scale);
-                let element = MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    at,
-                    buffer,
-                    None,
-                    None,
-                    None,
-                    Kind::Cursor,
-                )
-                .map_err(render_error)?;
-                elements.push(FrameElement::Pointer(element));
-            }
-            PointerImage::Surface(surface, hotspot) => {
-                let at: Point<i32, Physical> = (position - hotspot.to_f64())
-                    .to_physical(scale)
-                    .to_i32_round();
-                elements.extend(
-                    render_elements_from_surface_tree(
-                        renderer,
-                        surface,
-                        at,
-                        Scale::from(scale),
-                        1.0,
-                        Kind::Cursor,
-                    )
-                    .into_iter()
-                    .map(FrameElement::Surface),
-                );
-            }
-        }
-    }
-    elements.extend(
-        window
-            .render_elements(renderer, location, Scale::from(scale), 1.0)
-            .into_iter()
-            .map(FrameElement::Surface),
+    let elements = window.render_elements::<WaylandSurfaceRenderElement<R>>(
+        renderer,
+        location,
+        Scale::from(scale),
+        1.0,
     );
 
     let mut target = renderer.bind(buffer).map_err(render_error)?;

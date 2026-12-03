@@ -4,6 +4,7 @@
 //! and with it what an edit takes besides, so that the edit is made again with other
 //! options whenever it is asked for: it takes the place of the one before.
 
+pub(super) mod cursor;
 pub mod plan;
 
 use std::{
@@ -32,6 +33,9 @@ pub struct Raw {
     pub changed: Vec<(i64, u64)>,
     /// The sizes its picture has, each from when it has it.
     pub segments: Vec<Segment>,
+    /// Older takes have the cursor in their raw frames and have no separate track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<cursor::Track>,
 }
 
 impl Raw {
@@ -48,6 +52,17 @@ impl Raw {
             if changed as f64 >= whole * threshold {
                 happened.push(at_ms);
             }
+        }
+        if let Some(cursor) = &self.cursor {
+            happened.extend(
+                cursor
+                    .samples
+                    .iter()
+                    .filter(|sample| sample.at_ms > 0)
+                    .map(|sample| sample.at_ms),
+            );
+            happened.sort_unstable();
+            happened.dedup();
         }
         happened
     }
@@ -90,6 +105,7 @@ struct Job {
     frame: Video,
     /// The sizes the raw video's picture has.
     segments: Vec<Segment>,
+    cursor: Option<cursor::Track>,
     dropped: usize,
 }
 
@@ -114,6 +130,7 @@ pub async fn run(ask: Ask) -> anyhow::Result<()> {
             options: ask.options.clone(),
             frame: Video::fitting(raw.duration_ms, &raw.segments),
             segments: raw.segments,
+            cursor: raw.cursor,
             dropped: ask.dropped,
         };
         make(&job).await?;
@@ -166,7 +183,6 @@ async fn make(job: &Job) -> anyhow::Result<()> {
     tokio::fs::create_dir_all(&job.cache).await?;
     // ffmpeg reads the chain from a file, so its length does not meet the limit of a
     // command line.
-    tokio::fs::write(job.work.join("filter.txt"), &planned.filter).await?;
     tokio::fs::write(job.work.join("sound.txt"), &planned.sound).await?;
     for (name, script) in [
         ("ripples.ass", &planned.ripples),
@@ -176,14 +192,25 @@ async fn make(job: &Job) -> anyhow::Result<()> {
             tokio::fs::write(job.work.join(name), script).await?;
         }
     }
-    if job.segments.len() > 1 {
-        cut(job).await?;
-        let graph = graph(&job.segments, job.frame, &planned);
-        tokio::fs::write(job.work.join("graph.txt"), graph).await?;
+    let mut timeline = plan::timeline(&planned, &events, job.dropped, job.frame, &job.segments);
+    let mut overlay = None;
+    if let Some(cursor) = &job.cursor {
+        let placed = cursor.place(&planned.pieces, job.frame, &job.segments);
+        overlay = cursor.write_overlay(&job.work, &placed).await?;
+        timeline["cursor"] = cursor.timeline(&placed);
     }
-    render(job).await?;
-
-    let timeline = plan::timeline(&planned, &events, job.dropped, job.frame, &job.segments);
+    let segmented = job.segments.len() > 1;
+    if segmented {
+        cut(job).await?;
+    }
+    if segmented || overlay.is_some() {
+        let graph = graph(&job.segments, job.frame, &planned, overlay.as_deref());
+        tokio::fs::write(job.work.join("graph.txt"), graph).await?;
+    } else {
+        let filter = format!("{},{}", planned.filter, planned.effects);
+        tokio::fs::write(job.work.join("filter.txt"), filter).await?;
+    }
+    render(job, overlay.is_some()).await?;
     tokio::fs::write(&job.timeline, serde_json::to_vec_pretty(&timeline)?).await?;
     Ok(())
 }
@@ -218,22 +245,40 @@ async fn cut(job: &Job) -> anyhow::Result<()> {
 
 /// The filters of a raw video whose picture changes size: every segment is put where it
 /// goes in the frame and back at its time, and the plan's chain takes them as one video.
-fn graph(segments: &[Segment], frame: Video, planned: &plan::Plan) -> String {
+fn graph(
+    segments: &[Segment],
+    frame: Video,
+    planned: &plan::Plan,
+    overlay: Option<&str>,
+) -> String {
     let seconds = |ms: i64| ms as f64 / 1000.0;
     let mut graph = String::new();
-    for (index, segment) in segments.iter().enumerate() {
-        let (x, y) = segment.placed(frame);
-        graph += &format!(
-            "[{index}:v]setpts=PTS+{at:.3}/TB,pad={width}:{height}:{x}:{y},setsar=1[s{index}];",
-            at = seconds(segment.at_ms),
-            width = frame.width,
-            height = frame.height,
-        );
+    let cursor = if segments.len() > 1 {
+        for (index, segment) in segments.iter().enumerate() {
+            let (x, y) = segment.placed(frame);
+            graph += &format!(
+                "[{index}:v]setpts=PTS+{at:.3}/TB,pad={width}:{height}:{x}:{y},setsar=1[s{index}];",
+                at = seconds(segment.at_ms),
+                width = frame.width,
+                height = frame.height,
+            );
+        }
+        for index in 0..segments.len() {
+            graph += &format!("[s{index}]");
+        }
+        graph += &format!("interleave=n={},", segments.len());
+        segments.len() + 1
+    } else {
+        graph += "[0:v]";
+        1
+    };
+    graph += &planned.filter;
+    if let Some(overlay) = overlay {
+        graph += &format!("[page];[page][{cursor}:v]{overlay},");
+    } else {
+        graph += ",";
     }
-    for index in 0..segments.len() {
-        graph += &format!("[s{index}]");
-    }
-    graph += &format!("interleave=n={},{}[v]", segments.len(), planned.filter);
+    graph += &format!("{}[v]", planned.effects);
     graph
 }
 
@@ -269,9 +314,10 @@ fn ffmpeg(job: &Job) -> Command {
     command
 }
 
-async fn render(job: &Job) -> anyhow::Result<()> {
+async fn render(job: &Job, overlay: bool) -> anyhow::Result<()> {
     let mut command = ffmpeg(job);
-    if job.segments.len() > 1 {
+    let segmented = job.segments.len() > 1;
+    if segmented {
         for index in 0..job.segments.len() {
             command.args(READ).arg("-i").arg(piece(index));
         }
@@ -279,6 +325,9 @@ async fn render(job: &Job) -> anyhow::Result<()> {
         // times come out of order.
         let sound = format!("{}:a", job.segments.len());
         command.arg("-vn").args(READ).arg("-i").arg(&job.video);
+        if overlay {
+            cursor_input(&mut command);
+        }
         command.args([
             "-/filter_complex",
             "graph.txt",
@@ -288,6 +337,19 @@ async fn render(job: &Job) -> anyhow::Result<()> {
             &sound,
         ]);
         command.args(["-/af", "sound.txt"]);
+    } else if overlay {
+        command.args(READ).arg("-i").arg(&job.video);
+        cursor_input(&mut command);
+        command.args([
+            "-/filter_complex",
+            "graph.txt",
+            "-map",
+            "[v]",
+            "-map",
+            "0:a",
+            "-/af",
+            "sound.txt",
+        ]);
     } else {
         command.args(READ).arg("-i").arg(&job.video);
         command.args(["-/vf", "filter.txt", "-/af", "sound.txt"]);
@@ -299,6 +361,19 @@ async fn render(job: &Job) -> anyhow::Result<()> {
         .args(["-movflags", "+faststart", "-f", "mp4"])
         .arg(&job.edited);
     finish(job, command).await
+}
+
+fn cursor_input(command: &mut Command) {
+    command.args([
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        "cursor.concat",
+    ]);
 }
 
 /// Runs ffmpeg to its end, which it gets the longer for the longer the video is. What it

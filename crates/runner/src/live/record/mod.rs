@@ -1,6 +1,6 @@
 //! Recordings of a target, as files of the session. A recording takes the target's video as
 //! it is encoded for those who watch it and writes it into a Matroska file, so recording
-//! costs no second encoding. The pointer is drawn into the video while any recording runs.
+//! costs no second encoding. The cursor is captured separately for the edit.
 //! The tab's sound goes into the file the same way, as the packets its listeners get, with
 //! silence where it played nothing. The picture's size is not fixed: it changes in the file
 //! as the target's does, and as the recording goes on with a tab of another size.
@@ -38,6 +38,7 @@
 
 mod annotate;
 mod capture;
+mod cursor;
 mod kept;
 
 use std::{
@@ -668,19 +669,6 @@ impl Recordings {
         list
     }
 
-    /// Whether a recording of the target runs: the session's pace is for what is recorded.
-    pub fn records(&self, target: &str) -> bool {
-        if self.0.running.load(Ordering::Relaxed) == 0 {
-            return false;
-        }
-        let recordings = self.0.recordings.lock().expect("not poisoned");
-        recordings
-            .values()
-            .map(|entry| &entry.recording)
-            .filter(|recording| recording.state == State::Recording)
-            .any(|recording| recording.target.eq_ignore_ascii_case(target))
-    }
-
     /// Now, on the clock journal entries are timed with.
     pub fn now(&self) -> Duration {
         self.0.compositor.elapsed()
@@ -844,14 +832,13 @@ impl Recordings {
         });
     }
 
-    /// Takes count of the recordings that run. The pointer is in the frames while any does.
+    /// Takes count of the recordings that run.
     fn count(&self, recordings: &HashMap<String, Entry>) {
         let recording = recordings
             .values()
             .filter(|entry| entry.recording.state == State::Recording)
             .count();
         self.0.running.store(recording, Ordering::Relaxed);
-        self.0.compositor.draw_pointer(recording > 0);
     }
 }
 

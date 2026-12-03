@@ -8,6 +8,7 @@ import {
 import { MousePointer2 } from "lucide-react";
 import type { Member, Target } from "@aperture-browser/session-client";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
+import { cn } from "@aperture-browser/ui/utils";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useShownPointers } from "../hooks/use-pointers.ts";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -44,6 +45,8 @@ interface Size {
   readonly height: number;
 }
 
+type Pointers = ReadonlyMap<number, { tab: number; point: Point }>;
+
 /**
  * What the session's members show each other over the watched tab: where their pointers
  * are, unless this browser was told not to show them, and the strokes they draw. Drawing
@@ -52,13 +55,45 @@ interface Size {
  */
 export function MemberMarks() {
   const session = useSession();
+  const { selected } = useSessionSnapshot();
+  const [pointers, setPointers] = useState<Pointers>(new Map());
+
+  useEffect(
+    () =>
+      session.onPointer(({ member, at }) => {
+        const { selected: tab, presence } = session.getSnapshot();
+        if (tab === undefined) {
+          return;
+        }
+        setPointers((before) => {
+          const after = new Map(before);
+          for (const [id, pointer] of after) {
+            if (pointer.tab !== tab || !presence?.members.some((one) => one.id === id)) {
+              after.delete(id);
+            }
+          }
+          if (at === undefined) {
+            after.delete(member);
+          } else {
+            after.set(member, { tab, point: at });
+          }
+          return after;
+        });
+      }),
+    [session],
+  );
+
+  return <TabMarks key={selected} pointers={pointers} />;
+}
+
+function TabMarks({ pointers }: { pointers: Pointers }) {
+  const session = useSession();
   const snapshot = useSessionSnapshot();
   const { drawing } = useWorkbench();
   const [shownPointers] = useShownPointers();
   const pointed = useRef(0);
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [pointers, setPointers] = useState<ReadonlyMap<number, Point>>(new Map());
   const strokes = useRef<Stroke[]>([]);
   const painting = useRef<number | undefined>(undefined);
   const own = useRef<{ stroke: number; told: number } | undefined>(undefined);
@@ -145,29 +180,11 @@ export function MemberMarks() {
   );
 
   useEffect(() => {
-    const unheard = [
-      session.onPointer(({ member, at }) =>
-        setPointers((before) => {
-          const after = new Map(before);
-          for (const id of after.keys()) {
-            if (!members.current.some((one) => one.id === id)) {
-              after.delete(id);
-            }
-          }
-          if (at === undefined) {
-            after.delete(member);
-          } else {
-            after.set(member, at);
-          }
-          return after;
-        }),
-      ),
-      session.onStroke((point) => onStroke(point.member, point.stroke, point.phase, point)),
-    ];
+    const unhear = session.onStroke((point) =>
+      onStroke(point.member, point.stroke, point.phase, point),
+    );
     return () => {
-      for (const unhear of unheard) {
-        unhear();
-      }
+      unhear();
       if (painting.current !== undefined) {
         cancelAnimationFrame(painting.current);
         painting.current = undefined;
@@ -253,16 +270,24 @@ export function MemberMarks() {
           height={Math.round(box.height * window.devicePixelRatio)}
           className="aperture:absolute aperture:inset-0 aperture:size-full"
         />
-        {(shownPointers ? [...pointers] : []).map(([id, point]) => {
+        {(shownPointers ? [...pointers] : []).map(([id, { tab, point }]) => {
           const member = presence.members.find((one) => one.id === id);
-          if (member === undefined) {
+          if (
+            member === undefined ||
+            tab !== watched.tab ||
+            (member.agent && (member.tab !== tab || snapshot.cursor === "none"))
+          ) {
             return null;
           }
           return (
             <div
               key={id}
               data-member-pointer={id}
-              className="aperture:absolute aperture:top-0 aperture:left-0 aperture:flex aperture:items-start aperture:gap-0.5 aperture:transition-transform aperture:duration-75 aperture:ease-linear"
+              className={cn(
+                "aperture:absolute aperture:top-0 aperture:left-0 aperture:flex aperture:items-start aperture:gap-0.5",
+                !member.agent &&
+                  "aperture:transition-transform aperture:duration-75 aperture:ease-linear",
+              )}
               style={{
                 transform: `translate(${point.x * scale}px, ${point.y * scale}px)`,
                 color: memberColor(member),

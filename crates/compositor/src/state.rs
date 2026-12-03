@@ -62,7 +62,8 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::{
-    Config, Cursor, Error, Frame, Frames, Pixels, Viewport, WindowId, WindowInfo,
+    Config, Cursor, CursorFrame, CursorSprite, Error, Frame, Frames, Pixels, PositionedCursor,
+    Viewport, WindowId, WindowInfo,
     cursor::Theme,
     data::{self, Form, Forms},
     keymap::KeyTable,
@@ -166,13 +167,13 @@ pub struct State {
     /// The pointer's image, as the client under it last set it.
     cursor_status: CursorImageStatus,
     cursor_theme: Theme,
+    cursor_sprite: Option<(f64, Option<Arc<CursorSprite>>)>,
     /// The window the pointer is over.
     pub pointer_window: Option<WindowId>,
-    /// Whether the pointer is drawn into frames, see `Handle::draw_pointer`.
-    pointer_drawn: bool,
     watched: HashMap<WindowId, Watched>,
     pub windows_tx: watch::Sender<Vec<WindowInfo>>,
     pub cursor_tx: watch::Sender<Cursor>,
+    pub cursor_frames: watch::Sender<CursorFrame>,
     /// What a client last copied.
     pub clipboard_tx: watch::Sender<Option<Forms>>,
     /// How many times the clipboard changed hands: what is read from a client that is no
@@ -347,11 +348,12 @@ impl State {
             expected: None,
             cursor_status: CursorImageStatus::default_named(),
             cursor_theme: Theme::new(config.cursor_theme.clone()),
+            cursor_sprite: None,
             pointer_window: None,
-            pointer_drawn: false,
             watched: HashMap::new(),
             windows_tx: watch::Sender::new(Vec::new()),
             cursor_tx: watch::Sender::new(Cursor::Named("default")),
+            cursor_frames: watch::Sender::new(CursorFrame::default()),
             clipboard_tx: watch::Sender::new(None),
             clipboard_changes: Arc::default(),
             idle: handle.clone(),
@@ -609,15 +611,7 @@ impl State {
         let window = self.window(id)?;
         let mut frame = None;
         let scale = self.viewport_of(&window).scale;
-        WindowFrame::render(
-            &mut frame,
-            &mut self.renderer,
-            &window,
-            scale,
-            None,
-            false,
-            true,
-        )?;
+        WindowFrame::render(&mut frame, &mut self.renderer, &window, scale, false, true)?;
         let frame = frame.ok_or(Error::NoContent(id))?;
         let (width, height) = frame.size();
         Ok(Frame {
@@ -667,15 +661,22 @@ impl State {
 
         self.watched
             .retain(|id, _| windows.iter().any(|(_, window)| window == id));
-        let pointer = self
-            .pointer_drawn
-            .then(|| self.cursor_theme.image(&self.cursor_status))
-            .flatten()
-            .zip(self.pointer_window)
-            .map(|(image, window)| {
-                let pointer = self.seat.get_pointer().expect("seat has a pointer");
-                (window, pointer.current_location(), image)
+        if self.cursor_frames.receiver_count() > 0 {
+            let pointer = windows
+                .iter()
+                .find(|(_, id)| Some(*id) == self.pointer_window)
+                .and_then(|(window, id)| self.sample_cursor(window, *id));
+            self.cursor_frames.send_if_modified(|previous| {
+                if previous.pointer == pointer {
+                    return false;
+                }
+                *previous = CursorFrame { time, pointer };
+                true
             });
+        } else {
+            self.cursor_frames
+                .send_if_modified(|previous| previous.pointer.take().is_some());
+        }
         let scales: HashMap<WindowId, (f64, bool)> = windows
             .iter()
             .map(|(window, id)| (*id, (self.viewport_of(window).scale, self.sized(window))))
@@ -687,17 +688,12 @@ impl State {
             if watched.frames.receiver_count() == 0 {
                 continue;
             }
-            let pointer = pointer
-                .as_ref()
-                .filter(|(over, ..)| over == id)
-                .map(|(_, position, image)| (*position, image));
             let (scale, sized) = scales[id];
             let rendered = WindowFrame::render(
                 &mut watched.frame,
                 &mut self.renderer,
                 window,
                 scale,
-                pointer,
                 true,
                 Arc::strong_count(&watched.pixels) > 1,
             );
@@ -779,17 +775,50 @@ impl State {
 
     pub fn set_cursor(&mut self, status: CursorImageStatus) {
         self.cursor_status = status;
+        self.cursor_sprite = None;
         self.announce_cursor();
     }
 
-    pub fn draw_pointer(&mut self, drawn: bool) {
-        self.pointer_drawn = drawn;
-        self.announce_cursor();
+    pub fn cursor_committed(&mut self, surface: &WlSurface) {
+        if matches!(&self.cursor_status, CursorImageStatus::Surface(cursor) if cursor == surface) {
+            self.cursor_sprite = None;
+        }
+    }
+
+    fn sample_cursor(&mut self, window: &Window, id: WindowId) -> Option<PositionedCursor> {
+        let scale = self.viewport_of(window).scale;
+        if self
+            .cursor_sprite
+            .as_ref()
+            .is_none_or(|(before, _)| *before != scale)
+        {
+            let sprite =
+                match self
+                    .cursor_theme
+                    .image(&mut self.renderer, &self.cursor_status, scale)
+                {
+                    Ok(sprite) => sprite,
+                    Err(err) => {
+                        warn!(%err, "could not capture the cursor");
+                        None
+                    }
+                };
+            self.cursor_sprite = Some((scale, sprite));
+        }
+        let sprite = self.cursor_sprite.as_ref()?.1.clone()?;
+        let pointer = self.seat.get_pointer().expect("seat has a pointer");
+        let position = pointer.current_location() - crate::render::frame_rect(window).loc.to_f64();
+        let pixels = position.to_physical_precise_round(scale);
+        Some(PositionedCursor {
+            window: id,
+            x: pixels.x,
+            y: pixels.y,
+            sprite,
+        })
     }
 
     fn announce_cursor(&mut self) {
         let cursor = match &self.cursor_status {
-            _ if self.pointer_drawn => Cursor::Hidden,
             CursorImageStatus::Hidden => Cursor::Hidden,
             CursorImageStatus::Named(icon) => Cursor::Named(icon.name()),
             // A cursor the client draws itself, such as a page's own image.

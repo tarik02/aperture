@@ -191,7 +191,14 @@ impl Client {
 
     /// Tells the client what another member shows on the tab the client watches.
     pub(super) async fn send_mark(&mut self, mark: Mark) -> Result<(), axum::Error> {
-        if mark.member == self.member.id || self.tab() != Some(mark.tab) {
+        if mark.member == self.member.id {
+            return Ok(());
+        }
+        // The first point on a tab can come before the presence update that selects it.
+        if self.greeted && self.tab() != Some(mark.tab) {
+            self.keep_up().await?;
+        }
+        if self.tab() != Some(mark.tab) {
             return Ok(());
         }
         let message = match mark.what {
