@@ -32,8 +32,13 @@ const SCROLL_STEP: f64 = 15.0;
 /// Linux evdev codes are offset by 8 in XKB.
 const EVDEV_XKB_OFFSET: u32 = 8;
 
-/// How long a window has to say whether it takes what is dragged over it.
-const DROP_WITHIN: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How long after entering a window a dragged item moves over it, so pages that mount a
+/// drop zone on `dragenter` and accept on `dragover` receive both.
+const DROP_MOTION_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long after moving over a window the drag moves again and then drops, giving the
+/// browser time to process `dragover` before `drop`.
+const DROP_STEP: std::time::Duration = std::time::Duration::from_millis(60);
 
 fn button_code(button: Button) -> u32 {
     match button {
@@ -136,19 +141,55 @@ impl State {
                 };
                 self.dropping = Some(content);
                 self.drop_held = true;
+                self.drop_seq = self.drop_seq.wrapping_add(1);
+                let seq = self.drop_seq;
+                let target = window_id(&window);
+                let at: Point<f64, Logical> = (x, y).into();
                 let display = self.display_handle.clone();
                 let seat = self.seat.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 start_dnd(&display, &seat, self, serial, Some(start), None, source);
-                // The window learns of the drag as it comes over it, and says whether it
-                // takes it: see `ServerDndGrabHandler`. One that says nothing gets it
-                // dropped all the same, which ends the drag.
-                self.pointer_motion(&window, (x, y).into());
-                let waited = Timer::from_duration(DROP_WITHIN);
-                let _ = self.idle.insert_source(waited, |_, (), state| {
-                    state.drop_dragged();
-                    TimeoutAction::Drop
-                });
+                // First motion enters the window (`dragenter`); subsequent motions over
+                // the same spot deliver `dragover` (including to overlays mounted on
+                // `dragenter`) before releasing the button drops the item.
+                self.pointer_motion(&window, at);
+                let move_then_drop = Timer::from_duration(DROP_MOTION_AFTER);
+                let _ = self
+                    .idle
+                    .insert_source(move_then_drop, move |_, (), state| {
+                        if state.drop_seq != seq || !state.drop_held {
+                            return TimeoutAction::Drop;
+                        }
+                        let Some(window) = target.and_then(|id| state.window(id).ok()) else {
+                            state.drop_dragged();
+                            let _ = state.display_handle.flush_clients();
+                            return TimeoutAction::Drop;
+                        };
+                        state.pointer_motion(&window, at);
+                        let _ = state.display_handle.flush_clients();
+                        let second_motion = Timer::from_duration(DROP_STEP);
+                        let _ = state
+                            .idle
+                            .insert_source(second_motion, move |_, (), state| {
+                                if state.drop_seq != seq || !state.drop_held {
+                                    return TimeoutAction::Drop;
+                                }
+                                if let Some(window) = target.and_then(|id| state.window(id).ok()) {
+                                    state.pointer_motion(&window, at);
+                                    let _ = state.display_handle.flush_clients();
+                                }
+                                let release = Timer::from_duration(DROP_STEP);
+                                let _ = state.idle.insert_source(release, move |_, (), state| {
+                                    if state.drop_seq == seq {
+                                        state.drop_dragged();
+                                        let _ = state.display_handle.flush_clients();
+                                    }
+                                    TimeoutAction::Drop
+                                });
+                                TimeoutAction::Drop
+                            });
+                        TimeoutAction::Drop
+                    });
             }
             Input::PointerLeave => {
                 self.pointer_window = None;
