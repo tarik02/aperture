@@ -481,6 +481,9 @@ pub fn plan(
     let (width, height) = (f64::from(video.width), f64::from(video.height));
     let mut chain = vec!["setpts=PTS-STARTPTS".to_owned()];
     if pieces != [whole] {
+        // A kept piece can start and end while the raw page is holding an earlier frame.
+        // Repeat that picture inside the piece before selecting frames or changing speed.
+        chain.extend(["fps=60:round=up".to_owned(), "settb=AVTB".to_owned()]);
         chain.extend(remap_filters(&pieces));
     }
     // The raw video has a frame where the picture changed; the edited one has them evenly.

@@ -258,15 +258,20 @@ impl Image {
             .chunks_exact_mut(width as usize * 4)
             .zip(rgba.chunks_exact(self.width as usize * 4))
         {
-            for (dest, pixel) in row.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+            for (dest, pixel) in row
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(source.as_chunks::<4>().0)
+            {
                 let alpha = u32::from(pixel[3]);
-                if alpha > 0 {
-                    for channel in 0..3 {
-                        dest[channel] =
-                            ((u32::from(pixel[channel]) * 255 + alpha / 2) / alpha).min(255) as u8;
-                    }
-                    dest[3] = pixel[3];
+                for channel in 0..3 {
+                    dest[channel] = (u32::from(pixel[channel]) * 255 + alpha / 2)
+                        .checked_div(alpha)
+                        .unwrap_or_default()
+                        .min(255) as u8;
                 }
+                dest[3] = pixel[3];
             }
         }
         let mut data = Vec::new();
