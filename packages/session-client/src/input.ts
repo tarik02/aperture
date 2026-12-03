@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { form, png, texts } from "./clipboard.ts";
+import { CLIPBOARD_MOST, filesOf, form, png, texts } from "./clipboard.ts";
 import { MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
 import { KEY, KEYS, type Keyboard, US } from "./keys.ts";
 import type { ClipboardForm, PictureWay } from "./model.ts";
@@ -519,13 +519,32 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         if (at === undefined || carried === null) {
           return;
         }
-        dropped(at, [...carried.files], texts(carried)).catch((cause: unknown) =>
+        dropped(at, filesOf(carried), texts(carried)).catch((cause: unknown) =>
           wiring.failed("a drop", cause),
         );
       },
       { signal },
     );
   }
+  // A file dropped on the letterbox around the picture should not navigate this page away.
+  stage.addEventListener(
+    "dragover",
+    (event) => {
+      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault();
+      }
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "drop",
+    (event) => {
+      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
+        event.preventDefault();
+      }
+    },
+    { signal },
+  );
 
   // The keyboard. A key goes as the physical key it is where the session's keyboard, a US
   // one, writes the same with it, so that it is held and released as here; a key that
@@ -636,10 +655,23 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   const pasted = async (carried: readonly ClipboardForm[], files: readonly File[]) => {
     const forms = [...carried];
     const [only] = files;
-    // One picture is pasted as a picture, which more pages take than take a file.
+    // One picture is pasted as a picture, which more pages take than take a file; if it
+    // cannot be drawn as a PNG or would exceed the clipboard limit, upload it as a file
+    // instead so the paste still reaches the page.
     const picture = files.length === 1 && only?.type.startsWith("image/") ? only : undefined;
     if (picture !== undefined) {
-      forms.push(await form("image/png", await png(picture)));
+      let inline: ClipboardForm | undefined;
+      try {
+        const candidate = await form("image/png", await png(picture));
+        const total =
+          forms.reduce((sum, one) => sum + one.data.byteLength, 0) + candidate.data.byteLength;
+        if (total <= CLIPBOARD_MOST) {
+          inline = candidate;
+        }
+      } catch {
+        // Unsupported image format (e.g. HEIC/TIFF): fall back to uploading the file.
+      }
+      forms.push(inline ?? (await wiring.listed(files)));
     } else if (files.length > 0) {
       forms.push(await wiring.listed(files));
     }
@@ -649,17 +681,44 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     send({ case: "clipboard", value: { forms } });
     keyboard.paste();
   };
-  keys.addEventListener(
+  const editableTarget = (event: Event) =>
+    event.composedPath().some((node) => {
+      if (node === keys || !(node instanceof Element)) {
+        return false;
+      }
+      if (node.matches("input, textarea, select, [role='dialog'], [role='alertdialog']")) {
+        return true;
+      }
+      return node instanceof HTMLElement && node.isContentEditable;
+    });
+  const handlePaste = (event: ClipboardEvent) => {
+    if (event.defaultPrevented) {
+      return;
+    }
+    const carried = event.clipboardData;
+    if (carried === null) {
+      return;
+    }
+    event.preventDefault();
+    pasted(texts(carried), filesOf(carried)).catch((cause: unknown) =>
+      wiring.failed("a paste", cause),
+    );
+  };
+  keys.addEventListener("paste", handlePaste, { signal });
+  // Pressing Ctrl/Cmd+V right after opening the session or clicking a tab or toolbar
+  // button fires `paste` on the focused non-editable element rather than `keys`.
+  window.addEventListener(
     "paste",
     (event) => {
-      event.preventDefault();
-      const carried = event.clipboardData;
-      if (carried === null) {
+      if (
+        event.defaultPrevented ||
+        !stage.isConnected ||
+        stage.getClientRects().length === 0 ||
+        editableTarget(event)
+      ) {
         return;
       }
-      pasted(texts(carried), [...carried.files]).catch((cause: unknown) =>
-        wiring.failed("a paste", cause),
-      );
+      handlePaste(event);
     },
     { signal },
   );

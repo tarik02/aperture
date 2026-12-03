@@ -209,6 +209,9 @@ function SessionFiles({
   const drop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
+    if (!offers.uploads || !puts) {
+      return;
+    }
     const files = Array.from(event.dataTransfer.files);
     if (files.length > 0) {
       void put(files, undefined);
@@ -261,25 +264,36 @@ function SessionFiles({
             {request.multiple ? "The page asks for files" : "The page asks for a file"}
           </span>
           <div className="aperture:flex aperture:flex-wrap aperture:items-center aperture:gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              disabled={!puts}
-              onClick={() => picker.current?.click()}
-            >
-              <ArrowUpFromLine />
-              Upload…
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={existing.length === 0 || !puts}
-              onClick={() => session.chooseFiles(request.id, existing)}
-            >
-              <Check />
-              {giveLabel(request, existing.length)}
-            </Button>
+            {(() => {
+              const hasChosen = existing.length > 0;
+              const uploadButton = (
+                <Button
+                  key="upload"
+                  type="button"
+                  size="sm"
+                  variant={hasChosen ? "secondary" : "default"}
+                  disabled={!puts}
+                  onClick={() => picker.current?.click()}
+                >
+                  <ArrowUpFromLine />
+                  Upload…
+                </Button>
+              );
+              const giveButton = (
+                <Button
+                  key="give"
+                  type="button"
+                  size="sm"
+                  variant={hasChosen ? "default" : "secondary"}
+                  disabled={!hasChosen || !puts}
+                  onClick={() => session.chooseFiles(request.id, existing)}
+                >
+                  <Check />
+                  {giveLabel(request, existing.length)}
+                </Button>
+              );
+              return hasChosen ? [giveButton, uploadButton] : [uploadButton, giveButton];
+            })()}
             <Button
               type="button"
               size="sm"

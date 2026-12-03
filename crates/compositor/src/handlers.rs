@@ -1,4 +1,3 @@
-use smithay::reexports::wayland_server::protocol::wl_data_device_manager::DndAction;
 use smithay::{
     backend::{allocator::dmabuf::Dmabuf, renderer::utils::on_commit_buffer_handler},
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_dmabuf,
@@ -372,14 +371,6 @@ impl DataDeviceHandler for State {
 
 impl ClientDndGrabHandler for State {}
 impl ServerDndGrabHandler for State {
-    fn action(&mut self, action: DndAction, _seat: Seat<Self>) {
-        // The window takes what is dragged over it: it is dropped. After this returns,
-        // as the drag is in the middle of telling the window.
-        if !action.is_empty() {
-            self.idle.insert_idle(Self::drop_dragged);
-        }
-    }
-
     fn send(&mut self, name: String, fd: OwnedFd, _seat: Seat<Self>) {
         let Some(content) = self.dropping.clone() else {
             return;

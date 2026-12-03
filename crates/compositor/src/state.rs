@@ -183,6 +183,8 @@ pub struct State {
     pub dropping: Option<Forms>,
     /// It is still held: not dropped yet.
     pub drop_held: bool,
+    /// Counts each `Input::Drop`, so a timer from an earlier drag never acts on a later one.
+    pub drop_seq: u64,
     next_window_id: u32,
     /// Frames presented, which clients compare against the refresh rate.
     presented: u64,
@@ -355,6 +357,7 @@ impl State {
             idle: handle.clone(),
             dropping: None,
             drop_held: false,
+            drop_seq: 0,
             next_window_id: 1,
             presented: 0,
             clock,

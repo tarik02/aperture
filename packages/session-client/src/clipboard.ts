@@ -151,14 +151,26 @@ export const writeByHand = async (forms: readonly ClipboardForm[]) => {
   }
 };
 
+/** The most all forms of a clipboard write may total, matching the compositor's limit. */
+export const CLIPBOARD_MOST = 8 * 1024 * 1024;
+
 /** What the clipboard here has, where the browser lets a page read it. */
 export const read = async (): Promise<ClipboardForm[]> => {
   const items = await navigator.clipboard.read();
   const forms: ClipboardForm[] = [];
-  for (const type of [...TEXTS, "image/png"]) {
+  for (const type of TEXTS) {
     const item = items.find((one) => one.types.includes(type));
     if (item !== undefined) {
       forms.push(await form(type, await item.getType(type)));
+    }
+  }
+  for (const item of items) {
+    const imageType =
+      item.types.find((type) => type === "image/png") ??
+      item.types.find((type) => type.startsWith("image/"));
+    if (imageType !== undefined) {
+      forms.push(await form("image/png", await png(await item.getType(imageType))));
+      break;
     }
   }
   return forms;
@@ -169,3 +181,20 @@ export const texts = (carried: DataTransfer): ClipboardForm[] =>
   TEXTS.map((type) => [type, carried.getData(type)] as const)
     .filter(([, text]) => text !== "")
     .map(([type, text]) => textForm(type, text));
+
+/** The files a paste or a drag carries, falling back to `items` when `files` is empty. */
+export const filesOf = (carried: DataTransfer): File[] => {
+  if (carried.files.length > 0) {
+    return [...carried.files];
+  }
+  const found: File[] = [];
+  for (const item of carried.items) {
+    if (item.kind === "file") {
+      const file = item.getAsFile();
+      if (file !== null) {
+        found.push(file);
+      }
+    }
+  }
+  return found;
+};

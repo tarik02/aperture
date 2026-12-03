@@ -924,9 +924,22 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     });
   };
 
+  const namedFile = (file: File) => {
+    if (file.name !== "") {
+      return file;
+    }
+    const ext = file.type
+      .split("/")[1]
+      ?.split("+")[0]
+      ?.replace(/[^a-z0-9]/giu, "");
+    const name = ext ? `pasted.${ext}` : "pasted";
+    return new File([file], name, { type: file.type, lastModified: file.lastModified });
+  };
+
   const listed = async (files: readonly File[]) => {
     const put = await Promise.all(
-      files.map((file) => {
+      files.map((raw) => {
+        const file = namedFile(raw);
         const refused = Http.tooLarge(file, snapshot.features.uploadMost);
         return Effect.runPromise(
           refused === undefined ? Http.upload(address, file) : Effect.fail(refused),
