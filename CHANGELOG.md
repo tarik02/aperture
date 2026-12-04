@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-beta.12](https://github.com/tarik02/aperture/compare/v1.0.0-beta.11...v1.0.0-beta.12) (2026-12-04)
+
+
+### Features
+
+* **workbench:** handle browser keyboard shortcuts ([#310](https://github.com/tarik02/aperture/issues/310)) ([3249b81](https://github.com/tarik02/aperture/commit/3249b8125724f393e90e8685ad4731d604b58651))
+* **workbench:** restore DevTools as a session feature ([#313](https://github.com/tarik02/aperture/issues/313)) ([4853072](https://github.com/tarik02/aperture/commit/48530720383e2ea2c4f7c0e871bc052a05ee59cb))
+
+
+### Bug Fixes
+
+* **console:** reduce polling while a session is open ([#311](https://github.com/tarik02/aperture/issues/311)) ([2b9b5bf](https://github.com/tarik02/aperture/commit/2b9b5bf43a544a84f2e53abcc422f02091f170f1))
+* **workbench:** restore keyboard focus and Command shortcuts ([#314](https://github.com/tarik02/aperture/issues/314)) ([6bb341c](https://github.com/tarik02/aperture/commit/6bb341c85a875b940f85a73a77c7dd68eca2f0aa))
+
 ## [1.0.0-beta.11](https://github.com/tarik02/aperture/compare/v1.0.0-beta.10...v1.0.0-beta.11) (2026-12-04)
 
 
