@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, type Ref, type ReactNode } from "react";
 import { cn } from "@aperture-browser/ui/utils";
 import { resolveContributions, type WorkbenchContributions } from "../workbench/contributions.ts";
 import {
@@ -7,6 +7,7 @@ import {
   type WorkbenchProviderProps,
 } from "../workbench/context.tsx";
 import { workbenchContributions } from "../workbench/own.ts";
+import { useBrowserShortcuts } from "./browser-shortcuts.ts";
 import { WorkbenchTitlebar, WorkbenchToolbar } from "./browser-toolbar.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
@@ -51,7 +52,7 @@ export function SessionWorkbench({
 
   return (
     <WorkbenchProvider {...provider} contributions={resolved}>
-      <WorkbenchFrame>{children ?? <WorkbenchParts />}</WorkbenchFrame>
+      <SessionWorkbenchFrame>{children ?? <WorkbenchParts />}</SessionWorkbenchFrame>
     </WorkbenchProvider>
   );
 }
@@ -68,16 +69,28 @@ function useNotifyDrawn(onDrawn: (() => void) | undefined) {
   }, [ready]);
 }
 
+function SessionWorkbenchFrame({ children }: { readonly children: ReactNode }) {
+  const frame = useBrowserShortcuts();
+  return <WorkbenchFrame ref={frame}>{children}</WorkbenchFrame>;
+}
+
 /**
  * The box the workbench's parts stand in, one below the other. Its foot is kept clear of
  * what a screen has at its edge there, where the page is laid out under it: a phone's
  * picture is not, and goes on under it, with its bar kept clear of it instead.
  */
-export function WorkbenchFrame({ children }: { readonly children?: ReactNode }) {
+export function WorkbenchFrame({
+  children,
+  ref: frame,
+}: {
+  readonly children?: ReactNode;
+  readonly ref?: Ref<HTMLDivElement>;
+}) {
   const phone = usePhone();
   return (
     <div
       data-session-workbench=""
+      ref={frame}
       className={cn(
         "aperture:flex aperture:h-full aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col aperture:overflow-hidden aperture:bg-background",
         !phone && "aperture:pb-[env(safe-area-inset-bottom)]",
