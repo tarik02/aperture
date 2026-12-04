@@ -20,6 +20,12 @@ const SIDEBAR_WIDTH_MOBILE = "min(17rem, 85vw)";
 const PEEK_OPEN_DELAY_MS = 120;
 const PEEK_CLOSE_DELAY_MS = 280;
 
+const SidebarVisibility = React.createContext(false);
+
+function useSidebarVisible() {
+  return React.useContext(SidebarVisibility);
+}
+
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -46,6 +52,13 @@ function Sidebar({
       }
     },
   );
+  const content = (
+    <SidebarVisibility
+      value={collapsible === "none" || (isMobile ? openMobile : state === "expanded" || peek.open)}
+    >
+      {children}
+    </SidebarVisibility>
+  );
 
   if (collapsible === "none") {
     return (
@@ -57,7 +70,7 @@ function Sidebar({
         )}
         {...props}
       >
-        {children}
+        {content}
       </div>
     );
   }
@@ -101,7 +114,7 @@ function Sidebar({
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
           <div className="aperture:flex aperture:h-full aperture:w-full aperture:flex-col">
-            {children}
+            {content}
           </div>
         </SheetContent>
       </Sheet>
@@ -162,7 +175,7 @@ function Sidebar({
           data-slot="sidebar-inner"
           className="aperture:flex aperture:size-full aperture:flex-col aperture:bg-sidebar aperture:group-data-[variant=floating]:rounded-lg aperture:group-data-[variant=floating]:shadow-sm aperture:group-data-[variant=floating]:ring-1 aperture:group-data-[variant=floating]:ring-sidebar-border"
         >
-          {children}
+          {content}
         </div>
       </div>
     </div>
@@ -696,4 +709,5 @@ export {
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,
+  useSidebarVisible,
 };
