@@ -883,8 +883,14 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       return;
     }
     followed = mine;
-    if (mine !== undefined) {
-      fit(false);
+    if (mine !== undefined && attached !== undefined) {
+      // Subscribers lay out the selected tab first; its stage may differ from the last
+      // tab's. Reading it in this message's stack would fit against the old layout.
+      queueMicrotask(() => {
+        if (!closed && followed === mine) {
+          fit(false);
+        }
+      });
     }
   };
 
