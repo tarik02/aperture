@@ -1,36 +1,55 @@
 import type { ReactNode } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import { Wrench } from "lucide-react";
+import { Wrench, X } from "lucide-react";
 import {
-  DropdownMenuCheckboxItem,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { cn } from "@aperture-browser/ui/utils";
 import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
+import { MenuButton } from "./menu-parts.tsx";
 
 export function DevToolsItem() {
   const { features, devtools, setDevtools } = useWorkbench();
   const target = useWatchedTarget();
-  if (!features.devtools) {
+  if (!features.devtools || devtools.open) {
     return null;
   }
   return (
-    <>
-      <DropdownMenuCheckboxItem
-        checked={devtools.open}
-        disabled={target === undefined && !devtools.open}
-        onCheckedChange={(open) => setDevtools({ ...devtools, open })}
-      >
+    <DropdownMenuItem
+      disabled={target === undefined}
+      onClick={() => setDevtools({ ...devtools, open: true })}
+    >
+      <Wrench />
+      DevTools
+    </DropdownMenuItem>
+  );
+}
+
+/** An open inspector has its own menu beside the browser menu. */
+export function DevToolsAction() {
+  const { features, devtools, setDevtools } = useWorkbench();
+  if (!features.devtools || !devtools.open) {
+    return null;
+  }
+  return (
+    <DropdownMenu>
+      <MenuButton label="DevTools" variant="secondary" data-workbench-devtools="">
         <Wrench />
-        DevTools
-      </DropdownMenuCheckboxItem>
-      {devtools.open ? (
+      </MenuButton>
+      <DropdownMenuContent
+        align="end"
+        collisionAvoidance={{ side: "none", align: "shift" }}
+        className="aperture:w-40"
+      >
         <DropdownMenuRadioGroup
           aria-label="DevTools position"
           value={devtools.dock}
-          className="aperture:pl-5"
           onValueChange={(dock) => {
             if (dock === "bottom" || dock === "right" || dock === "left") {
               setDevtools({ ...devtools, dock });
@@ -47,8 +66,13 @@ export function DevToolsItem() {
             Left
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
-      ) : null}
-    </>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => setDevtools({ ...devtools, open: false })}>
+          <X />
+          Close DevTools
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

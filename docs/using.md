@@ -13,7 +13,7 @@ This page is the short version. [`skills/aperture`](../skills/aperture/SKILL.md)
 
 ## DevTools
 
-Click **DevTools** in the workbench's browser menu to open or close the inspector, or press **F12** (**Ctrl+Shift+I**, **⌘⌥I** on Mac). **Below**, **Right** and **Left** underneath choose its position, which is kept when it is closed and opened again. The inspector follows the selected tab, and the divider resizes it.
+Click **DevTools** in the workbench's browser menu to open the inspector. While open, its menu moves to a toolbar button beside the browser menu: choose **Below**, **Right**, **Left** or **Close DevTools** there. The chosen position is kept when reopening. **F12** (**Ctrl+Shift+I**, **⌘⌥I** on Mac) also toggles it. The inspector follows the selected tab, and the divider resizes it.
 
 DevTools needs the session's `devtools` feature and `cdp:w` access. Standalone runner sessions enable it by default; `--feature -devtools` turns it off. The raw CDP endpoint remains a separate `cdp` feature. It is not shown to share-link guests. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
 

@@ -1,4 +1,4 @@
-import { DevToolsItem } from "../components/browser-devtools.tsx";
+import { DevToolsAction, DevToolsItem } from "../components/browser-devtools.tsx";
 import {
   PageKeyboardItem,
   PageLinkItems,
@@ -65,6 +65,7 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "action.draw", slot: "toolbar.actions", order: 250, component: DrawAction },
   { id: "action.recording", slot: "toolbar.actions", order: 300, component: RecordingAction },
   { id: "action.picture", slot: "toolbar.actions", order: 400, component: PictureAction },
+  { id: "action.devtools", slot: "toolbar.actions", order: 450, component: DevToolsAction },
   { id: "action.menu", slot: "toolbar.actions", order: 500, component: BrowserMenuAction },
 
   {
