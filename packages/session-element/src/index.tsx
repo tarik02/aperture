@@ -40,6 +40,7 @@ const hideableFeatures = {
   menus: "menus",
   files: "files",
   recordings: "recordings",
+  devtools: "devtools",
   "page-menu": "pageMenu",
   sound: "sound",
   toaster: "toaster",

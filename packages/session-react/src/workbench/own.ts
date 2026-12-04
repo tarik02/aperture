@@ -1,3 +1,4 @@
+import { DevToolsItem } from "../components/browser-devtools.tsx";
 import {
   PageKeyboardItem,
   PageLinkItems,
@@ -90,6 +91,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     component: SelectAllItem,
   },
   { id: "browser.type", slot: "menu.browser", group: "clipboard", order: 500, component: TypeItem },
+  {
+    id: "browser.devtools",
+    slot: "menu.browser",
+    group: "tab",
+    order: 780,
+    component: DevToolsItem,
+  },
   { id: "browser.mute", slot: "menu.browser", group: "tab", order: 600, component: MuteItem },
   {
     id: "browser.recording",

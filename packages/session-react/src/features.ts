@@ -18,6 +18,8 @@ export interface SessionFeatures {
   /** The session's files: uploads, downloads and what pages ask for. */
   readonly files?: boolean;
   readonly recordings?: boolean;
+  /** The browser's DevTools for the watched tab. */
+  readonly devtools?: boolean;
   /** The menu shown for a right click in the session. */
   readonly pageMenu?: boolean;
   /** Which tabs sound, and muting them. */
@@ -59,6 +61,7 @@ export function resolveSessionFeatures(
     menus: true,
     pageMenu: true,
     ...features,
+    devtools: (features?.devtools ?? true) && access.cdp.write,
     recordings: (features?.recordings ?? true) && any(access.recordings),
     clipboard: (features?.clipboard ?? true) && any(access.clipboard),
     sound: (features?.sound ?? true) && access.sound.read,

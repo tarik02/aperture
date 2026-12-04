@@ -62,7 +62,17 @@ export const layer = HttpRouter.use(
       // Whoever reaches the session as themselves comes as themselves. A guest's link is
       // looked at for whom that lets into nothing, and gets them into its own session.
       // A link that carries a ticket of its own is whoever's was given it.
-      const carried = yield* routing.admitTicket(uri, bearerOf(request));
+      const frontend =
+        request.headers["x-forwarded-method"] === "GET" &&
+        /^\/n\/[^/]+\/sessions\/[^/]+\/cdp\/frontend\//u.test(uri);
+      const carried = yield* routing.admitTicket(
+        uri,
+        bearerOf(request).pipe(
+          Option.orElse(() =>
+            frontend ? Option.fromUndefinedOr(request.cookies["aperture_devtools"]) : Option.none(),
+          ),
+        ),
+      );
       if (Option.isSome(carried)) {
         return HttpServerResponse.empty({ headers: { authorization: `Bearer ${carried.value}` } });
       }

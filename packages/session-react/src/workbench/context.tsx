@@ -42,6 +42,9 @@ export interface Workbench {
   /** The id of the recording or screenshot the gallery shows; none while it is closed. */
   readonly viewed: string | undefined;
   readonly view: (id: string | undefined) => void;
+  /** Where the watched tab's inspector is docked; none while it is closed. */
+  readonly devtools: "bottom" | "right" | undefined;
+  readonly setDevtools: (dock: "bottom" | "right" | undefined) => void;
   /** Whether this member draws over the picture, which then takes no input from it. */
   readonly drawing: boolean;
   readonly setDrawing: (drawing: boolean) => void;
@@ -95,6 +98,7 @@ export function WorkbenchProvider({
   const faviconUrl = targetFaviconUrl ?? session.faviconUrl;
 
   const [viewed, view] = useState<string | undefined>(undefined);
+  const [devtools, setDevtools] = useState<"bottom" | "right" | undefined>(undefined);
   const [drawing, setDrawing] = useState(false);
   useEscapeEndsDrawing(drawing, setDrawing);
 
@@ -105,12 +109,14 @@ export function WorkbenchProvider({
       contributions,
       viewed,
       view,
+      devtools,
+      setDevtools,
       drawing,
       setDrawing,
       appearance,
       targetFaviconUrl: faviconUrl,
     }),
-    [features, recordings, contributions, viewed, drawing, appearance, faviconUrl],
+    [features, recordings, contributions, viewed, devtools, drawing, appearance, faviconUrl],
   );
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
 }

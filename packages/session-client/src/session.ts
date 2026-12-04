@@ -11,6 +11,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
   type Address,
+  devtoolsUrl,
   faviconUrl,
   fileUrl,
   previewUrl,
@@ -215,6 +216,8 @@ export interface SessionService {
   readonly removeUpload: (name: string) => Effect.Effect<void, SessionError>;
   /** Answers a page's request for files with uploads, by name; with none it is dismissed. */
   readonly chooseFiles: (request: number, names: readonly string[]) => Effect.Effect<void>;
+  /** The browser's DevTools frontend for a target. */
+  readonly devtoolsUrl: (target: string) => string;
   /** An authenticated URL of one of the session's files, such as `downloads/<name>`. */
   readonly fileUrl: (path: string) => string;
   /** The target as it looks now; `width` asks for a smaller picture, that many pixels wide. */
@@ -1202,6 +1205,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Effect.sync(() =>
         send({ case: "filesChosen", value: { id: BigInt(request), files: [...names] } }),
       ),
+    devtoolsUrl: (target) => devtoolsUrl(address, target),
     fileUrl: (path) => fileUrl(address, path),
     screenshotUrl: (tab, width) => screenshotUrl(address, tab, width),
     previewUrl: (tab) => previewUrl(address, tab),

@@ -193,6 +193,7 @@ fn caller(keys: &Keys, request: &Request) -> Result<Caller, Refused> {
     };
     let given = header
         .or(asked("token"))
+        .or_else(|| crate::cdp::frontend_cookie(request))
         .ok_or_else(|| refused(StatusCode::UNAUTHORIZED, "no token or ticket was given"))?;
     if bool::from(given.as_bytes().ct_eq(keys.token.as_bytes())) {
         let name = asked("name")

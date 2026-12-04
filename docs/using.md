@@ -11,6 +11,12 @@ One origin serves everything. Below, `$APERTURE_URL` is that origin, such as `ht
 
 This page is the short version. [`skills/aperture`](../skills/aperture/SKILL.md) is written for agents and has the workflows step by step: driving a page, keeping a signed-in profile, recording, moving files, handing a session to a person, routing its network.
 
+## DevTools
+
+Open the workbench's browser menu and choose **Open DevTools**, or press **F12** (**Ctrl+Shift+I**, **⌘⌥I** on Mac). The inspector follows the selected tab. Its header docks it below or to the right of the page, and the divider resizes it.
+
+DevTools needs the session's `cdp` feature and `cdp:w` access. It is not shown to share-link guests. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
+
 ## Credentials
 
 - **An API token** (`apc_…`) is an account's, and does what its scopes name. A person makes one in the console under **Account**, **API tokens**; an admin makes one for a service account under **Service accounts**. It is told once.

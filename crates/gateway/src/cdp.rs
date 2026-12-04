@@ -32,9 +32,107 @@ pub fn router(sessions: Arc<dyn Sessions>) -> Router {
     Router::new()
         .route("/cdp", get(browser))
         .route("/cdp/devtools/{*target}", get(target))
+        .route("/cdp/frontend/{*asset}", get(frontend))
         .route("/cdp/json", any(discovery))
         .route("/cdp/json/{*rest}", any(discovery))
         .with_state(sessions)
+}
+
+pub(crate) const FRONTEND_COOKIE: &str = "aperture_devtools";
+
+/// A cookie here loads only the frontend's static assets; it never opens a CDP socket.
+pub(crate) fn frontend_cookie(request: &Request<Body>) -> Option<&str> {
+    let path = request.uri().path();
+    let rest = match path.strip_prefix("/sessions/") {
+        Some(session) => session.split_once('/')?.1,
+        None => path.trim_start_matches('/'),
+    };
+    if request.method() != Method::GET || !rest.starts_with("cdp/frontend/") {
+        return None;
+    }
+    request
+        .headers()
+        .get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|pair| {
+            let (name, value) = pair.trim().split_once('=')?;
+            (name == FRONTEND_COOKIE).then_some(value)
+        })
+}
+
+/// Serves Chromium's own frontend, so it always matches the browser's protocol version.
+async fn frontend(
+    State(sessions): State<Arc<dyn Sessions>>,
+    Which(id): Which,
+    OriginalUri(original): OriginalUri,
+    uri: Uri,
+) -> Response {
+    let cdp = match sessions.cdp(&id).await {
+        Ok(cdp) => cdp,
+        Err(refused) => return refused.into_response(),
+    };
+    let asset = uri
+        .path()
+        .strip_prefix("/cdp/frontend/")
+        .unwrap_or_default();
+    let decoded = percent_encoding::percent_decode_str(asset).decode_utf8_lossy();
+    if decoded
+        .split(['/', '\\'])
+        .any(|part| part == "." || part == "..")
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let asked = async {
+        let stream = UnixStream::connect(&cdp.socket).await?;
+        let (mut sender, connection) =
+            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+        tokio::spawn(connection);
+        let request = Request::builder()
+            .uri(format!("/devtools/{asset}"))
+            .header(header::HOST, DEVTOOLS_AUTHORITY)
+            .body(Body::empty())?;
+        let response = sender.send_request(request).await?;
+        let (parts, body) = response.into_parts();
+        anyhow::Ok((parts, body.collect().await?.to_bytes()))
+    };
+    let (parts, body) = match asked.await {
+        Ok(answered) => answered,
+        Err(err) => return (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
+    };
+    let mut response = (parts.status, body).into_response();
+    if let Some(kind) = parts.headers.get(header::CONTENT_TYPE) {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, kind.clone());
+    }
+    // This is the browser's bundled application, rather than a document from a page.
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static(
+            "sandbox allow-scripts allow-same-origin allow-downloads",
+        ),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    // Relative module and stylesheet requests cannot carry the initial query's token.
+    // Keep it for this frontend alone, leaving CDP itself on explicit credentials.
+    if let Some(token) = original.query().and_then(|query| {
+        query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("token="))
+    }) {
+        // The default path is the public document's directory, including any prefix
+        // stripped by a reverse proxy before this request reached the gateway.
+        let cookie = format!("{FRONTEND_COOKIE}={token}; HttpOnly; SameSite=Strict");
+        if let Ok(cookie) = cookie.parse() {
+            response.headers_mut().insert(header::SET_COOKIE, cookie);
+        }
+    }
+    response
 }
 
 async fn browser(
