@@ -114,7 +114,7 @@ export const makeV1Source = Effect.fn("V1Source.make")(function* (location: V1Lo
       if (log._tag === "Some" && log.value.size > 0n) {
         return yield* unusable("v1 is running, or did not stop as it should: stop it first");
       }
-      const sql = yield* opened;
+      const sql = yield* opened.pipe(Effect.mapError((error) => unusable(error.message)));
       const [{ count: version } = { count: 0 }] = yield* rows(
         Count,
         sql`SELECT coalesce(max(version), 0) AS count FROM schema_migrations`,

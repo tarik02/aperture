@@ -1,7 +1,7 @@
 import type { Offers } from "@aperture-browser/control-api";
 import { make, proto } from "@aperture-browser/executor-client";
 import * as Arr from "effect/Array";
-import type * as Crypto from "effect/Crypto";
+import type { Digest, SecureRandom } from "effect/crypto";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -54,7 +54,7 @@ export const makeNodes = Effect.fn("Nodes.make")(function* () {
   const settings = yield* Settings;
   const vault = yield* Vault;
   const events = yield* Events;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<Digest.Digest | SecureRandom.SecureRandom>();
   const silent = ago(settings.nodeSilentAfter);
   /** The digest of the registration token that is good without being made. */
   const given = Option.isNone(settings.registrationToken)

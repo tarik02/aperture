@@ -1,5 +1,5 @@
 import type { Caller } from "@aperture-browser/control-api";
-import type * as Crypto from "effect/Crypto";
+import type { SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -17,7 +17,7 @@ export const makeWorkspaces = Effect.fn("Workspaces.make")(function* () {
   const store = yield* WorkspacesStore;
   const accounts = yield* AccountsStore;
   const events = yield* Events;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<SecureRandom.SecureRandom>();
 
   /** A workspace as an event is about it. */
   const about = (workspace: Workspace) =>

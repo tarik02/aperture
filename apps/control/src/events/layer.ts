@@ -1,5 +1,5 @@
 import { type Caller, covers, EVENTS_MOST } from "@aperture-browser/control-api";
-import type * as Crypto from "effect/Crypto";
+import type { SecureRandom } from "effect/crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,7 +27,7 @@ const named = (cursor: string) => {
 export const makeEvents = Effect.fn("Events.make")(function* () {
   const store = yield* EventsStore;
   const settings = yield* Settings;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<SecureRandom.SecureRandom>();
 
   const record = Effect.fn("Events.record")(
     function* (event: Happened) {

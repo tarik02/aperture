@@ -4,7 +4,7 @@ import {
   type Scope,
   type TokenResources,
 } from "@aperture-browser/control-api";
-import * as Crypto from "effect/Crypto";
+import { Digest, type SecureRandom } from "effect/crypto";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -73,7 +73,7 @@ const answerable = (given: string) => {
 export const makeGrants = Effect.fn("Grants.make")(function* () {
   const store = yield* GrantsStore;
   const events = yield* Events;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<Digest.Digest | SecureRandom.SecureRandom>();
 
   const register = Effect.fn("Grants.register")(function* (app: {
     readonly name: string | undefined;
@@ -206,9 +206,9 @@ export const makeGrants = Effect.fn("Grants.make")(function* () {
     if (Option.isNone(code)) {
       return yield* new GrantRefused({ message: "the code is none that is good" });
     }
-    const random = yield* Crypto.Crypto;
+    const digest = yield* Digest.Digest;
     const proven = Base64Url.encode(
-      yield* Effect.orDie(random.digest("SHA-256", new TextEncoder().encode(asked.codeVerifier))),
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(asked.codeVerifier)),
     );
     const grant = yield* store.findGrant(code.value.grantId);
     if (

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -212,6 +213,7 @@ const tools = Command.make("tools").pipe(
 const services = Layer.mergeAll(Actions.layer, GitHub.layer).pipe(
   Layer.provideMerge(Programs.layer),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici)),
+  Layer.provideMerge(Layer.merge(NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest)),
 );
 
 NodeRuntime.runMain(

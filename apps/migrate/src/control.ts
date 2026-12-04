@@ -9,6 +9,7 @@ import * as Nodes from "@aperture-browser/control/src/nodes/layer.ts";
 import * as NodesStoreSql from "@aperture-browser/control/src/nodes/store-sql.ts";
 import * as Providers from "@aperture-browser/control/src/providers/layer.ts";
 import * as ProvidersStoreSql from "@aperture-browser/control/src/providers/store-sql.ts";
+import * as Secrets from "@aperture-browser/control/src/secrets.ts";
 import * as SessionsStoreSql from "@aperture-browser/control/src/sessions/store-sql.ts";
 import * as Settings from "@aperture-browser/control/src/settings/layer.ts";
 import * as SharesStoreSql from "@aperture-browser/control/src/shares/store-sql.ts";
@@ -48,4 +49,5 @@ export const layer = Accounts.layer.pipe(
   Layer.provide(NodeHttpClient.layerUndici),
   Layer.provideMerge(Vault.layer),
   Layer.provide(Settings.layer),
+  Layer.provide(Secrets.layer),
 );

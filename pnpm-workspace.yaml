@@ -23,12 +23,11 @@ catalog:
   "@connectrpc/connect-web": 2.3.0
   class-variance-authority: "^0.7.1"
   clsx: "^2.1.1"
-  effect: 4.0.0
-  "@effect/platform-node": 4.0.0
-  "@effect/platform-node-shared": 4.0.0
-  "@effect/sql-pg": 4.0.0
-  "@effect/sql-sqlite-node": 4.0.0
-  "@effect/vitest": 4.0.0
+  effect: 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/sql-pg": 4.2.0
+  "@effect/sql-sqlite-node": 4.2.0
+  "@effect/vitest": 4.2.0
   "@simplewebauthn/browser": "^13.3.0"
   "@fontsource-variable/geist": "^5.2.9"
   fumadocs-core: "^16.15.14"
@@ -82,8 +81,6 @@ catalogs:
 catalogMode: strict
 
 overrides:
-  # Later releases of it ask for a later effect than the one the catalog has.
-  "@effect/platform-node-shared": "catalog:"
   vite: "catalog:"
 
 packageExtensions:
@@ -109,10 +106,6 @@ minimumReleaseAgeExclude:
   - "@typescript/native-preview-win32-arm64@7.0.0-dev.20260707.2"
   - "@typescript/native-preview-win32-x64@7.0.0-dev.20260707.2"
   - "@typescript/native-preview@7.0.0-dev.20260707.2"
-  - "@effect/platform-node-shared@4.0.0"
-  - "@effect/platform-node@4.0.0"
-  - "@effect/sql-sqlite-node@4.0.0"
-  - effect@4.0.0
 
 allowBuilds:
   "@parcel/watcher": false
