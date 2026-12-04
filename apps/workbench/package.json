@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vp build",
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",

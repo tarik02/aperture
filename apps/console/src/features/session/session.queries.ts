@@ -74,9 +74,6 @@ export function useSessionTargetsQuery(session: Session) {
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))),
           Effect.map((targets) => ({ targets, at: Date.now() })),
-          Effect.mapError(
-            (error) => new Error(error instanceof Error ? error.message : String(error)),
-          ),
         ),
         { signal },
       ),
@@ -117,15 +114,12 @@ export function useSessionKeptTabsQuery(session: Session) {
     queryFn: ({ signal }) =>
       consoleRuntime.runPromise(
         HttpClient.get(`${path}/previews`).pipe(
-          Effect.flatMap(
-            HttpClientResponse.matchStatus({
-              404: () => Effect.succeed(null),
-              "2xx": HttpClientResponse.schemaBodyJson(KeptTabs),
-              orElse: (answer) => Effect.fail(new Error(`the node answered ${answer.status}`)),
-            }),
-          ),
-          Effect.mapError(
-            (error) => new Error(error instanceof Error ? error.message : String(error)),
+          Effect.flatMap((answer) =>
+            answer.status === 404
+              ? Effect.succeed(null)
+              : HttpClientResponse.filterStatusOk(answer).pipe(
+                  Effect.flatMap(HttpClientResponse.schemaBodyJson(KeptTabs)),
+                ),
           ),
         ),
         { signal },

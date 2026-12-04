@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "vp build",
-    "typecheck": "tsgo --noEmit && tsgo --noEmit -p src/sw"
+    "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p src/sw"
   },
   "dependencies": {
     "@aperture-browser/control-api": "workspace:*",

@@ -9,6 +9,15 @@
     "noEmit": true,
     "skipLibCheck": true,
     "strict": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "includeSuggestionsInTsc": false,
+        "diagnosticSeverity": {
+          "unstableApiUsage": "off"
+        }
+      }
+    ],
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,

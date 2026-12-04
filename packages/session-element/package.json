@@ -27,8 +27,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp build && tsgo -p tsconfig.build.json && publint",
-    "typecheck": "tsgo --noEmit"
+    "build": "vp build && effect-tsgo tsc -p tsconfig.build.json && publint",
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "devDependencies": {
     "@aperture-browser/session-react": "workspace:*",

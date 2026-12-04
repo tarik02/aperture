@@ -10,6 +10,6 @@
     "./url-path": "./src/url-path.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   }
 }
