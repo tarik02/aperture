@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -25,7 +26,7 @@ import {
   type RecordingsControl,
 } from "../hooks/use-recordings.ts";
 import { showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import type { ApertureTheme } from "../ui-root.tsx";
 import type { WorkbenchContribution } from "./contributions.ts";
 
@@ -40,6 +41,8 @@ export interface DevToolsState {
   readonly dock: "bottom" | "right" | "left";
 }
 
+const CLOSED_DEVTOOLS: DevToolsState = { open: false, dock: "bottom" };
+
 export interface Workbench {
   readonly features: ResolvedSessionFeatures;
   readonly recordings: RecordingsControl;
@@ -47,7 +50,7 @@ export interface Workbench {
   /** The id of the recording or screenshot the gallery shows; none while it is closed. */
   readonly viewed: string | undefined;
   readonly view: (id: string | undefined) => void;
-  /** Whether the inspector is open, and where it docks when opened. */
+  /** This client's inspector state for the watched tab. */
   readonly devtools: DevToolsState;
   readonly setDevtools: (state: DevToolsState) => void;
   /** Whether this member draws over the picture, which then takes no input from it. */
@@ -103,7 +106,17 @@ export function WorkbenchProvider({
   const faviconUrl = targetFaviconUrl ?? session.faviconUrl;
 
   const [viewed, view] = useState<string | undefined>(undefined);
-  const [devtools, setDevtools] = useState<DevToolsState>({ open: false, dock: "bottom" });
+  const target = useWatchedTarget()?.id;
+  const [inspectors, setInspectors] = useState<ReadonlyMap<string, DevToolsState>>(() => new Map());
+  const devtools = (target === undefined ? undefined : inspectors.get(target)) ?? CLOSED_DEVTOOLS;
+  const setDevtools = useCallback(
+    (state: DevToolsState) => {
+      if (target !== undefined) {
+        setInspectors((current) => new Map(current).set(target, state));
+      }
+    },
+    [target],
+  );
   const [drawing, setDrawing] = useState(false);
   useEscapeEndsDrawing(drawing, setDrawing);
 
@@ -121,7 +134,17 @@ export function WorkbenchProvider({
       appearance,
       targetFaviconUrl: faviconUrl,
     }),
-    [features, recordings, contributions, viewed, devtools, drawing, appearance, faviconUrl],
+    [
+      features,
+      recordings,
+      contributions,
+      viewed,
+      devtools,
+      setDevtools,
+      drawing,
+      appearance,
+      faviconUrl,
+    ],
   );
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
 }
