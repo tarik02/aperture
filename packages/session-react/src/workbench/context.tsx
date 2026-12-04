@@ -52,6 +52,7 @@ export interface Workbench {
   readonly view: (id: string | undefined) => void;
   /** This client's inspector state for the watched tab. */
   readonly devtools: DevToolsState;
+  readonly inspectors: ReadonlyMap<string, DevToolsState>;
   readonly setDevtools: (state: DevToolsState) => void;
   /** Whether this member draws over the picture, which then takes no input from it. */
   readonly drawing: boolean;
@@ -128,6 +129,7 @@ export function WorkbenchProvider({
       viewed,
       view,
       devtools,
+      inspectors,
       setDevtools,
       drawing,
       setDrawing,
@@ -140,6 +142,7 @@ export function WorkbenchProvider({
       contributions,
       viewed,
       devtools,
+      inspectors,
       setDevtools,
       drawing,
       appearance,

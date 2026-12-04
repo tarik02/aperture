@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Group, Panel, Separator } from "react-resizable-panels";
+import { useId, useLayoutEffect, type ReactNode } from "react";
+import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
@@ -78,69 +78,69 @@ export function DevToolsAction() {
 
 /** The picture beside the watched tab's inspector, docked below or on either side. */
 export function BrowserDevTools({ children }: { readonly children: ReactNode }) {
-  const { features, devtools } = useWorkbench();
+  const { features, devtools, inspectors } = useWorkbench();
   const session = useSession();
   const target = useWatchedTarget();
-  const { connection } = useSessionSnapshot();
+  const { connection, targets } = useSessionSnapshot();
   const visible = features.devtools && devtools.open;
   const side = devtools.dock !== "bottom";
-  const src =
-    target === undefined || connection.state !== "open"
-      ? undefined
-      : session.devtoolsUrl(target.id);
-  const page = (
-    <Panel
-      key="page"
-      id="page"
-      defaultSize="60%"
-      minSize="20%"
-      className="aperture:flex aperture:flex-col"
-    >
-      {children}
-    </Panel>
-  );
-  const separator = (
-    <Separator
-      key="separator"
-      aria-label="Resize DevTools"
-      className={cn(
-        "aperture:shrink-0 aperture:bg-border aperture:focus-visible:bg-ring",
-        side ? "aperture:w-1" : "aperture:h-1",
-      )}
-    />
-  );
-  const inspector = (
-    <Panel
-      key="devtools"
-      id="devtools"
-      defaultSize="40%"
-      minSize="20%"
-      className="aperture:flex aperture:flex-col aperture:bg-background"
-    >
-      {src === undefined ? (
-        <div className="aperture:flex aperture:flex-1 aperture:items-center aperture:justify-center aperture:text-sm aperture:text-muted-foreground">
-          Select a connected tab to inspect it.
-        </div>
-      ) : (
-        <iframe
-          key={src}
-          src={src}
-          title="Browser DevTools"
-          referrerPolicy="no-referrer"
-          allow="clipboard-read; clipboard-write"
-          className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
-        />
-      )}
-    </Panel>
-  );
-  const panels =
-    devtools.dock === "left" ? [inspector, separator, page] : [page, separator, inspector];
+  const left = devtools.dock === "left";
+  const inspector = usePanelRef();
+  // Refresh the library's pane order without remounting the iframe documents.
+  const groupId = `${useId()}-${devtools.dock}`;
+  useLayoutEffect(() => {
+    if (visible) {
+      inspector.current?.expand();
+    } else {
+      inspector.current?.collapse();
+    }
+  }, [visible, inspector, groupId]);
+  const opened =
+    features.devtools && connection.state === "open"
+      ? targets.filter((one) => inspectors.get(one.id)?.open)
+      : [];
+  // Moving an iframe's ancestors reloads its document; dock sides change CSS order only.
   return (
     <Group
+      id={groupId}
       orientation={side ? "horizontal" : "vertical"}
-      className="aperture:min-h-0 aperture:min-w-0 aperture:flex-1"
+      className={cn(
+        "aperture:min-h-0 aperture:min-w-0 aperture:flex-1",
+        left && "aperture:flex-row-reverse!",
+      )}
     >
-      {visible ? panels : page}
+      <Panel id="page" defaultSize="60%" minSize="20%" className="aperture:flex aperture:flex-col">
+        {children}
+      </Panel>
+      <Separator
+        aria-label="Resize DevTools"
+        disabled={!visible}
+        className={cn(
+          "aperture:shrink-0 aperture:bg-border aperture:focus-visible:bg-ring",
+          !visible ? "aperture:hidden" : side ? "aperture:w-1" : "aperture:h-1",
+        )}
+      />
+      <Panel
+        id="devtools"
+        panelRef={inspector}
+        collapsible
+        defaultSize="40%"
+        minSize="20%"
+        className="aperture:flex aperture:flex-col aperture:bg-background"
+      >
+        {opened.map((one) => (
+          <iframe
+            key={one.id}
+            src={session.devtoolsUrl(one.id)}
+            title="Browser DevTools"
+            data-devtools-target={one.id}
+            hidden={!visible || one.id !== target?.id}
+            referrerPolicy="no-referrer"
+            allow="clipboard-read; clipboard-write"
+            className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
+          />
+        ))}
+      </Panel>
     </Group>
   );
 }
