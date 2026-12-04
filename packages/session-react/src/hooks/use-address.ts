@@ -22,8 +22,9 @@ export function useAddress(): AddressControl {
   // What was typed and not sent belongs to the tab it was typed for.
   const typed = draft !== null && draft.tab === watched?.tab ? draft.url : null;
 
+  const url = watched?.url === "chrome://newtab/" ? "" : watched?.url;
   return {
-    value: typed ?? watched?.url ?? "",
+    value: typed ?? url ?? "",
     navigates:
       snapshot.connection.state === "open" && snapshot.features.tabs.write && watched !== undefined,
     type: (url) => setDraft({ tab: watched?.tab, url }),

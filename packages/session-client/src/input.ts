@@ -582,6 +582,11 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       if (shortcut && event.code === "KeyV") {
         return;
       }
+      if (event.metaKey && event.code.startsWith("Key")) {
+        keyboard.chord(code);
+        event.preventDefault();
+        return;
+      }
       const written = Array.from(event.key).length === 1 && !shortcut ? event.key : undefined;
       const same = US[event.code]?.[event.shiftKey ? 1 : 0] === written;
       if (written === undefined || same) {

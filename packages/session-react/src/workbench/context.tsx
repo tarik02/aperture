@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
@@ -45,6 +46,7 @@ const CLOSED_DEVTOOLS: DevToolsState = { open: false, dock: "bottom" };
 
 export interface Workbench {
   readonly features: ResolvedSessionFeatures;
+  readonly addressRef: RefObject<HTMLInputElement | null>;
   readonly recordings: RecordingsControl;
   readonly contributions: readonly WorkbenchContribution[];
   /** The id of the recording or screenshot the gallery shows; none while it is closed. */
@@ -106,6 +108,7 @@ export function WorkbenchProvider({
   const session = useSession();
   const faviconUrl = targetFaviconUrl ?? session.faviconUrl;
 
+  const addressRef = useRef<HTMLInputElement>(null);
   const [viewed, view] = useState<string | undefined>(undefined);
   const target = useWatchedTarget()?.id;
   const [inspectors, setInspectors] = useState<ReadonlyMap<string, DevToolsState>>(() => new Map());
@@ -124,6 +127,7 @@ export function WorkbenchProvider({
   const value = useMemo(
     () => ({
       features,
+      addressRef,
       recordings,
       contributions,
       viewed,

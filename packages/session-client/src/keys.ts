@@ -206,28 +206,26 @@ export const makeKeyboard = (send: (code: number, pressed: boolean) => boolean):
     press(code, false);
   };
 
+  const chord = (code: number) => {
+    // The session runs Linux Chromium: Command must not stay held beside Control.
+    for (const meta of METAS) {
+      press(meta, false);
+    }
+    const controlled = CONTROLS.some((control) => held.has(control));
+    if (!controlled) {
+      press(CONTROLS[0], true);
+    }
+    tap(code);
+    if (!controlled) {
+      press(CONTROLS[0], false);
+    }
+  };
+
   return {
     press,
     tap,
-    chord: (code) => {
-      press(CONTROLS[0], true);
-      tap(code);
-      press(CONTROLS[0], false);
-    },
-    paste: () => {
-      // Command and V pastes on a Mac, and Meta held with Control and V does not there.
-      for (const code of METAS) {
-        press(code, false);
-      }
-      const controlled = CONTROLS.some((code) => held.has(code));
-      if (!controlled) {
-        press(CONTROLS[0], true);
-      }
-      tap(KEY.v);
-      if (!controlled) {
-        press(CONTROLS[0], false);
-      }
-    },
+    chord,
+    paste: () => chord(KEY.v),
     settle: (modifiers) => {
       for (const [flag, codes] of MODIFIER_KEYS) {
         if (!modifiers[flag]) {
