@@ -61,7 +61,7 @@ export function resolveSessionFeatures(
     menus: true,
     pageMenu: true,
     ...features,
-    devtools: (features?.devtools ?? true) && access.cdp.write,
+    devtools: (features?.devtools ?? true) && access.devtools.write,
     recordings: (features?.recordings ?? true) && any(access.recordings),
     clipboard: (features?.clipboard ?? true) && any(access.clipboard),
     sound: (features?.sound ?? true) && access.sound.read,

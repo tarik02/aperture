@@ -77,8 +77,10 @@ pub struct Options {
     /// (tabs are heard), `uploads` (clients put files into sessions, for pages that ask for
     /// some), `downloads` (browsers download files), `recordings` (tabs are recorded and
     /// screenshots kept), `clipboard` (what is copied passes between sessions and their
-    /// clients), `mcp` (the automation endpoint), `cdp` (the DevTools endpoint), `tunnel`
-    /// (clients attach tunnels). All are off unless turned on; the last word on one counts. May be repeated: `--feature +sound --feature -uploads`.
+    /// clients), `mcp` (the automation endpoint), `cdp` (the CDP endpoint), `devtools` (the
+    /// workbench inspector), `tunnel` (clients attach tunnels). DevTools is on by default
+    /// for a standalone session; the last word on one counts. May be repeated:
+    /// `--feature +sound --feature -uploads`.
     #[arg(
         long = "feature",
         env = "APERTURE_FEATURES",
@@ -127,7 +129,7 @@ impl Options {
         Ok(())
     }
 
-    pub fn setup(self) -> anyhow::Result<Setup> {
+    pub fn setup(self, defaults: Features) -> anyhow::Result<Setup> {
         let beside = |given: Option<PathBuf>, name: &str| match given {
             Some(program) => executable(&program),
             None => executable(&own_sibling(name)?),
@@ -164,13 +166,13 @@ impl Options {
             egress_allow: self.egress_allow,
             browser_args: self.browser_args,
             upload_most: Some(self.upload_most).filter(|&most| most > 0),
-            features: self.features.into_iter().fold(
-                Features::default(),
-                |mut features, (feature, on)| {
+            features: self
+                .features
+                .into_iter()
+                .fold(defaults, |mut features, (feature, on)| {
                     features.set(feature, on);
                     features
-                },
-            ),
+                }),
         })
     }
 }

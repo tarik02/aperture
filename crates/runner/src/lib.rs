@@ -138,6 +138,7 @@ pub enum Feature {
     Clipboard,
     Mcp,
     Cdp,
+    Devtools,
     Tunnel,
 }
 
@@ -175,6 +176,9 @@ pub struct Features {
     /// Its browser's DevTools endpoint is served, at `/cdp`.
     #[serde(default)]
     pub cdp: bool,
+    /// The workbench offers the browser's inspector.
+    #[serde(default)]
+    pub devtools: bool,
     /// Clients attach tunnels, for the connections its rules send through them.
     #[serde(default)]
     pub tunnel: bool,
@@ -190,6 +194,7 @@ impl Features {
             Feature::Clipboard => self.clipboard,
             Feature::Mcp => self.mcp,
             Feature::Cdp => self.cdp,
+            Feature::Devtools => self.devtools,
             Feature::Tunnel => self.tunnel,
         }
     }
@@ -203,6 +208,7 @@ impl Features {
             Feature::Clipboard => &mut self.clipboard,
             Feature::Mcp => &mut self.mcp,
             Feature::Cdp => &mut self.cdp,
+            Feature::Devtools => &mut self.devtools,
             Feature::Tunnel => &mut self.tunnel,
         } = on;
     }
@@ -273,6 +279,7 @@ pub struct Status {
     pub phase: Phase,
     pub pid: u32,
     pub cdp: Option<Cdp>,
+    pub devtools: Option<Cdp>,
     pub live: Option<Live>,
     pub failure: Option<String>,
 }

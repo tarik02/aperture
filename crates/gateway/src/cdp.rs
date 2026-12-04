@@ -32,7 +32,8 @@ pub fn router(sessions: Arc<dyn Sessions>) -> Router {
     Router::new()
         .route("/cdp", get(browser))
         .route("/cdp/devtools/{*target}", get(target))
-        .route("/cdp/frontend/{*asset}", get(frontend))
+        .route("/devtools/frontend/{*asset}", get(frontend))
+        .route("/devtools/page/{target}", get(target))
         .route("/cdp/json", any(discovery))
         .route("/cdp/json/{*rest}", any(discovery))
         .with_state(sessions)
@@ -47,7 +48,7 @@ pub(crate) fn frontend_cookie(request: &Request<Body>) -> Option<&str> {
         Some(session) => session.split_once('/')?.1,
         None => path.trim_start_matches('/'),
     };
-    if request.method() != Method::GET || !rest.starts_with("cdp/frontend/") {
+    if request.method() != Method::GET || !rest.starts_with("devtools/frontend/") {
         return None;
     }
     request
@@ -69,13 +70,13 @@ async fn frontend(
     OriginalUri(original): OriginalUri,
     uri: Uri,
 ) -> Response {
-    let cdp = match sessions.cdp(&id).await {
+    let cdp = match sessions.devtools(&id).await {
         Ok(cdp) => cdp,
         Err(refused) => return refused.into_response(),
     };
     let asset = uri
         .path()
-        .strip_prefix("/cdp/frontend/")
+        .strip_prefix("/devtools/frontend/")
         .unwrap_or_default();
     let decoded = percent_encoding::percent_decode_str(asset).decode_utf8_lossy();
     if decoded
@@ -161,9 +162,14 @@ async fn target(
     upgrade: WebSocketUpgrade,
 ) -> Response {
     // `/cdp/devtools/...`, which is `/devtools/...` to the browser.
-    let path = uri.path().strip_prefix("/cdp").unwrap_or_default();
+    let path = uri.path().strip_prefix("/cdp").unwrap_or(uri.path());
     let out = dismissals.out(id.clone(), caller.map(|Extension(caller)| caller));
-    match sessions.cdp(&id).await {
+    let endpoint = if uri.path().starts_with("/cdp/") {
+        sessions.cdp(&id).await
+    } else {
+        sessions.devtools(&id).await
+    };
+    match endpoint {
         Ok(cdp) => {
             let here = sessions.present(&id);
             connect(upgrade, cdp.socket, path.to_owned(), here, out).await

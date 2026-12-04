@@ -71,8 +71,8 @@ export const headers = (address: Address): Record<string, string> =>
 
 /** The browser's bundled DevTools, connected to one target through this session. */
 export const devtoolsUrl = (address: Address, target: string) => {
-  const frame = authenticated(address, "/cdp/frontend/inspector.html");
-  const socket = authenticated(address, `/cdp/devtools/page/${encodeURIComponent(target)}`);
+  const frame = authenticated(address, "/devtools/frontend/devtools_app.html");
+  const socket = authenticated(address, UrlPath.make`/devtools/page/${target}`);
   frame.searchParams.set(
     socket.protocol === "https:" ? "wss" : "ws",
     `${socket.host}${socket.pathname}${socket.search}`,

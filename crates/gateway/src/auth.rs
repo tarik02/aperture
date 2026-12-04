@@ -300,7 +300,7 @@ fn needs(method: &Method, rest: &str) -> Needs {
         // is: that tells the same, a cookie at a time.
         ("storage-state", None) if !reads => Needs::Writing(Area::Cdp),
         ("mcp", _) => Needs::Writing(Area::Mcp),
-        ("cdp", _) => Needs::Writing(Area::Cdp),
+        ("cdp" | "devtools", _) => Needs::Writing(Area::Cdp),
         ("tunnel", None) => Needs::Writing(Area::Tunnel),
         _ => Needs::Operator,
     }

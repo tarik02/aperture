@@ -71,6 +71,7 @@ in
         "recordings"
         "clipboard"
         "cdp"
+        "devtools"
         "mcp"
       ];
       description = "What its sessions offer at most.";

@@ -33,7 +33,7 @@ const STATUS = {
 } as const;
 
 /** The routes of a session that are sockets, which a browser opens from any page that asks. */
-const SOCKET = /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?)$/u;
+const SOCKET = /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?|devtools\/page\/[^/]+)$/u;
 
 const refused = (error: { readonly _tag: keyof typeof STATUS }) =>
   Effect.succeed(HttpServerResponse.jsonUnsafe(error, { status: STATUS[error._tag] }));
@@ -64,7 +64,7 @@ export const layer = HttpRouter.use(
       // A link that carries a ticket of its own is whoever's was given it.
       const frontend =
         request.headers["x-forwarded-method"] === "GET" &&
-        /^\/n\/[^/]+\/sessions\/[^/]+\/cdp\/frontend\//u.test(uri);
+        /^\/n\/[^/]+\/sessions\/[^/]+\/devtools\/frontend\//u.test(uri);
       const carried = yield* routing.admitTicket(
         uri,
         bearerOf(request).pipe(

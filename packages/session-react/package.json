@@ -54,6 +54,7 @@
     "clsx": "catalog:",
     "lucide-react": "catalog:",
     "next-themes": "catalog:",
+    "react-resizable-panels": "catalog:",
     "sonner": "catalog:",
     "tailwind-merge": "catalog:"
   },
