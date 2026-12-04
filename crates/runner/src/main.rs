@@ -115,6 +115,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         phase: Phase::Starting,
         pid: std::process::id(),
         cdp: None,
+        devtools: None,
         live: None,
         failure: None,
     };
@@ -122,6 +123,7 @@ async fn main() -> anyhow::Result<ExitCode> {
 
     let outcome = run(&spec, &mut status, front.as_ref(), &mut stop).await;
     status.cdp = None;
+    status.devtools = None;
     status.live = None;
     let code = match outcome {
         Ok(()) => {
@@ -370,10 +372,15 @@ impl Session {
         info!(session = %spec.session_id, "session running");
         // Whoever reads the status serves the endpoint to those who reach the session.
         status.cdp = spec.features.cdp.then(|| cdp.clone());
+        status.devtools = spec.features.devtools.then(|| cdp.clone());
         status.phase = Phase::Running;
         write_status(&spec.runtime_dir, status)?;
         if let Some(front) = front {
-            self.served = Some(front.serve(live, status.cdp.clone()).await?);
+            self.served = Some(
+                front
+                    .serve(live, status.cdp.clone(), status.devtools.clone())
+                    .await?,
+            );
         }
 
         let [way_out, names, tunnels] = &mut self.ways_out;

@@ -211,6 +211,8 @@ export interface Session {
   readonly removeUpload: (name: string) => Promise<void>;
   /** Answers a page's request for files with uploads, by name; with none it is dismissed. */
   readonly chooseFiles: (request: number, names: readonly string[]) => void;
+  /** The browser's DevTools frontend for a target. */
+  readonly devtoolsUrl: (target: string) => string;
   /** An authenticated URL of one of the session's files, such as `downloads/<name>`. */
   readonly fileUrl: (path: string) => string;
   /** The tab as it looks now; `width` asks for a smaller picture, that many pixels wide. */
@@ -306,6 +308,7 @@ export const connect = (options: ConnectOptions): Session => {
     uploads: () => promised(session.uploads),
     removeUpload: (name) => promised(session.removeUpload(name)),
     chooseFiles: (request, names) => Effect.runSync(session.chooseFiles(request, names)),
+    devtoolsUrl: session.devtoolsUrl,
     fileUrl: session.fileUrl,
     screenshotUrl: session.screenshotUrl,
     previewUrl: session.previewUrl,

@@ -9,6 +9,7 @@ import {
 import { workbenchContributions } from "../workbench/own.ts";
 import { useBrowserShortcuts } from "./browser-shortcuts.ts";
 import { WorkbenchTitlebar, WorkbenchToolbar } from "./browser-toolbar.tsx";
+import { BrowserDevTools } from "./browser-devtools.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
@@ -111,7 +112,9 @@ function WorkbenchParts() {
     <>
       <WorkbenchTitlebar />
       <WorkbenchToolbar />
-      <BrowserViewport />
+      <BrowserDevTools>
+        <BrowserViewport />
+      </BrowserDevTools>
       {features.pageMenu ? <PageMenu /> : null}
       {features.recordings ? <KeptGallery /> : null}
     </>

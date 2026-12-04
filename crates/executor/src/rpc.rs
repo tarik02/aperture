@@ -377,7 +377,7 @@ impl From<Session> for pb::Session {
     }
 }
 
-const FEATURES: [(pb::Feature, Feature); 8] = [
+const FEATURES: [(pb::Feature, Feature); 9] = [
     (pb::Feature::FEATURE_SOUND, Feature::Sound),
     (pb::Feature::FEATURE_UPLOADS, Feature::Uploads),
     (pb::Feature::FEATURE_DOWNLOADS, Feature::Downloads),
@@ -385,6 +385,7 @@ const FEATURES: [(pb::Feature, Feature); 8] = [
     (pb::Feature::FEATURE_CLIPBOARD, Feature::Clipboard),
     (pb::Feature::FEATURE_MCP, Feature::Mcp),
     (pb::Feature::FEATURE_CDP, Feature::Cdp),
+    (pb::Feature::FEATURE_DEVTOOLS, Feature::Devtools),
     (pb::Feature::FEATURE_TUNNEL, Feature::Tunnel),
 ];
 

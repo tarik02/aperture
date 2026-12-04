@@ -68,3 +68,14 @@ export const faviconUrl = (address: Address, tab: number, site: string) => {
 
 export const headers = (address: Address): Record<string, string> =>
   address.token === undefined ? {} : { Authorization: `Bearer ${address.token}` };
+
+/** The browser's bundled DevTools, connected to one target through this session. */
+export const devtoolsUrl = (address: Address, target: string) => {
+  const frame = authenticated(address, "/devtools/frontend/devtools_app.html");
+  const socket = authenticated(address, UrlPath.make`/devtools/page/${target}`);
+  frame.searchParams.set(
+    socket.protocol === "https:" ? "wss" : "ws",
+    `${socket.host}${socket.pathname}${socket.search}`,
+  );
+  return frame.toString();
+};

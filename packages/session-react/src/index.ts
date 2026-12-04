@@ -43,3 +43,4 @@ export * from "./workbench/contributions.ts";
 export * from "./workbench/context.tsx";
 export * from "./workbench/own.ts";
 export * from "./workbench/slot.tsx";
+export * from "./components/browser-devtools.tsx";

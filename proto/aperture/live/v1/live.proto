@@ -155,6 +155,8 @@ message Features {
   // flings and zooms by them itself. Without, a client tells what fingers do as the
   // pointer and the wheel.
   bool touch = 13;
+  // Write: the browser's inspector, using the caller's CDP access.
+  Grant devtools = 14;
 }
 
 message Grant {
