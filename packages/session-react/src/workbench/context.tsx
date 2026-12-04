@@ -35,6 +35,11 @@ export interface Appearance {
   readonly onThemeChange: (theme: ApertureTheme) => void;
 }
 
+export interface DevToolsState {
+  readonly open: boolean;
+  readonly dock: "bottom" | "right" | "left";
+}
+
 export interface Workbench {
   readonly features: ResolvedSessionFeatures;
   readonly recordings: RecordingsControl;
@@ -42,9 +47,9 @@ export interface Workbench {
   /** The id of the recording or screenshot the gallery shows; none while it is closed. */
   readonly viewed: string | undefined;
   readonly view: (id: string | undefined) => void;
-  /** Where the watched tab's inspector is docked; none while it is closed. */
-  readonly devtools: "bottom" | "right" | undefined;
-  readonly setDevtools: (dock: "bottom" | "right" | undefined) => void;
+  /** Whether the inspector is open, and where it docks when opened. */
+  readonly devtools: DevToolsState;
+  readonly setDevtools: (state: DevToolsState) => void;
   /** Whether this member draws over the picture, which then takes no input from it. */
   readonly drawing: boolean;
   readonly setDrawing: (drawing: boolean) => void;
@@ -98,7 +103,7 @@ export function WorkbenchProvider({
   const faviconUrl = targetFaviconUrl ?? session.faviconUrl;
 
   const [viewed, view] = useState<string | undefined>(undefined);
-  const [devtools, setDevtools] = useState<"bottom" | "right" | undefined>(undefined);
+  const [devtools, setDevtools] = useState<DevToolsState>({ open: false, dock: "bottom" });
   const [drawing, setDrawing] = useState(false);
   useEscapeEndsDrawing(drawing, setDrawing);
 

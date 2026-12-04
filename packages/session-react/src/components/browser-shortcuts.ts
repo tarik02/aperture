@@ -72,15 +72,11 @@ export function useBrowserShortcuts() {
       shortcut("F5", reload),
       shortcut(
         "F12",
-        open &&
-          features.devtools &&
-          (() => setDevtools(devtools === undefined ? "bottom" : undefined)),
+        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
       ),
       shortcut(
         mac ? "Mod+Alt+[KeyI]" : "Control+Shift+[KeyI]",
-        open &&
-          features.devtools &&
-          (() => setDevtools(devtools === undefined ? "bottom" : undefined)),
+        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
       ),
       shortcut(
         mac ? "Mod+[BracketLeft]" : "Alt+ArrowLeft",
