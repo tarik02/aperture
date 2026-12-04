@@ -71,7 +71,7 @@ const relay = Effect.fn("relay")(function* (
 ) {
   const upstream = yield* NodeSocket.makeNet({ host: ALLOWED, port });
   // Either side that ends, or fails, ends the other with it.
-  yield* Effect.raceFirst(
+  return yield* Effect.raceFirst(
     carry(asks, yield* upstream.writer),
     carry(yield* upstream.reader, answers),
   );
@@ -97,7 +97,7 @@ const socksProxy = (asked: string[], port: number) =>
     const name = request.subarray(from, from + request[SOCKS_NAME_LENGTH_AT]!);
     asked.push(`socks ${new TextDecoder().decode(name)}`);
     yield* writer.write(SOCKS_GRANTED);
-    yield* relay(reader, writer, port);
+    return yield* relay(reader, writer, port);
   });
 
 /** An HTTP proxy that notes what it is asked to connect to. */
@@ -108,7 +108,7 @@ const httpProxy = (asked: string[], port: number) =>
     const request = new TextDecoder().decode(bytesOf((yield* reader.pull)[0]));
     asked.push(`http ${/^CONNECT (\S+)/u.exec(request)?.[1]}`);
     yield* writer.write("HTTP/1.1 200 OK\r\n\r\n");
-    yield* relay(reader, writer, port);
+    return yield* relay(reader, writer, port);
   });
 
 /** Waits until something takes connections at an address. */

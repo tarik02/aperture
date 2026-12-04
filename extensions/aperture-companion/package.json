@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/generate-icons.ts && vp build",
-    "typecheck": "tsgo --noEmit && tsgo --noEmit -p scripts",
+    "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p scripts",
     "test": "vp test run"
   },
   "dependencies": {

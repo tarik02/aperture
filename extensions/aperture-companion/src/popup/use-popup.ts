@@ -144,11 +144,11 @@ const sendCommand = <A extends { readonly ok: true } | CommandFailed, I>(
   requestAccess: Effect.Effect<void, CompanionError | ChromeError>,
 ) =>
   Effect.gen(function* () {
-    const response = yield* Effect.sync(() => {
+    const { response } = yield* Effect.sync(() => {
       const sent: Promise<unknown> = chrome.runtime.sendMessage(command);
       // Awaited below, unless the access request fails first.
       sent.catch(() => undefined);
-      return sent;
+      return { response: sent };
     });
     yield* requestAccess.pipe(Effect.tapError(() => Effect.ignore(cancelCommand(command.id))));
     const message = yield* chromeCall("runtime.sendMessage", () => response);

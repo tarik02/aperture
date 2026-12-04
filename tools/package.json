@@ -5,7 +5,7 @@
   "description": "What CI and a release run beside the builds: the version written, the files of a release, and the images and bundles started as their users start them.",
   "type": "module",
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "dependencies": {
     "@aperture-browser/shared": "workspace:*",

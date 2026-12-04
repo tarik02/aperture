@@ -41,7 +41,7 @@
   },
   "scripts": {
     "build": "vp pack",
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "devDependencies": {
     "effect": "catalog:",

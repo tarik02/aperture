@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node dist/main.mjs",
     "test": "vp test run",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "effect-tsgo tsc --noEmit",
     "build": "vp pack"
   },
   "dependencies": {

@@ -40,7 +40,7 @@
   },
   "scripts": {
     "build": "vp pack && tailwindcss -i src/styles.css -o dist/styles.css --minify && node scripts/finalize-styles.ts && publint",
-    "typecheck": "tsgo --noEmit && tsgo --noEmit -p scripts"
+    "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p scripts"
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",

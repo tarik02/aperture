@@ -37,7 +37,7 @@
   "scripts": {
     "build": "vp pack",
     "generate": "buf generate ../.. --template buf.gen.yaml --path ../../proto/aperture/live/v1/live.proto",
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "dependencies": {
     "@bufbuild/protobuf": "catalog:",

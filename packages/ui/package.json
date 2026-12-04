@@ -15,7 +15,7 @@
     "./utils": "./src/utils.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "effect-tsgo tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
