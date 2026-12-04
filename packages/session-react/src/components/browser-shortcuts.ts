@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import {
   detectPlatform,
   useHotkeys,
@@ -15,7 +15,7 @@ export function useBrowserShortcuts() {
   const frame = useRef<HTMLDivElement>(null);
   const session = useSession();
   const { features, devtools, setDevtools } = useWorkbench();
-  const { targets, selected, connection, phone, features: access } = useSessionSnapshot();
+  const { targets, selected, connection, features: access } = useSessionSnapshot();
   const open = connection.state === "open";
   const mac = detectPlatform() === "mac";
   const tabs = open && features.tabs;
@@ -24,27 +24,6 @@ export function useBrowserShortcuts() {
   const watched = targets[current];
   const navigates = features.navigation && writes && watched !== undefined;
   const reload = navigates && (() => session.go({ along: "reload" }));
-
-  const addressField = () =>
-    frame.current?.querySelector<HTMLInputElement>("input[data-workbench-address]:enabled");
-  const focusAddress = (address: HTMLInputElement) => {
-    address.focus({ preventScroll: true });
-    address.select();
-  };
-  const focusSelected = useEffectEvent(() => {
-    if (!open || watched === undefined || phone) {
-      return;
-    }
-    const address = features.addressBar ? addressField() : undefined;
-    if (address && ["chrome://newtab/", "about:blank"].includes(watched.url)) {
-      focusAddress(address);
-    } else {
-      session.focus();
-    }
-  });
-  useLayoutEffect(() => {
-    focusSelected();
-  }, [session, selected]);
 
   const chooseTab = (direction: 1 | -1) => {
     const next =
@@ -78,10 +57,13 @@ export function useBrowserShortcuts() {
         hotkey: "Mod+[KeyL]",
         options: { enabled: features.addressBar && writes },
         callback: (event) => {
-          const address = addressField();
+          const address = frame.current?.querySelector<HTMLInputElement>(
+            "input[data-workbench-address]:enabled",
+          );
           if (address) {
             handle(event, () => {
-              focusAddress(address);
+              address.focus();
+              address.select();
             });
           }
         },
