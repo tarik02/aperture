@@ -15,6 +15,7 @@ export function useBrowserShortcuts() {
   const frame = useRef<HTMLDivElement>(null);
   const session = useSession();
   const { features, devtools, setDevtools, addressRef } = useWorkbench();
+  const { targets, selected, connection, phone, features: access } = useSessionSnapshot();
   const open = connection.state === "open";
   const mac = detectPlatform() === "mac";
   const tabs = open && features.tabs;
