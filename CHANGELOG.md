@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-beta.11](https://github.com/tarik02/aperture/compare/v1.0.0-beta.10...v1.0.0-beta.11) (2026-12-04)
+
+
+### Features
+
+* **recording:** capture a separate cursor track and show live automation ([#307](https://github.com/tarik02/aperture/issues/307)) ([b5c6fd9](https://github.com/tarik02/aperture/commit/b5c6fd9a7f200035d61598656ca32982508cff6d))
+
+
+### Bug Fixes
+
+* **ci:** publish a release on its pull request's checks of the same tree ([#303](https://github.com/tarik02/aperture/issues/303)) ([90e901b](https://github.com/tarik02/aperture/commit/90e901b3259fdf0c129aad746c543a45e56ae359))
+* **console:** stop PWA launches from serving stale cached pages ([#304](https://github.com/tarik02/aperture/issues/304)) ([0c66e02](https://github.com/tarik02/aperture/commit/0c66e023c5dcf439c8718888f91ee7a0752a787d))
+* **workbench:** prioritize "Give the file" when selected and fix file/image paste and drag-and-drop ([#306](https://github.com/tarik02/aperture/issues/306)) ([d625ea8](https://github.com/tarik02/aperture/commit/d625ea8ee7727038e6126680b481a9595ad28058))
+
 ## [1.0.0-beta.10](https://github.com/tarik02/aperture/compare/v1.0.0-beta.9...v1.0.0-beta.10) (2026-12-02)
 
 
