@@ -5,6 +5,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebarVisible,
 } from "@aperture-browser/ui/components/sidebar";
 import { Link } from "@tanstack/react-router";
 import { useCloseDrawer } from "#/lib/drawer.ts";
@@ -17,8 +18,16 @@ import { type Session, useSessionsQuery } from "#/features/session/session.queri
 const THUMBNAIL_WIDTH = 120;
 
 /** A session among the last opened: a glimpse of the page it shows, and what it is called. */
-function RecentSession({ session, active }: { session: Session; active: boolean }) {
-  const { source, target } = useSessionPicture(session, THUMBNAIL_WIDTH);
+function RecentSession({
+  session,
+  active,
+  visible,
+}: {
+  session: Session;
+  active: boolean;
+  visible: boolean;
+}) {
+  const { source, target } = useSessionPicture(session, THUMBNAIL_WIDTH, visible);
   const open = useOpenSession(session.id, source);
   const closeDrawer = useCloseDrawer();
 
@@ -56,8 +65,9 @@ function RecentSession({ session, active }: { session: Session; active: boolean 
 
 /** The sessions last opened in this browser, those that are still there. */
 export function RecentSessionsSidebarGroup({ pathname }: { pathname: string }) {
+  const visible = useSidebarVisible();
   const recent = useRecentSessions();
-  const sessions = useSessionsQuery();
+  const sessions = useSessionsQuery(visible && recent.length > 0);
   const known = recent.flatMap((id) => sessions.data?.find((session) => session.id === id) ?? []);
 
   if (known.length === 0) {
@@ -73,6 +83,7 @@ export function RecentSessionsSidebarGroup({ pathname }: { pathname: string }) {
               key={session.id}
               session={session}
               active={pathname === `/-/sessions/${session.id}`}
+              visible={visible}
             />
           ))}
         </SidebarMenu>

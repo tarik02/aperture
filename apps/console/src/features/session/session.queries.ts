@@ -13,23 +13,32 @@ export type Session = Awaited<ReturnType<typeof listSessions>>[number];
 
 const listSessions = () => call((api) => api.sessions.list({ query: {} }));
 
-/** How often sessions are asked for again: what their nodes say of them is not pushed here yet. */
+// Node state is not pushed here yet; transitions need a quicker answer than settled records.
 const ASKED_EVERY = 2000;
+const SETTLED_EVERY = 10_000;
 /** How often a card asks what its session shows. */
 const SHOWN_EVERY = 5000;
 
-export function useSessionsQuery() {
+const changing = (session: Session) =>
+  session.unreachableSince === null &&
+  session.observedState !== "failed" &&
+  session.observedState !== "gone" &&
+  session.desiredState !== session.observedState;
+
+export function useSessionsQuery(enabled = true) {
   const queries = useQueryClient();
-  const asked = every(ASKED_EVERY);
   return useQuery({
     queryKey: queryKeys.sessions,
     queryFn: listSessions,
     // Not asked for by a token that is refused them: the answer would be the same each time.
-    enabled: useMay("sessions:read"),
+    enabled: useMay("sessions:read") && enabled,
+    staleTime: ASKED_EVERY,
     // Not while sessions are starred: what is told would be from before, and shown in
     // place of what was asked. Starring asks again once it is done.
     refetchInterval: (query) =>
-      queries.isMutating({ mutationKey: STARRING }) > 0 ? false : asked(query),
+      queries.isMutating({ mutationKey: STARRING }) > 0
+        ? false
+        : every(query.state.data?.some(changing) ? ASKED_EVERY : SETTLED_EVERY)(query),
   });
 }
 
@@ -37,7 +46,11 @@ export function useSessionQuery(id: string) {
   return useQuery({
     queryKey: queryKeys.session(id),
     queryFn: () => call((api) => api.sessions.get({ params: { id } })),
-    refetchInterval: every(ASKED_EVERY),
+    staleTime: ASKED_EVERY,
+    refetchInterval: (query) =>
+      every(
+        query.state.data === undefined || changing(query.state.data) ? ASKED_EVERY : SETTLED_EVERY,
+      )(query),
   });
 }
 
@@ -64,7 +77,7 @@ export type Target = typeof Target.Type;
  * The pages a running session has open, asked of the session itself at its path: the
  * browser carries what lets it in.
  */
-export function useSessionTargetsQuery(session: Session) {
+export function useSessionTargetsQuery(session: Session, enabled = true) {
   const path = session.path;
   return useQuery({
     queryKey: queryKeys.targets(session.id),
@@ -78,9 +91,11 @@ export function useSessionTargetsQuery(session: Session) {
         { signal },
       ),
     enabled:
+      enabled &&
       path !== null &&
       (session.observedState === "running" || session.observedState === "restoring"),
-    refetchInterval: SHOWN_EVERY,
+    staleTime: SHOWN_EVERY,
+    refetchInterval: every(SHOWN_EVERY),
   });
 }
 
@@ -106,7 +121,7 @@ export type KeptTabs = typeof KeptTabs.Type;
  * The tabs a session that rests had as it was last suspended; none where its node kept
  * none of them, as for one suspended before nodes did. Asked again as it rests anew.
  */
-export function useSessionKeptTabsQuery(session: Session) {
+export function useSessionKeptTabsQuery(session: Session, enabled = true) {
   const path = session.path;
   const at = restedAt(session);
   return useQuery({
@@ -124,7 +139,7 @@ export function useSessionKeptTabsQuery(session: Session) {
         ),
         { signal },
       ),
-    enabled: path !== null && session.observedState === "suspended",
+    enabled: enabled && path !== null && session.observedState === "suspended",
     staleTime: Number.POSITIVE_INFINITY,
     // What it kept as it rested before stays while what it kept now is asked for.
     placeholderData: keepPreviousData,

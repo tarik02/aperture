@@ -28,9 +28,9 @@ export type ShownTab = {
  * The tabs of a session, and where the picture of what it shows is: of the tab watched
  * last, now while it runs and as it was suspended while it rests.
  */
-export function useSessionPicture(session: Session, width: number) {
-  const shown = useSessionTargetsQuery(session);
-  const kept = useSessionKeptTabsQuery(session);
+export function useSessionPicture(session: Session, width: number, enabled = true) {
+  const shown = useSessionTargetsQuery(session, enabled);
+  const kept = useSessionKeptTabsQuery(session, enabled);
   const { path } = session;
   const at = restedAt(session);
   // What a session told of its tabs while it ran is not what it has once it rests. One
@@ -65,7 +65,7 @@ export function useSessionPicture(session: Session, width: number) {
   // A running session is asked what it shows; what was kept is of one that rests.
   const asking = runs && shown.data === undefined && !shown.isError;
   const source =
-    path === null || asking
+    !enabled || path === null || asking
       ? undefined
       : live === undefined || target === undefined
         ? // Kept when it was last suspended, of the tab watched last; a session that never
