@@ -183,10 +183,12 @@ export function NavigationButtons() {
 export function AddressBar() {
   const session = useSession();
   const address = useAddress();
+  const { addressRef } = useWorkbench();
 
   return (
     <InputGroup className="aperture:h-7 aperture:min-w-0 aperture:pointer-coarse:h-10 aperture:border-transparent aperture:bg-transparent aperture:transition-colors aperture:hover:border-input/50 aperture:hover:bg-muted/35 aperture:has-[[data-slot=input-group-control]:focus-visible]:border-input/70 aperture:has-[[data-slot=input-group-control]:focus-visible]:bg-background aperture:has-[[data-slot=input-group-control]:focus-visible]:ring-2 aperture:has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20 aperture:dark:hover:bg-input/20">
       <InputGroupInput
+        ref={addressRef}
         data-workbench-address=""
         aria-label="Address"
         value={address.value}
