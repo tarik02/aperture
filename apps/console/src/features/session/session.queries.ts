@@ -1,5 +1,4 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -61,13 +60,6 @@ const Target = Schema.Struct({
 });
 export type Target = typeof Target.Type;
 
-class NodeRequestFailed extends Data.TaggedError("NodeRequestFailed")<{
-  readonly message: string;
-}> {}
-
-const nodeRequestFailed = (error: unknown) =>
-  new NodeRequestFailed({ message: error instanceof Error ? error.message : String(error) });
-
 /**
  * The pages a running session has open, asked of the session itself at its path: the
  * browser carries what lets it in.
@@ -82,7 +74,6 @@ export function useSessionTargetsQuery(session: Session) {
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))),
           Effect.map((targets) => ({ targets, at: Date.now() })),
-          Effect.mapError(nodeRequestFailed),
         ),
         { signal },
       ),
@@ -123,17 +114,13 @@ export function useSessionKeptTabsQuery(session: Session) {
     queryFn: ({ signal }) =>
       consoleRuntime.runPromise(
         HttpClient.get(`${path}/previews`).pipe(
-          Effect.flatMap(
-            HttpClientResponse.matchStatus({
-              404: () => Effect.succeed(null),
-              "2xx": HttpClientResponse.schemaBodyJson(KeptTabs),
-              orElse: (answer) =>
-                Effect.fail(
-                  new NodeRequestFailed({ message: `the node answered ${answer.status}` }),
+          Effect.flatMap((answer) =>
+            answer.status === 404
+              ? Effect.succeed(null)
+              : HttpClientResponse.filterStatusOk(answer).pipe(
+                  Effect.flatMap(HttpClientResponse.schemaBodyJson(KeptTabs)),
                 ),
-            }),
           ),
-          Effect.mapError(nodeRequestFailed),
         ),
         { signal },
       ),
