@@ -138,9 +138,9 @@ function initialDraft(currentTab: chrome.tabs.Tab | null): TeleportDraft {
  * Where the popup is still there to hear that the access was not given, the command is
  * taken back at once: the worker would wait for a grant nobody is asked for any more.
  */
-const sendCommand = <A extends { readonly ok: true } | CommandFailed, I>(
+const sendCommand = <A extends { readonly ok: true }, I>(
   command: CompanionCommand,
-  resultSchema: Schema.Codec<A, I>,
+  resultSchema: Schema.Codec<A | CommandFailed, I>,
   requestAccess: Effect.Effect<void, CompanionError | ChromeError>,
 ) =>
   Effect.gen(function* () {
@@ -153,11 +153,9 @@ const sendCommand = <A extends { readonly ok: true } | CommandFailed, I>(
     yield* requestAccess.pipe(Effect.tapError(() => Effect.ignore(cancelCommand(command.id))));
     const message = yield* chromeCall("runtime.sendMessage", () => response);
     const result = yield* Schema.decodeUnknownEffect(resultSchema)(message);
-    if (isFailed(result)) return yield* Effect.fail(result.error);
-    return result as Exclude<A, CommandFailed>;
+    if (!result.ok) return yield* Effect.fail(result.error);
+    return result;
   });
-
-const isFailed = (result: { readonly ok: boolean }): result is CommandFailed => !result.ok;
 
 export type Popup = ReturnType<typeof usePopup>;
 
