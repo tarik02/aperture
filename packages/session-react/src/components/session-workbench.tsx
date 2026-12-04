@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  type KeyboardEventHandler,
-  type ReactNode,
-} from "react";
+import { useEffect, useEffectEvent, useMemo, type Ref, type ReactNode } from "react";
 import { cn } from "@aperture-browser/ui/utils";
 import { resolveContributions, type WorkbenchContributions } from "../workbench/contributions.ts";
 import {
@@ -13,7 +7,7 @@ import {
   type WorkbenchProviderProps,
 } from "../workbench/context.tsx";
 import { workbenchContributions } from "../workbench/own.ts";
-import { useBrowserShortcuts } from "./browser-shortcuts.tsx";
+import { useBrowserShortcuts } from "./browser-shortcuts.ts";
 import { WorkbenchTitlebar, WorkbenchToolbar } from "./browser-toolbar.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
@@ -76,8 +70,8 @@ function useNotifyDrawn(onDrawn: (() => void) | undefined) {
 }
 
 function SessionWorkbenchFrame({ children }: { readonly children: ReactNode }) {
-  const onKeyDownCapture = useBrowserShortcuts();
-  return <WorkbenchFrame onKeyDownCapture={onKeyDownCapture}>{children}</WorkbenchFrame>;
+  const frame = useBrowserShortcuts();
+  return <WorkbenchFrame ref={frame}>{children}</WorkbenchFrame>;
 }
 
 /**
@@ -87,16 +81,16 @@ function SessionWorkbenchFrame({ children }: { readonly children: ReactNode }) {
  */
 export function WorkbenchFrame({
   children,
-  onKeyDownCapture,
+  ref: frame,
 }: {
   readonly children?: ReactNode;
-  readonly onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement>;
+  readonly ref?: Ref<HTMLDivElement>;
 }) {
   const phone = usePhone();
   return (
     <div
       data-session-workbench=""
-      onKeyDownCapture={onKeyDownCapture}
+      ref={frame}
       className={cn(
         "aperture:flex aperture:h-full aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col aperture:overflow-hidden aperture:bg-background",
         !phone && "aperture:pb-[env(safe-area-inset-bottom)]",
