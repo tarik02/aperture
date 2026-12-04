@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -26,7 +27,7 @@ import {
   type RecordingsControl,
 } from "../hooks/use-recordings.ts";
 import { showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import type { ApertureTheme } from "../ui-root.tsx";
 import type { WorkbenchContribution } from "./contributions.ts";
 
@@ -36,6 +37,13 @@ export interface Appearance {
   readonly onThemeChange: (theme: ApertureTheme) => void;
 }
 
+export interface DevToolsState {
+  readonly open: boolean;
+  readonly dock: "bottom" | "right" | "left";
+}
+
+const CLOSED_DEVTOOLS: DevToolsState = { open: false, dock: "bottom" };
+
 export interface Workbench {
   readonly features: ResolvedSessionFeatures;
   readonly addressRef: RefObject<HTMLInputElement | null>;
@@ -44,6 +52,10 @@ export interface Workbench {
   /** The id of the recording or screenshot the gallery shows; none while it is closed. */
   readonly viewed: string | undefined;
   readonly view: (id: string | undefined) => void;
+  /** This client's inspector state for the watched tab. */
+  readonly devtools: DevToolsState;
+  readonly inspectors: ReadonlyMap<string, DevToolsState>;
+  readonly setDevtools: (state: DevToolsState) => void;
   /** Whether this member draws over the picture, which then takes no input from it. */
   readonly drawing: boolean;
   readonly setDrawing: (drawing: boolean) => void;
@@ -98,6 +110,17 @@ export function WorkbenchProvider({
 
   const addressRef = useRef<HTMLInputElement>(null);
   const [viewed, view] = useState<string | undefined>(undefined);
+  const target = useWatchedTarget()?.id;
+  const [inspectors, setInspectors] = useState<ReadonlyMap<string, DevToolsState>>(() => new Map());
+  const devtools = (target === undefined ? undefined : inspectors.get(target)) ?? CLOSED_DEVTOOLS;
+  const setDevtools = useCallback(
+    (state: DevToolsState) => {
+      if (target !== undefined) {
+        setInspectors((current) => new Map(current).set(target, state));
+      }
+    },
+    [target],
+  );
   const [drawing, setDrawing] = useState(false);
   useEscapeEndsDrawing(drawing, setDrawing);
 
@@ -109,12 +132,26 @@ export function WorkbenchProvider({
       contributions,
       viewed,
       view,
+      devtools,
+      inspectors,
+      setDevtools,
       drawing,
       setDrawing,
       appearance,
       targetFaviconUrl: faviconUrl,
     }),
-    [features, recordings, contributions, viewed, drawing, appearance, faviconUrl],
+    [
+      features,
+      recordings,
+      contributions,
+      viewed,
+      devtools,
+      inspectors,
+      setDevtools,
+      drawing,
+      appearance,
+      faviconUrl,
+    ],
   );
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
 }

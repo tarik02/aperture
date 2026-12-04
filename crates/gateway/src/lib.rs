@@ -88,6 +88,8 @@ pub trait Sessions: Send + Sync + 'static {
     fn live<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>>;
     /// Its DevTools endpoint, likewise.
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
+    /// The workbench inspector's connection, where the session offers it.
+    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
     /// A connection to the session that stays open, for as long as what this returns is
     /// kept.
     fn present(&self, id: &str) -> Box<dyn Send>;

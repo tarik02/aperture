@@ -108,6 +108,8 @@ enum Feature {
   FEATURE_CDP = 7;
   // Clients attach tunnels.
   FEATURE_TUNNEL = 8;
+  // The workbench offers the browser's inspector.
+  FEATURE_DEVTOOLS = 9;
 }
 
 message Features {

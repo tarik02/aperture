@@ -13,7 +13,7 @@ use std::{
 use anyhow::Context;
 use aperture_gateway::{Listen, Listening, Origin, Refused, auth::Keys};
 use aperture_runner::{
-    Cdp, Live, Profile, Spec,
+    Cdp, Features, Live, Profile, Spec,
     options::{Directories, Options},
     proxy,
 };
@@ -138,7 +138,10 @@ impl Serve {
             files: within("files"),
             state: within("state"),
         };
-        let setup = self.options.setup()?;
+        let setup = self.options.setup(Features {
+            devtools: true,
+            ..Features::default()
+        })?;
         let spec = setup.spec(
             self.id.as_deref().unwrap_or("own"),
             runtime_dir.canonicalize()?,
@@ -200,8 +203,13 @@ impl Front {
         &self,
         live: Live,
         cdp: Option<Cdp>,
+        devtools: Option<Cdp>,
     ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
-        let own = Own { live, cdp };
+        let own = Own {
+            live,
+            cdp,
+            devtools,
+        };
         let keys = self.keys.lock().expect("not poisoned").take();
         let keys = keys.context("the session is served already")?;
         let listening = self.listening.lock().expect("not poisoned").take();
@@ -222,6 +230,7 @@ struct Own {
     live: Live,
     /// None where the session does not serve its DevTools endpoint.
     cdp: Option<Cdp>,
+    devtools: Option<Cdp>,
 }
 
 impl aperture_gateway::Sessions for Own {
@@ -234,6 +243,15 @@ impl aperture_gateway::Sessions for Own {
             self.cdp.clone().ok_or_else(|| Refused {
                 status: axum::http::StatusCode::NOT_FOUND,
                 reason: "the session's DevTools endpoint is off".to_owned(),
+            })
+        })
+    }
+
+    fn devtools<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>> {
+        Box::pin(async move {
+            self.devtools.clone().ok_or_else(|| Refused {
+                status: axum::http::StatusCode::NOT_FOUND,
+                reason: "the session's inspector is off".to_owned(),
             })
         })
     }

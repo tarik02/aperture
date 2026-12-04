@@ -217,7 +217,9 @@ async fn main() -> anyhow::Result<()> {
         arguments.ticket_key.as_deref(),
         Box::new(|session| Some(sessions::path(session))),
     )?;
-    let setup = arguments.options.setup()?;
+    let setup = arguments
+        .options
+        .setup(aperture_runner::Features::default())?;
     let limits = Limits {
         memory: arguments.session_memory,
         swap: arguments.session_swap,

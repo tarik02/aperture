@@ -14,8 +14,7 @@ const TAB_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export function useBrowserShortcuts() {
   const frame = useRef<HTMLDivElement>(null);
   const session = useSession();
-  const { features, addressRef } = useWorkbench();
-  const { targets, selected, connection, phone, features: access } = useSessionSnapshot();
+  const { features, devtools, setDevtools, addressRef } = useWorkbench();
   const open = connection.state === "open";
   const mac = detectPlatform() === "mac";
   const tabs = open && features.tabs;
@@ -86,6 +85,14 @@ export function useBrowserShortcuts() {
       },
       shortcut("Mod+[KeyR]", reload),
       shortcut("F5", reload),
+      shortcut(
+        "F12",
+        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
+      ),
+      shortcut(
+        mac ? "Mod+Alt+[KeyI]" : "Control+Shift+[KeyI]",
+        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
+      ),
       shortcut(
         mac ? "Mod+[BracketLeft]" : "Alt+ArrowLeft",
         navigates &&

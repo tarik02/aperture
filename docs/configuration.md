@@ -184,7 +184,7 @@ None of these has a module option: set them in `services.aperture.node.environme
 
 | Variable | Module option | Type | Default | |
 |---|---|---|---|---|
-| `APERTURE_FEATURES` | `features` | list, comma-separated | module: `sound,uploads,downloads,recordings,clipboard,cdp,mcp`; none | What the node's sessions offer at most. See [Session features](#session-features) |
+| `APERTURE_FEATURES` | `features` | list, comma-separated | module: `sound,uploads,downloads,recordings,clipboard,cdp,devtools,mcp`; none | What the node's sessions offer at most. See [Session features](#session-features) |
 | `APERTURE_RTC_PORTS` | `rtcPorts` | range, such as `60000-60999` | any port | The UDP ports sessions' video and sound use. Clients reach them directly, not through the proxy |
 | | `openFirewall` | bool | `false` | Open `rtcPorts` in the firewall |
 | `APERTURE_EGRESS_ALLOW` | `environment` | list of addresses and networks | none | Local addresses sessions' browsers may reach, such as `10.1.2.3` or `192.168.0.0/16`. What is local to the machine and its network is otherwise refused them |
@@ -233,10 +233,11 @@ A feature is something a session offers only where it is turned on. A node's ses
 | `recordings` | Tabs are recorded, and screenshots kept |
 | `clipboard` | What is copied passes between the session and its clients |
 | `mcp` | The session's automation endpoint. The browser tools of the control plane's `/mcp` go through it |
-| `cdp` | The session's DevTools endpoint, and storage state |
+| `cdp` | The raw CDP endpoint, and storage state |
+| `devtools` | The browser inspector in the workbench, independently of the raw CDP endpoint |
 | `tunnel` | Clients attach tunnels, for routing rules that say `via: local` |
 
-All are off unless named. The module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+Standalone runner sessions enable `devtools` by default; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
 
 ## Proxy
 

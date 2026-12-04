@@ -83,6 +83,8 @@ export interface Features {
   readonly mcp: Grant;
   /** Write: the DevTools endpoint. */
   readonly cdp: Grant;
+  /** Write: the browser's inspector in the workbench. */
+  readonly devtools: Grant;
   /** Write: attaching a tunnel. */
   readonly tunnel: Grant;
   /** The largest file that is put into the session, in bytes; any size where none. */
@@ -105,6 +107,7 @@ export const NO_FEATURES: Features = {
   recordings: NOTHING,
   mcp: NOTHING,
   cdp: NOTHING,
+  devtools: NOTHING,
   tunnel: NOTHING,
   uploadMost: null,
   touch: false,
@@ -124,6 +127,7 @@ export const featuresOf = (features: pb.Features): Features => ({
   recordings: grantOf(features.recordings),
   mcp: grantOf(features.mcp),
   cdp: grantOf(features.cdp),
+  devtools: grantOf(features.devtools),
   tunnel: grantOf(features.tunnel),
   uploadMost: features.uploadMost === undefined ? null : Number(features.uploadMost),
   touch: features.touch,

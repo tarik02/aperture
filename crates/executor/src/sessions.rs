@@ -773,6 +773,20 @@ impl Sessions {
         }
     }
 
+    /// The inspector of a running session, where it is offered.
+    pub async fn devtools(&self, id: &str) -> Result<Cdp> {
+        self.wake(id).await?;
+        self.touch(id, 0);
+        let session = self.get(id)?;
+        match (
+            session.state,
+            session.status.and_then(|status| status.devtools),
+        ) {
+            (State::Running, Some(devtools)) => Ok(devtools),
+            _ => Err(Error::NotRunning(id.to_owned())),
+        }
+    }
+
     /// The live endpoints of a running session, for someone who reaches it.
     pub async fn live(&self, id: &str) -> Result<Live> {
         self.wake(id).await?;
@@ -892,6 +906,7 @@ impl Sessions {
             phase: Phase::Failed,
             pid: std::process::id(),
             cdp: None,
+            devtools: None,
             live: None,
             failure: Some(Error::State(reason).to_string()),
         };
@@ -1270,6 +1285,10 @@ impl aperture_gateway::Sessions for Door {
 
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
         Box::pin(async move { self.0.cdp(id).await.map_err(refused) })
+    }
+
+    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
+        Box::pin(async move { self.0.devtools(id).await.map_err(refused) })
     }
 
     fn present(&self, id: &str) -> Box<dyn Send> {
