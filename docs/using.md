@@ -87,7 +87,7 @@ aperture sessions rm <session-id>
 
 ## Recording a tab
 
-A recording is a tab's raw video, with the pointer in it, and a journal of what automation did meanwhile. Nothing about the cut is said when it starts. It is said when it stops, and the edit is made of the raw video then: a second video, with a timeline that maps one to the other.
+A recording captures a tab's raw video, the cursor's position and appearance, and a journal of what automation did. The raw video has a clean picture. When the recording stops, the editor draws the cursor onto the edited video and writes where it appeared in the timeline.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -108,7 +108,7 @@ The raw video stays, so the edit is made again with other options whenever the c
 - **Over MCP**, `recording` with `action: "stop"` takes the options, and `action: "edit"` makes the edit again.
 - **Over HTTP**, `POST /recordings/{id}/stop` and `POST /recordings/{id}/edit` take them as a JSON body.
 
-How automation moves the pointer in a recorded tab is not a recording's but the session's: its **pace**, `instant`, `fast` (the default) or `slow`. Every recording that runs shares it, everyone in the session sees the same, and it stays over a suspend. Set it with the `pace` tool, `PUT /pace`, or **Automation pace** in the workbench's menu. A tab nothing records gets automation's input at once whatever the pace is. `slow` takes about 1.4 times as long as `fast` to travel. Text is typed out at about a person's speed, and a long text in quick bursts, so that even a few hundred characters take two or three seconds. The pointer's way is in the raw video, so a later edit does not change it.
+The session's **automation pace** controls pointer travel and typing in every tab. Set it to `instant`, `fast` (the default), or `slow` with the `pace` tool, `PUT /pace`, or **Automation pace** in the workbench's menu. The setting persists when the session is suspended. At `slow`, the pointer takes about 1.4 times as long to travel as it does at `fast`. Text is typed at about a person's speed, with longer text typed in quick bursts.
 
 A tool call answers once it is done. Where a reverse proxy stands between the caller and the session, one that is silent for about a minute may be cut off while it goes on: keep a `wait_for` under 50 s a call (`timeout: 50000`), and call it again to wait longer.
 

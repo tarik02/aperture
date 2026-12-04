@@ -93,22 +93,36 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
-    let press = browse_page::tools()
-        .into_iter()
-        .find(|tool| tool.spec().name == "press")
-        .expect("browse has a press tool");
-    browse_page::tools()
+    let tools = browse_page::tools();
+    let named = |name| {
+        tools
+            .iter()
+            .find(|tool| tool.spec().name == name)
+            .cloned()
+            .expect("browse has this page tool")
+    };
+    let press = named("press");
+    let hover = named("hover");
+    tools
         .into_iter()
         .chain(browse_capture::tools())
         .filter(|tool| !LEFT_OUT.contains(&tool.spec().name.as_str()))
         .map(move |tool| -> Arc<dyn Tool> {
-            match tool.spec().name.as_str() {
+            let name = tool.spec().name;
+            let tool: Arc<dyn Tool> = match name.as_str() {
                 "wait_for" => Arc::new(amend::WaitFor(tool)),
                 "scroll" => Arc::new(amend::Scroll(tool)),
                 "snapshot" => Arc::new(amend::Snapshot(tool)),
                 "type" => Arc::new(amend::Type {
                     typed: tool,
                     press: press.clone(),
+                }),
+                _ => tool,
+            };
+            match name.as_str() {
+                "fill" | "select" | "type" | "press" => Arc::new(amend::PointToField {
+                    tool,
+                    hover: hover.clone(),
                 }),
                 _ => tool,
             }
@@ -311,9 +325,10 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
-        // Drawing attention moves the pointer, as input does.
-        let attention = name == "recording" && arguments["action"] == "attention";
-        let acts = !READS_ONLY.contains(&name) || attention;
+        let annotation_moves_pointer = name == "recording"
+            && (arguments["action"] == "attention"
+                || (arguments["action"] == "focus" && arguments["selector"].is_string()));
+        let acts = !READS_ONLY.contains(&name) || annotation_moves_pointer;
         let (member, acting) = self.member(caller);
         let _lets_go = acts.then(|| LetsGo::new(&self.session.presence, member.id, acting));
         let browser = Arc::new(Acting {
@@ -334,10 +349,26 @@ impl Automation {
             }
         }
         let tab = arguments.get("tab").cloned();
-        let acted_on = tab.as_ref().and_then(Value::as_u64);
-        if let Some(tab) = acted_on.filter(|_| acts) {
-            self.session.shown.watch(tab as u32);
-            self.recordings.follow(tab as u32).await;
+        let changes_view =
+            name == "tabs" && matches!(arguments["action"].as_str(), Some("mode" | "viewport"));
+        if annotation_moves_pointer {
+            if let Ok(target) = self.recordings.annotated(arguments["id"].as_str())
+                && let Ok(tab) = browser.resolve_tab(&json!(target))
+                && let Ok(tab) = u32::try_from(tab)
+            {
+                browser.watch(tab);
+            }
+        } else if (acts || changes_view)
+            && let Some(tab) = tab
+                .as_ref()
+                .and_then(Value::as_u64)
+                .and_then(|tab| u32::try_from(tab).ok())
+        {
+            browser.watch(tab);
+            if acts {
+                self.session.shown.watch(tab);
+                self.recordings.follow(tab).await;
+            }
         }
         let started = self.recordings.now();
         if name == "scroll"
@@ -441,6 +472,20 @@ struct Acting {
     member: Arc<Membership>,
     acts: bool,
     held: tokio::sync::Mutex<Option<(Arc<TabSession>, OwnedMutexGuard<()>)>>,
+}
+
+impl Acting {
+    fn watch(&self, tab: u32) {
+        if self
+            .session
+            .targets
+            .borrow()
+            .iter()
+            .any(|target| target.tab == tab)
+        {
+            self.session.presence.watch(self.member.id, Some(tab));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -641,14 +686,8 @@ impl Browser for Session {
         bail!("this session cannot hand a tab to a person yet")
     }
 
-    /// Input goes at once, unless the tab is being recorded and the session's pace is not
-    /// `instant`: the pointer then travels to where it acts, along a path the eye can
-    /// follow.
-    async fn human_input(&self, tab: TabId) -> bool {
+    async fn human_input(&self, _tab: TabId) -> bool {
         self.pace.get() != Pace::Instant
-            && self
-                .target_of(tab)
-                .is_ok_and(|target| self.recordings.records(&target.id))
     }
 
     async fn read_only(&self, _tab: TabId) -> bool {
@@ -681,7 +720,11 @@ impl Browser for Session {
 #[async_trait]
 impl Browser for Acting {
     async fn open_tab(&self, url: Option<&str>, options: &TabOptions) -> anyhow::Result<TabInfo> {
-        self.session.open_tab(url, options).await
+        let opened = self.session.open_tab(url, options).await?;
+        if let Ok(tab) = u32::try_from(opened.tab) {
+            self.watch(tab);
+        }
+        Ok(opened)
     }
 
     async fn tabs(&self) -> anyhow::Result<Vec<TabInfo>> {

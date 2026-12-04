@@ -130,8 +130,7 @@ suite(node)("recordings of a session of a node, made by automation", (it) => {
       return yield* read(answer, Timeline);
     });
 
-  // Recording: the target's own stream into a file, with the pointer in the picture.
-  it.effect("the viewer's cursor is hidden while the pointer is recorded", () =>
+  it.effect("the viewer keeps its cursor while recording", () =>
     Effect.gen(function* () {
       const executor = yield* Executor;
       const viewer = yield* Viewer;
@@ -148,8 +147,9 @@ suite(node)("recordings of a session of a node, made by automation", (it) => {
         Effect.flatMap(Schema.decodeUnknownEffect(Started)),
       );
 
-      const hidden = yield* happens(snapshot(watcher, "s.cursor === 'none'"), "5 seconds");
-      expect(hidden).toBe(true);
+      yield* opened.page.evaluate("document.querySelector('button').style.cursor = 'pointer'");
+      yield* agent.call("hover", { tab: opened.id, selector: "button" });
+      expect(yield* happens(snapshot(watcher, "s.cursor === 'pointer'"), "5 seconds")).toBe(true);
     }),
   );
 
@@ -407,7 +407,7 @@ suite(node)("recordings of a session of a node, made by automation", (it) => {
     }),
   );
 
-  it.effect("the viewer's cursor is back once nothing is recorded", () =>
+  it.effect("the viewer has a cursor after the recordings", () =>
     Effect.gen(function* () {
       expect(yield* snapshot(watcher, "s.cursor")).not.toBe("none");
     }),

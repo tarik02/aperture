@@ -11,6 +11,7 @@ use browse_page::{
     Element, TabPage,
     page::v,
     state::{Baseline, PageTab, RefTarget},
+    target::Spec,
 };
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep, timeout};
@@ -108,8 +109,8 @@ impl Tool for Scroll {
     }
 }
 
-/// `browse`'s `type`, with its text typed out at the session's pace where a recording
-/// shows it, and its `submit` told of. `browse` waits for the page to take in each key
+/// `browse`'s `type`, with its text typed out at the session's pace, and its `submit`
+/// told of. `browse` waits for the page to take in each key
 /// before the next and spaces them as a slow typist does, a fifth of a second a key or
 /// more, and bounds the whole call by its `timeout` whatever the text: a long text took
 /// longer than a person would, and could be cut off. Typed out here, it takes what the
@@ -119,6 +120,116 @@ pub(super) struct Type {
     pub typed: Arc<dyn Tool>,
     /// `browse`'s `press`, which presses Enter as the session's pace has keys pressed.
     pub press: Arc<dyn Tool>,
+}
+
+/// Moves the pointer to a field before a tool acts on it.
+pub(super) struct PointToField {
+    pub tool: Arc<dyn Tool>,
+    pub hover: Arc<dyn Tool>,
+}
+
+#[async_trait]
+impl Tool for PointToField {
+    fn spec(&self) -> ToolSpec {
+        self.tool.spec()
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        let fields = args
+            .get_mut("fields")
+            .and_then(Value::as_array_mut)
+            .filter(|_| self.tool.spec().name == "fill");
+        let Some(fields) = fields else {
+            self.point(&ctx, &args).await;
+            return self.tool.call(ctx, args).await;
+        };
+        // Let browse report invalid batches before any field is changed.
+        if fields.is_empty() || fields.iter().any(|field| !valid_fill_field(field)) {
+            return self.tool.call(ctx, args).await;
+        }
+
+        let fields = std::mem::take(fields);
+        let mut common = args.as_object().expect("fill has arguments").clone();
+        for key in ["fields", "ref", "selector", "value", "checked"] {
+            common.remove(key);
+        }
+        let mut filled = Vec::new();
+        let mut report = Map::new();
+        let last = fields.len() - 1;
+        for (index, field) in fields.into_iter().enumerate() {
+            let mut given = common.clone();
+            for key in ["ref", "selector", "value", "checked"] {
+                if let Some(value) = field.get(key) {
+                    given.insert(key.to_owned(), value.clone());
+                }
+            }
+            if index != last {
+                given.remove("submit");
+            }
+            let one = Value::Object(given);
+            self.point(&ctx, &one).await;
+            let output = match self.tool.call(ctx.clone(), one).await {
+                Ok(output) if !output.is_error => output,
+                result => {
+                    let reason = match result {
+                        Ok(output) => text_of_any(&output).unwrap_or_default(),
+                        Err(error) => format!("{error:#}"),
+                    };
+                    let spec = Spec::from_args(&field).expect("a validated field");
+                    let done = filled
+                        .iter()
+                        .filter_map(|field: &Value| field["target"].as_str());
+                    let before = if filled.is_empty() {
+                        "No field was filled".to_owned()
+                    } else {
+                        format!("Filled {}", done.collect::<Vec<_>>().join(", "))
+                    };
+                    bail!("{before}; then {} failed: {reason}", spec.label());
+                }
+            };
+            let said = text_of(&output).context("fill returned no text")?;
+            let mut part: Map<String, Value> = serde_json::from_str(&said)?;
+            let current = part.remove("filled");
+            report.extend(part);
+            match current {
+                Some(Value::Array(current)) => filled.extend(current),
+                // A dialog interrupted the action.
+                _ => break,
+            }
+            if report.contains_key("dialog") {
+                break;
+            }
+        }
+        if !filled.is_empty() {
+            report.insert("filled".into(), Value::Array(filled));
+        }
+        Ok(ToolOutput::text(serde_json::to_string_pretty(&report)?))
+    }
+}
+
+impl PointToField {
+    async fn point(&self, ctx: &ToolContext, args: &Value) {
+        if Spec::from_args(args).is_none() {
+            return;
+        }
+        let hover = json!({
+            "tab": args["tab"],
+            "ref": args["ref"],
+            "selector": args["selector"],
+            "position": args["position"],
+            "force": args["force"],
+            "timeout": args["timeout"],
+        });
+        // Fill and selection can still work where the field cannot be reached by hover.
+        let _ = self.hover.call(ctx.clone(), hover).await;
+    }
+}
+
+fn valid_fill_field(field: &Value) -> bool {
+    let value = &field["value"];
+    Spec::from_args(field).is_some()
+        && (value.is_null() || value.is_string() || value.is_number() || value.is_boolean())
+        && (value.is_null() == field["checked"].is_boolean())
 }
 
 /// What a key typed out at a person's pace takes at most with a `delay` of its own,

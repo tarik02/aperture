@@ -4,7 +4,7 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
-use aperture_compositor::{Handle, Pixels};
+use aperture_compositor::{Handle, Pixels, WindowId};
 use gstreamer::{self as gst, prelude::*};
 use gstreamer_app as gst_app;
 use tokio::{
@@ -12,7 +12,7 @@ use tokio::{
     time::timeout,
 };
 
-use super::Journal;
+use super::{Journal, cursor};
 use crate::live::{
     edit::{Raw, plan::Segment},
     encode,
@@ -68,10 +68,20 @@ pub(super) async fn record(
     let mut last = Duration::ZERO;
     let mut changed = Vec::new();
     let mut segments: Vec<Segment> = Vec::new();
+    let mut positions = heard.compositor.cursor_frames();
+    let mut cursor = cursor::Capture::default();
+    cursor.sample(
+        positions.borrow_and_update().clone(),
+        subscription.key.window,
+    );
     // Until a keyframe comes, at the start and after frames were missed, nothing that
     // comes can be decoded.
     let mut decodable = false;
-    let mut write = |packet: &Packet, decodable: &mut bool| -> anyhow::Result<()> {
+    let mut write = |packet: &Packet,
+                     window: WindowId,
+                     cursor: &mut cursor::Capture,
+                     decodable: &mut bool|
+     -> anyhow::Result<()> {
         *decodable |= packet.keyframe;
         if !*decodable {
             return Ok(());
@@ -92,6 +102,7 @@ pub(super) async fn record(
         // Set by the first frame, and the same after.
         let _ = journal.start.set(began);
         let (width, height) = packet.size;
+        cursor.window(last.as_millis() as i64, window);
         if segments.last().map(|last| (last.width, last.height)) != Some(packet.size) {
             segments.push(Segment {
                 at_ms: last.as_millis() as i64,
@@ -125,7 +136,7 @@ pub(super) async fn record(
         tokio::select! {
             packet = subscription.packets.recv() => match packet {
                 Ok(packet) => {
-                    write(&packet, &mut decodable)?;
+                    write(&packet, subscription.key.window, &mut cursor, &mut decodable)?;
                     if decodable && sound_start.is_none() {
                         // The frame is of a moment ago.
                         let ago = heard.compositor.elapsed().saturating_sub(packet.time);
@@ -138,11 +149,17 @@ pub(super) async fn record(
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             },
+            Ok(()) = positions.changed() => {
+                cursor.sample(positions.borrow_and_update().clone(), subscription.key.window);
+            }
             Some(to) = moved.recv() => {
                 subscription = to.subscription;
                 pixels = to.pixels;
                 tab = to.tab;
                 decodable = false;
+                let mut cursor_now = positions.borrow_and_update().clone();
+                cursor_now.time = heard.compositor.elapsed();
+                cursor.sample(cursor_now, subscription.key.window);
                 subscription.keyframe();
             }
             packet = heard.packets.next(Some(tab)) => {
@@ -176,22 +193,27 @@ pub(super) async fn record(
                     }
                 };
                 if let Ok(Some(packet)) = timeout(LAST_FRAME_WITHIN, latest).await {
-                    write(&packet, &mut decodable)?;
+                    write(&packet, subscription.key.window, &mut cursor, &mut decodable)?;
+                }
+                if positions.has_changed().unwrap_or(false) {
+                    cursor.sample(positions.borrow_and_update().clone(), subscription.key.window);
                 }
                 break;
             }
         }
     }
-    if first.is_none() {
+    let Some(first) = first else {
         bail!("the target showed nothing while it was recorded");
-    }
+    };
     silence_until(in_samples(last), &mut sound_end)?;
     drop(pixels);
     tokio::task::spawn_blocking(move || writer.finish()).await??;
+    let duration_ms = last.as_millis() as i64;
     Ok(Raw {
-        duration_ms: last.as_millis() as i64,
+        duration_ms,
         changed,
         segments,
+        cursor: Some(cursor.finish(first, duration_ms)),
     })
 }
 

@@ -333,10 +333,11 @@ impl RecordingTool {
             name: "recording".into(),
             description: "Record a tab to a video file of the session, and say what the edited \
                 video shows. `start` records `tab` (the newest tab when left out) from now on, \
-                with the pointer in the picture, and returns the recording's `id`; how the \
-                pointer moves meanwhile is the `pace` tool's. While it runs: `caption` \
+                and returns the recording's `id`. The edit draws the recorded cursor over \
+                the picture. The `pace` tool controls how the pointer moves. While it runs: `caption` \
                 shows `text`; `focus` zooms on a `rect`, a `selector`'s element or the \
-                `pointer` until `reset_focus`; `attention` circles the pointer around `x`,`y` \
+                `pointer` until `reset_focus`. With a `selector`, the pointer travels to the \
+                element before the zoom starts. `attention` circles the pointer around `x`,`y` \
                 or a `selector`; `retarget` has recording `id` go on with another `tab`, which \
                 a recording started with `follow` does by itself for the tab a tool acts \
                 on. `mark` names this point `name`; `speed` plays the edit `speed` times \
@@ -502,21 +503,25 @@ impl Tool for RecordingTool {
                 };
                 shown(&self.0.start(target.as_deref(), asked.follow).await?)
             }
-            "attention" => {
+            kind @ ("focus" | "attention") => {
+                let moves_pointer = kind == "attention" || args["selector"].is_string();
                 let annotation = serde_json::from_value(args).context("invalid arguments")?;
-                // The automation's own pointer circles, so that it travels there as it does
-                // to act, and acts next from where the circle ended.
-                let target = self.0.annotated(id)?;
-                let tab = ctx.browser.resolve_tab(&json!(target))?;
-                let page = browse_page::state::tab(&ctx, tab).await?;
-                let pointer = TabPointer {
-                    page: page.page(&ctx).await?,
-                    human: ctx.browser.human_input(tab).await,
+                let pointer = if moves_pointer {
+                    let target = self.0.annotated(id)?;
+                    let tab = ctx.browser.resolve_tab(&json!(target))?;
+                    let page = browse_page::state::tab(&ctx, tab).await?;
+                    Some(TabPointer {
+                        page: page.page(&ctx).await?,
+                        human: ctx.browser.human_input(tab).await,
+                    })
+                } else {
+                    None
                 };
-                let done = self.0.annotate("attention", annotation, Some(&pointer));
+                let pointer = pointer.as_ref().map(|pointer| pointer as &dyn Pointer);
+                let done = self.0.annotate(kind, annotation, pointer);
                 Ok(ToolOutput::text(done.await?))
             }
-            kind @ ("caption" | "focus" | "reset_focus" | "mark" | "speed" | "discard") => {
+            kind @ ("caption" | "reset_focus" | "mark" | "speed" | "discard") => {
                 let annotation = serde_json::from_value(args).context("invalid arguments")?;
                 Ok(ToolOutput::text(
                     self.0.annotate(kind, annotation, None).await?,
@@ -563,19 +568,18 @@ impl Pointer for TabPointer {
     }
 }
 
-/// How the automation's pointer moves in a tab that is being recorded.
+/// How the session's automation moves the pointer and types.
 pub(super) struct PaceTool(pub Paced);
 
 impl PaceTool {
     pub(super) fn described() -> ToolSpec {
         ToolSpec {
             name: "pace".into(),
-            description: "How your pointer moves in a tab while it is recorded: `instant` (it \
+            description: "How your pointer moves in a tab: `instant` (it \
                 jumps to each action), `fast` (the default: quick travel the eye can follow, \
                 and text typed out) or `slow` (unhurried, for demos). It is the session's: \
-                the same for every recording and every caller, kept until it is set again, \
-                also over a suspend. A tab nothing records gets its input at once whatever \
-                the pace. Pass `pace` to set it; without it the tool tells what it is."
+                the same for every caller, kept until it is set again, also over a suspend. \
+                Pass `pace` to set it; without it the tool tells what it is."
                 .into(),
             input_schema: json!({
                 "type": "object",

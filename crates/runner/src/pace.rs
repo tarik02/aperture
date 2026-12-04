@@ -1,6 +1,4 @@
-//! How the session's automation moves the pointer in a tab that is being recorded. It is
-//! the session's, and so the same for every recording that runs and for whoever calls the
-//! tools; a tab nothing records gets its input at once whatever the pace is.
+//! How the session's automation moves the pointer and types, for whoever calls its tools.
 
 use std::{path::PathBuf, time::Duration};
 

@@ -860,7 +860,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     if (target.ownSize) {
       return false;
     }
-    return !presence.members.some((one) => one.id !== presence.you && one.tab === target.tab);
+    return !presence.members.some(
+      (one) => !one.agent && one.id !== presence.you && one.tab === target.tab,
+    );
   };
 
   /**
