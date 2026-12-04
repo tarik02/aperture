@@ -1,6 +1,6 @@
 import type { Access, Caller, ShareRole } from "@aperture-browser/control-api";
 import * as UrlPath from "@aperture-browser/shared/url-path";
-import * as Crypto from "effect/Crypto";
+import { type Digest, SecureRandom } from "effect/crypto";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -78,8 +78,8 @@ const unnamed = Effect.fn(function* (share: Share) {
   if (share.name !== null && share.name.trim() !== "") {
     return guestName(share.name);
   }
-  const crypto = yield* Crypto.Crypto;
-  const mark = Hex.encode(yield* Effect.orDie(crypto.randomBytes(GUEST_MARK_BYTES)));
+  const random = yield* SecureRandom.SecureRandom;
+  const mark = Hex.encode(yield* random.randomBytes(GUEST_MARK_BYTES));
   return `${UNNAMED} ${mark}`;
 });
 
@@ -93,7 +93,7 @@ export const makeShares = Effect.fn("Shares.make")(function* () {
   const client = yield* HttpClient.HttpClient;
   const events = yield* Events;
   const policy = yield* Policy;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<Digest.Digest | SecureRandom.SecureRandom>();
   /** The secrets that were no link's, by where they came from: how many since when. */
   const tried = new Map<string, { count: number; since: number }>();
 

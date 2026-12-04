@@ -5,7 +5,7 @@ import {
   type TokenResources,
 } from "@aperture-browser/control-api";
 import * as UrlPath from "@aperture-browser/shared/url-path";
-import type * as Crypto from "effect/Crypto";
+import type { Digest, SecureRandom } from "effect/crypto";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -75,7 +75,7 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
   const events = yield* Events;
   const vault = yield* Vault;
   const v1 = yield* V1Credentials;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<Digest.Digest | SecureRandom.SecureRandom>();
   const bootstrap = yield* Secrets.hash(Redacted.value(settings.bootstrapToken));
 
   const create = Effect.fn("Accounts.create")(function* (account: {

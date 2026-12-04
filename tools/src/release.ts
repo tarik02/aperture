@@ -1,7 +1,6 @@
 import * as Console from "effect/Console";
-import * as Crypto from "effect/Crypto";
+import { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
-import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -140,7 +139,7 @@ const SUMS = "SHA256SUMS";
 export const sums = Effect.fn("sums")(function* (directory: string, write: boolean) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   const names = (yield* fs.readDirectory(directory))
     .filter((name) => !name.startsWith(".") && name !== SUMS)
     .toSorted();
@@ -149,8 +148,9 @@ export const sums = Effect.fn("sums")(function* (directory: string, write: boole
   }
   let written = "";
   for (const name of names) {
-    const digest = yield* crypto.digest("SHA-256", yield* fs.readFile(path.join(directory, name)));
-    written += `${Hex.encode(digest)}  ${name}\n`;
+    const contents = yield* fs.readFile(path.join(directory, name));
+    const hex = yield* digest.digestHex(Digest.sha256, contents);
+    written += `${hex}  ${name}\n`;
   }
   if (write) {
     yield* fs.writeFileString(path.join(directory, SUMS), written);

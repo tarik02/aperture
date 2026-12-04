@@ -1,5 +1,5 @@
 import { PREFIX } from "@aperture-browser/control-api";
-import * as Crypto from "effect/Crypto";
+import type { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -45,7 +45,7 @@ export const layer = HttpRouter.use(
     const routing = yield* Routing;
     const settings = yield* Settings;
     const shares = yield* Shares;
-    const crypto = yield* Effect.context<Crypto.Crypto>();
+    const crypto = yield* Effect.context<Digest.Digest>();
     // Kept as the other tokens are: what a request brings is compared by its digest.
     const proxy = Option.isNone(settings.proxyToken)
       ? Option.none()

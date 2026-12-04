@@ -8,7 +8,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import type * as Crypto from "effect/Crypto";
+import type { SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -137,7 +137,7 @@ export const makeIdentity = Effect.fn("Identity.make")(function* () {
   const events = yield* Events;
   const providers = yield* Providers;
   const v1 = yield* V1Credentials;
-  const context = yield* Effect.context<Crypto.Crypto>();
+  const context = yield* Effect.context<SecureRandom.SecureRandom>();
   /** Setup tokens on their way: better-auth hands one to whoever sends it, which is this. */
   const sent = new Map<string, string>();
 

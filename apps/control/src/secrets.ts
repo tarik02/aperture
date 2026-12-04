@@ -1,14 +1,15 @@
-import * as Crypto from "effect/Crypto";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { Digest, SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as Hex from "effect/encoding/Hex";
+import * as Layer from "effect/Layer";
 
 const SECRET_BYTES = 32;
 
 /** A new secret that nobody guesses; the prefix tells what kind it is to whoever finds one. */
 export const make = Effect.fn("Secrets.make")(function* (prefix: string) {
-  const crypto = yield* Crypto.Crypto;
-  const bytes = yield* Effect.orDie(crypto.randomBytes(SECRET_BYTES));
+  const random = yield* SecureRandom.SecureRandom;
+  const bytes = yield* random.randomBytes(SECRET_BYTES);
   return `${prefix}_${Base64Url.encode(bytes)}`;
 });
 
@@ -17,9 +18,8 @@ export const make = Effect.fn("Secrets.make")(function* (prefix: string) {
  * random and long, so there is nothing to guess them from.
  */
 export const hash = Effect.fn("Secrets.hash")(function* (secret: string) {
-  const crypto = yield* Crypto.Crypto;
-  const digest = yield* Effect.orDie(crypto.digest("SHA-256", new TextEncoder().encode(secret)));
-  return Hex.encode(digest);
+  const digest = yield* Digest.Digest;
+  return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(secret));
 });
 
 /**
@@ -34,4 +34,6 @@ export const same = (one: string, other: string) => {
   return parted === 0;
 };
 
-export const id = Crypto.Crypto.use((crypto) => Effect.orDie(crypto.randomUUIDv7));
+export const id = SecureRandom.SecureRandom.use((random) => random.uuidV7());
+
+export const layer = Layer.merge(NodeCrypto.layerSecureRandom, NodeCrypto.layerDigest);

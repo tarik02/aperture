@@ -34,17 +34,17 @@ catalogs:
       specifier: ^0.5.3
       version: 0.5.3
     '@effect/platform-node':
-      specifier: 4.0.0
-      version: 4.0.0
+      specifier: 4.2.0
+      version: 4.2.0
     '@effect/sql-pg':
-      specifier: 4.0.0
-      version: 4.0.0
+      specifier: 4.2.0
+      version: 4.2.0
     '@effect/sql-sqlite-node':
-      specifier: 4.0.0
-      version: 4.0.0
+      specifier: 4.2.0
+      version: 4.2.0
     '@effect/vitest':
-      specifier: 4.0.0
-      version: 4.0.0
+      specifier: 4.2.0
+      version: 4.2.0
     '@fontsource-variable/geist':
       specifier: ^5.2.9
       version: 5.3.0
@@ -121,8 +121,8 @@ catalogs:
       specifier: ^2.1.1
       version: 2.1.1
     effect:
-      specifier: 4.0.0
-      version: 4.0.0
+      specifier: 4.2.0
+      version: 4.2.0
     fumadocs-core:
       specifier: ^16.15.14
       version: 16.19.7
@@ -191,7 +191,6 @@ catalogs:
       version: 4.1.10
 
 overrides:
-  '@effect/platform-node-shared': 4.0.0
   vite: npm:@voidzero-dev/vite-plus-core@0.2.4
 
 packageExtensionsChecksum: sha256-szM874KBbSxTYSFw7iIzEUKof84HNiD4esRjMM2jF0w=
@@ -259,7 +258,7 @@ importers:
         version: 1.7.25(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.10)(vue@3.5.46(typescript@6.0.3))
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
@@ -320,10 +319,10 @@ importers:
         version: 2.17.0
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       bcryptjs:
         specifier: 'catalog:'
         version: 3.0.3
@@ -332,7 +331,7 @@ importers:
         version: 1.7.25(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.10)(vue@3.5.46(typescript@5.4.5))
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       jose:
         specifier: 'catalog:'
         version: 6.2.18
@@ -348,7 +347,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))
+        version: 4.2.0(effect@4.2.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -378,7 +377,7 @@ importers:
         version: 1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       fumadocs-core:
         specifier: 'catalog:'
         version: 16.19.7(@mdx-js/mdx@3.1.1)(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.0)(lucide-react@1.75.0(@types/react@19.3.0)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -445,13 +444,13 @@ importers:
         version: 2.17.0
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       bcryptjs:
         specifier: 'catalog:'
         version: 3.0.3
@@ -460,7 +459,7 @@ importers:
         version: 1.7.25(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.10)(vue@3.5.46(typescript@6.0.3))
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       pg:
         specifier: 'catalog:'
         version: 8.23.1
@@ -470,7 +469,7 @@ importers:
         version: link:../../e2e
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
+        version: 4.2.0(effect@4.2.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -494,7 +493,7 @@ importers:
         version: 5.3.0
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -540,16 +539,16 @@ importers:
         version: link:../packages/shared
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
+        version: 4.2.0(effect@4.2.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       jose:
         specifier: 'catalog:'
         version: 6.2.18
@@ -582,7 +581,7 @@ importers:
         version: 0.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
@@ -598,7 +597,7 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@resvg/resvg-js':
         specifier: 'catalog:'
         version: 2.6.2
@@ -640,7 +639,7 @@ importers:
     devDependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -665,7 +664,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -690,7 +689,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -714,7 +713,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -784,7 +783,7 @@ importers:
         version: link:../ui
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       '@tailwindcss/cli':
         specifier: 'catalog:'
         version: 4.3.5
@@ -799,7 +798,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -868,7 +867,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -883,10 +882,10 @@ importers:
         version: link:../packages/shared
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.0.0(effect@4.0.0)
+        version: 4.2.0(effect@4.2.0)
       effect:
         specifier: 'catalog:'
-        version: 4.0.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1202,36 +1201,36 @@ packages:
   '@dnd-kit/state@0.5.3':
     resolution: {integrity: sha512-NJTQkBglAT/SXLc+IOLiKwNvsTrWmPG5AO+7Gn0F0n8XyVaf4VCbTCuPuU48sDBfcpg23O0tfGkfZNiZbYTvMw==}
 
-  '@effect/platform-node-shared@4.0.0':
-    resolution: {integrity: sha512-VBXHJU9UXVZPdQGGDRjGXpo+TpOzRwZuMrdKAtIxi1qwcRftmacZ1zTgIrzBa0Z2RA2KVkoOecQUsTlt/nJZhw==}
-    engines: {node: '>=18.0.0'}
+  '@effect/platform-node-shared@4.2.0':
+    resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
+    engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.0.0
+      effect: ^4.2.0
 
-  '@effect/platform-node@4.0.0':
-    resolution: {integrity: sha512-/L+4MUbl8FejPKLHLROYSOebvHnfixkP8KiblSD/DE5uH5xENZBHaux4nH6XMnRP+lr8ajpEJFS8sUrmmxFJeQ==}
-    engines: {node: '>=18.0.0'}
+  '@effect/platform-node@4.2.0':
+    resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
+    engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.0.0
-      redis: '>=5.0.0 <7.0.0'
+      effect: ^4.2.0
+      redis: '>=5.1.0 <7.0.0'
     peerDependenciesMeta:
       redis:
         optional: true
 
-  '@effect/sql-pg@4.0.0':
-    resolution: {integrity: sha512-w0sRMA08Tgz73aReYpFSxD+nz2LUKYhH/4zaRpo4G5b5YG+eqiAL7XYhqIjvGZ8MZacazbG71Jhprv6ccz9HDg==}
+  '@effect/sql-pg@4.2.0':
+    resolution: {integrity: sha512-NDVY4mmoD3xU2QYH7lfafWYPRkAKwsIJWjEY1bEl0FybMqrjDBs+/P2jxbSpH9yoPu7Luq8/E9b+4sAefelTzQ==}
     peerDependencies:
-      effect: ^4.0.0
+      effect: ^4.2.0
 
-  '@effect/sql-sqlite-node@4.0.0':
-    resolution: {integrity: sha512-xyUSLY7v55iMgGxrjFrTo5ngixgQ3jLmOQ+AX8CCazO/caxuMM0oq8zb974FAcvQHRrpMEWU7Vnoo+rxct7PAQ==}
+  '@effect/sql-sqlite-node@4.2.0':
+    resolution: {integrity: sha512-nfhXkslZZESO7jrLhMCxkZLcY1ebfzOsfUL/Jv0Us9Vctw/qmSGhHEuV2ZfZqJzogHpdDnACa2berUdblZdOMw==}
     peerDependencies:
-      effect: ^4.0.0
+      effect: ^4.2.0
 
-  '@effect/vitest@4.0.0':
-    resolution: {integrity: sha512-kGElCPFGtP+CgMCwV/HjJWqtE3zYo6I1+8MSA54l+EI24lPU9p2Efa+TBp1jfkg9j711KKzEqgSAy3VzTsb76Q==}
+  '@effect/vitest@4.2.0':
+    resolution: {integrity: sha512-Aifs7PrGY+6tSYrUjHsnWsdA/DY3RmPiwom0kIbF4U7pf3KwVPe5OllrBhUTQabdFiS4+trc76rPbPEwQBWIfA==}
     peerDependencies:
-      effect: ^4.0.0
+      effect: ^4.2.0
       vitest: '>=5.0.0 <6.0.0'
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -3918,8 +3917,8 @@ packages:
   dompurify@3.5.0:
     resolution: {integrity: sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==}
 
-  effect@4.0.0:
-    resolution: {integrity: sha512-ooc1TG5t+FfzgYnFz2ff6BBKyZ7EwBRVXC7c4RhQUAD6/TZ2gTXXMeb4WX7a19ozQo4J73/QW+S00YAIresoMQ==}
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   electron-to-chromium@1.5.492:
     resolution: {integrity: sha512-4uMs7omhajKiud0GqALLTazS/zyvHLTLmDWVTR+e6BnyJo5bSNrph/JoRWEFJJmY75ct9hCiSGsbFF9fLe5gDw==}
@@ -5300,6 +5299,10 @@ packages:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
 
+  undici@8.14.0:
+    resolution: {integrity: sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==}
+    engines: {node: '>=22.19.0'}
+
   unhead@3.5.0:
     resolution: {integrity: sha512-1GxW2ByFgurLXfTzCZSyeYCqmkAgSgCI7PSt2IV917aNU/kdtUh9HbKR+aL+AIs4z4H9VgbJr7AE8ZO6TS1oog==}
     peerDependencies:
@@ -5542,6 +5545,18 @@ packages:
 
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -5999,40 +6014,40 @@ snapshots:
       '@preact/signals-core': 1.14.5
       tslib: 2.9.1
 
-  '@effect/platform-node-shared@4.0.0(effect@4.0.0)':
+  '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.0.0
-      ws: 8.23.0
+      effect: 4.2.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.0.0(effect@4.0.0)':
+  '@effect/platform-node@4.2.0(effect@4.2.0)':
     dependencies:
-      '@effect/platform-node-shared': 4.0.0(effect@4.0.0)
-      effect: 4.0.0
-      undici: 8.12.4
+      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
+      effect: 4.2.0
+      undici: 8.14.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-pg@4.0.0(effect@4.0.0)':
+  '@effect/sql-pg@4.2.0(effect@4.2.0)':
     dependencies:
-      effect: 4.0.0
+      effect: 4.2.0
 
-  '@effect/sql-sqlite-node@4.0.0(effect@4.0.0)':
+  '@effect/sql-sqlite-node@4.2.0(effect@4.2.0)':
     dependencies:
-      effect: 4.0.0
+      effect: 4.2.0
 
-  '@effect/vitest@4.0.0(effect@4.0.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))':
+  '@effect/vitest@4.2.0(effect@4.2.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))':
     dependencies:
-      effect: 4.0.0
+      effect: 4.2.0
       vitest: 4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1))
 
-  '@effect/vitest@4.0.0(effect@4.0.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))':
+  '@effect/vitest@4.2.0(effect@4.2.0)(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))':
     dependencies:
-      effect: 4.0.0
+      effect: 4.2.0
       vitest: 4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -9022,7 +9037,7 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  effect@4.0.0: {}
+  effect@4.2.0: {}
 
   electron-to-chromium@1.5.492: {}
 
@@ -10805,6 +10820,8 @@ snapshots:
 
   undici@8.12.4: {}
 
+  undici@8.14.0: {}
+
   unhead@3.5.0(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2):
     dependencies:
       hookable: 6.1.2
@@ -11161,6 +11178,8 @@ snapshots:
       stackback: 0.0.2
 
   ws@8.23.0: {}
+
+  ws@8.23.1: {}
 
   xmlbuilder2@4.0.3:
     dependencies:

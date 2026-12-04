@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto";
+import { SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as FileSystem from "effect/FileSystem";
@@ -37,8 +37,7 @@ const readMasterKey = Effect.fn("Vault.readMasterKey")(function* () {
 });
 
 export const makeVault = Effect.fn("Vault.make")(function* (masterKey: Uint8Array<ArrayBuffer>) {
-  const random = yield* Crypto.Crypto;
-  // Effect neither derives nor encrypts: the keys are the platform's own.
+  const random = yield* SecureRandom.SecureRandom;
   const master = yield* Effect.promise(() =>
     crypto.subtle.importKey("raw", masterKey, "HKDF", false, ["deriveKey", "deriveBits"]),
   );
@@ -53,7 +52,7 @@ export const makeVault = Effect.fn("Vault.make")(function* (masterKey: Uint8Arra
   );
 
   const seal = Effect.fn("Vault.seal")(function* (secret: string, of: string) {
-    const nonce = new Uint8Array(yield* Effect.orDie(random.randomBytes(NONCE_BYTES)));
+    const nonce = new Uint8Array(yield* random.randomBytes(NONCE_BYTES));
     const sealed = yield* Effect.promise(() =>
       crypto.subtle.encrypt(
         { name: "AES-GCM", iv: nonce, additionalData: bytes(of) },

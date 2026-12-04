@@ -7,6 +7,7 @@ import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import * as App from "../../src/app.ts";
+import * as Secrets from "../../src/secrets.ts";
 import * as Settings from "../../src/settings/layer.ts";
 import * as Postgres from "./postgres.ts";
 
@@ -36,7 +37,7 @@ export const layer = (settings: Readonly<Record<string, string>> = {}) =>
         PgClient.layer({ url: Redacted.make(postgres.url) }),
       );
     }),
-  ).pipe(Layer.provide(Postgres.layer));
+  ).pipe(Layer.provide(Postgres.layer), Layer.provideMerge(Secrets.layer));
 
 /** Word of every time what is forgotten once in a while was looked for. */
 export class Swept extends Context.Service<Swept, Queue.Queue<void>>()(

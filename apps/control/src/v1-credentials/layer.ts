@@ -1,9 +1,8 @@
-// Effect's Crypto has no Argon2, and Node's has had it since 24.7.
 // oxlint-disable-next-line import/no-nodejs-modules
 import { argon2 } from "node:crypto";
 import { compare } from "bcryptjs";
 import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
-import type * as Crypto from "effect/Crypto";
+import type { Digest as CryptoDigest, SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
@@ -49,7 +48,7 @@ const Counts = Schema.Struct({ tokens: Schema.Number, passwords: Schema.Number }
 export const makeV1Credentials = Effect.fn("V1Credentials.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const accounts = yield* AccountsStore;
-  const crypto = yield* Effect.context<Crypto.Crypto>();
+  const crypto = yield* Effect.context<CryptoDigest.Digest | SecureRandom.SecureRandom>();
 
   const keepToken = Effect.fn("V1Credentials.keepToken")(function* (
     token: Omit<NewApiToken, "tokenHash">,

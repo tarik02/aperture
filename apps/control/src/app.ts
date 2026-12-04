@@ -42,6 +42,7 @@ import * as Providers from "./providers/layer.ts";
 import * as ProvidersStoreSql from "./providers/store-sql.ts";
 import * as Routing from "./routing/layer.ts";
 import * as Sessions from "./sessions/layer.ts";
+import * as Secrets from "./secrets.ts";
 import { Settings } from "./settings/service.ts";
 import * as Shares from "./shares/layer.ts";
 import * as SharesStoreSql from "./shares/store-sql.ts";
@@ -194,4 +195,5 @@ export const layer = serving.pipe(
     ),
   ),
   Layer.provide(Vault.layer),
+  Layer.provide(Secrets.layer),
 );
