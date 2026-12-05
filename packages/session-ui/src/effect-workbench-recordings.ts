@@ -67,6 +67,8 @@ type Asset = typeof Asset.Type;
 
 export const RecordingsProps = Schema.Struct({
   readable: Schema.Boolean,
+  openedByHost: Schema.optional(Schema.Boolean),
+  hideTrigger: Schema.optional(Schema.Boolean),
   writable: Schema.Boolean,
   tab: Schema.NullOr(Schema.Number),
 });
@@ -130,6 +132,7 @@ const IdleBars = Command.make("IdleRecordingBars", { mode: "switch" }, () =>
   Effect.sleep("2500 millis").pipe(Effect.as(Message.HidBars())),
 );
 const RecordingTrigger = Html.ref("RecordingTrigger", "button");
+const Events = UiSchema.TaggedEnum({ Closed: {} });
 const recordingItem = (index: number) => Html.ref(`RecordingAction${index}`, "button");
 
 const keyOf = (asset: Asset) => `${asset._tag}:${asset.id}`;
@@ -155,6 +158,7 @@ export const WorkbenchRecordings = Html.component({
     failed: Schema.Boolean,
   }),
   message: Message,
+  events: Events,
   queries: {
     kept: { query: Kept, args: ({ props }) => ({ enabled: props.readable }) },
   },
@@ -229,12 +233,12 @@ export const WorkbenchRecordings = Html.component({
         HtmlCommand.focus(recordingItem(index), () => Component.noop),
       );
     },
-    OpenedSettings: ($) => $.evolve({ open: false, configuring: true }),
+    OpenedSettings: ($) => $.evolve({ open: false, configuring: true }).emit(Events.Closed()),
     ClosedSettings: ($) =>
       $.evolve({ configuring: false }).run(
         HtmlCommand.focus(RecordingTrigger, () => Component.noop),
       ),
-    ClosedMenu: ($) => $.evolve({ open: false }),
+    ClosedMenu: ($) => $.evolve({ open: false }).emit(Events.Closed()),
     Asked: ($, { operation }) =>
       $.props.writable && !$.model.busy
         ? $.evolve({ open: false, busy: true, note: "", failed: false }).run(
@@ -252,7 +256,7 @@ export const WorkbenchRecordings = Html.component({
         awake: true,
         playing: false,
         overBar: false,
-      }),
+      }).emit(Events.Closed()),
     Closed: ($) =>
       $.evolve({
         viewing: null,
@@ -286,6 +290,7 @@ export const WorkbenchRecordings = Html.component({
   },
   view: (h, model) => {
     const { tab, writable } = h.props;
+    const open = model.open || h.props.openedByHost === true;
     const kept: readonly Asset[] = Option.getOrElse(AsyncResult.value(h.queries.kept), () => []);
     const running = kept.filter(
       (one): one is typeof Asset.cases.Recording.Type =>
@@ -386,7 +391,7 @@ export const WorkbenchRecordings = Html.component({
         items.map((item) => button(item.label, item.picked, model.busy).attr("role", "menuitem")),
       );
     const editControls = (settings: Settings) =>
-      h.div.attr("role", "menu").children(
+      h.div.children(
         editSetting("Capture", settings.capture === "bursts" ? "Bursts" : "Continuous", [
           { label: "Continuous", picked: Message.ChangedCapture({ value: "continuous" }) },
           { label: "Bursts", picked: Message.ChangedCapture({ value: "bursts" }) },
@@ -470,7 +475,8 @@ export const WorkbenchRecordings = Html.component({
     return h.div.attr("class", "effect-options").children(
       Popover(h, {
         props: {
-          open: model.open,
+          open,
+          anchor: h.props.hideTrigger ? "workbench-phone-options-trigger" : undefined,
           align: "end",
           sideOffset: 6,
           positionMethod: "fixed",
@@ -498,7 +504,8 @@ export const WorkbenchRecordings = Html.component({
                   )
                   .attr("aria-label", running.length === 0 ? "Recording" : "Recording in progress")
                   .attr("title", running.length === 0 ? "Recording" : "Recording in progress")
-                  .attr("data-workbench-recording", ""),
+                  .attr("data-workbench-recording", "")
+                  .attr("hidden", h.props.hideTrigger ? "" : undefined),
               })
               .children(uiIcon("record", 16, running.length > 0)),
             menu.portal(h.div)?.children(
@@ -532,7 +539,7 @@ export const WorkbenchRecordings = Html.component({
                             .key(value)
                             .ref(recordingItem(index))
                             .attr("type", "button")
-                            .attr("role", model.open ? "menuitem" : undefined)
+                            .attr("role", open ? "menuitem" : undefined)
                             .attr("aria-disabled", disabled ? "true" : undefined)
                             .attr("class", "effect-picture-item effect-recording-item")
                             .attr(
@@ -628,19 +635,25 @@ export const WorkbenchRecordings = Html.component({
                 ? h.aside.attr("data-kept-list", "").children(saved.map(assetButton))
                 : null,
               edit !== null && viewed._tag === "Recording"
-                ? h.section.children(
-                    editControls(edit),
-                    button("Cancel", Message.CancelledEdit(), model.busy),
-                    button(
-                      "Make the edit",
-                      Message.Asked({
-                        operation: Operation.Edit({ id: viewed.id, settings: edit }),
-                      }),
-                      model.busy,
-                    ),
-                  )
+                ? h.section
+                    .attr("role", "menu")
+                    .attr("aria-label", "Edit recording")
+                    .children(
+                      editControls(edit),
+                      button("Cancel", Message.CancelledEdit(), model.busy).attr(
+                        "role",
+                        "menuitem",
+                      ),
+                      button(
+                        "Make the edit",
+                        Message.Asked({
+                          operation: Operation.Edit({ id: viewed.id, settings: edit }),
+                        }),
+                        model.busy,
+                      ).attr("role", "menuitem"),
+                    )
                 : null,
-              status(),
+              model.failed ? status() : null,
             ),
     );
   },

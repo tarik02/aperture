@@ -29,6 +29,7 @@ const Tab = Schema.Struct({
   url: Schema.String,
   icon: Schema.NullOr(Schema.String),
   preview: Schema.String,
+  cardPicture: Schema.String,
   width: Schema.Number,
   height: Schema.Number,
   back: Schema.Boolean,
@@ -42,6 +43,7 @@ const Tab = Schema.Struct({
 
 const Coordinates = { x: Schema.Number, y: Schema.Number };
 const DesktopSection = Schema.Literals(["session", "pageMode", "automation", "appearance"]);
+const PhoneSection = Schema.Literals([...DesktopSection.literals, "view", "picture", "clipboard"]);
 const Dock = Schema.Literals(["bottom", "left", "right"]);
 const Inspector = Schema.Struct({ target: Schema.String, dock: Dock, size: Schema.Number });
 
@@ -156,6 +158,18 @@ export const Message = UiSchema.TaggedEnum({
   },
   Quiet: {},
   PhoneOrientation: { wide: Schema.Boolean },
+  OpenedPhoneSection: { section: PhoneSection },
+  LeftPhoneSection: {},
+  StartedBarSwipe: { pointer: Schema.Number, at: Schema.Number, mark: Schema.Boolean },
+  FinishedBarSwipe: { pointer: Schema.Number, at: Schema.Number },
+  CancelledBarSwipe: {},
+  GonePhoneBar: {},
+  StartedCardSwipe: { tab: Schema.Number, pointer: Schema.Number, ...Coordinates },
+  EndedCardSwipe: {},
+  SwipedCard: { tab: Schema.Number },
+  OpenedPhoneFiles: {},
+  OpenedPhoneRecordings: {},
+  ClosedPhoneSurface: {},
   SnappedMenu: { height: Schema.Literals([0.5, 1]) },
   OpenedTabMenu: { tab: Schema.Number },
   ClosedTabMenu: {},
@@ -179,6 +193,7 @@ export const Message = UiSchema.TaggedEnum({
   EndedResize: { pointer: Schema.Number },
   FocusedAddress: {},
   ToggledPhoneTabs: {},
+  OpenedPhonePeople: {},
   ToggledPhoneOptions: {},
   OpenedPhoneAddress: {},
   ClosedPhonePanel: {},
@@ -192,6 +207,7 @@ export const Message = UiSchema.TaggedEnum({
   CancelledAddress: {},
   SubmittedAddress: {},
   Reported: { note: Schema.String },
+  ClearedReport: {},
 });
 
 export class WorkbenchAction extends Command.Service<WorkbenchAction>()("workbench/Action", {
@@ -214,6 +230,10 @@ const FetchTabPreview = Command.make(
       return Message.FetchedTabPreview({ id, page, image: url.href });
     }),
 );
+const HideReport = Command.make("HideWorkbenchReport", { mode: "switch" }, () =>
+  Effect.sleep("4 seconds").pipe(Effect.as(Message.ClearedReport())),
+);
+
 const EndTabPreview = Command.make("EndTabPreview", { mode: "switch" }, () =>
   Effect.sleep("80 millis").pipe(Effect.as(Message.ClosedTabPreview())),
 );
@@ -225,6 +245,9 @@ function tabTitle(tab: typeof Tab.Type) {
   const url = new URL(tab.url);
   return url.host === "" ? tab.url : url.host + (url.pathname === "/" ? "" : url.pathname);
 }
+
+const siteName = (url: string) =>
+  URL.canParse(url) ? new URL(url).hostname || url : url || "about:blank";
 
 const Field = Html.ref("Address", "input");
 const watched = ({ tabs, selected }: WorkbenchProps) => tabs.find((tab) => tab.id === selected);
@@ -338,6 +361,16 @@ export const EffectWorkbench = Html.component({
     cachedPreviews: Schema.Array(PreviewImage),
     failedIcons: Schema.Array(Schema.String),
     phoneWide: Schema.Boolean,
+    barSwipe: Schema.NullOr(
+      Schema.Struct({ pointer: Schema.Number, at: Schema.Number, mark: Schema.Boolean }),
+    ),
+    markGone: Schema.Boolean,
+    cardSwipe: Schema.NullOr(
+      Schema.Struct({ tab: Schema.Number, pointer: Schema.Number, ...Coordinates }),
+    ),
+    swipedTab: Schema.NullOr(Schema.Number),
+    phonePath: Schema.Array(PhoneSection),
+    phoneSurface: Schema.NullOr(Schema.Literals(["files", "recordings"])),
     menuHeight: Schema.Literals([0.5, 1]),
     nextStroke: Schema.Number,
     drawingPointer: Schema.NullOr(Schema.Struct({ id: Schema.Number, tab: Schema.Number })),
@@ -348,16 +381,31 @@ export const EffectWorkbench = Html.component({
     systemDark: Schema.Boolean,
     theme: Schema.NullOr(WorkbenchTheme),
     keyboardInset: Schema.Number,
-    phonePanel: Schema.NullOr(Schema.Literals(["tabs", "address", "options"])),
+    phonePanel: Schema.NullOr(Schema.Literals(["tabs", "address", "options", "people"])),
     hiddenOnPage: Schema.NullOr(Schema.Struct({ id: Schema.Number, url: Schema.String })),
     note: Schema.String,
   }),
   message: Message,
   children: ($) => ({
-    files: Component.child(EffectWorkbenchFiles, { props: $.props.files }),
+    files: Component.child(EffectWorkbenchFiles, {
+      props: {
+        ...$.props.files,
+        openedByHost: $.model.phoneSurface === "files",
+        wide: $.model.phoneWide,
+        hideTrigger: $.props.phone,
+      },
+      onEmit: { Closed: () => Message.ClosedPhoneSurface() },
+    }),
     recordings:
       $.props.showRecordings && $.props.showMenus
-        ? Component.child(WorkbenchRecordings, { props: $.props.recordings })
+        ? Component.child(WorkbenchRecordings, {
+            props: {
+              ...$.props.recordings,
+              openedByHost: $.model.phoneSurface === "recordings",
+              hideTrigger: $.props.phone,
+            },
+            onEmit: { Closed: () => Message.ClosedPhoneSurface() },
+          })
         : undefined,
   }),
 }).make({
@@ -373,6 +421,12 @@ export const EffectWorkbench = Html.component({
     cachedPreviews: [],
     failedIcons: [],
     phoneWide: false,
+    barSwipe: null,
+    markGone: false,
+    cardSwipe: null,
+    swipedTab: null,
+    phonePath: [],
+    phoneSurface: null,
     menuHeight: 0.5,
     nextStroke: 0,
     drawingPointer: null,
@@ -456,6 +510,47 @@ export const EffectWorkbench = Html.component({
     },
     Quiet: ($) => $.model,
     PhoneOrientation: ($, { wide }) => $.evolve({ phoneWide: wide }),
+    StartedCardSwipe: ($, point) => $.evolve({ cardSwipe: point, swipedTab: null }),
+    EndedCardSwipe: ($) => $.evolve({ cardSwipe: null }),
+    SwipedCard: ($, { tab }) =>
+      $.evolve({ cardSwipe: null, swipedTab: tab }).run(
+        WorkbenchAction.make({ action: Action.ClosedTab({ tab }) }),
+      ),
+    StartedBarSwipe: ($, swipe) => $.evolve({ barSwipe: swipe }),
+    CancelledBarSwipe: ($) => $.evolve({ barSwipe: null }),
+    GonePhoneBar: ($) => $.evolve({ markGone: true }),
+    FinishedBarSwipe: ($, { pointer, at }) => {
+      const swipe = $.model.barSwipe;
+      if (swipe?.pointer !== pointer) return $.model;
+      const delta = at - swipe.at;
+      const next = { ...$.model, barSwipe: null };
+      if (swipe.mark) {
+        if (delta > 8) return { ...next, markGone: true };
+        if (delta < -8) return { ...next, markGone: false, hiddenOnPage: null };
+        return next;
+      }
+      const current = watched($.props);
+      if (delta > 24 && $.model.phonePanel === null && current !== undefined) {
+        return { ...next, hiddenOnPage: { id: current.id, url: current.url } };
+      }
+      if (delta < -24 && $.props.showTabs) {
+        return {
+          ...next,
+          phonePanel: "tabs",
+          menuHeight: 0.5,
+          cardSwipe: null,
+          swipedTab: null,
+          hiddenOnPage: null,
+        };
+      }
+      return next;
+    },
+    OpenedPhoneSection: ($, { section }) =>
+      $.evolve({ phonePath: [...$.model.phonePath, section] }),
+    LeftPhoneSection: ($) => $.evolve({ phonePath: $.model.phonePath.slice(0, -1) }),
+    OpenedPhoneFiles: ($) => $.evolve({ phonePanel: null, phoneSurface: "files" }),
+    OpenedPhoneRecordings: ($) => $.evolve({ phonePanel: null, phoneSurface: "recordings" }),
+    ClosedPhoneSurface: ($) => $.evolve({ phoneSurface: null }),
     SnappedMenu: ($, { height }) => $.evolve({ menuHeight: height }),
     OpenedTabMenu: ($, { tab }) => $.evolve({ tabMenu: tab, previewTab: null, preview: null }),
     ClosedTabMenu: ($) => $.evolve({ tabMenu: null }),
@@ -544,14 +639,20 @@ export const EffectWorkbench = Html.component({
     },
     EndedResize: ($, { pointer }) =>
       $.model.resizing?.pointer === pointer ? $.evolve({ resizing: null }) : $.model,
+    OpenedPhonePeople: ($) => $.evolve({ phonePanel: "people", hiddenOnPage: null }),
     ToggledPhoneTabs: ($) =>
       $.evolve({
         phonePanel: $.model.phonePanel === "tabs" ? null : "tabs",
+        menuHeight: 0.5,
+        cardSwipe: null,
+        swipedTab: null,
         hiddenOnPage: null,
       }),
     ToggledPhoneOptions: ($) =>
       $.evolve({
         phonePanel: $.model.phonePanel === "options" ? null : "options",
+        phonePath: [],
+        phoneSurface: null,
         desktopSection: null,
         menuHeight: 0.5,
         hiddenOnPage: null,
@@ -571,7 +672,7 @@ export const EffectWorkbench = Html.component({
         : $.evolve({ hiddenOnPage: { id: current.id, url: current.url } });
     },
     ShowedPhoneBar: ($) =>
-      $.model.hiddenOnPage === null ? $.model : $.evolve({ hiddenOnPage: null }),
+      $.model.hiddenOnPage === null ? $.model : $.evolve({ hiddenOnPage: null, markGone: false }),
     FocusedAddress: ($) => $.run(HtmlCommand.select(Field, () => Component.noop)),
     EditedAddress: ($, { value }) =>
       $.props.selected === null ? $.model : $.evolve({ draft: { tab: $.props.selected, value } }),
@@ -596,7 +697,9 @@ export const EffectWorkbench = Html.component({
             }),
           );
     },
-    Reported: ($, { note }) => $.evolve({ note }),
+    Reported: ($, { note }) =>
+      $.evolve({ note }).run(note === "" ? Command.interrupt(HideReport) : HideReport.make()),
+    ClearedReport: ($) => $.evolve({ note: "" }),
   },
   view: (h, model) => {
     const props = h.props;
@@ -693,21 +796,6 @@ export const EffectWorkbench = Html.component({
                       )
                   : button;
               }),
-            );
-    const leaseControls =
-      lease === null
-        ? props.connection === "open" && !props.canGiveInput
-          ? h.span("View only")
-          : null
-        : lease._tag === "Request"
-          ? [
-              action(`Allow ${lease.asker} the lease`, Action.ChangedLease({ way: "allow" })),
-              action("Keep the lease", Action.ChangedLease({ way: "keep" })),
-            ]
-          : action(
-              lease.takes ? "Take the lease" : "Ask for the lease",
-              Action.ChangedLease({ way: "take" }),
-              lease.asked !== "none" && !lease.takes,
             );
     const leaseNotice =
       lease === null
@@ -852,140 +940,6 @@ export const EffectWorkbench = Html.component({
         .attr("class", buttonVariants({ variant: "ghost", size: phone ? "sm" : "icon-sm" }))
         .on("click", asked(Action.OpenedSidebar()))
         .children(uiIcon("sidebar"), phone ? "Open the sidebar" : null);
-    const options = h.div
-      .attr(
-        "class",
-        `${props.phone ? "effect-phone-options" : "effect-menu effect-positioned-menu"} ${popoverContentClassName}`,
-      )
-      .attr("data-slot", "dropdown-menu-content")
-      .attr("data-workbench-phone-menu", props.phone ? "" : undefined)
-      .children(
-        props.sidebar && props.phone ? sidebarButton(true) : null,
-        props.hostActions.length === 0
-          ? null
-          : h.details.attr("class", "effect-host-actions").children(
-              h.summary
-                .attr("data-console-session-submenu", "")
-                .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                .children("Session"),
-              props.hostActions.map((one) =>
-                h.button
-                  .key(one.id)
-                  .attr("type", "button")
-                  .attr(
-                    "class",
-                    buttonVariants({
-                      variant: one.destructive ? "destructive" : "ghost",
-                      size: "sm",
-                    }),
-                  )
-                  .attr("data-parted", one.parted ? "" : undefined)
-                  .disabled(one.disabled)
-                  .on("click", asked(Action.SelectedHostAction({ id: one.id })))
-                  .children(one.label),
-              ),
-            ),
-        props.pace === null
-          ? null
-          : h.details.attr("class", "effect-host-actions").children(
-              h.summary
-                .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                .children("Automation pace"),
-              (["instant", "fast", "slow"] as const).map((pace) =>
-                h.button
-                  .attr("type", "button")
-                  .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                  .attr("aria-pressed", props.pace === pace ? "true" : "false")
-                  .on("click", asked(Action.ChangedPace({ pace })))
-                  .children(pace === "fast" ? "Fast" : pace === "instant" ? "Instant" : "Slow"),
-              ),
-            ),
-        props.canInspect && inspector === undefined
-          ? h.button
-              .attr("type", "button")
-              .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-              .disabled(current === undefined)
-              .on("click", Message.ToggleInspector())
-              .children("DevTools")
-          : null,
-        props.canRename
-          ? h.button
-              .attr("type", "button")
-              .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-              .attr("data-console-guest-rename", "")
-              .on("click", Message.Asked({ action: Action.OpenedNameEditor() }))
-              .children("Your name")
-          : null,
-        h.div
-          .attr("class", "effect-menu-row")
-          .attr("data-workbench-menu-group", "")
-          .attr("role", "group")
-          .attr("aria-label", "Appearance")
-          .children(
-            WorkbenchTheme.literals.map((value) =>
-              h.button
-                .attr("type", "button")
-                .attr(
-                  "class",
-                  buttonVariants({ variant: theme === value ? "secondary" : "ghost", size: "sm" }),
-                )
-                .attr("aria-pressed", theme === value ? "true" : "false")
-                .on("click", Message.PickedTheme({ theme: value }))
-                .children(value === "system" ? "System" : value === "light" ? "Light" : "Dark"),
-            ),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .attr("data-workbench-menu-group", "")
-          .children(
-            action("Fit viewport", Action.FittedPicture(), !navigates || props.fit),
-            leaseControls,
-            props.phone && props.showNavigation
-              ? action(
-                  "Forward",
-                  Action.WentAlong({ along: "forward" }),
-                  !navigates || !current?.forward,
-                )
-              : null,
-            props.phone && props.showNavigation
-              ? action("Reload", Action.WentAlong({ along: "reload" }), !navigates)
-              : null,
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .attr("data-workbench-menu-group", "")
-          .children(
-            props.showClipboard
-              ? [
-                  action("Copy", Action.Copied(), !props.canCopy),
-                  action("Paste", Action.Pasted(), !props.canPaste),
-                ]
-              : null,
-            !props.showSound || current === undefined
-              ? null
-              : action(
-                  current.muted ? "Unmute" : "Mute",
-                  Action.MutedTab({ tab: current.id, muted: !current.muted }),
-                ),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .attr("data-workbench-menu-group", "")
-          .children(
-            action("Video", Action.ChangedPicture({ way: "video" }), props.picture === "video"),
-            action("Frames", Action.ChangedPicture({ way: "frames" }), props.picture === "frames"),
-            action("Tiles", Action.ChangedPicture({ way: "tiles" }), props.picture === "tiles"),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .attr("data-workbench-menu-group", "")
-          .children(
-            action("Auto", Action.ChangedPageMode({ mode: "auto" }), !props.canGiveInput),
-            action("Desktop", Action.ChangedPageMode({ mode: "desktop" }), !props.canGiveInput),
-            action("Mobile", Action.ChangedPageMode({ mode: "mobile" }), !props.canGiveInput),
-          ),
-      );
-
     type MenuRow = {
       readonly value: string;
       readonly label: string;
@@ -1359,6 +1313,370 @@ export const EffectWorkbench = Html.component({
             ),
           ),
       });
+    const phoneTitles = {
+      session: "Session",
+      pageMode: "Page mode",
+      clipboard: "Clipboard",
+      automation: "Automation pace",
+      appearance: "Appearance",
+      view: "View",
+      picture: "Picture and viewport",
+    } as const;
+    const phoneSection = model.phonePath.at(-1);
+    const phoneRow = (
+      label: string,
+      icon: UiIcon,
+      message: typeof Message.Type,
+      disabled = false,
+    ) =>
+      h.button
+        .attr("type", "button")
+        .attr("class", "effect-phone-menu-row")
+        .attr("role", "menuitem")
+        .attr("data-disabled", disabled ? "" : undefined)
+        .disabled(disabled)
+        .on("click", message)
+        .children(uiIcon(icon), h.span(label));
+    const phoneLink = (section: typeof PhoneSection.Type, icon: UiIcon) =>
+      phoneRow(phoneTitles[section], icon, Message.OpenedPhoneSection({ section }))
+        .attr("data-phone-menu-page", section)
+        .attr("data-console-session-submenu", section === "session" ? "" : undefined)
+        .attr("data-workbench-page-mode", section === "pageMode" ? current?.mode : undefined)
+        .children(uiIcon("next", 14));
+    const phoneItem = (item: MenuRow) =>
+      h.button
+        .attr("type", "button")
+        .attr("class", "effect-phone-menu-row")
+        .attr("role", item.checked === undefined ? "menuitem" : "menuitemradio")
+        .attr(
+          "aria-checked",
+          item.checked === undefined ? undefined : item.checked ? "true" : "false",
+        )
+        .attr("data-disabled", item.disabled ? "" : undefined)
+        .disabled(item.disabled === true)
+        .on("click", () => item.message)
+        .children(
+          item.icon === undefined ? null : uiIcon(item.icon),
+          h.span(item.label),
+          item.detail === undefined ? null : h.small(item.detail),
+          item.checked ? h.span.attr("aria-hidden", "true").children("✓") : null,
+        );
+    const phoneQuick = (
+      label: string,
+      icon: UiIcon,
+      action: typeof Action.Type,
+      mark: string,
+      disabled: boolean,
+    ) => phoneRow(label, icon, asked(action), disabled).attr(mark, "");
+    const phoneMenu = () =>
+      h.div
+        .attr("class", "effect-phone-options")
+        .attr("role", "menu")
+        .attr("data-workbench-phone-menu", "")
+        .attr("data-slot", "dropdown-menu-content")
+        .children(
+          phoneSection === undefined
+            ? [
+                h.div
+                  .attr("class", "effect-phone-menu-actions")
+                  .children(
+                    leaseRows.map(phoneItem),
+                    phoneRow(
+                      "Type into the session",
+                      "keyboard",
+                      asked(Action.OpenedKeyboard()),
+                      !props.canGiveInput,
+                    ).attr("data-workbench-keyboard", ""),
+                    props.showClipboard ? phoneLink("clipboard", "paste") : null,
+                    arrived.length < 2 && !model.drawing
+                      ? null
+                      : phoneRow(
+                          model.drawing ? "Stop drawing" : "Draw",
+                          "draw",
+                          model.drawing ? Message.StoppedDrawing() : Message.ToggledDrawing(),
+                        ),
+                    phoneLink("pageMode", current?.mobile ? "phone" : "picture").disabled(
+                      !navigates,
+                    ),
+                    props.showFiles
+                      ? phoneRow("Files", "files", Message.OpenedPhoneFiles()).attr(
+                          "data-session-files-button",
+                          "",
+                        )
+                      : null,
+                    props.showRecordings
+                      ? phoneRow("Recording", "record", Message.OpenedPhoneRecordings()).attr(
+                          "data-phone-menu-page",
+                          "recording",
+                        )
+                      : null,
+                    submenus.session.length === 0 ? null : phoneLink("session", "tabs"),
+                    props.pace === null ? null : phoneLink("automation", "pace"),
+                    phoneLink("view", "viewOnly"),
+                    props.canRename
+                      ? phoneRow("Your name", "sidebar", asked(Action.OpenedNameEditor())).attr(
+                          "data-console-guest-rename",
+                          "",
+                        )
+                      : null,
+                    props.sidebar
+                      ? phoneRow("Open the sidebar", "sidebar", asked(Action.OpenedSidebar())).attr(
+                          "data-console-sidebar-trigger",
+                          "",
+                        )
+                      : null,
+                  ),
+                h.div
+                  .attr("class", "effect-phone-menu-quick")
+                  .children(
+                    props.showNavigation
+                      ? [
+                          phoneQuick(
+                            "Forward",
+                            "forward",
+                            Action.WentAlong({ along: "forward" }),
+                            "data-phone-menu-forward",
+                            !navigates || !current?.forward,
+                          ),
+                          phoneQuick(
+                            "Reload",
+                            "reload",
+                            Action.WentAlong({ along: "reload" }),
+                            "data-phone-menu-reload",
+                            !navigates,
+                          ),
+                        ]
+                      : null,
+                    current === undefined
+                      ? null
+                      : phoneQuick(
+                          "Copy URL",
+                          "link",
+                          Action.CopiedUrl({ url: current.url }),
+                          "data-phone-menu-copy-url",
+                          false,
+                        ),
+                    props.showTabs
+                      ? phoneQuick(
+                          "New tab",
+                          "newTab",
+                          Action.OpenedTab(),
+                          "data-phone-menu-new-tab",
+                          !props.canNavigate,
+                        )
+                      : null,
+                  ),
+              ]
+            : h.section
+                .attr("data-menu-sheet-page", phoneTitles[phoneSection])
+                .attr("class", "effect-phone-menu-page")
+                .children(
+                  h.header.children(
+                    h.button
+                      .attr("type", "button")
+                      .attr("aria-label", "Back")
+                      .attr("data-menu-sheet-back", "")
+                      .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+                      .on("click", Message.LeftPhoneSection())
+                      .children(uiIcon("back")),
+                    h.h3(phoneTitles[phoneSection]),
+                  ),
+                  phoneSection === "view"
+                    ? [phoneLink("picture", "picture"), phoneLink("appearance", "appearance")]
+                    : phoneSection === "picture"
+                      ? [
+                          phoneRow(
+                            "Fit viewport",
+                            "picture",
+                            asked(Action.FittedPicture()),
+                            !navigates || props.fit,
+                          ),
+                          phoneRow(
+                            "WebRTC",
+                            "picture",
+                            asked(Action.ChangedPicture({ way: "video" })),
+                            props.picture === "video",
+                          ),
+                          phoneRow(
+                            "Frames",
+                            "picture",
+                            asked(Action.ChangedPicture({ way: "frames" })),
+                            props.picture === "frames",
+                          ),
+                          phoneRow(
+                            "Tiles",
+                            "picture",
+                            asked(Action.ChangedPicture({ way: "tiles" })),
+                            props.picture === "tiles",
+                          ),
+                        ]
+                      : phoneSection === "clipboard"
+                        ? (
+                            desktopGroups.find((group) => group.id === "clipboard")?.items ?? []
+                          ).map(phoneItem)
+                        : submenus[phoneSection].map(phoneItem),
+                ),
+        );
+    const tabDrawer = () =>
+      Drawer(h, {
+        key: "phone-tabs",
+        props: {
+          open: phonePanel === "tabs",
+          swipeDirection: model.phoneWide ? "right" : "down",
+          snapPoints: model.phoneWide ? undefined : [0.5, 1],
+          snapPoint: model.phoneWide ? null : model.menuHeight,
+        },
+        onEmit: {
+          RequestedOpen: () => Message.ToggledPhoneTabs(),
+          RequestedClose: () => Message.ClosedPhonePanel(),
+          Settled: () => undefined,
+          Snapped: ({ snapPoint }) =>
+            snapPoint === 0.5 || snapPoint === 1
+              ? Message.SnappedMenu({ height: snapPoint })
+              : undefined,
+        },
+        view: (drawer) =>
+          h.div.children(
+            drawer
+              .trigger(
+                h.button
+                  .attr("type", "button")
+                  .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+                  .attr("aria-label", `Tabs: ${props.tabs.length}`)
+                  .attr("data-workbench-tabs", ""),
+              )
+              .children(
+                h.span.attr("class", "effect-phone-tab-count").children(String(props.tabs.length)),
+              ),
+            drawer.portal(h.div)?.children(
+              drawer.backdrop(h.div.attr("class", "effect-phone-drawer-backdrop")),
+              drawer.viewport(h.div.attr("class", "effect-phone-drawer-viewport")).children(
+                drawer
+                  .popup(
+                    h.div
+                      .attr("class", "effect-phone-drawer")
+                      .attr("data-side", model.phoneWide ? "right" : "bottom")
+                      .attr(
+                        "data-height",
+                        model.phoneWide || model.menuHeight === 1 ? "full" : "part",
+                      )
+                      .attr("data-workbench-tab-switcher", ""),
+                  )
+                  .children(
+                    model.phoneWide
+                      ? null
+                      : h.div
+                          .attr("class", "effect-phone-drawer-grip")
+                          .children(
+                            drawer
+                              .snapTrigger(h.button.attr("type", "button"))
+                              .attr("aria-label", "Resize tab switcher"),
+                          ),
+                    h.header.attr("class", "effect-tab-drawer-title").children(
+                      drawer
+                        .title(h.h2)
+                        .children(props.tabs.length === 1 ? "1 tab" : `${props.tabs.length} tabs`),
+                      h.button
+                        .attr("type", "button")
+                        .attr("class", buttonVariants({ variant: "secondary" }))
+                        .attr("data-tab-switcher-new", "")
+                        .disabled(!props.canNavigate)
+                        .on("click", asked(Action.OpenedTab()))
+                        .children(uiIcon("newTab"), "New tab"),
+                    ),
+                    drawer
+                      .content(
+                        h.div
+                          .attr("class", "effect-phone-drawer-content effect-tab-cards")
+                          .attr("role", "list"),
+                      )
+                      .children(
+                        props.tabs.map((tab) =>
+                          h.div
+                            .key(String(tab.id))
+                            .attr("class", "effect-tab-card")
+                            .attr("role", "listitem")
+                            .attr("data-tab-card", String(tab.id))
+                            .attr("data-active", tab.id === props.selected ? "" : undefined)
+                            .attr("data-swipe-ignore", "x")
+                            .on("pointerdown", ({ pointerId, pointerType, x, y }) =>
+                              pointerType === "touch" && props.canNavigate
+                                ? Message.StartedCardSwipe({
+                                    tab: tab.id,
+                                    pointer: pointerId,
+                                    x,
+                                    y,
+                                  })
+                                : undefined,
+                            )
+                            .on("pointerup", ({ pointerId, x, y }) => {
+                              const started = model.cardSwipe;
+                              return started?.pointer === pointerId &&
+                                started.tab === tab.id &&
+                                Math.abs(started.x - x) > 48 &&
+                                Math.abs(started.x - x) > Math.abs(started.y - y)
+                                ? Message.SwipedCard({ tab: tab.id })
+                                : Message.EndedCardSwipe();
+                            })
+                            .on("pointercancel", Message.EndedCardSwipe())
+                            .children(
+                              h.button
+                                .attr("type", "button")
+                                .attr("aria-label", `Switch to ${tabTitle(tab)}`)
+                                .attr(
+                                  "aria-current",
+                                  tab.id === props.selected ? "true" : undefined,
+                                )
+                                .attr("class", "effect-tab-card-select")
+                                .on("click", () =>
+                                  model.swipedTab === tab.id
+                                    ? undefined
+                                    : asked(Action.SelectedTab({ tab: tab.id })),
+                                ),
+                              h.div.attr("class", "effect-tab-card-head").children(
+                                tab.icon === null
+                                  ? uiIcon("website", 14)
+                                  : h.img
+                                      .attr("class", "effect-tab-card-favicon")
+                                      .attr("src", tab.icon)
+                                      .attr("alt", ""),
+                                h.span(tabTitle(tab)),
+                                h.button
+                                  .attr("type", "button")
+                                  .attr(
+                                    "class",
+                                    buttonVariants({
+                                      variant: "ghost",
+                                      size: "icon-sm",
+                                      className: "effect-tab-card-close",
+                                    }),
+                                  )
+                                  .attr("aria-label", `Close ${tabTitle(tab)}`)
+                                  .attr("data-tab-card-close", "")
+                                  .disabled(!props.canNavigate)
+                                  .on("click", asked(Action.ClosedTab({ tab: tab.id })))
+                                  .children(uiIcon("close")),
+                              ),
+                              h.img
+                                .attr("data-tab-card-picture", "")
+                                .attr("class", "effect-tab-card-picture")
+                                .attr("src", tab.cardPicture)
+                                .attr("loading", "lazy")
+                                .attr("alt", ""),
+                              h.div
+                                .attr("class", "effect-tab-card-foot")
+                                .children(
+                                  tab.mobile ? uiIcon("phone", 12) : null,
+                                  h.span(siteName(tab.url)),
+                                ),
+                            ),
+                        ),
+                      ),
+                  ),
+              ),
+            ),
+          ),
+      });
     const previewed = props.tabs.find(
       (tab) => tab.id === model.previewTab && tab.id !== props.selected,
     );
@@ -1633,6 +1951,11 @@ export const EffectWorkbench = Html.component({
       .attr("data-effect-workbench", "")
       .attr("data-single-tab", props.showTabs ? undefined : "")
       .attr("data-workbench-phone", props.phone ? "" : undefined)
+      .attr("data-lay", props.phone ? (model.phoneWide ? "right" : "foot") : undefined)
+      .attr(
+        "data-bar",
+        props.phone ? (barHidden ? (model.markGone ? "gone" : "away") : "shown") : undefined,
+      )
       .attr("data-phone-panel", props.phone ? (phonePanel ?? undefined) : undefined)
       .on(
         "keydown",
@@ -1658,7 +1981,7 @@ export const EffectWorkbench = Html.component({
               .attr("data-workbench-titlebar", props.phone || !props.showTabs ? undefined : "")
               .children(
                 props.sidebar && !props.phone ? sidebarButton(false) : null,
-                props.showTabs ? tabs : null,
+                props.showTabs && !props.phone ? tabs : null,
                 action("New tab", Action.OpenedTab(), !props.canNavigate, "newTab"),
                 props.phone ? phoneButton("Close tabs", Message.ClosedPhonePanel(), "Done") : null,
                 members,
@@ -1667,6 +1990,23 @@ export const EffectWorkbench = Html.component({
               .attr("class", "effect-toolbar")
               .attr("data-workbench-toolbar", props.phone ? undefined : "")
               .attr("data-workbench-phone-pill", props.phone ? "" : undefined)
+              .attr("data-workbench-phone-bar", props.phone ? "" : undefined)
+              .attr("inert", barHidden ? "" : undefined)
+              .on("pointerdown", ({ pointerId, pointerType, x, y }) =>
+                props.phone && pointerType === "touch"
+                  ? Message.StartedBarSwipe({
+                      pointer: pointerId,
+                      at: model.phoneWide ? x : y,
+                      mark: false,
+                    })
+                  : undefined,
+              )
+              .on("pointerup", ({ pointerId, x, y }) =>
+                props.phone
+                  ? Message.FinishedBarSwipe({ pointer: pointerId, at: model.phoneWide ? x : y })
+                  : undefined,
+              )
+              .on("pointercancel", Message.CancelledBarSwipe())
               .children(
                 props.showSlots ? h.slot.attr("name", "toolbar-start") : null,
                 !props.showNavigation
@@ -1689,7 +2029,15 @@ export const EffectWorkbench = Html.component({
                   ? null
                   : action("Reload", Action.WentAlong({ along: "reload" }), !navigates, "reload"),
                 props.phone && props.showAddress
-                  ? phoneButton("Address", Message.OpenedPhoneAddress(), "URL", !navigates)
+                  ? phoneButton(
+                      "Address",
+                      Message.OpenedPhoneAddress(),
+                      current === undefined ? "URL" : siteName(current.url),
+                      !navigates,
+                    ).attr(
+                      "data-workbench-address-button",
+                      phonePanel === "address" ? undefined : "",
+                    )
                   : null,
                 !props.showAddress
                   ? null
@@ -1720,19 +2068,9 @@ export const EffectWorkbench = Html.component({
                                 : shortcut(event),
                         { preventDefault: true },
                       ),
-                props.phone && props.showTabs
-                  ? phoneButton("Tabs", Message.ToggledPhoneTabs(), String(props.tabs.length))
-                  : null,
-                props.phone
-                  ? phoneButton(
-                      "Keyboard",
-                      Message.Asked({ action: Action.OpenedKeyboard() }),
-                      "⌨",
-                      !props.canGiveInput,
-                    )
-                  : null,
-                props.showFiles && props.showMenus ? h.children.files() : null,
-                arrived.length < 2 && !model.drawing
+                props.phone && props.showTabs ? tabDrawer() : null,
+                !props.phone && props.showFiles && props.showMenus ? h.children.files() : null,
+                (props.phone || arrived.length < 2) && !model.drawing
                   ? null
                   : h.button
                       .attr("type", "button")
@@ -1754,9 +2092,25 @@ export const EffectWorkbench = Html.component({
                         model.drawing ? Message.StoppedDrawing() : Message.ToggledDrawing(),
                       )
                       .children(uiIcon("draw")),
-                h.children.recordings?.(),
+                props.phone ? null : h.children.recordings?.(),
                 !props.phone && props.showMenus ? pictureControls : null,
-                props.showTabs ? null : members,
+                props.phone
+                  ? arrived.length === 0
+                    ? null
+                    : h.button
+                        .attr("type", "button")
+                        .attr("data-session-presence", "")
+                        .attr("aria-label", `${arrived.length} people in the session`)
+                        .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+                        .on("click", Message.OpenedPhonePeople())
+                        .children(
+                          h.span
+                            .attr("class", "effect-phone-tab-count")
+                            .children(String(arrived.length)),
+                        )
+                  : props.showTabs
+                    ? null
+                    : members,
                 !props.showMenus
                   ? null
                   : props.phone
@@ -1790,6 +2144,7 @@ export const EffectWorkbench = Html.component({
                                       className: "effect-phone-button",
                                     }),
                                   )
+                                  .attr("id", "workbench-phone-options-trigger")
                                   .attr("aria-label", "Menu")
                                   .attr("title", "Menu")
                                   .attr("data-workbench-menu", ""),
@@ -1829,7 +2184,7 @@ export const EffectWorkbench = Html.component({
                                             ),
                                       drawer
                                         .content(h.div.attr("class", "effect-phone-drawer-content"))
-                                        .children(options),
+                                        .children(phoneMenu()),
                                     ),
                                 ),
                             ),
@@ -1871,6 +2226,52 @@ export const EffectWorkbench = Html.component({
                 props.showSlots ? h.slot.attr("name", "toolbar-end") : null,
               ),
           ),
+        props.phone && props.showFiles && props.showMenus ? h.children.files() : null,
+        props.phone ? h.children.recordings?.() : null,
+        props.phone
+          ? Drawer(h, {
+              key: "people",
+              props: {
+                open: phonePanel === "people",
+                swipeDirection: model.phoneWide ? "right" : "down",
+              },
+              onEmit: {
+                RequestedOpen: () => Message.OpenedPhonePeople(),
+                RequestedClose: () => Message.ClosedPhonePanel(),
+                Snapped: () => undefined,
+                Settled: () => undefined,
+              },
+              view: (drawer) =>
+                h.div.children(
+                  drawer.portal(h.div)?.children(
+                    drawer.backdrop(h.div.attr("class", "effect-phone-drawer-backdrop")),
+                    drawer.viewport(h.div.attr("class", "effect-phone-drawer-viewport")).children(
+                      drawer
+                        .popup(
+                          h.div
+                            .attr("class", "effect-phone-drawer effect-phone-people")
+                            .attr("data-side", model.phoneWide ? "right" : "bottom"),
+                        )
+                        .children(
+                          drawer
+                            .title(h.h2.attr("class", "effect-tab-drawer-title"))
+                            .children("People in the session"),
+                          drawer
+                            .content(h.div.attr("class", "effect-phone-drawer-content"))
+                            .children(
+                              arrived.map((member) =>
+                                h.div
+                                  .key(String(member.id))
+                                  .attr("class", "effect-phone-menu-row")
+                                  .children(member.label, member.you ? h.small("You") : null),
+                              ),
+                            ),
+                        ),
+                    ),
+                  ),
+                ),
+            })
+          : null,
         h.div
           .attr("class", "effect-workbench-panes")
           .attr("data-devtools-dock", inspector?.dock)
@@ -1962,6 +2363,12 @@ export const EffectWorkbench = Html.component({
                           : null,
                       ),
                 leaseNotice,
+                props.presence.visible && props.connection === "open" && !props.canGiveInput
+                  ? h.span
+                      .attr("class", "effect-view-only")
+                      .attr("data-session-view-only", "")
+                      .children(uiIcon("viewOnly", 12), "View only")
+                  : null,
                 status === ""
                   ? null
                   : h.div
@@ -2052,9 +2459,24 @@ export const EffectWorkbench = Html.component({
           ? h.button
               .attr("type", "button")
               .attr("class", buttonVariants({ variant: "outline", className: "effect-phone-mark" }))
-              .attr("aria-label", "Show workbench controls")
+              .attr("aria-label", "Show the bar")
+              .attr("data-workbench-phone-mark", "")
+              .attr("inert", model.markGone ? "" : undefined)
+              .on("pointerdown", ({ pointerId, pointerType, x, y }) =>
+                pointerType === "touch"
+                  ? Message.StartedBarSwipe({
+                      pointer: pointerId,
+                      at: model.phoneWide ? x : y,
+                      mark: true,
+                    })
+                  : undefined,
+              )
+              .on("pointerup", ({ pointerId, x, y }) =>
+                Message.FinishedBarSwipe({ pointer: pointerId, at: model.phoneWide ? x : y }),
+              )
+              .on("pointercancel", Message.CancelledBarSwipe())
               .on("click", Message.ShowedPhoneBar())
-              .children("Show controls")
+              .children(current === undefined ? "Show controls" : siteName(current.url))
           : null,
         props.phone && props.typing && props.canGiveInput && phonePanel === null
           ? h.button
@@ -2106,23 +2528,9 @@ export const EffectWorkbench = Html.component({
                     : null,
                 ),
             ),
-        h.footer
-          .attr(
-            "data-session-view-only",
-            props.connection === "open" && !props.canGiveInput ? "" : undefined,
-          )
-          .attr("role", "status")
-          .children(
-            h.span(
-              props.connection === "open"
-                ? props.canGiveInput
-                  ? "Connected"
-                  : "View only"
-                : status,
-            ),
-            h.span(note),
-            h.span(props.picture),
-          ),
+        note === ""
+          ? null
+          : h.p.attr("class", "effect-workbench-report").attr("role", "status").children(note),
       );
   },
 });

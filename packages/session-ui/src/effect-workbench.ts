@@ -75,6 +75,7 @@ function workbenchProps(
         url: tab.url,
         icon: session.faviconUrl(tab) ?? null,
         preview: session.screenshotUrl(tab.tab, 640),
+        cardPicture: session.previewUrl(tab.tab),
         width: tab.width,
         height: tab.height,
         back: tab.goesBack,

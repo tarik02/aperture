@@ -1,3 +1,4 @@
+import { Drawer } from "effect/ui/kit";
 import { SessionError, type Session, type Snapshot } from "@aperture-browser/session-client";
 import { buttonVariants, popoverContentClassName } from "@aperture-browser/ui/control-styles";
 import { formatBytes } from "@aperture-browser/ui/format-bytes";
@@ -18,6 +19,9 @@ const Download = Schema.Struct({
 });
 export const FilesProps = Schema.Struct({
   request: Schema.NullOr(Request),
+  openedByHost: Schema.optional(Schema.Boolean),
+  hideTrigger: Schema.optional(Schema.Boolean),
+  wide: Schema.optional(Schema.Boolean),
   readsUploads: Schema.Boolean,
   writesUploads: Schema.Boolean,
   readsDownloads: Schema.Boolean,
@@ -58,6 +62,7 @@ const UploadProgress = Schema.Struct({
 const Message = UiSchema.TaggedEnum({
   ToggledPanel: {},
   ClosedPanel: {},
+  SnappedPanel: { point: Schema.Literals([0.5, 1]) },
   OpenedPicker: {},
   DismissedPicker: {},
   ChoseLocalFiles: { files: Files, answers: Schema.Boolean },
@@ -167,9 +172,11 @@ export function filesLayer(session: Session) {
   );
 }
 
+const Events = UiSchema.TaggedEnum({ Closed: {} });
 const Picker = Html.ref("SessionFileInput", "input");
 const Model = Schema.Struct({
   opened: Schema.Boolean,
+  snap: Schema.Literals([0.5, 1]),
   dismissed: Schema.NullOr(Schema.Number),
   seenDownloads: Schema.Number,
   choice: Schema.NullOr(Schema.Struct({ request: Schema.Number, names: Schema.Array(FileName) })),
@@ -190,6 +197,7 @@ type State = typeof Model.Type;
 const completed = (props: Props) => props.downloads.filter((file) => file.state === "done").length;
 
 const open = (props: Props, model: State) =>
+  props.openedByHost === true ||
   model.opened ||
   (props.request !== null && props.request.id !== model.dismissed) ||
   completed(props) > model.seenDownloads;
@@ -205,6 +213,7 @@ export const EffectWorkbenchFiles = Html.component({
   props: FilesProps,
   model: Model,
   message: Message,
+  events: Events,
   queries: {
     uploads: {
       query: Uploads,
@@ -214,6 +223,7 @@ export const EffectWorkbenchFiles = Html.component({
 }).make({
   init: () => ({
     opened: false,
+    snap: 0.5,
     dismissed: null,
     seenDownloads: 0,
     choice: null,
@@ -233,7 +243,8 @@ export const EffectWorkbenchFiles = Html.component({
   update: {
     ToggledPanel: ($) =>
       open($.props, $.model) ? $.evolve(closed($.props)) : $.evolve({ opened: true }),
-    ClosedPanel: ($) => $.evolve(closed($.props)),
+    ClosedPanel: ($) => $.evolve({ ...closed($.props), snap: 0.5 }).emit(Events.Closed()),
+    SnappedPanel: ($, { point }) => $.evolve({ snap: point }),
     OpenedPicker: ($) =>
       $.evolve({ picker: { request: $.props.request?.id ?? null } }).run(
         HtmlCommand.showPicker(Picker, ({ opened }) =>
@@ -351,16 +362,141 @@ export const EffectWorkbenchFiles = Html.component({
       Message.GaveUploads({ names: selected }),
       selected.length === 0 || !props.writesUploads || model.uploading !== null,
     );
+    const contents = h.section
+      .attr(
+        "class",
+        props.hideTrigger
+          ? "effect-files effect-phone-files"
+          : `effect-menu effect-files ${popoverContentClassName}`,
+      )
+      .attr("data-session-files", props.hideTrigger ? undefined : "")
+      .attr("aria-label", "Files")
+      .dropTarget({
+        accepts: props.writesUploads && model.uploading === null ? ["Files"] : [],
+        dropEffect: "copy",
+      })
+      .on("drop", ({ files }) =>
+        files.length > 0 ? Message.ChoseLocalFiles({ files, answers: false }) : undefined,
+      )
+      .children(
+        request === null
+          ? null
+          : h.div
+              .attr("data-session-file-request", "")
+              .children(
+                h.p(request.multiple ? "The page asks for files" : "The page asks for a file"),
+                h.div
+                  .attr("class", "effect-menu-row")
+                  .children(
+                    selected.length > 0 ? [give, upload] : [upload, give],
+                    button("Cancel", Message.CancelledRequest(), !props.writesUploads),
+                  ),
+              ),
+        props.readsUploads || props.writesUploads
+          ? h.section(
+              h.header(h.h3("Uploads"), request === null && props.writesUploads ? upload : null),
+              model.uploading?.progress.map((file) =>
+                h.div
+                  .key(file.name)
+                  .attr("data-session-upload-progress", "")
+                  .attr("class", "effect-file-row")
+                  .children(
+                    h.span(file.name),
+                    h.span(
+                      file.total > 0
+                        ? `${Math.round((100 * file.loaded) / file.total)}%`
+                        : "Uploading",
+                    ),
+                  ),
+              ),
+              model.uploading === null ? null : button("Cancel upload", Message.CancelledUpload()),
+              uploads.map((file) =>
+                h.div
+                  .key(file.name)
+                  .attr("data-session-upload", file.name)
+                  .attr("class", "effect-file-row")
+                  .on("click", () =>
+                    request === null || model.uploading !== null
+                      ? undefined
+                      : Message.ToggledUpload({ name: file.name }),
+                  )
+                  .children(
+                    request === null
+                      ? h.span(file.name)
+                      : h.button
+                          .attr("type", "button")
+                          .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+                          .attr("aria-pressed", selected.includes(file.name) ? "true" : "false")
+                          .disabled(model.uploading !== null)
+                          .on("click", Message.ToggledUpload({ name: file.name }))
+                          .children(file.name),
+                    h.span(formatBytes(file.size)),
+                    model.removing === file.name
+                      ? [
+                          button(
+                            `Confirm removing ${file.name}`,
+                            Message.RemovedUpload({ name: file.name }),
+                            !props.writesUploads,
+                            "Remove",
+                          ),
+                          button(`Keep ${file.name}`, Message.KeptUpload(), false, "Keep"),
+                        ]
+                      : button(
+                          `Remove ${file.name}`,
+                          Message.AskedToRemove({ name: file.name }),
+                          !props.writesUploads,
+                          "×",
+                        ),
+                  ),
+              ),
+              listed._tag === "Failure"
+                ? h.p(
+                    Option.getOrUndefined(Cause.findErrorOption(listed.cause))?.message ??
+                      "Could not list uploads",
+                  )
+                : null,
+              listed._tag === "Success" && uploads.length === 0 ? h.p("No uploads") : null,
+            )
+          : null,
+        props.readsDownloads
+          ? h.section(
+              h.header(h.h3("Downloads")),
+              props.downloads.length === 0 ? h.p("No downloads") : null,
+              props.downloads.map((file) =>
+                h.div
+                  .key(file.id)
+                  .attr("data-session-download", file.name)
+                  .attr("data-state", file.state)
+                  .attr("class", "effect-file-row")
+                  .children(
+                    file.state === "done"
+                      ? h.a.attr("href", file.href).attr("download", file.name).children(file.name)
+                      : h.span(file.name),
+                    h.span(
+                      file.state === "failed"
+                        ? "Failed"
+                        : file.state === "running" && file.total
+                          ? `${Math.round((100 * file.received) / file.total)}%`
+                          : formatBytes(file.received),
+                    ),
+                  ),
+              ),
+            )
+          : null,
+        model.note === "" ? null : h.p.attr("role", "status").children(model.note),
+      );
     return h.div.attr("class", "effect-options").children(
-      h.button
-        .attr("type", "button")
-        .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
-        .attr("aria-label", "Files")
-        .attr("title", "Files")
-        .attr("data-session-files-button", "")
-        .attr("aria-expanded", visible ? "true" : "false")
-        .on("click", Message.ToggledPanel())
-        .children(uiIcon("files")),
+      props.hideTrigger
+        ? null
+        : h.button
+            .attr("type", "button")
+            .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+            .attr("aria-label", "Files")
+            .attr("title", "Files")
+            .attr("data-session-files-button", "")
+            .attr("aria-expanded", visible ? "true" : "false")
+            .on("click", Message.ToggledPanel())
+            .children(uiIcon("files")),
       h.input
         .ref(Picker)
         .attr("type", "file")
@@ -374,139 +510,60 @@ export const EffectWorkbenchFiles = Html.component({
             ? Message.ChoseLocalFiles({ files, answers: true })
             : Message.DismissedPicker(),
         ),
-      visible
-        ? h.section
-            .attr("class", `effect-menu effect-files ${popoverContentClassName}`)
-            .attr("data-session-files", "")
-            .attr("aria-label", "Files")
-            .dropTarget({
-              accepts: props.writesUploads && model.uploading === null ? ["Files"] : [],
-              dropEffect: "copy",
-            })
-            .on("drop", ({ files }) =>
-              files.length > 0 ? Message.ChoseLocalFiles({ files, answers: false }) : undefined,
-            )
-            .children(
-              request === null
-                ? null
-                : h.div
-                    .attr("data-session-file-request", "")
-                    .children(
-                      h.p(
-                        request.multiple ? "The page asks for files" : "The page asks for a file",
-                      ),
-                      h.div
-                        .attr("class", "effect-menu-row")
-                        .children(
-                          selected.length > 0 ? [give, upload] : [upload, give],
-                          button("Cancel", Message.CancelledRequest(), !props.writesUploads),
-                        ),
-                    ),
-              props.readsUploads || props.writesUploads
-                ? h.section(
-                    h.header(
-                      h.h3("Uploads"),
-                      request === null && props.writesUploads ? upload : null,
-                    ),
-                    model.uploading?.progress.map((file) =>
-                      h.div
-                        .key(file.name)
-                        .attr("data-session-upload-progress", "")
-                        .attr("class", "effect-file-row")
-                        .children(
-                          h.span(file.name),
-                          h.span(
-                            file.total > 0
-                              ? `${Math.round((100 * file.loaded) / file.total)}%`
-                              : "Uploading",
-                          ),
-                        ),
-                    ),
-                    model.uploading === null
-                      ? null
-                      : button("Cancel upload", Message.CancelledUpload()),
-                    uploads.map((file) =>
-                      h.div
-                        .key(file.name)
-                        .attr("data-session-upload", file.name)
-                        .attr("class", "effect-file-row")
-                        .on("click", () =>
-                          request === null || model.uploading !== null
-                            ? undefined
-                            : Message.ToggledUpload({ name: file.name }),
-                        )
-                        .children(
-                          request === null
-                            ? h.span(file.name)
-                            : h.button
-                                .attr("type", "button")
-                                .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                                .attr(
-                                  "aria-pressed",
-                                  selected.includes(file.name) ? "true" : "false",
-                                )
-                                .disabled(model.uploading !== null)
-                                .on("click", Message.ToggledUpload({ name: file.name }))
-                                .children(file.name),
-                          h.span(formatBytes(file.size)),
-                          model.removing === file.name
-                            ? [
-                                button(
-                                  `Confirm removing ${file.name}`,
-                                  Message.RemovedUpload({ name: file.name }),
-                                  !props.writesUploads,
-                                  "Remove",
-                                ),
-                                button(`Keep ${file.name}`, Message.KeptUpload(), false, "Keep"),
-                              ]
-                            : button(
-                                `Remove ${file.name}`,
-                                Message.AskedToRemove({ name: file.name }),
-                                !props.writesUploads,
-                                "×",
+
+      props.hideTrigger
+        ? Drawer(h, {
+            props: {
+              open: visible,
+              swipeDirection: props.wide ? "right" : "down",
+              snapPoints: props.wide ? undefined : [0.5, 1],
+              snapPoint: props.wide ? null : model.snap,
+              initialFocus: false,
+            },
+            onEmit: {
+              RequestedOpen: () => undefined,
+              RequestedClose: () => Message.ClosedPanel(),
+              Settled: () => undefined,
+              Snapped: ({ snapPoint }) =>
+                snapPoint === 0.5 || snapPoint === 1
+                  ? Message.SnappedPanel({ point: snapPoint })
+                  : undefined,
+            },
+            view: (drawer) =>
+              h.div.children(
+                drawer.portal(h.div)?.children(
+                  drawer.backdrop(h.div.attr("class", "effect-phone-drawer-backdrop")),
+                  drawer.viewport(h.div.attr("class", "effect-phone-drawer-viewport")).children(
+                    drawer
+                      .popup(
+                        h.div
+                          .attr("class", "effect-phone-drawer")
+                          .attr("data-side", props.wide ? "right" : "bottom")
+                          .attr("data-height", props.wide || model.snap === 1 ? "full" : "part")
+                          .attr("data-session-files", ""),
+                      )
+                      .children(
+                        drawer.title(h.h2.attr("class", "aperture:sr-only")).children("Files"),
+                        props.wide
+                          ? null
+                          : h.div
+                              .attr("class", "effect-phone-drawer-grip")
+                              .children(
+                                drawer
+                                  .snapTrigger(h.button.attr("type", "button"))
+                                  .attr("aria-label", "Resize files"),
                               ),
-                        ),
-                    ),
-                    listed._tag === "Failure"
-                      ? h.p(
-                          Option.getOrUndefined(Cause.findErrorOption(listed.cause))?.message ??
-                            "Could not list uploads",
-                        )
-                      : null,
-                    listed._tag === "Success" && uploads.length === 0 ? h.p("No uploads") : null,
-                  )
-                : null,
-              props.readsDownloads
-                ? h.section(
-                    h.header(h.h3("Downloads")),
-                    props.downloads.length === 0 ? h.p("No downloads") : null,
-                    props.downloads.map((file) =>
-                      h.div
-                        .key(file.id)
-                        .attr("data-session-download", file.name)
-                        .attr("data-state", file.state)
-                        .attr("class", "effect-file-row")
-                        .children(
-                          file.state === "done"
-                            ? h.a
-                                .attr("href", file.href)
-                                .attr("download", file.name)
-                                .children(file.name)
-                            : h.span(file.name),
-                          h.span(
-                            file.state === "failed"
-                              ? "Failed"
-                              : file.state === "running" && file.total
-                                ? `${Math.round((100 * file.received) / file.total)}%`
-                                : formatBytes(file.received),
-                          ),
-                        ),
-                    ),
-                  )
-                : null,
-              model.note === "" ? null : h.p.attr("role", "status").children(model.note),
-            )
-        : null,
+                        drawer
+                          .content(h.div.attr("class", "effect-phone-drawer-content"))
+                          .children(contents),
+                      ),
+                  ),
+                ),
+              ),
+          })
+        : visible
+          ? contents
+          : null,
     );
   },
 });
