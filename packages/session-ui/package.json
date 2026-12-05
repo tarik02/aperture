@@ -1,0 +1,19 @@
+{
+  "name": "@aperture-browser/session-ui",
+  "version": "1.0.0-beta.12",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/effect-workbench.ts",
+    "./appearance": "./src/effect-workbench-browser.ts",
+    "./styles.css": "./src/effect-workbench.css"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*",
+    "@aperture-browser/ui": "workspace:*",
+    "effect": "catalog:"
+  }
+}

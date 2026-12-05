@@ -1,40 +1,9 @@
 import { focusManager, onlineManager, type Query, type QueryClient } from "@tanstack/react-query";
-import * as Data from "effect/Data";
-import * as HttpClientError from "effect/http/HttpClientError";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 
-const SERVER_FAILED = 500;
+import { notAnswering } from "#/lib/response.ts";
 
-/**
- * What was asked of Aperture by something other than the API's client, and was not
- * answered: it was not reached, or failed to answer.
- */
-export class Unanswered extends Data.TaggedError("Unanswered") {
-  override readonly message = "Aperture is not answering. Try again in a moment.";
-}
-
-/** Whether an answer's status is of a server that failed, and not a refusal of what was asked. */
-export const failedToAnswer = (status: number) => status >= SERVER_FAILED;
-
-/**
- * Whether a call failed because Aperture did not answer: it was not reached, or it, or
- * what stands before it, answered that it failed. A refusal is an answer, and so is a
- * failure the API has a name for: a node that is out of reach is not Aperture being so.
- */
-export const notAnswering = (error: unknown) => {
-  if (error instanceof Unanswered) {
-    return true;
-  }
-  if (!HttpClientError.isHttpClientError(error)) {
-    return false;
-  }
-  const { reason } = error;
-  // A status the API names no failure for comes as an answer that was not understood.
-  return (
-    reason._tag === "TransportError" ||
-    ("response" in reason && failedToAnswer(reason.response.status))
-  );
-};
+export { failedToAnswer, notAnswering, Unanswered } from "#/lib/response.ts";
 
 /** The pause before what was not answered is asked again; twice as long after each try. */
 const FIRST_PAUSE_MS = 1000;

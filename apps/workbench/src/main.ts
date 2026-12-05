@@ -1,6 +1,7 @@
 import type { PictureWay, Session } from "@aperture-browser/session-client";
-import { readWorkbenchTheme } from "./effect-workbench-browser.ts";
-import { mountEffectWorkbench } from "./effect-workbench.ts";
+import { runWorkbench } from "@aperture-browser/session-ui";
+import { readWorkbenchTheme } from "@aperture-browser/session-ui/appearance";
+import { Effect, Stream } from "effect";
 import "./styles.css";
 
 declare global {
@@ -28,9 +29,27 @@ const fit = !["0", "off", "false"].includes(query.get("fit") ?? "");
 
 const root = document.getElementById("root");
 if (root !== null) {
-  mountEffectWorkbench(
+  const meta = document.querySelector("meta[name=viewport]");
+  if (meta instanceof HTMLMetaElement) {
+    meta.content = meta.content.replace(
+      "interactive-widget=resizes-content",
+      "interactive-widget=resizes-visual",
+    );
+  }
+  const workbench = runWorkbench(
     root,
     { url: base, token, name, pixels, tab: Number.isInteger(tab) && tab >= 0 ? tab : undefined },
-    { fit, theme: readWorkbenchTheme(query.get("theme")) },
+    {
+      fit,
+      theme: readWorkbenchTheme(query.get("theme")),
+      onSession: (session) => {
+        window.apertureSession = session ?? undefined;
+      },
+    },
   );
+  const leave = Stream.fromEventListener<PageTransitionEvent>(window, "pagehide").pipe(
+    Stream.filter((event) => !event.persisted),
+    Stream.runHead,
+  );
+  Effect.runFork(Effect.raceFirst(workbench, leave));
 }

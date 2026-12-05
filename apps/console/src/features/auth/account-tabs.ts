@@ -1,6 +1,6 @@
 import { useAccess } from "#/features/auth/access.ts";
 import { useAccountQuery, usePersonQuery } from "#/features/auth/auth.queries.ts";
-import { useToken } from "#/lib/token.ts";
+import { useToken } from "./auth.queries.ts";
 
 /** What is the account's own, each kind of it a tab of the account's page with its address. */
 export const ACCOUNT_TABS = [

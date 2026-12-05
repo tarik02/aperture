@@ -133,8 +133,10 @@ export interface SessionService {
     listener: (by: { readonly x: number; readonly y: number }) => void,
   ) => () => void;
   /** Where the other members' pointers are on the watched tab, as they move. */
+  readonly pointers: Stream.Stream<PointerMark>;
   readonly onPointer: (listener: (pointer: PointerMark) => void) => () => void;
   /** The strokes the other members draw over the watched tab, point by point. */
+  readonly strokes: Stream.Stream<StrokePoint>;
   readonly onStroke: (listener: (point: StrokePoint) => void) => () => void;
   /**
    * Follows a member to whichever tab it watches, until this client selects a tab itself;
@@ -1103,7 +1105,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     onFailure: failures.listen,
     dragged: dragged.stream,
     onDragged: dragged.listen,
+    pointers: pointer.stream,
     onPointer: pointer.listen,
+    strokes: stroke.stream,
     onStroke: stroke.listen,
     follow: (member) =>
       Effect.sync(() =>

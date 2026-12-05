@@ -1,4 +1,4 @@
-import { createStoredString } from "@aperture-browser/ui/hooks/use-stored";
+import { createStoredString } from "@aperture-browser/ui/storage";
 
 const stored = createStoredString("aperture.console.token");
 
@@ -10,4 +10,4 @@ export const keepToken = stored.set;
 /** Hears that the token changed in another tab: who is signed in here is another then. */
 export const onTokenChangedElsewhere = stored.onElsewhere;
 
-export const useToken = stored.use;
+export const onTokenChange = stored.subscribe;

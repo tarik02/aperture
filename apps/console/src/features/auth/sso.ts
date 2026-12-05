@@ -1,18 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
-import { call } from "#/lib/api.ts";
 import { identity } from "#/lib/identity.ts";
-
-/** A provider people sign in through. */
-export type SignInProvider = NonNullable<ReturnType<typeof useProvidersQuery>["data"]>[number];
-
-/** The providers people sign in through, which anyone is told. */
-export function useProvidersQuery() {
-  return useQuery({
-    queryKey: ["sign-in", "providers"],
-    queryFn: () => call((api) => api.signIn.providers()),
-    staleTime: Infinity,
-  });
-}
 
 /** What a provider's refusal comes back as, in the address of the page that asked. */
 const REFUSAL = ["error", "error_description"];

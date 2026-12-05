@@ -340,3 +340,5 @@ export const connect = (options: ConnectOptions): Session => {
     },
   };
 };
+
+export type { WorkbenchFeatures } from "./workbench-features.ts";

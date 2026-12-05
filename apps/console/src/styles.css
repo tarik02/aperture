@@ -1,7 +1,8 @@
 @import "@aperture-browser/ui/styles.css";
+@import "@aperture-browser/session-ui/styles.css";
 @import "./window-controls-overlay.css";
 @source "./";
-@source "../../../packages/session-react/src";
+@source "../../../packages/session-ui/src";
 
 #root {
   height: 100%;

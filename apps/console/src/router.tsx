@@ -12,7 +12,7 @@ import { PeoplePage } from "#/features/account/people-page.tsx";
 import { ServiceAccountTokensPage } from "#/features/account/service-account-tokens-page.tsx";
 import { ServiceAccountsPage } from "#/features/account/service-accounts-page.tsx";
 import { AccountHome, AccountPage } from "#/features/auth/account-page.tsx";
-import { FirstAdminPage } from "#/features/auth/first-admin-page.tsx";
+import { PasswordSetupPage } from "#/features/auth/password-setup-page.tsx";
 import { SecurityPage } from "#/features/auth/security-page.tsx";
 import { SignInPage } from "#/features/auth/sign-in-page.tsx";
 import { AUDIT_SEARCH, AuditPage } from "#/features/audit/audit-page.tsx";
@@ -38,20 +38,20 @@ import {
 } from "#/features/settings/settings-pages.tsx";
 import { useAccess } from "#/features/auth/access.ts";
 import { useAccountQuery } from "#/features/auth/auth.queries.ts";
-import { InvitePage } from "#/features/auth/invite-page.tsx";
 import { notAnswering, useUnanswered } from "#/lib/answering.ts";
 import { useDeployWatch } from "#/lib/deploy-watch.ts";
 import { useKeyboardInset } from "@aperture-browser/ui/keyboard-inset";
 import { listSearch } from "#/lib/list-search.ts";
 import { primaryNavItems } from "#/lib/navigation.ts";
-import { useSignChanges } from "#/lib/sign.ts";
+import { useSyncExternalStore } from "react";
+import { onSignChange, signChanges } from "#/lib/sign.ts";
 import { useWindowControlsOverlay } from "#/lib/window-controls-overlay.ts";
 
 /** Nothing is shown to whoever is not signed in but the way in. */
 function Signed() {
   const account = useAccountQuery();
   // What was open for whoever was signed in before is not left open for the next.
-  const changes = useSignChanges();
+  const changes = useSyncExternalStore(onSignChange, signChanges);
   const unanswered = useUnanswered(account);
   // Refused: nobody is signed in. Whoever was not answered may still be.
   if (account.isError && !notAnswering(account.error)) {
@@ -75,12 +75,16 @@ const root = createRootRoute({ component: Root });
 
 const signed = createRoute({ getParentRoute: () => root, id: "signed", component: Signed });
 
-const invite = createRoute({ getParentRoute: () => root, path: "/invite", component: InvitePage });
+const invite = createRoute({
+  getParentRoute: () => root,
+  path: "/invite",
+  component: () => <PasswordSetupPage page="invite" />,
+});
 
 const firstAdmin = createRoute({
   getParentRoute: () => root,
   path: "/setup",
-  component: FirstAdminPage,
+  component: () => <PasswordSetupPage page="setup" />,
 });
 
 // Bare, and outside what asks who is signed in: a guest has no account.

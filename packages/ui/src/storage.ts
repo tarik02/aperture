@@ -1,0 +1,185 @@
+type Listener = () => void;
+
+const stringCache = new Map<string, string | undefined>();
+const jsonCache = new Map<string, { readonly raw: string | null; readonly value: unknown }>();
+const storeListeners = new Map<string, Set<Listener>>();
+const elsewhereListeners = new Map<string, Set<Listener>>();
+let listeningStorage = false;
+
+function readRaw(key: string): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeRaw(key: string, next: string | undefined) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    if (next === undefined) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, next);
+    }
+  } catch {
+    // Kept for this page only when storage is unavailable.
+  }
+}
+
+function readCachedString(key: string): string | undefined {
+  if (!stringCache.has(key)) {
+    stringCache.set(key, readRaw(key) ?? undefined);
+  }
+  return stringCache.get(key);
+}
+
+function parseJson(raw: string | null): unknown {
+  if (raw === null) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function readCachedJson(key: string): unknown {
+  if (!jsonCache.has(key)) {
+    const raw = readRaw(key);
+    jsonCache.set(key, { raw, value: parseJson(raw) });
+  }
+  return jsonCache.get(key)?.value;
+}
+
+function notify(map: Map<string, Set<Listener>>, key: string) {
+  for (const listener of map.get(key) ?? []) {
+    listener();
+  }
+}
+
+function refreshExternalKey(key: string) {
+  let changed = false;
+  if (stringCache.has(key)) {
+    const before = stringCache.get(key);
+    const next = readRaw(key) ?? undefined;
+    if (next !== before) {
+      stringCache.set(key, next);
+      changed = true;
+    }
+  }
+  if (jsonCache.has(key)) {
+    const before = jsonCache.get(key)?.raw;
+    const raw = readRaw(key);
+    if (raw !== before) {
+      jsonCache.set(key, { raw, value: parseJson(raw) });
+      changed = true;
+    }
+  }
+  if (
+    !stringCache.has(key) &&
+    !jsonCache.has(key) &&
+    (storeListeners.has(key) || elsewhereListeners.has(key))
+  ) {
+    changed = true;
+  }
+  notify(storeListeners, key);
+  if (changed) {
+    notify(elsewhereListeners, key);
+  }
+}
+
+function handleStorage(event: StorageEvent) {
+  if (
+    typeof window !== "undefined" &&
+    event.storageArea !== null &&
+    event.storageArea !== window.localStorage
+  ) {
+    return;
+  }
+  if (event.key === null) {
+    const keys = new Set([
+      ...stringCache.keys(),
+      ...jsonCache.keys(),
+      ...storeListeners.keys(),
+      ...elsewhereListeners.keys(),
+    ]);
+    for (const key of keys) {
+      refreshExternalKey(key);
+    }
+    return;
+  }
+  refreshExternalKey(event.key);
+}
+
+function ensureStorageListener() {
+  if (listeningStorage || typeof window === "undefined") {
+    return;
+  }
+  listeningStorage = true;
+  window.addEventListener("storage", handleStorage);
+}
+
+function maybeReleaseStorageListener() {
+  if (!listeningStorage || typeof window === "undefined") {
+    return;
+  }
+  if (storeListeners.size === 0 && elsewhereListeners.size === 0) {
+    listeningStorage = false;
+    window.removeEventListener("storage", handleStorage);
+  }
+}
+
+function subscribeKey(map: Map<string, Set<Listener>>, key: string, listener: Listener) {
+  ensureStorageListener();
+  const heard = map.get(key) ?? new Set<Listener>();
+  map.set(key, heard);
+  heard.add(listener);
+  return () => {
+    heard.delete(listener);
+    if (heard.size === 0) {
+      map.delete(key);
+    }
+    maybeReleaseStorageListener();
+  };
+}
+
+export interface StoredString {
+  readonly get: () => string | undefined;
+  readonly set: (next: string | undefined) => void;
+  readonly subscribe: (listener: Listener) => () => void;
+  readonly onElsewhere: (listener: Listener) => () => void;
+}
+
+/** A plain string value in `localStorage` with in-tab and cross-tab synchronization. */
+export function createStoredString(key: string): StoredString {
+  const get = () => readCachedString(key);
+  const set = (next: string | undefined) => {
+    stringCache.set(key, next);
+    writeRaw(key, next);
+    notify(storeListeners, key);
+  };
+  const subscribe = (listener: Listener) => subscribeKey(storeListeners, key, listener);
+  const onElsewhere = (listener: Listener) => subscribeKey(elsewhereListeners, key, listener);
+  return { get, set, subscribe, onElsewhere };
+}
+
+/** A JSON value in browser storage, decoded by its consumer. */
+export function createStoredJson<Value>(key: string) {
+  return {
+    subscribe: (listener: Listener) => subscribeKey(storeListeners, key, listener),
+    get: () => readCachedJson(key),
+    set: (value: Value) => {
+      const raw = JSON.stringify(value);
+      jsonCache.set(key, { raw, value });
+      writeRaw(key, raw);
+      notify(storeListeners, key);
+    },
+  };
+}

@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",
+    "@aperture-browser/session-ui": "workspace:*",
     "@aperture-browser/ui": "workspace:*",
     "@fontsource-variable/geist": "catalog:",
     "effect": "catalog:"

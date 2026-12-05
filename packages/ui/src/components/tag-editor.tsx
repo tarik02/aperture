@@ -6,26 +6,9 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "./field.tsx";
 import { Input } from "./input.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table.tsx";
 
-export type TagEntry = {
-  key: string;
-  value: string;
-};
+import type { TagEntry } from "../tags.ts";
 
-export function tagsToEntries(tags: Record<string, string>): TagEntry[] {
-  return Object.entries(tags).map(([key, value]) => ({ key, value }));
-}
-
-export function entriesToTags(entries: TagEntry[]): Record<string, string> {
-  const tags: Record<string, string> = {};
-  for (const entry of entries) {
-    const key = entry.key.trim();
-    const value = entry.value.trim();
-    if (key && value) {
-      tags[key] = value;
-    }
-  }
-  return tags;
-}
+export { entriesToTags, tagsToEntries, type TagEntry } from "../tags.ts";
 
 type TagEditorProps = {
   entries: TagEntry[];

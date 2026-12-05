@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from "react";
 import { onTokenChangedElsewhere, token } from "#/lib/token.ts";
 
-const CHANNEL = "aperture.console.sign";
+import { signChannel, tellSigned } from "#/lib/sign-channel.ts";
+
+export { tellSigned } from "#/lib/sign-channel.ts";
 
 const listeners = new Set<() => void>();
 
@@ -22,8 +23,7 @@ const changed = () => {
 // signed in, it tells the rest. A tab hears what is news to it: that nobody is signed in
 // where it knew someone, and that someone is where it knew nobody. Anything else would
 // take the way in from under whoever is on it.
-const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(CHANNEL);
-channel?.addEventListener("message", (event) => {
+signChannel?.addEventListener("message", (event) => {
   // A tab that is signed in with a token carries it itself: the cookies are not what
   // signs it in, and what becomes of them is nothing to it.
   if (token() === undefined && (event.data === "out") === signedIn) {
@@ -31,11 +31,6 @@ channel?.addEventListener("message", (event) => {
     changed();
   }
 });
-
-/** Tells the other tabs that someone signed in here, or that nobody is signed in any more. */
-export const tellSigned = (which: "in" | "out") => {
-  channel?.postMessage(which);
-};
 
 /** Notes that someone is known to be signed in here. */
 export const noteSignedIn = () => {
@@ -75,7 +70,7 @@ export const onSignChange = (listener: () => void) => {
 };
 
 /** Changes whenever who is signed in changed from outside: what is shown is then made anew. */
-export const useSignChanges = () => useSyncExternalStore(subscribe, () => changes);
+export const signChanges = () => changes;
 
 // Another tab signed in or out with a token, which the browser keeps for all of them.
 onTokenChangedElsewhere(signChanged);

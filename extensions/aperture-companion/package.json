@@ -13,13 +13,7 @@
     "@aperture-browser/control-api": "workspace:*",
     "@aperture-browser/shared": "workspace:*",
     "@aperture-browser/ui": "workspace:*",
-    "@dnd-kit/abstract": "catalog:",
-    "@dnd-kit/dom": "catalog:",
-    "@dnd-kit/react": "catalog:",
     "effect": "catalog:",
-    "lucide-react": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:",
     "tldts": "catalog:"
   },
   "devDependencies": {
@@ -28,9 +22,6 @@
     "@tailwindcss/vite": "catalog:",
     "@types/chrome": "catalog:",
     "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "catalog:",
     "tailwindcss": "catalog:",
     "tw-animate-css": "catalog:",
     "vite": "catalog:",
