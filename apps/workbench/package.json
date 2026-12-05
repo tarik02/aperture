@@ -9,18 +9,12 @@
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",
-    "@aperture-browser/session-react": "workspace:*",
     "@aperture-browser/ui": "workspace:*",
     "@fontsource-variable/geist": "catalog:",
-    "effect": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@tailwindcss/vite": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "catalog:",
     "tailwindcss": "catalog:",
     "vite": "catalog:",
     "vite-plugin-singlefile": "catalog:",

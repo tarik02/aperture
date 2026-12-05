@@ -1,11 +1,18 @@
 import { Schema } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { buttonVariants } from "@aperture-browser/ui/components/button";
-import { inputClassName } from "@aperture-browser/ui/components/input";
-import { popoverContentClassName } from "@aperture-browser/ui/components/popover";
-import { addressOf } from "@aperture-browser/session-react/headless";
-import { AttachStage, ObserveKeyboardInset } from "./effect-workbench-browser.ts";
+import { addressOf } from "@aperture-browser/session-client";
+import {
+  buttonVariants,
+  inputClassName,
+  popoverContentClassName,
+} from "@aperture-browser/ui/control-styles";
+import {
+  AttachStage,
+  ObserveKeyboardInset,
+  SaveTheme,
+  WorkbenchTheme,
+} from "./effect-workbench-browser.ts";
 import { EffectWorkbenchFiles, FilesProps } from "./effect-workbench-files.ts";
 
 const Tab = Schema.Struct({
@@ -21,7 +28,7 @@ const Tab = Schema.Struct({
 });
 
 const Props = Schema.Struct({
-  theme: Schema.Literals(["system", "light", "dark"]),
+  theme: WorkbenchTheme,
   phone: Schema.Boolean,
   typing: Schema.Boolean,
   connection: Schema.Literals(["connecting", "open", "closed"]),
@@ -84,6 +91,7 @@ export const Message = UiSchema.TaggedEnum({
   ClosedPhonePanel: {},
   HidPhoneBar: {},
   ChangedSystemTheme: { dark: Schema.Boolean },
+  PickedTheme: { theme: WorkbenchTheme },
   ChangedKeyboardInset: { inset: Schema.Number },
   ShowedPhoneBar: {},
   EditedAddress: { value: Schema.String },
@@ -110,6 +118,7 @@ export const EffectWorkbench = Html.component({
     draft: Schema.NullOr(Schema.Struct({ tab: Schema.Number, value: Schema.String })),
     recording: Schema.NullOr(Schema.String),
     systemDark: Schema.Boolean,
+    theme: Schema.NullOr(WorkbenchTheme),
     keyboardInset: Schema.Number,
     phonePanel: Schema.NullOr(Schema.Literals(["tabs", "address", "options"])),
     hiddenOnPage: Schema.NullOr(Schema.Struct({ id: Schema.Number, url: Schema.String })),
@@ -123,17 +132,19 @@ export const EffectWorkbench = Html.component({
     recording: null,
     note: "",
     systemDark: false,
+    theme: null,
     keyboardInset: 0,
     phonePanel: null,
     hiddenOnPage: null,
   }),
-  subscriptions: ({ props }) => [
-    props.theme === "system" &&
+  subscriptions: ({ props, model }) => [
+    (model.theme ?? props.theme) === "system" &&
       HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) =>
         Message.ChangedSystemTheme({ dark }),
       ),
   ],
   update: {
+    PickedTheme: ($, { theme }) => $.evolve({ theme }).run(SaveTheme.make({ theme })),
     ChangedSystemTheme: ($, { dark }) => $.evolve({ systemDark: dark }),
     ChangedKeyboardInset: ($, { inset }) => $.evolve({ keyboardInset: inset }),
     Asked: ($, { action }) =>
@@ -225,6 +236,7 @@ export const EffectWorkbench = Html.component({
         .on("click", message)
         .children(text);
     const { pageMenu } = props;
+    const theme = model.theme ?? props.theme;
     const value =
       draft !== null && draft.tab === props.selected ? draft.value : (current?.url ?? "");
     const action = (label: string, message: typeof Action.Type, disabled = false, text = label) =>
@@ -254,73 +266,78 @@ export const EffectWorkbench = Html.component({
               ? "No tab selected"
               : "";
 
-    const options = h.div
-      .attr("class", `effect-menu ${popoverContentClassName}`)
-      .children(
-        h.div
-          .attr("class", "effect-menu-row")
-          .children(
-            action("Fit viewport", Action.FittedPicture(), !navigates || props.fit),
-            action("Take control", Action.TookControl(), !props.canGiveInput),
-            props.phone
-              ? action(
-                  "Forward",
-                  Action.WentAlong({ along: "forward" }),
-                  !navigates || !current?.forward,
-                )
-              : null,
-            props.phone
-              ? action("Reload", Action.WentAlong({ along: "reload" }), !navigates)
-              : null,
+    const options = h.div.attr("class", `effect-menu ${popoverContentClassName}`).children(
+      h.div
+        .attr("class", "effect-menu-row")
+        .attr("role", "group")
+        .attr("aria-label", "Appearance")
+        .children(
+          WorkbenchTheme.literals.map((value) =>
+            h.button
+              .attr("type", "button")
+              .attr(
+                "class",
+                buttonVariants({ variant: theme === value ? "secondary" : "ghost", size: "sm" }),
+              )
+              .attr("aria-pressed", theme === value ? "true" : "false")
+              .on("click", Message.PickedTheme({ theme: value }))
+              .children(value === "system" ? "System" : value === "light" ? "Light" : "Dark"),
           ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .children(
-            action("Copy", Action.Copied(), !props.canCopy),
-            action("Paste", Action.Pasted(), !props.canPaste),
-            current === undefined
-              ? null
-              : action(
-                  current.muted ? "Unmute" : "Mute",
-                  Action.MutedTab({ tab: current.id, muted: !current.muted }),
-                ),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .children(
-            action(
-              "Screenshot",
-              Action.TookScreenshot(),
-              !props.canRecord || current === undefined,
-            ),
-            recording === null
-              ? action(
-                  "Record",
-                  Action.StartedRecording(),
-                  !props.canRecord || current === undefined,
-                )
-              : action("Stop recording", Action.StoppedRecording({ id: recording })),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .children(
-            action("Video", Action.ChangedPicture({ way: "video" }), props.picture === "video"),
-            action("Frames", Action.ChangedPicture({ way: "frames" }), props.picture === "frames"),
-            action("Tiles", Action.ChangedPicture({ way: "tiles" }), props.picture === "tiles"),
-          ),
-        h.div
-          .attr("class", "effect-menu-row")
-          .children(
-            action("Auto", Action.ChangedPageMode({ mode: "auto" }), !props.canGiveInput),
-            action("Desktop", Action.ChangedPageMode({ mode: "desktop" }), !props.canGiveInput),
-            action("Mobile", Action.ChangedPageMode({ mode: "mobile" }), !props.canGiveInput),
-          ),
-      );
+        ),
+      h.div
+        .attr("class", "effect-menu-row")
+        .children(
+          action("Fit viewport", Action.FittedPicture(), !navigates || props.fit),
+          action("Take control", Action.TookControl(), !props.canGiveInput),
+          props.phone
+            ? action(
+                "Forward",
+                Action.WentAlong({ along: "forward" }),
+                !navigates || !current?.forward,
+              )
+            : null,
+          props.phone ? action("Reload", Action.WentAlong({ along: "reload" }), !navigates) : null,
+        ),
+      h.div
+        .attr("class", "effect-menu-row")
+        .children(
+          action("Copy", Action.Copied(), !props.canCopy),
+          action("Paste", Action.Pasted(), !props.canPaste),
+          current === undefined
+            ? null
+            : action(
+                current.muted ? "Unmute" : "Mute",
+                Action.MutedTab({ tab: current.id, muted: !current.muted }),
+              ),
+        ),
+      h.div
+        .attr("class", "effect-menu-row")
+        .children(
+          action("Screenshot", Action.TookScreenshot(), !props.canRecord || current === undefined),
+          recording === null
+            ? action("Record", Action.StartedRecording(), !props.canRecord || current === undefined)
+            : action("Stop recording", Action.StoppedRecording({ id: recording })),
+        ),
+      h.div
+        .attr("class", "effect-menu-row")
+        .children(
+          action("Video", Action.ChangedPicture({ way: "video" }), props.picture === "video"),
+          action("Frames", Action.ChangedPicture({ way: "frames" }), props.picture === "frames"),
+          action("Tiles", Action.ChangedPicture({ way: "tiles" }), props.picture === "tiles"),
+        ),
+      h.div
+        .attr("class", "effect-menu-row")
+        .children(
+          action("Auto", Action.ChangedPageMode({ mode: "auto" }), !props.canGiveInput),
+          action("Desktop", Action.ChangedPageMode({ mode: "desktop" }), !props.canGiveInput),
+          action("Mobile", Action.ChangedPageMode({ mode: "mobile" }), !props.canGiveInput),
+        ),
+    );
 
     return h.main
       .attr(
         "class",
-        props.theme === "dark" || (props.theme === "system" && model.systemDark)
+        theme === "dark" || (theme === "system" && model.systemDark)
           ? "aperture-root aperture-dark effect-workbench"
           : "aperture-root effect-workbench",
       )

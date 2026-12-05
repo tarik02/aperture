@@ -1,6 +1,31 @@
 import type { Session } from "@aperture-browser/session-client";
-import { Context, Effect, Stream } from "effect";
-import { Mount } from "effect/ui";
+import { Context, Effect, Schema, Stream } from "effect";
+import { Command, Component, Mount } from "effect/ui";
+
+const THEME_KEY = "aperture.workbench.theme";
+
+export const WorkbenchTheme = Schema.Literals(["system", "light", "dark"]);
+const isTheme = Schema.is(WorkbenchTheme);
+
+export function readWorkbenchTheme(requested: string | null): typeof WorkbenchTheme.Type {
+  if (isTheme(requested)) return requested;
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    return isTheme(saved) ? saved : "system";
+  } catch {
+    return "system";
+  }
+}
+
+export const SaveTheme = Command.make(
+  "SaveWorkbenchTheme",
+  { args: { theme: WorkbenchTheme } },
+  ({ theme }) =>
+    Effect.try(() => window.localStorage.setItem(THEME_KEY, theme)).pipe(
+      Effect.ignore,
+      Effect.as(Component.noop),
+    ),
+);
 
 export class WorkbenchSession extends Context.Service<WorkbenchSession, Session>()(
   "workbench/Session",

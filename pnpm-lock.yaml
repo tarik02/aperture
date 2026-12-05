@@ -488,9 +488,6 @@ importers:
       '@aperture-browser/session-client':
         specifier: workspace:*
         version: link:../../packages/session-client
-      '@aperture-browser/session-react':
-        specifier: workspace:*
-        version: link:../../packages/session-react
       '@aperture-browser/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -500,25 +497,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
-      react:
-        specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
-        specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
     devDependencies:
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: 'catalog:'
-        version: 19.3.0(@types/react@19.3.0)
-      '@vitejs/plugin-react':
-        specifier: 'catalog:'
-        version: 6.3.0(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5

@@ -74,18 +74,7 @@ export function Described({ title, children }: { title: ReactNode; children: Rea
   );
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-  }
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  if (bytes >= 1024) {
-    return `${Math.ceil(bytes / 1024)} kB`;
-  }
-  return `${bytes} B`;
-}
+export { formatBytes } from "@aperture-browser/ui/format-bytes";
 
 export function formatDuration(milliseconds: number): string {
   const elapsed = Math.max(0, Math.floor(milliseconds / 1000));

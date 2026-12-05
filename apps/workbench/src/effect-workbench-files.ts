@@ -1,7 +1,6 @@
 import { SessionError, type Session, type Snapshot } from "@aperture-browser/session-client";
-import { buttonVariants } from "@aperture-browser/ui/components/button";
-import { popoverContentClassName } from "@aperture-browser/ui/components/popover";
-import { formatBytes } from "@aperture-browser/session-react";
+import { buttonVariants, popoverContentClassName } from "@aperture-browser/ui/control-styles";
+import { formatBytes } from "@aperture-browser/ui/format-bytes";
 import { Cause, Effect, Layer, Option, Queue, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";

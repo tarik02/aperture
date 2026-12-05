@@ -268,7 +268,6 @@
               ./tools/package.json
               ./apps/workbench
               ./packages/session-client
-              ./packages/session-react
               ./packages/ui
               ./packages/shared
             ];

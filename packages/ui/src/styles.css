@@ -5,6 +5,7 @@
 @import "./theme.css";
 @import "./touch.css";
 @source "./components";
+@source "./control-styles.ts";
 
 @layer base {
   * {
