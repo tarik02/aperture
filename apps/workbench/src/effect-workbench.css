@@ -1,0 +1,483 @@
+.effect-workbench {
+  --chrome: #f0f2f5;
+  --surface: #fff;
+  --border: #d7dce3;
+  --text: #202630;
+  --muted: #596372;
+  --accent: #245dd7;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  background: var(--chrome);
+  color: var(--text);
+  color-scheme: light;
+  font: 13px var(--aperture-font-sans);
+}
+
+[data-effect-theme="dark"] .effect-workbench {
+  --chrome: #171b22;
+  --surface: #252b35;
+  --border: #39414e;
+  --text: #edf0f5;
+  --muted: #a3aebf;
+  --accent: #9ab9ff;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-effect-theme="system"] .effect-workbench {
+    --chrome: #171b22;
+    --surface: #252b35;
+    --border: #39414e;
+    --text: #edf0f5;
+    --muted: #a3aebf;
+    --accent: #9ab9ff;
+    color-scheme: dark;
+  }
+}
+
+.effect-workbench :is(button, input, summary) {
+  box-sizing: border-box;
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.effect-workbench :is(button, summary) {
+  cursor: pointer;
+  padding: 3px 8px;
+}
+
+.effect-workbench :is(button, summary):hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.effect-workbench button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.effect-workbench :is(button, input, summary, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.effect-tabs-row,
+.effect-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.effect-tabs {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.effect-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 200px;
+}
+
+.effect-tab:has([aria-selected="true"]) {
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.effect-tab [role="tab"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.effect-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.effect-tab img {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.effect-members {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.effect-toolbar input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 9px;
+  background: var(--surface);
+  border-color: var(--border);
+  font-family: ui-monospace, monospace;
+}
+
+.effect-options {
+  position: relative;
+}
+
+.effect-options summary {
+  display: grid;
+  align-items: center;
+}
+
+.effect-menu {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  top: calc(100% + 5px);
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  padding: 6px;
+  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px #0003;
+}
+
+.effect-menu-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.effect-menu-row + .effect-menu-row {
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.effect-menu a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.effect-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  overflow: hidden;
+  background: #101218;
+  user-select: none;
+}
+
+.effect-stage :is(video, canvas) {
+  display: block;
+  width: min(100cqw, calc(100cqh * var(--picture-ratio, 1)), var(--picture-width, 0px));
+  height: auto;
+  aspect-ratio: var(--picture-ratio, 1);
+  object-fit: contain;
+  touch-action: none;
+}
+
+.effect-stage [hidden] {
+  display: none;
+}
+
+.effect-stage textarea {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  font-size: 16px;
+  user-select: text;
+}
+
+.effect-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--surface);
+}
+
+.effect-workbench footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding-inline: 8px;
+  color: var(--muted);
+}
+
+.effect-page-menu-layer,
+.effect-workbench .effect-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+}
+
+.effect-workbench .effect-menu-backdrop,
+.effect-workbench .effect-menu-backdrop:hover {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.effect-page-menu {
+  position: fixed;
+  z-index: 3;
+  top: clamp(4px, var(--menu-y), calc(100dvh - 270px));
+  left: clamp(4px, var(--menu-x), calc(100vw - 245px));
+  right: auto;
+  display: grid;
+  min-width: 180px;
+}
+
+.effect-page-menu button {
+  text-align: start;
+}
+
+.effect-files {
+  width: min(360px, calc(100vw - 20px));
+  max-height: min(460px, calc(100dvh - 90px));
+  overflow: auto;
+  padding: 8px;
+}
+
+.effect-files section + section,
+.effect-files [data-session-file-request] {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.effect-files section + section {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  padding-top: 8px;
+  padding-bottom: 0;
+}
+
+.effect-files :is(h3, p) {
+  margin: 4px 0;
+}
+
+.effect-files header,
+.effect-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.effect-file-row {
+  min-height: 30px;
+  padding-inline: 3px;
+  overflow-wrap: anywhere;
+}
+
+.effect-file-row [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.effect-file-row [aria-pressed] {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+.effect-phone-button,
+.effect-phone-mark,
+.effect-field-keyboard {
+  display: none;
+}
+
+.effect-workbench[data-workbench-phone] {
+  --chrome-bottom: max(8px, env(safe-area-inset-bottom), var(--effect-keyboard-inset, 0px));
+  display: block;
+  position: relative;
+  padding: 0;
+}
+
+[data-workbench-phone] .effect-stage {
+  position: absolute;
+  inset: 0;
+}
+
+[data-workbench-phone] .effect-stage textarea {
+  bottom: auto;
+  top: 0;
+}
+
+[data-workbench-phone] .effect-workbench-chrome {
+  position: absolute;
+  z-index: 4;
+  inset: auto max(8px, env(safe-area-inset-right)) var(--chrome-bottom)
+    max(8px, env(safe-area-inset-left));
+}
+
+[data-workbench-phone]
+  .effect-workbench-chrome[data-bar-hidden]:not(:has(details[open], [data-session-files])) {
+  visibility: hidden;
+}
+
+[data-workbench-phone] .effect-toolbar {
+  min-height: 48px;
+  padding: 4px;
+  gap: 2px;
+  background: color-mix(in srgb, var(--chrome) 92%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+[data-workbench-phone] :is(button, input:not([hidden]), summary) {
+  min-height: 42px;
+}
+
+[data-workbench-phone] .effect-toolbar input:not([hidden]) {
+  font-size: 16px;
+  padding-inline: 5px;
+}
+
+[data-workbench-phone] .effect-phone-button {
+  display: block;
+}
+
+[data-workbench-phone] .effect-toolbar [aria-label="Address"].effect-phone-button {
+  display: none;
+}
+
+[data-workbench-phone] .effect-tabs-row {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  flex-wrap: wrap;
+  bottom: calc(100% + 6px);
+  inset-inline: 0;
+  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+[data-workbench-phone][data-phone-panel="tabs"] .effect-tabs-row {
+  display: flex;
+}
+
+[data-workbench-phone] .effect-tabs {
+  flex: 1 0 100%;
+  flex-direction: column;
+  max-height: min(45dvh, 360px);
+  overflow: auto;
+}
+
+[data-workbench-phone] .effect-tab {
+  max-width: none;
+}
+
+[data-workbench-phone] .effect-tab [role="tab"] {
+  flex: 1;
+}
+
+[data-workbench-phone] .effect-menu:not(.effect-page-menu) {
+  position: fixed;
+  inset: auto 8px calc(var(--chrome-bottom) + 56px);
+  width: auto;
+  max-width: none;
+  max-height: max(80px, calc(100dvh - var(--chrome-bottom) - 74px));
+  overflow: auto;
+}
+
+[data-workbench-phone] footer {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  inset-inline: 8px;
+  pointer-events: none;
+  color: #eee;
+  text-shadow:
+    0 1px 5px #111,
+    0 0 5px #111;
+}
+
+[data-workbench-phone] :is(.effect-phone-mark, .effect-field-keyboard) {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  translate: -50% 0;
+  display: block;
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+[data-workbench-phone] .effect-phone-mark {
+  bottom: var(--chrome-bottom);
+}
+
+[data-workbench-phone] .effect-field-keyboard {
+  bottom: calc(var(--chrome-bottom) + 56px);
+}
+
+[data-effect-keyboard] [data-workbench-phone] .effect-field-keyboard {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  [data-workbench-phone] .effect-workbench-chrome {
+    inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+  }
+
+  [data-workbench-phone] .effect-toolbar {
+    flex-direction: column;
+    max-height: calc(100dvh - 16px);
+  }
+
+  [data-workbench-phone] .effect-toolbar [aria-label="Address"].effect-phone-button {
+    display: block;
+  }
+
+  [data-workbench-phone] .effect-toolbar input[data-workbench-address] {
+    display: none;
+    position: fixed;
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    width: calc(100% - 88px);
+  }
+
+  [data-workbench-phone][data-phone-panel="address"] .effect-toolbar input[data-workbench-address] {
+    display: block;
+  }
+
+  [data-workbench-phone] .effect-tabs-row,
+  [data-workbench-phone] .effect-menu:not(.effect-page-menu) {
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) 78px auto auto;
+    width: min(360px, calc(100vw - 90px));
+    max-height: calc(100dvh - 16px);
+  }
+
+  [data-workbench-phone] .effect-field-keyboard {
+    bottom: var(--chrome-bottom);
+  }
+}

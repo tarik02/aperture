@@ -7,6 +7,7 @@ import {
   createStoredString,
   useKeyboardInset,
 } from "@aperture-browser/session-react";
+import { mountEffectWorkbench } from "./effect-workbench.ts";
 import "./styles.css";
 
 declare global {
@@ -74,5 +75,13 @@ function Workbench() {
 
 const root = document.getElementById("root");
 if (root !== null) {
-  createRoot(root).render(<Workbench />);
+  if (query.get("ui") === "effect") {
+    mountEffectWorkbench(
+      root,
+      { url: base, token, name, pixels, tab: Number.isInteger(tab) && tab >= 0 ? tab : undefined },
+      { fit, theme: initialTheme ?? "system" },
+    );
+  } else {
+    createRoot(root).render(<Workbench />);
+  }
 }
