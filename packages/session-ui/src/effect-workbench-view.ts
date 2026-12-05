@@ -180,7 +180,7 @@ export const Message = UiSchema.TaggedEnum({
   FetchedTabPreview: { id: Schema.Number, page: Schema.String, image: Schema.String },
   LoadedTabPreview: { id: Schema.Number, page: Schema.String, image: Schema.String },
   OpenedDesktopSection: { section: DesktopSection },
-  ClosedDesktopSection: {},
+  ClosedDesktopSection: { section: DesktopSection },
   OpenedPictureMenu: {},
   ClosedPictureMenu: {},
   ToggledPointers: {},
@@ -584,7 +584,8 @@ export const EffectWorkbench = Html.component({
         ].slice(0, 64),
       }),
     OpenedDesktopSection: ($, { section }) => $.evolve({ desktopSection: section }),
-    ClosedDesktopSection: ($) => $.evolve({ desktopSection: null }),
+    ClosedDesktopSection: ($, { section }) =>
+      $.model.desktopSection === section ? $.evolve({ desktopSection: null }) : $.model,
     OpenedPictureMenu: ($) => $.evolve({ pictureMenu: true }),
     ClosedPictureMenu: ($) => $.evolve({ pictureMenu: false }),
     ToggledPointers: ($) => $.run(StorePointers.make({ show: !$.props.pointers })),
@@ -1270,7 +1271,7 @@ export const EffectWorkbench = Html.component({
                               onEmit: {
                                 ...closingEvents,
                                 RequestedOpen: () => Message.OpenedDesktopSection({ section }),
-                                RequestedClose: () => Message.ClosedDesktopSection(),
+                                RequestedClose: () => Message.ClosedDesktopSection({ section }),
                                 Picked: ({ value }) =>
                                   rows.find((one) => one.value === value)?.message,
                               },
@@ -1279,6 +1280,7 @@ export const EffectWorkbench = Html.component({
                                   menu.item({
                                     element: child.submenuTrigger(part),
                                     value: item.value,
+                                    closeOnClick: false,
                                   }),
                                   child.positioner(h.div).children(
                                     child
