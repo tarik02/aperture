@@ -1,38 +1,6 @@
 import { cn } from "@aperture-browser/ui/utils";
 import { IdCard, KeyRound } from "lucide-react";
-import auth0 from "#/features/provider/marks/auth0.svg";
-import authelia from "#/features/provider/marks/authelia.svg";
-import authentik from "#/features/provider/marks/authentik.svg";
-import dex from "#/features/provider/marks/dex.svg";
-import github from "#/features/provider/marks/github.svg";
-import gitlab from "#/features/provider/marks/gitlab.svg";
-import google from "#/features/provider/marks/google.svg";
-import kanidm from "#/features/provider/marks/kanidm.svg";
-import keycloak from "#/features/provider/marks/keycloak.svg";
-import microsoft from "#/features/provider/marks/microsoft.svg";
-import okta from "#/features/provider/marks/okta.svg";
-import pocketId from "#/features/provider/marks/pocket-id.svg";
-import zitadel from "#/features/provider/marks/zitadel.svg";
-
-/**
- * The marks that are drawn, by what a provider says its own is: the id of what is known
- * of it. Where each is from is told beside the files.
- */
-const MARKS: Readonly<Record<string, string>> = {
-  auth0,
-  authelia,
-  authentik,
-  dex,
-  entra: microsoft,
-  github,
-  gitlab,
-  google,
-  kanidm,
-  keycloak,
-  okta,
-  "pocket-id": pocketId,
-  zitadel,
-};
+import { providerMark } from "./provider-marks.ts";
 
 type ProviderMarkProps = {
   /** Which provider's mark, as the provider says; none said, or one that is not drawn. */
@@ -48,7 +16,7 @@ type ProviderMarkProps = {
  * it is known to speak OpenID Connect.
  */
 export function ProviderMark({ icon, kind, className }: ProviderMarkProps) {
-  const src = icon === null || icon === undefined ? undefined : MARKS[icon];
+  const src = providerMark(icon);
   if (src === undefined) {
     const Generic = kind === "oidc" ? IdCard : KeyRound;
     return (

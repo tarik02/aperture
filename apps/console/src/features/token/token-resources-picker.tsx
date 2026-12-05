@@ -18,39 +18,16 @@ import { useSessionsQuery } from "#/features/session/session.queries.ts";
 import { useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
 import { useShownWorkspaces } from "#/features/workspace/workspace.queries.ts";
 
-const KINDS = {
-  workspaces: { group: "Workspaces", one: "Workspace" },
-  sessions: { group: "Sessions", one: "Session" },
-  snapshots: { group: "Snapshots", one: "Snapshot" },
-} as const;
-export type ResourceKind = keyof typeof KINDS;
+import {
+  RESOURCE_KINDS as KINDS,
+  resourceOption as option,
+  type ChosenResource,
+  type ResourceOption as Option,
+} from "./resource-choices.ts";
 
-/** One thing a token is held to. */
-export type ChosenResource = { readonly kind: ResourceKind; readonly id: string };
-
-type Option = ChosenResource & {
-  /** The kind and the id together: what tells one option from every other. */
-  readonly value: string;
-  readonly label: string;
-};
+export { resourcesOf, type ChosenResource, type ResourceKind } from "./resource-choices.ts";
 
 type Group = { readonly value: string; readonly items: ReadonlyArray<Option> };
-
-const option = (kind: ResourceKind, id: string, label: string): Option => ({
-  kind,
-  id,
-  label,
-  value: `${kind}:${id}`,
-});
-
-/** What is chosen, as the API takes it; nothing, for all that the account reaches. */
-export const resourcesOf = (chosen: ReadonlyArray<ChosenResource>) => {
-  const ids = (kind: ResourceKind) =>
-    chosen.filter((one) => one.kind === kind).map((one) => one.id);
-  return chosen.length === 0
-    ? undefined
-    : { workspaces: ids("workspaces"), sessions: ids("sessions"), snapshots: ids("snapshots") };
-};
 
 type TokenResourcesPickerProps = {
   id: string;

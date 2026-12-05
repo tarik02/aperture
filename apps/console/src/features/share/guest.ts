@@ -5,10 +5,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
-import { failedToAnswer, Unanswered } from "#/lib/answering.ts";
-import { consoleRuntime } from "#/lib/api.ts";
+import { failedToAnswer, Unanswered } from "#/lib/response.ts";
+import { consoleRuntime } from "#/lib/browser-http.ts";
 
-const Told = Schema.Struct({
+export const Told = Schema.Struct({
   sessionId: Schema.String,
   /** Where the session is reached; none for one that is on no node. */
   path: Schema.NullOr(Schema.String),
@@ -36,7 +36,7 @@ export class LinkRefused extends Data.TaggedError("LinkRefused")<{ readonly stat
  * Asks about a share link, with its secret when the page first has it and with a name
  * when one is chosen. The browser carries both from then on, to here and to the session.
  */
-export const enter = (
+export const requestLink = (
   shareId: string,
   given: { readonly token?: string | undefined; readonly name?: string | undefined },
 ) =>
@@ -58,5 +58,7 @@ export const enter = (
           ),
       }),
     ),
-    (effect) => consoleRuntime.runPromise(effect),
   );
+
+export const enter = (shareId: string, given: Parameters<typeof requestLink>[1]) =>
+  consoleRuntime.runPromise(requestLink(shareId, given));

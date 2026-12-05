@@ -562,6 +562,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keydown",
     (event) => {
+      if (event.defaultPrevented) return;
       keyboard.settle(event);
       if (event.key === "Escape") {
         wiring.dismissMenu();

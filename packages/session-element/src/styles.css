@@ -1,0 +1,17 @@
+@import "@aperture-browser/ui/session-styles.css";
+@import "@aperture-browser/session-ui/styles.css";
+@source "../../session-ui/src";
+
+:host {
+  display: block;
+  position: relative;
+  overflow: hidden;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.mount {
+  height: 100%;
+}

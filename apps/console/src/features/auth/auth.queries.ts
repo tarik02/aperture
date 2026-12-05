@@ -10,7 +10,10 @@ import {
 } from "#/lib/identity.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 import { noteSignedIn } from "#/lib/sign.ts";
-import { useToken } from "#/lib/token.ts";
+import { useSyncExternalStore } from "react";
+import { onTokenChange, token } from "#/lib/token.ts";
+
+export const useToken = () => useSyncExternalStore(onTokenChange, token, () => undefined);
 
 /**
  * The account that is signed in: the one of the token this browser keeps, or the one its

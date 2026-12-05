@@ -30,16 +30,15 @@
     "build": "vp build && effect-tsgo tsc -p tsconfig.build.json && publint",
     "typecheck": "effect-tsgo tsc --noEmit"
   },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*"
+  },
   "devDependencies": {
-    "@aperture-browser/session-react": "workspace:*",
+    "@aperture-browser/session-ui": "workspace:*",
+    "@aperture-browser/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
     "effect": "catalog:",
     "publint": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:",
-    "sonner": "catalog:",
     "tailwindcss": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

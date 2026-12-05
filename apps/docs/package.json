@@ -13,26 +13,12 @@
   },
   "dependencies": {
     "@aperture-browser/control-api": "workspace:*",
-    "@scalar/api-reference-react": "catalog:",
-    "@tanstack/react-router": "catalog:",
-    "@tanstack/react-start": "catalog:",
+    "@aperture-browser/ui": "workspace:*",
+    "@scalar/api-reference": "catalog:",
     "effect": "catalog:",
-    "fumadocs-core": "catalog:",
-    "fumadocs-mdx": "catalog:",
-    "fumadocs-ui": "catalog:",
-    "mermaid": "catalog:",
-    "next-themes": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "mermaid": "catalog:"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "catalog:",
-    "@types/mdast": "catalog:",
-    "@types/mdx": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "@vitejs/plugin-react": "catalog:",
-    "tailwindcss": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

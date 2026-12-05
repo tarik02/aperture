@@ -268,7 +268,7 @@
               ./tools/package.json
               ./apps/workbench
               ./packages/session-client
-              ./packages/session-react
+              ./packages/session-ui
               ./packages/ui
               ./packages/shared
             ];
@@ -279,7 +279,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-89bvJ4QaiD+3uybspPv2m9lFi5boweSdWMfK8o2w9m8=";
+          hash = "sha256-IMyk880h0CnH6d3gSbTHocXMdJv/Mr+RjKRLpv499tY=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the

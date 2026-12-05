@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite-plus";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -60,7 +59,7 @@ const manifest = (): Plugin => ({
 });
 
 export default defineConfig({
-  plugins: [tailwindcss(), react(), runnerState()],
+  plugins: [tailwindcss(), runnerState()],
   builder: {
     // The extension's pages first, since they empty dist, then what is put into a page.
     async buildApp(builder) {

@@ -1,30 +1,20 @@
 import type { Session } from "@aperture-browser/session-client";
-import {
-  ApertureSession,
-  type ApertureTheme,
-  type WorkbenchContribution,
-} from "@aperture-browser/session-react";
+import { runWorkbench, type WorkbenchAppearance } from "@aperture-browser/session-ui";
 import { Button } from "@aperture-browser/ui/components/button";
-import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import * as Effect from "effect/Effect";
-import { PanelLeft } from "lucide-react";
+import { Cause, Effect, Queue, Stream } from "effect";
 import { useTheme } from "next-themes";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
+  useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  type SessionAction,
-  SessionActionsSubmenu,
-  useSessionActions,
-} from "#/features/session/session-actions-menu.tsx";
+import { type SessionAction, useSessionActions } from "#/features/session/session-actions-menu.tsx";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
 import { useDocumentTitle } from "#/lib/document-title.ts";
@@ -112,64 +102,93 @@ const expose = (session: Session | null) => {
   window.apertureSession = session ?? undefined;
 };
 
-/** What is done with the session that is open, for the workbench's own menu. */
-const Actions = createContext<ReadonlyArray<SessionAction>>([]);
+const workbenchTheme = (theme: string | undefined): WorkbenchAppearance["theme"] =>
+  theme === "light" || theme === "dark" ? theme : "system";
 
-function SessionItems() {
-  return <SessionActionsSubmenu actions={useContext(Actions)} />;
+const appearanceOf = (
+  theme: string | undefined,
+  actions: ReadonlyArray<SessionAction>,
+): WorkbenchAppearance => ({
+  theme: workbenchTheme(theme),
+  actions: actions
+    .filter((action) => action.key !== "open")
+    .map((action) => ({
+      id: action.key,
+      label: action.label,
+      disabled: action.disabled === true,
+      destructive: action.destructive === true,
+      parted: action.parted === true,
+    })),
+});
+
+function WorkbenchHost({
+  url,
+  tab,
+  actions,
+  drawn,
+  watch,
+}: {
+  url: string;
+  tab: number | undefined;
+  actions: ReadonlyArray<SessionAction>;
+  drawn: () => void;
+  watch: (session: Session | null) => void;
+}) {
+  const outlet = useRef<HTMLDivElement>(null);
+  const updates = useRef<Queue.Queue<WorkbenchAppearance, Cause.Done> | null>(null);
+  const { theme, setTheme } = useTheme();
+  const { toggleSidebar } = useSidebar();
+  const firstTab = useEffectEvent(() => tab);
+  const appearance = useEffectEvent(() => appearanceOf(theme, actions));
+  const onDrawn = useEffectEvent(drawn);
+  const onSession = useEffectEvent(watch);
+  const onSidebar = useEffectEvent(toggleSidebar);
+  const onThemeChange = useEffectEvent(setTheme);
+  const onAction = useEffectEvent((id: string) => {
+    const action = actions.find((one) => one.key === id && !one.disabled);
+    action?.onSelect();
+  });
+
+  useEffect(() => {
+    const container = outlet.current;
+    if (container === null) return;
+    const appearanceChanges = Stream.callback<WorkbenchAppearance>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          updates.current = queue;
+          Queue.offerUnsafe(queue, appearance());
+        }),
+        () =>
+          Effect.sync(() => {
+            if (updates.current === queue) updates.current = null;
+          }),
+      ),
+    );
+    const running = Effect.runFork(
+      runWorkbench(
+        container,
+        { url, tab: firstTab() },
+        {
+          ...appearance(),
+          fit: true,
+          appearanceChanges,
+          onDrawn,
+          onSession,
+          onSidebar,
+          onThemeChange,
+          onAction,
+        },
+      ),
+    );
+    return () => running.interruptUnsafe();
+  }, [url]);
+
+  useEffect(() => {
+    if (updates.current !== null) Queue.offerUnsafe(updates.current, appearance());
+  }, [theme, actions]);
+
+  return <div ref={outlet} className="aperture:h-full aperture:min-h-0 aperture:flex-1" />;
 }
-
-/**
- * What the console adds to the workbench. The way to the sidebar, which has no title bar
- * of the console's here: it stands before the tabs, where a narrow window and a finger
- * find it as well. And what is done with the session, in the browser's menu.
- */
-const CONTRIBUTIONS: ReadonlyArray<WorkbenchContribution> = [
-  {
-    id: "console.sidebar",
-    slot: "titlebar.start",
-    component: () => (
-      <SidebarTrigger
-        data-console-sidebar-trigger
-        className="aperture:aspect-square aperture:h-full aperture:w-auto aperture:shrink-0 aperture:rounded-none"
-      />
-    ),
-  },
-  {
-    // A phone's workbench has no title bar: the way to the sidebar is in its menu.
-    id: "console.sidebar.phone",
-    slot: "menu.phone",
-    group: "console",
-    order: 1000,
-    component: function SidebarItem() {
-      const { toggleSidebar } = useSidebar();
-      return (
-        <DropdownMenuItem data-console-sidebar-trigger onClick={toggleSidebar}>
-          <PanelLeft />
-          Open the sidebar
-        </DropdownMenuItem>
-      );
-    },
-  },
-  {
-    id: "console.session",
-    slot: "menu.browser",
-    group: "console.session",
-    order: 50,
-    component: SessionItems,
-  },
-  {
-    id: "console.session.phone",
-    slot: "menu.phone",
-    group: "session",
-    order: 800,
-    component: SessionItems,
-  },
-];
-
-const isTheme = (theme: string | undefined): theme is ApertureTheme =>
-  theme === "light" || theme === "dark" || theme === "system";
-
 /**
  * A session that was asked for a moment ago, before it is there: it starts, and the address
  * becomes the session's own once it has one. Going back does not lead here again.
@@ -422,7 +441,6 @@ type RunningProps = {
 function Running({ session, kept, watch, tab }: RunningProps) {
   const [drawnPath, setDrawnPath] = useState<string>();
   const drawn = drawnPath === session.path;
-  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const { actions, dialogs } = useSessionActions(
     session,
@@ -440,18 +458,14 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   // Connected anew when the session moves: its path is another then.
   return (
     <div className="aperture:relative aperture:flex aperture:min-h-0 aperture:flex-1 aperture:flex-col">
-      <Actions.Provider value={actions}>
-        <ApertureSession
-          key={session.path}
-          url={session.path}
-          tab={tab}
-          theme={isTheme(theme) ? theme : "system"}
-          onThemeChange={setTheme}
-          onSession={watch}
-          onDrawn={() => setDrawnPath(session.path)}
-          contributions={CONTRIBUTIONS}
-        />
-      </Actions.Provider>
+      <WorkbenchHost
+        key={session.path}
+        url={session.path}
+        tab={tab}
+        actions={actions}
+        watch={watch}
+        drawn={() => setDrawnPath(session.path)}
+      />
       {/* Until the session draws itself: no empty picture between the two. */}
       {drawn ? null : <WorkbenchSkeleton over note="connecting" picture={kept} />}
       {dialogs}

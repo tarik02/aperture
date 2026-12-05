@@ -37,6 +37,7 @@ import {
   type SessionService,
 } from "./session.ts";
 
+export { addressOf } from "./address.ts";
 export { SessionError } from "./errors.ts";
 export type {
   EditRecording,
@@ -339,3 +340,5 @@ export const connect = (options: ConnectOptions): Session => {
     },
   };
 };
+
+export type { WorkbenchFeatures } from "./workbench-features.ts";
