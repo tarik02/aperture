@@ -96,12 +96,12 @@ export function uiIcon(name: UiIcon, size = 16, filled = false) {
     .attr("stroke-linejoin", "round")
     .attr("aria-hidden", "true")
     .children(
-      icons[name].map(([tag, attributes]) => {
-        const node = new Html.Element<never>(tag);
-        for (const [attribute, value] of Object.entries(attributes)) {
-          node.attr(attribute, String(value));
-        }
-        return node;
-      }),
+      icons[name].map(([tag, attributes]) =>
+        new Html.Element<never>(tag).attrs(
+          Object.fromEntries(
+            Object.entries(attributes).map(([name, value]) => [name, String(value)]),
+          ),
+        ),
+      ),
     );
 }

@@ -246,8 +246,13 @@ function tabTitle(tab: typeof Tab.Type) {
   return url.host === "" ? tab.url : url.host + (url.pathname === "/" ? "" : url.pathname);
 }
 
-const siteName = (url: string) =>
-  URL.canParse(url) ? new URL(url).hostname || url : url || "about:blank";
+function siteName(url: string) {
+  if (!URL.canParse(url)) return url || "about:blank";
+  const parsed = new URL(url);
+  return parsed.host === ""
+    ? parsed.protocol.replace(/:$/u, "")
+    : parsed.host.replace(/^www\./u, "");
+}
 
 const Field = Html.ref("Address", "input");
 const watched = ({ tabs, selected }: WorkbenchProps) => tabs.find((tab) => tab.id === selected);
@@ -1993,7 +1998,7 @@ export const EffectWorkbench = Html.component({
               .attr("data-workbench-phone-bar", props.phone ? "" : undefined)
               .attr("inert", barHidden ? "" : undefined)
               .on("pointerdown", ({ pointerId, pointerType, x, y }) =>
-                props.phone && pointerType === "touch"
+                props.phone && phonePanel === null && pointerType === "touch"
                   ? Message.StartedBarSwipe({
                       pointer: pointerId,
                       at: model.phoneWide ? x : y,

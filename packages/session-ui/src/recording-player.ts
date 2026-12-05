@@ -139,21 +139,24 @@ const Seek = Command.make(
       Effect.as(Component.noop),
     ),
 );
-const Play = Command.make("ToggleRecordingPlayback", {}, () =>
-  Renderer.Refs.use((refs) => refs.lookup(Media)).pipe(
-    Effect.flatMap((found) => {
-      if (Option.isNone(found)) return Effect.succeed(Component.noop);
-      const video = found.value;
-      if (!video.paused) return Effect.sync(() => video.pause()).pipe(Effect.as(Component.noop));
-      return Effect.tryPromise({
-        try: () => video.play(),
-        catch: (error) =>
-          Message.Refused({
-            reason: error instanceof Error ? error.message : "The recording could not be played.",
-          }),
-      }).pipe(Effect.as(Component.noop), Effect.catch(Effect.succeed));
-    }),
-  ),
+const Play = Command.make(
+  "SetRecordingPlayback",
+  { args: { playing: Schema.Boolean } },
+  ({ playing }) =>
+    Renderer.Refs.use((refs) => refs.lookup(Media)).pipe(
+      Effect.flatMap((found) => {
+        if (Option.isNone(found)) return Effect.succeed(Component.noop);
+        const video = found.value;
+        if (!playing) return Effect.sync(() => video.pause()).pipe(Effect.as(Component.noop));
+        return Effect.tryPromise({
+          try: () => video.play(),
+          catch: (error) =>
+            Message.Refused({
+              reason: error instanceof Error ? error.message : "The recording could not be played.",
+            }),
+        }).pipe(Effect.as(Component.noop), Effect.catch(Effect.succeed));
+      }),
+    ),
 );
 const Sound = Command.make("ToggleRecordingSound", {}, () =>
   Renderer.Refs.use((refs) => refs.lookup(Media)).pipe(
@@ -201,7 +204,7 @@ export const RecordingPlayer = Html.component({
     },
     Seek: ($, { position }) => $.run(Seek.make({ position })),
     SeekBy: ($, { delta }) => $.run(Seek.make({ position: $.model.position + delta })),
-    TogglePlay: ($) => $.evolve({ error: "" }).run(Play.make()),
+    TogglePlay: ($) => $.evolve({ error: "" }).run(Play.make({ playing: !$.model.playing })),
     ToggleSound: ($) => $.run(Sound.make()),
     Pointed: ($, { label }) => $.evolve({ pointed: label }),
     Refused: ($, { reason }) => $.evolve({ error: reason }),

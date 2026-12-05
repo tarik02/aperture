@@ -1238,7 +1238,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     pace: {
       get: Http.getPace(address),
-      set: (pace) => Http.setPace(address, pace),
+      set: (pace) =>
+        Http.setPace(address, pace).pipe(Effect.tap((pace) => Effect.sync(() => update({ pace })))),
     },
     screenshots: {
       list: Http.listScreenshots(address),
