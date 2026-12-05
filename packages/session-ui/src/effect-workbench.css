@@ -1485,3 +1485,96 @@
   grid-row: 1 / -1;
   overflow-y: auto;
 }
+
+.effect-phone-address-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding-inline: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  font-size: 13px;
+}
+
+.effect-phone-address-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-workbench-phone][data-lay="right"]:not([data-phone-panel="address"])
+  .effect-workbench-chrome {
+  inset: 0 max(4px, env(safe-area-inset-right)) 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+[data-workbench-phone] .effect-toolbar[data-rail="right"] {
+  box-sizing: border-box;
+  width: 48px;
+  height: max-content;
+  align-items: center;
+  padding: 4px 0;
+  border-radius: 999px;
+}
+
+.effect-toolbar[data-rail="right"] .effect-phone-address-button {
+  flex: none;
+  width: 40px;
+  padding: 0;
+  background: transparent;
+}
+
+[data-workbench-phone][data-lay="right"] .effect-phone-mark {
+  inset: 50% max(4px, env(safe-area-inset-right)) auto auto;
+  width: 24px;
+  min-height: 34px;
+  padding: 0;
+  translate: 0 -50%;
+}
+
+[data-workbench-phone][data-lay="right"][data-phone-panel="address"] .effect-workbench-chrome {
+  inset: max(6px, env(safe-area-inset-top)) 8px auto;
+}
+
+[data-workbench-phone][data-lay="right"][data-phone-panel="address"] .effect-toolbar {
+  width: 100%;
+  min-height: 46px;
+  flex-direction: row;
+}
+
+[data-workbench-phone][data-lay="right"][data-phone-panel="address"]
+  .effect-toolbar
+  > :not([data-workbench-address]) {
+  display: none;
+}
+
+[data-workbench-phone][data-lay="right"][data-phone-panel="address"]
+  .effect-toolbar
+  input[data-workbench-address] {
+  position: static;
+  width: 100%;
+}
+
+.effect-phone-member-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.effect-toolbar[data-rail="right"] .effect-phone-member-button {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  background: color-mix(in srgb, var(--background) 92%, transparent);
+  border: 1px solid var(--border);
+}

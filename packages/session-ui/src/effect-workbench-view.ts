@@ -770,6 +770,7 @@ export const EffectWorkbench = Html.component({
               : "";
 
     const { members: arrived, lease } = props.presence;
+    const [phoneMember, ...otherMembers] = arrived.filter((member) => !member.you);
     const members =
       arrived.length === 0
         ? null
@@ -1996,6 +1997,10 @@ export const EffectWorkbench = Html.component({
               .attr("data-workbench-toolbar", props.phone ? undefined : "")
               .attr("data-workbench-phone-pill", props.phone ? "" : undefined)
               .attr("data-workbench-phone-bar", props.phone ? "" : undefined)
+              .attr(
+                "data-rail",
+                props.phone && model.phoneWide && phonePanel !== "address" ? "right" : undefined,
+              )
               .attr("inert", barHidden ? "" : undefined)
               .on("pointerdown", ({ pointerId, pointerType, x, y }) =>
                 props.phone && phonePanel === null && pointerType === "touch"
@@ -2033,16 +2038,24 @@ export const EffectWorkbench = Html.component({
                 props.phone || !props.showNavigation
                   ? null
                   : action("Reload", Action.WentAlong({ along: "reload" }), !navigates, "reload"),
-                props.phone && props.showAddress
-                  ? phoneButton(
-                      "Address",
-                      Message.OpenedPhoneAddress(),
-                      current === undefined ? "URL" : siteName(current.url),
-                      !navigates,
-                    ).attr(
-                      "data-workbench-address-button",
-                      phonePanel === "address" ? undefined : "",
-                    )
+
+                props.phone && props.showAddress && phonePanel !== "address"
+                  ? h.button
+                      .attr("type", "button")
+                      .attr("aria-label", "Address")
+                      .attr("class", "effect-phone-address-button")
+                      .attr("data-workbench-address-button", "")
+                      .disabled(!navigates)
+                      .on("click", Message.OpenedPhoneAddress())
+                      .children(
+                        model.phoneWide
+                          ? uiIcon("search")
+                          : h.span(
+                              current === undefined
+                                ? "Search or type an address"
+                                : siteName(current.url),
+                            ),
+                      )
                   : null,
                 !props.showAddress
                   ? null
@@ -2073,7 +2086,6 @@ export const EffectWorkbench = Html.component({
                                 : shortcut(event),
                         { preventDefault: true },
                       ),
-                props.phone && props.showTabs ? tabDrawer() : null,
                 !props.phone && props.showFiles && props.showMenus ? h.children.files() : null,
                 (props.phone || arrived.length < 2) && !model.drawing
                   ? null
@@ -2099,23 +2111,32 @@ export const EffectWorkbench = Html.component({
                       .children(uiIcon("draw")),
                 props.phone ? null : h.children.recordings?.(),
                 !props.phone && props.showMenus ? pictureControls : null,
+
                 props.phone
-                  ? arrived.length === 0
+                  ? phoneMember === undefined
                     ? null
                     : h.button
                         .attr("type", "button")
                         .attr("data-session-presence", "")
                         .attr("aria-label", `${arrived.length} people in the session`)
-                        .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+                        .attr("class", "effect-phone-member-button")
                         .on("click", Message.OpenedPhonePeople())
                         .children(
                           h.span
-                            .attr("class", "effect-phone-tab-count")
-                            .children(String(arrived.length)),
+                            .attr("class", "effect-member")
+                            .attr("style", `--member-color:${phoneMember.color}`)
+                            .attr("data-holds", phoneMember.holds ? "" : undefined)
+                            .children(
+                              phoneMember.label === "Automation"
+                                ? uiIcon("automation", 14)
+                                : phoneMember.initials,
+                            ),
+                          otherMembers.length === 0 ? null : h.span(`+${otherMembers.length}`),
                         )
                   : props.showTabs
                     ? null
                     : members,
+                props.phone && props.showTabs ? tabDrawer() : null,
                 !props.showMenus
                   ? null
                   : props.phone
@@ -2481,7 +2502,13 @@ export const EffectWorkbench = Html.component({
               )
               .on("pointercancel", Message.CancelledBarSwipe())
               .on("click", Message.ShowedPhoneBar())
-              .children(current === undefined ? "Show controls" : siteName(current.url))
+              .children(
+                model.phoneWide
+                  ? uiIcon("browserMenu", 12)
+                  : current === undefined
+                    ? "Show controls"
+                    : siteName(current.url),
+              )
           : null,
         props.phone && props.typing && props.canGiveInput && phonePanel === null
           ? h.button
