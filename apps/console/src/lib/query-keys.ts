@@ -15,8 +15,6 @@ export const queryKeys = {
   accounts: ["accounts"] as const,
   accountWorkspaces: (id: string) => ["accounts", id, "workspaces"] as const,
   tokens: ["tokens"] as const,
-  grants: ["grants"] as const,
-  asking: (clientId: string, redirectUri: string) => ["asking", clientId, redirectUri] as const,
   workspaces: ["workspaces"] as const,
   events: (filters: { readonly kind?: string | undefined; readonly actor?: string | undefined }) =>
     ["events", filters.kind ?? null, filters.actor ?? null] as const,

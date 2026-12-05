@@ -1,3 +1,4 @@
+import { uiIcon } from "@aperture-browser/ui/icons";
 import { Effect, Schema, Stream } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -9,6 +10,8 @@ const isTheme = Schema.is(Theme);
 const NAME = "aperture.docs.theme";
 
 const Message = UiSchema.TaggedEnum({
+  ToggledSidebar: {},
+  SidebarViewport: { mobile: Schema.Boolean },
   OpenedSearch: {},
   ClosedSearch: {},
   EditedSearch: { value: Schema.String },
@@ -44,11 +47,22 @@ const ApplyTheme = Command.make("ApplyDocsTheme", { args: { theme: Theme } }, ({
   }),
 );
 
+const ShowSidebar = Command.make(
+  "ShowDocsSidebar",
+  { args: { shown: Schema.Boolean } },
+  ({ shown }) =>
+    Effect.sync(() => {
+      document.documentElement.dataset.docsSidebar = shown ? "expanded" : "collapsed";
+      return Component.noop;
+    }),
+);
+
 const Tools = Html.component({
   name: "DocsTools",
-  props: Schema.Struct({ theme: Theme }),
+  props: Schema.Struct({ theme: Theme, sidebar: Schema.Boolean, initialMobile: Schema.Boolean }),
   model: Schema.Struct({
     search: Schema.Boolean,
+    sidebarShown: Schema.Boolean,
     value: Schema.String,
     index: Schema.NullOr(SearchIndex),
     failed: Schema.Boolean,
@@ -58,12 +72,16 @@ const Tools = Html.component({
 }).make({
   init: ({ props }) => ({
     search: false,
+    sidebarShown: !props.initialMobile,
     value: "",
     index: null,
     failed: false,
     theme: props.theme,
   }),
   subscriptions: ({ model }) => [
+    HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) =>
+      Message.SidebarViewport({ mobile }),
+    ),
     HtmlSubscription.onDocument(
       "keydown",
       ({ key, meta, ctrl }) => {
@@ -74,6 +92,12 @@ const Tools = Html.component({
     ),
   ],
   update: {
+    SidebarViewport: ($, { mobile }) =>
+      $.evolve({ sidebarShown: !mobile }).run(ShowSidebar.make({ shown: !mobile })),
+    ToggledSidebar: ($) => {
+      const shown = !$.model.sidebarShown;
+      return $.evolve({ sidebarShown: shown }).run(ShowSidebar.make({ shown }));
+    },
     OpenedSearch: ($) => {
       if ($.model.search) return $.model;
       const opened = $.evolve({ search: true, failed: false }).run(
@@ -108,9 +132,25 @@ const Tools = Html.component({
             .toSorted((one, other) => other.hits - one.hits)
             .slice(0, 10);
     return h.div.attr("class", "docs-tools").children(
-      h.button.attr("type", "button").on("click", Message.OpenedSearch()).children("Search"),
+      h.props.sidebar
+        ? h.button
+            .attr("type", "button")
+            .attr("class", "docs-sidebar-toggle")
+            .attr("aria-label", model.sidebarShown ? "Collapse sidebar" : "Open sidebar")
+            .attr("aria-controls", "documentation-links")
+            .attr("aria-expanded", model.sidebarShown ? "true" : "false")
+            .on("click", Message.ToggledSidebar())
+            .children(uiIcon("sidebar", 16))
+        : null,
       h.button
         .attr("type", "button")
+        .attr("class", "docs-search-trigger")
+        .on("click", Message.OpenedSearch())
+        .children(uiIcon("search", 16), "Search", h.kbd("Ctrl K")),
+      h.button
+        .attr("type", "button")
+        .attr("class", "docs-theme-trigger")
+        .attr("title", "Toggle theme")
         .attr("aria-label", `Theme: ${model.theme}`)
         .on(
           "click",
@@ -118,7 +158,7 @@ const Tools = Html.component({
             theme: model.theme === "system" ? "light" : model.theme === "light" ? "dark" : "system",
           }),
         )
-        .children(model.theme === "system" ? "System" : model.theme === "light" ? "Light" : "Dark"),
+        .children(uiIcon(model.theme === "dark" ? "moon" : "sun", 16)),
       model.search
         ? h.dialog
             .modal(true)
@@ -159,7 +199,7 @@ const Tools = Html.component({
 
 function rememberedTheme(): typeof Theme.Type {
   try {
-    const remembered = localStorage.getItem(NAME);
+    const remembered = localStorage.getItem(NAME) ?? localStorage.getItem("theme");
     return isTheme(remembered) ? remembered : "system";
   } catch {
     return "system";
@@ -172,9 +212,16 @@ document.documentElement.dataset.theme = theme;
 const tools = document.getElementById("docs-tools");
 if (tools !== null) {
   const page = Effect.scoped(
-    BrowserHost.mountEffect(Tools, { theme }, tools, { head: false }).pipe(
-      Effect.andThen(Effect.never),
-    ),
+    BrowserHost.mountEffect(
+      Tools,
+      {
+        theme,
+        sidebar: document.getElementById("documentation-links") !== null,
+        initialMobile: matchMedia("(max-width: 767px)").matches,
+      },
+      tools,
+      { head: false },
+    ).pipe(Effect.andThen(Effect.never)),
   );
   const leave = Stream.fromEventListener<PageTransitionEvent>(window, "pagehide").pipe(
     Stream.filter((event) => !event.persisted),

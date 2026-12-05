@@ -66,6 +66,7 @@ catalog:
   vitest: 4.1.10
   vite-plugin-singlefile: 2.3.4
   "@vitejs/plugin-react": "^6.0.3"
+  lucide: 1.75.0
 
 catalogs:
   peers:

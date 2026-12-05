@@ -6,6 +6,7 @@ import { BrowserHost, Html, HtmlSubscription } from "effect/ui/html";
 import { OTPField } from "effect/ui/kit";
 import {
   AUTH_CARD,
+  authMark,
   AUTH_FIELD,
   AUTH_FIELD_ERROR,
   AUTH_FRAME,
@@ -230,6 +231,7 @@ const SignIn = Html.component({
     return h.main
       .attr("class", `aperture-root ${model.dark ? "aperture-dark" : ""} ${AUTH_FRAME}`)
       .children(
+        h.div.attr("data-app-window-titlebar", "over").attr("aria-hidden", "true"),
         !AsyncResult.isSuccess(providers)
           ? null
           : h.form
@@ -240,12 +242,23 @@ const SignIn = Html.component({
               .attr("novalidate", "")
               .on("submit", Message.Submitted(), { preventDefault: true })
               .children(
-                h.h1
-                  .attr("class", "aperture:text-center aperture:text-base aperture:font-semibold")
+                h.header
+                  .attr(
+                    "class",
+                    "aperture:flex aperture:flex-col aperture:items-center aperture:gap-3",
+                  )
                   .children(
-                    way === "code" || way === "backup-code"
-                      ? "Two-factor sign-in"
-                      : "Sign in to Aperture",
+                    authMark(),
+                    h.h1
+                      .attr(
+                        "class",
+                        "aperture:text-center aperture:text-base aperture:font-semibold",
+                      )
+                      .children(
+                        way === "code" || way === "backup-code"
+                          ? "Two-factor sign-in"
+                          : "Sign in to Aperture",
+                      ),
                   ),
                 way === "password" && h.props.passwordSet
                   ? h.p

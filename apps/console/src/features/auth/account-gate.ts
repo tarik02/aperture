@@ -1,4 +1,4 @@
-import { Account } from "@aperture-browser/control-api";
+import { CurrentAccount } from "@aperture-browser/control-api";
 import { Deferred, Effect, Queue, Schema, Stream } from "effect";
 import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
 import { BrowserHost, Html, HtmlSubscription } from "effect/ui/html";
@@ -12,12 +12,12 @@ import { keepToken, token } from "#/lib/token.ts";
 
 const Message = UiSchema.TaggedEnum({
   Check: {},
-  Found: { account: Account },
+  Found: { account: CurrentAccount },
   SignedOut: {},
   Unanswered: {},
   ChangedTheme: { dark: Schema.Boolean },
 });
-const Events = UiSchema.TaggedEnum({ Authenticated: { account: Account } });
+const Events = UiSchema.TaggedEnum({ Authenticated: { account: CurrentAccount } });
 
 const CheckAccount = Command.make("CheckConsoleAccount", { mode: "switch" }, () =>
   Effect.suspend(() => requestAs(token(), (client) => client.accounts.current())).pipe(
@@ -121,12 +121,15 @@ const Gate = Html.component({
   },
 });
 
-export function openConsole(container: HTMLElement, openSigned: () => void) {
+export function openConsole(
+  container: HTMLElement,
+  openSigned: (account: typeof CurrentAccount.Type) => void,
+) {
   const view = container.ownerDocument.defaultView;
   if (view === null) return;
   const gate = Effect.scoped(
     Effect.gen(function* () {
-      const signed = yield* Deferred.make<typeof Account.Type>();
+      const signed = yield* Deferred.make<typeof CurrentAccount.Type>();
       yield* BrowserHost.mountEffect(Gate, {}, container, {
         head: false,
         onEmit: ({ account }) => {
@@ -147,7 +150,7 @@ export function openConsole(container: HTMLElement, openSigned: () => void) {
         Effect.sync(() => {
           if (account === null) return;
           noteSignedIn();
-          openSigned();
+          openSigned(account);
         }),
       ),
     ),

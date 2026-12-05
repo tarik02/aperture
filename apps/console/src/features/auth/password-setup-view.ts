@@ -5,6 +5,7 @@ import { Command, Component, Query, UiSchema } from "effect/ui";
 import { BrowserHost, Html, HtmlSubscription } from "effect/ui/html";
 import {
   AUTH_CARD,
+  authMark,
   AUTH_FIELD,
   AUTH_FIELD_ERROR,
   AUTH_FRAME,
@@ -177,10 +178,7 @@ const PasswordSetup = Html.component({
                     "aperture:flex aperture:flex-col aperture:items-center aperture:gap-3",
                   )
                   .children(
-                    h.img
-                      .attr("src", "/icon.svg")
-                      .attr("alt", "")
-                      .attr("class", "aperture:size-10"),
+                    authMark(),
                     h.h1
                       .attr(
                         "class",

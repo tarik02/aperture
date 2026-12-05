@@ -56,21 +56,39 @@ const Document = Html.component({
       .attr("class", "docs-nav")
       .attr("aria-label", "Documentation")
       .children(
-        h.ul(
-          pages.map((page) =>
-            h.li.key(page.slug).children(
-              h.a
-                .attr("href", `/${page.slug}`)
-                .attr(
-                  "aria-current",
-                  current._tag === "Article" && page.slug === current.page.slug
-                    ? "page"
-                    : undefined,
-                )
-                .children(page.title),
-            ),
+        h.div
+          .attr("class", "docs-sidebar-head")
+          .children(
+            h.a.attr("class", "docs-brand").attr("href", "/").children("Aperture"),
+            h.div.attr("id", "docs-tools"),
           ),
-        ),
+        h
+          .ul(
+            h.li.children(h.a.attr("href", "/api-reference").children("REST API")),
+            pages.flatMap((page, index) => [
+              page.slug.startsWith("packages/") && !pages[index - 1]?.slug.startsWith("packages/")
+                ? h.li.attr("class", "docs-section-label").children("Packages")
+                : null,
+              h.li.key(page.slug).children(
+                h.a
+                  .attr("href", `/${page.slug}`)
+                  .attr(
+                    "aria-current",
+                    current._tag === "Article" && page.slug === current.page.slug
+                      ? "page"
+                      : undefined,
+                  )
+                  .children(page.title),
+              ),
+            ]),
+          )
+          .attr("id", "documentation-links"),
+        h.a
+          .attr("class", "docs-source-link")
+          .attr("href", repositoryUrl)
+          .attr("target", "_blank")
+          .attr("rel", "noreferrer noopener")
+          .children("GitHub"),
       );
     let content;
     let contents;
@@ -140,18 +158,20 @@ const Document = Html.component({
     return h.div
       .attr("class", "docs-frame")
       .children(
-        h.header
-          .attr("class", "docs-header")
-          .children(
-            h.a.attr("class", "docs-brand").attr("href", "/").children("Aperture"),
-            h.nav
-              .attr("aria-label", "Site")
+        current._tag === "Article"
+          ? null
+          : h.header
+              .attr("class", "docs-header")
               .children(
-                h.a.attr("href", "/api-reference").children("REST API"),
-                h.a.attr("href", repositoryUrl).children("GitHub"),
+                h.a.attr("class", "docs-brand").attr("href", "/").children("Aperture"),
+                h.nav
+                  .attr("aria-label", "Site")
+                  .children(
+                    h.a.attr("href", "/api-reference").children("REST API"),
+                    h.a.attr("href", repositoryUrl).children("GitHub"),
+                  ),
+                h.div.attr("id", "docs-tools"),
               ),
-            h.div.attr("id", "docs-tools"),
-          ),
         h.div
           .attr(
             "class",

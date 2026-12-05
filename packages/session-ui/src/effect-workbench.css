@@ -721,3 +721,520 @@
   font-weight: 500;
   white-space: nowrap;
 }
+
+.effect-marks {
+  container-type: size;
+}
+
+.effect-member-pointer {
+  top: 0;
+  left: 0;
+}
+
+.effect-picture-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding-inline: 8px;
+  border-radius: calc(var(--radius) * 0.75);
+  cursor: default;
+  white-space: nowrap;
+}
+
+.effect-picture-item[data-highlighted] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.effect-recording-player {
+  background: var(--background);
+}
+
+.effect-recording-playback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.effect-recording-timeline {
+  position: relative;
+  min-width: 24px;
+  flex: 1;
+}
+
+.effect-recording-timeline input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.effect-recording-events {
+  position: relative;
+  height: 8px;
+}
+
+.effect-recording-events button {
+  position: absolute;
+  top: 0;
+  min-width: 4px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.effect-recording-events [data-kept-call] {
+  background: #0ea5e9;
+}
+
+.effect-recording-events [data-failed] {
+  background: var(--destructive);
+}
+
+.effect-recording-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.effect-recording-timeline [data-kept-track-tip] {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  inset-inline: 0;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  padding: 2px 6px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  pointer-events: none;
+}
+
+.effect-phone-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: calc(0.2 + 0.18 * (1 - var(--drawer-swipe-progress, 0)));
+  transition: opacity 240ms ease-out;
+}
+
+.effect-phone-drawer-backdrop[data-starting-style],
+.effect-phone-drawer-backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.effect-phone-drawer-viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.effect-phone-drawer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: min(40rem, calc(100dvh - env(safe-area-inset-top) - 1rem));
+  padding-bottom: max(
+    0px,
+    calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-y, 0px))
+  );
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px 16px 0 0;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  transform: translateY(
+    calc(var(--drawer-snap-point-offset, 0px) + var(--drawer-swipe-movement-y, 0px))
+  );
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: auto;
+}
+
+.effect-phone-drawer[data-starting-style],
+.effect-phone-drawer[data-ending-style] {
+  transform: translateY(100%);
+}
+
+.effect-phone-drawer[data-side="right"] {
+  align-self: stretch;
+  width: min(23rem, 55dvw);
+  height: 100%;
+  margin-inline-start: auto;
+  border-radius: 16px 0 0 16px;
+  padding-inline-end: env(safe-area-inset-right);
+  padding-bottom: 0;
+  transform: translateX(var(--drawer-swipe-movement-x, 0px));
+}
+
+.effect-phone-drawer[data-side="right"][data-starting-style],
+.effect-phone-drawer[data-side="right"][data-ending-style] {
+  transform: translateX(100%);
+}
+
+.effect-phone-drawer-grip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 24px;
+  touch-action: none;
+}
+
+.effect-phone-drawer-grip button {
+  display: block;
+  width: 44px;
+  height: 24px;
+}
+
+.effect-phone-drawer-grip button::before {
+  display: block;
+  width: 32px;
+  height: 4px;
+  margin: auto;
+  border-radius: 4px;
+  background: var(--muted-foreground);
+  content: "";
+}
+
+.effect-phone-drawer-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.effect-phone-options {
+  padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.effect-phone-options :is(button, summary) {
+  min-height: 42px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effect-phone-drawer,
+  .effect-phone-drawer-backdrop {
+    transition-duration: 0s;
+  }
+}
+
+.effect-recording-failure {
+  position: fixed;
+  z-index: 4;
+  inset: auto 16px 32px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--destructive);
+}
+
+.effect-recordings [role="menu"] {
+  display: grid;
+  gap: 2px;
+}
+
+.effect-recordings button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.effect-tab-label {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  flex: 1;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+}
+
+.effect-tab-label:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.effect-tab-label svg {
+  flex: none;
+}
+
+.effect-tab-attachment {
+  display: inline-flex;
+  flex: none;
+  color: #b45309;
+}
+
+.effect-tab-preview-positioner,
+.effect-tab-preview {
+  pointer-events: none;
+}
+
+.effect-tab-preview {
+  width: min(320px, calc(100vw - 32px));
+  gap: 8px;
+  padding: 8px;
+}
+
+.effect-tab-preview-picture {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: calc(var(--radius) * 0.75);
+  background-color: var(--muted);
+  background-position: top;
+  background-size: cover;
+}
+
+.effect-tab-preview-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.effect-tab-preview-picture img[data-loaded] {
+  opacity: 1;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tabs-row {
+  height: 32px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 4px;
+  background: color-mix(in srgb, var(--muted) 35%, var(--background));
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tabs {
+  height: 100%;
+  align-items: flex-end;
+  gap: 2px;
+  padding-top: 4px;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tab {
+  gap: 6px;
+  height: 28px;
+  min-width: 112px;
+  max-width: min(208px, 38vw);
+  padding-inline: 8px 4px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--muted) 55%, var(--background));
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tab:hover {
+  background: var(--muted);
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tab[data-active] {
+  z-index: 1;
+  border-color: var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.effect-workbench:not([data-workbench-phone]) :is(.effect-close-tab, .effect-tab-sound) {
+  width: 20px;
+  height: 20px;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-close-tab {
+  opacity: 0.55;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-tab:hover .effect-close-tab,
+.effect-workbench:not([data-workbench-phone]) .effect-tab:focus-within .effect-close-tab {
+  opacity: 1;
+}
+
+.effect-workbench:not([data-workbench-phone]) .effect-toolbar {
+  height: 36px;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.effect-workbench:not([data-workbench-phone]) [data-workbench-address] {
+  height: 28px;
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.effect-workbench:not([data-workbench-phone]) [data-workbench-address]:hover {
+  border-color: var(--input);
+  background: color-mix(in srgb, var(--muted) 35%, var(--background));
+}
+
+.effect-workbench:not([data-workbench-phone]) [data-workbench-address]:focus-visible {
+  border-color: var(--input);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.effect-stage {
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+}
+
+.effect-recording-preview {
+  position: fixed;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+.effect-recording-preview > header,
+.effect-recording-preview .effect-recording-playback {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.effect-recording-preview > header {
+  top: 0;
+  margin: 0;
+}
+
+.effect-recording-preview .effect-recording-playback {
+  bottom: 0;
+}
+
+.effect-recording-preview :is(video, [data-kept-shown="screenshot"]) {
+  max-width: min(1280px, calc(100dvw - 16px));
+  max-height: calc(100dvh - 16px);
+}
+
+.effect-recording-preview > :is(aside, section, p) {
+  position: absolute;
+  inset: 44px 8px 48px auto;
+  z-index: 2;
+  width: min(320px, calc(100% - 16px));
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+
+.effect-tab-menu-host {
+  display: contents;
+}
+
+.effect-recording-preview [data-kept-bars] {
+  transition: opacity 200ms ease-out;
+}
+
+.effect-recording-preview [data-kept-bars="hidden"]:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.effect-browser-menu {
+  display: block;
+  width: min(240px, var(--available-width));
+  max-height: var(--available-height);
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.effect-browser-menu [data-workbench-menu-group] + [data-workbench-menu-group]::before {
+  display: block;
+  height: 1px;
+  margin-block: 4px;
+  background: var(--border);
+  content: "";
+}
+
+.effect-browser-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: calc(var(--radius) * 0.75);
+  font-size: 13px;
+  line-height: 1.25;
+  cursor: default;
+}
+
+.effect-browser-menu-item svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.effect-browser-menu-item [aria-hidden="true"]:last-child {
+  margin-inline-start: auto;
+}
+
+.effect-browser-menu-item small {
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+}
+
+.effect-browser-menu-item[data-highlighted] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.effect-browser-menu-item[data-disabled] {
+  opacity: 0.5;
+}
+
+.effect-submenu-host {
+  display: contents;
+}
+
+.effect-recording-events button::after {
+  position: absolute;
+  inset: -2px -2px -8px;
+  content: "";
+}
+
+.effect-recording-edit-setting summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 8px;
+  cursor: pointer;
+}
+
+.effect-recording-edit-setting summary small {
+  color: var(--muted-foreground);
+}
+
+.effect-recording-events [data-kept-call] {
+  z-index: 1;
+}

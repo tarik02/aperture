@@ -12,7 +12,13 @@ if (root !== null) {
   const share = match?.[1];
   const path = location.pathname.replace(/\/$/u, "");
   const open = () =>
-    openConsole(root, () => {
+    openConsole(root, (account) => {
+      if (location.pathname.replace(/\/$/u, "") === "/oauth/consent") {
+        void import("./features/oauth/consent-view.ts").then(({ mountConsent }) =>
+          mountConsent(root, account),
+        );
+        return;
+      }
       void import("./react-entry.tsx").then(({ mountConsole }) => mountConsole(root));
     });
 

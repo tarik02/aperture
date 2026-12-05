@@ -117,6 +117,9 @@ catalogs:
     jose:
       specifier: ^6.2.18
       version: 6.2.18
+    lucide:
+      specifier: 1.75.0
+      version: 1.75.0
     lucide-react:
       specifier: ^1.24.0
       version: 1.75.0
@@ -351,6 +354,9 @@ importers:
       '@aperture-browser/control-api':
         specifier: workspace:*
         version: link:../../packages/control-api
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@scalar/api-reference':
         specifier: 'catalog:'
         version: 1.83.0(@oxc-project/types@0.138.0)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(lightningcss@1.33.0)(tailwindcss@4.3.5)(typescript@6.0.3)(zod@4.6.7)
@@ -745,6 +751,9 @@ importers:
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
+      lucide:
+        specifier: 'catalog:'
+        version: 1.75.0
       lucide-react:
         specifier: 'catalog:'
         version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
@@ -3660,6 +3669,9 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  lucide@1.75.0:
+    resolution: {integrity: sha512-WNKnvz1XU6pcNuldOVx6gQx755isQcx8wWnIq8J6NNlHkqo9NJVLyTXC+0cizbdYEwROBSp/PXpMNqwf3d85XA==}
 
   lz-string@1.5.0:
     resolution: {integrity: sha512-h5bgJWpxJNswbU7qCrV0tIKQCaS3blPDrqKWx+QxzuzL1zGUzij9XCWLrSLsJPu5t+eWA/ycetzYAO5IOMcWAQ==}
@@ -7912,6 +7924,8 @@ snapshots:
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.0
+
+  lucide@1.75.0: {}
 
   lz-string@1.5.0: {}
 

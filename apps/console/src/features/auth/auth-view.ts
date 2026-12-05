@@ -1,3 +1,4 @@
+import { Html } from "effect/ui/html";
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 
@@ -16,3 +17,27 @@ export const FocusFirstField = Mount.make("FocusFirstAuthField", {}, (form: HTML
     return Component.noop;
   }),
 );
+
+export function authMark() {
+  const aperture = new Html.Element<never>("svg")
+    .attr("viewBox", "0 0 24 24")
+    .attr("class", "aperture:size-5.5")
+    .attr("aria-hidden", "true")
+    .attr("fill", "none")
+    .attr("stroke", "currentColor")
+    .attr("stroke-width", "2")
+    .attr("stroke-linecap", "round")
+    .children(
+      new Html.Element<never>("circle").attr("cx", "12").attr("cy", "12").attr("r", "10"),
+      new Html.Element<never>("path").attr(
+        "d",
+        "m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83M16.62 12l-5.74 9.94",
+      ),
+    );
+  return new Html.Element<never>("span")
+    .attr(
+      "class",
+      "aperture:grid aperture:size-10 aperture:place-items-center aperture:rounded-xl aperture:bg-primary aperture:text-primary-foreground",
+    )
+    .children(aperture);
+}

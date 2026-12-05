@@ -2,7 +2,7 @@ import { buttonVariants } from "@aperture-browser/ui/control-styles";
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AUTH_CARD, AUTH_NOTE } from "./auth-view.ts";
+import { AUTH_CARD, AUTH_NOTE, authMark } from "./auth-view.ts";
 
 const Event = UiSchema.TaggedEnum({ Retry: {} });
 const Message = UiSchema.TaggedEnum({ Tried: {} });
@@ -28,7 +28,7 @@ export const Offline = Html.component({
         h.section
           .attr("class", `${AUTH_CARD} aperture:items-center`)
           .children(
-            h.img.attr("class", "aperture:size-10").attr("src", "/icon.svg").attr("alt", ""),
+            authMark(),
             h.h1
               .attr("class", "aperture:text-center aperture:text-base aperture:font-semibold")
               .children("Aperture is not answering"),

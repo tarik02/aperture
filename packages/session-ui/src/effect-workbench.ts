@@ -6,7 +6,7 @@ import {
   type StrokePoint,
   type WorkbenchFeatures,
 } from "@aperture-browser/session-client";
-import { Cause, Deferred, Effect, Layer, PubSub, Stream } from "effect";
+import { Cause, Deferred, Effect, Layer, PubSub, Queue, Stream } from "effect";
 import { Component } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 import {
@@ -16,7 +16,12 @@ import {
   WorkbenchAction,
   type WorkbenchProps,
 } from "./effect-workbench-view.ts";
-import { persistWorkbenchTheme, SaveTheme, WorkbenchSession } from "./effect-workbench-browser.ts";
+import {
+  persistWorkbenchTheme,
+  pointerPreference,
+  SaveTheme,
+  WorkbenchSession,
+} from "./effect-workbench-browser.ts";
 import { filesLayer, filesProps } from "./effect-workbench-files.ts";
 import { WorkbenchInk } from "./effect-workbench-marks.ts";
 import { presenceProps } from "./effect-workbench-presence.ts";
@@ -42,6 +47,7 @@ function workbenchProps(
     showFiles: visible?.files !== false,
     showSlots: options.slots === true,
     showClipboard: visible?.clipboard !== false,
+    pointers: pointerPreference.get() !== false,
     showSound: visible?.sound !== false && features.sound.read,
     showRecordings:
       visible?.recordings !== false && (features.recordings.read || features.recordings.write),
@@ -68,11 +74,16 @@ function workbenchProps(
         title: tab.title,
         url: tab.url,
         icon: session.faviconUrl(tab) ?? null,
+        preview: session.screenshotUrl(tab.tab, 640),
         width: tab.width,
         height: tab.height,
         back: tab.goesBack,
         forward: tab.goesForward,
         muted: snapshot.muted.includes(tab.tab),
+        sounds: tab.sounds,
+        asksForFiles: snapshot.fileRequests.some((file) => file.tab === tab.tab),
+        mode: tab.mode,
+        mobile: tab.mobile,
       })),
     canNavigate: open && features.tabs.write,
     canGiveInput: open && features.input.write,
@@ -120,6 +131,22 @@ function perform(
       return done(live.select(action.tab));
     case "ClosedTab":
       return done(live.closeTab(action.tab));
+    case "ClosedTabs":
+      return done(Effect.forEach(action.tabs, (tab) => live.closeTab(tab), { discard: true }));
+    case "MovedTab":
+      return done(live.moveTab(action.tab, action.before ?? undefined));
+    case "DuplicatedTab":
+      return done(live.go({ url: action.url }, { newTab: true, after: action.tab }));
+    case "CopiedUrl":
+      return live
+        .copyHere([{ type: "text/plain", data: new TextEncoder().encode(action.url) }])
+        .pipe(
+          Effect.map((copied) =>
+            report(copied ? "URL copied" : "This browser did not take the copy"),
+          ),
+        );
+    case "SelectedAll":
+      return done(live.selectAll);
     case "OpenedTab":
       return done(live.newTab);
     case "WentToAddress":
@@ -335,6 +362,22 @@ export function runWorkbench(
           if (tab !== undefined) root.send(Message.RemotePointed({ member, at: at ?? null, tab }));
         }),
       );
+      const pointerVisibility = Stream.callback<void>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            pointerPreference.subscribe(() => {
+              Queue.offerUnsafe(queue, undefined);
+            }),
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe),
+        ),
+      ).pipe(
+        Stream.runForEach(() =>
+          Effect.sync(() =>
+            root.setProps(workbenchProps(session, session.getSnapshot(), options, appearance)),
+          ),
+        ),
+      );
       const failures = Stream.runForEach(session.effect.failures, ({ reason }) =>
         Effect.sync(() => root.send(report(reason))),
       );
@@ -360,7 +403,7 @@ export function runWorkbench(
         }),
       );
       yield* Effect.raceFirst(
-        Effect.all([snapshots, failures, phoneBar, appearances, pointers], {
+        Effect.all([snapshots, failures, phoneBar, appearances, pointers, pointerVisibility], {
           concurrency: "unbounded",
         }),
         Deferred.await(reconnect),

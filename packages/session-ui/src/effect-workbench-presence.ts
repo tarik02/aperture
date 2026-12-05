@@ -23,6 +23,8 @@ const LeaseView = Schema.TaggedUnion({
 export const PresenceProps = Schema.Struct({
   members: Schema.Array(MemberView),
   lease: Schema.NullOr(LeaseView),
+  holdsWatched: Schema.Boolean,
+  visible: Schema.Boolean,
 });
 
 const MEMBER_HUES = [12, 38, 70, 200, 230, 260, 290, 320, 350];
@@ -50,7 +52,8 @@ function initials(member: Member) {
 
 export function presenceProps(snapshot: Snapshot, shown: boolean): typeof PresenceProps.Type {
   const { presence, connection, features, selected } = snapshot;
-  if (connection.state !== "open" || presence === undefined) return { members: [], lease: null };
+  if (connection.state !== "open" || presence === undefined)
+    return { members: [], lease: null, holdsWatched: false, visible: shown };
   const self = presence.members.find((member) => member.id === presence.you);
   const held = presence.held.find((one) => one.tab === selected);
   const holder = presence.members.find((member) => member.id === held?.holder);
@@ -73,6 +76,8 @@ export function presenceProps(snapshot: Snapshot, shown: boolean): typeof Presen
 
   return {
     lease,
+    holdsWatched: held?.holder === presence.you,
+    visible: shown,
     members: shown
       ? presence.members
           .map((member) => ({

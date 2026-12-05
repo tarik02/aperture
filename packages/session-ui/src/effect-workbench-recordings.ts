@@ -6,9 +6,11 @@ import {
 } from "@aperture-browser/ui/control-styles";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Query, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Popover } from "effect/ui/kit";
+import { uiIcon } from "@aperture-browser/ui/icons";
+import { RecordingPlayer, recordingTrackLayer } from "./recording-player.ts";
 
 const Capture = Schema.Literals(["continuous", "bursts"]);
 const Idle = Schema.Literals(["keep", "speed", "cut"]);
@@ -48,6 +50,7 @@ const Asset = Schema.TaggedUnion({
     failure: Schema.NullOr(Schema.String),
     file: Schema.String,
     preview: Schema.NullOr(Schema.String),
+    timeline: Schema.NullOr(Schema.String),
     settings: Settings,
   },
   Screenshot: {
@@ -94,6 +97,14 @@ const Operation = UiSchema.TaggedEnum({
 
 const Message = UiSchema.TaggedEnum({
   OpenedMenu: {},
+  FocusedItem: { index: Schema.Number },
+  MoveItem: { by: Schema.Number, last: Schema.Number },
+  OpenedSettings: {},
+  ClosedSettings: {},
+  Playing: { playing: Schema.Boolean },
+  WokeBars: {},
+  HidBars: {},
+  HoveredBar: { hovering: Schema.Boolean },
   ClosedMenu: {},
   Asked: { operation: Operation },
   Finished: { note: Schema.String, failed: Schema.Boolean },
@@ -115,6 +126,12 @@ class Save extends Command.Service<Save>()("workbench/SaveRecording", {
   invalidates: () => [Kept],
 }) {}
 
+const IdleBars = Command.make("IdleRecordingBars", { mode: "switch" }, () =>
+  Effect.sleep("2500 millis").pipe(Effect.as(Message.HidBars())),
+);
+const RecordingTrigger = Html.ref("RecordingTrigger", "button");
+const recordingItem = (index: number) => Html.ref(`RecordingAction${index}`, "button");
+
 const keyOf = (asset: Asset) => `${asset._tag}:${asset.id}`;
 const titleOf = (asset: Asset) =>
   asset.title || (asset._tag === "Recording" ? "Recording" : "Screenshot");
@@ -124,6 +141,11 @@ export const WorkbenchRecordings = Html.component({
   props: RecordingsProps,
   model: Schema.Struct({
     open: Schema.Boolean,
+    configuring: Schema.Boolean,
+    focused: Schema.Number,
+    playing: Schema.Boolean,
+    awake: Schema.Boolean,
+    overBar: Schema.Boolean,
     viewing: Schema.NullOr(Schema.String),
     settings: Settings,
     editing: Schema.NullOr(Settings),
@@ -136,9 +158,37 @@ export const WorkbenchRecordings = Html.component({
   queries: {
     kept: { query: Kept, args: ({ props }) => ({ enabled: props.readable }) },
   },
+  children: ($) => {
+    const listed = Option.getOrElse(AsyncResult.value($.queries.kept), () => []);
+    const viewed = listed.find((one) => keyOf(one) === $.model.viewing);
+    return {
+      player:
+        viewed?._tag === "Recording"
+          ? Component.child(RecordingPlayer, {
+              props: {
+                file: viewed.file,
+                preview: viewed.preview,
+                timeline: viewed.timeline,
+                controlsShown:
+                  $.model.awake ||
+                  $.model.overBar ||
+                  $.model.listed ||
+                  $.model.editing !== null ||
+                  !$.model.playing,
+              },
+              onEmit: { Playback: ({ playing }) => Message.Playing({ playing }) },
+            })
+          : undefined,
+    };
+  },
 }).make({
   init: () => ({
     open: false,
+    configuring: false,
+    focused: 0,
+    playing: false,
+    awake: true,
+    overBar: false,
     viewing: null,
     settings: DEFAULTS,
     editing: null,
@@ -147,17 +197,71 @@ export const WorkbenchRecordings = Html.component({
     note: "",
     failed: false,
   }),
+  subscriptions: ({ model }) => [
+    model.viewing !== null &&
+      HtmlSubscription.onDocument(
+        "keydown",
+        ({ key }) =>
+          key === "Escape"
+            ? model.editing !== null
+              ? Message.CancelledEdit()
+              : model.listed
+                ? Message.ToggledList()
+                : Message.Closed()
+            : undefined,
+        { capture: true, preventDefault: true },
+      ),
+  ],
   update: {
-    OpenedMenu: ($) => $.evolve({ open: true }),
+    Playing: ($, { playing }) =>
+      $.evolve({ playing, awake: true }).run(
+        playing ? IdleBars.make() : Command.interrupt(IdleBars),
+      ),
+    WokeBars: ($) => $.evolve({ awake: true }).run(IdleBars.make()),
+    HidBars: ($) => $.evolve({ awake: false }),
+    HoveredBar: ($, { hovering }) =>
+      $.evolve({ overBar: hovering, awake: true }).run(IdleBars.make()),
+    OpenedMenu: ($) => $.evolve({ open: true, focused: 0 }),
+    FocusedItem: ($, { index }) => $.evolve({ focused: index }),
+    MoveItem: ($, { by, last }) => {
+      const index = Math.max(0, Math.min(last, $.model.focused + by));
+      return $.evolve({ focused: index }).run(
+        HtmlCommand.focus(recordingItem(index), () => Component.noop),
+      );
+    },
+    OpenedSettings: ($) => $.evolve({ open: false, configuring: true }),
+    ClosedSettings: ($) =>
+      $.evolve({ configuring: false }).run(
+        HtmlCommand.focus(RecordingTrigger, () => Component.noop),
+      ),
     ClosedMenu: ($) => $.evolve({ open: false }),
     Asked: ($, { operation }) =>
       $.props.writable && !$.model.busy
-        ? $.evolve({ busy: true, note: "", failed: false }).run(Save.make({ operation }))
+        ? $.evolve({ open: false, busy: true, note: "", failed: false }).run(
+            Save.make({ operation }),
+          )
         : $.model,
     Finished: ($, { note, failed }) =>
       $.evolve({ busy: false, note, failed, editing: failed ? $.model.editing : null }),
-    Viewed: ($, { key }) => $.evolve({ viewing: key, editing: null, listed: false, open: false }),
-    Closed: ($) => $.evolve({ viewing: null, listed: false, editing: null }),
+    Viewed: ($, { key }) =>
+      $.evolve({
+        viewing: key,
+        editing: null,
+        listed: false,
+        open: false,
+        awake: true,
+        playing: false,
+        overBar: false,
+      }),
+    Closed: ($) =>
+      $.evolve({
+        viewing: null,
+        listed: false,
+        editing: null,
+        playing: false,
+        awake: true,
+        overBar: false,
+      }).run(HtmlCommand.focus(RecordingTrigger, () => Component.noop)),
     ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
     BeganEdit: ($, { settings }) => $.evolve({ editing: settings }),
     CancelledEdit: ($) => $.evolve({ editing: null }),
@@ -209,7 +313,7 @@ export const WorkbenchRecordings = Html.component({
           h.span(titleOf(asset)),
           asset._tag === "Recording"
             ? h.small.attr("data-recording-state", asset.state).children(asset.state)
-            : null,
+            : h.small("Screenshot"),
         );
     const controls = (settings: Settings, includesFollow: boolean) =>
       h.fieldset
@@ -272,7 +376,92 @@ export const WorkbenchRecordings = Html.component({
               )
             : null,
         );
+    const editSetting = (
+      label: string,
+      value: string,
+      items: ReadonlyArray<{ label: string; picked: typeof Message.Type }>,
+    ) =>
+      h.details.attr("class", "effect-recording-edit-setting").children(
+        h.summary.attr("role", "menuitem").children(label, h.small(value)),
+        items.map((item) => button(item.label, item.picked, model.busy).attr("role", "menuitem")),
+      );
+    const editControls = (settings: Settings) =>
+      h.div.attr("role", "menu").children(
+        editSetting("Capture", settings.capture === "bursts" ? "Bursts" : "Continuous", [
+          { label: "Continuous", picked: Message.ChangedCapture({ value: "continuous" }) },
+          { label: "Bursts", picked: Message.ChangedCapture({ value: "bursts" }) },
+        ]),
+        settings.capture === "bursts"
+          ? null
+          : editSetting(
+              "Quiet stretches",
+              settings.idle === "speed" ? "Speed up" : settings.idle === "cut" ? "Cut" : "Keep",
+              [
+                { label: "Keep", picked: Message.ChangedIdle({ value: "keep" }) },
+                { label: "Speed up", picked: Message.ChangedIdle({ value: "speed" }) },
+                { label: "Cut", picked: Message.ChangedIdle({ value: "cut" }) },
+              ],
+            ),
+        editSetting("Frames per second", String(settings.fps), [
+          { label: "30", picked: Message.ChangedRate({ value: 30 }) },
+          { label: "60", picked: Message.ChangedRate({ value: 60 }) },
+        ]),
+        button("Highlight clicks", Message.ToggledRipple(), model.busy)
+          .attr("role", "menuitemcheckbox")
+          .attr("aria-checked", settings.ripple ? "true" : "false"),
+      );
+    const items: Array<{
+      readonly value: string;
+      readonly label: string;
+      readonly disabled: boolean;
+      readonly asset?: Asset;
+      readonly picked?: typeof Message.Type | undefined;
+    }> = [
+      {
+        value: "screenshot",
+        label: "Screenshot",
+        disabled: !writable || model.busy || tab === null,
+        picked:
+          tab === null ? undefined : Message.Asked({ operation: Operation.Screenshot({ tab }) }),
+      },
+      {
+        value: "start",
+        label: "Record this tab",
+        disabled: !writable || model.busy || tab === null || running.some((one) => one.tab === tab),
+        picked:
+          tab === null
+            ? undefined
+            : Message.Asked({ operation: Operation.Start({ tab, follow: model.settings.follow }) }),
+      },
+      ...running.map((one) => ({
+        value: `stop:${one.id}`,
+        label: "Stop recording",
+        disabled: !writable || model.busy,
+        picked: Message.Asked({
+          operation: Operation.Stop({ id: one.id, settings: model.settings }),
+        }),
+      })),
+      ...(writable
+        ? [
+            {
+              value: "settings",
+              label: "Recording settings",
+              disabled: model.busy,
+              picked: Message.OpenedSettings(),
+            },
+          ]
+        : []),
+      ...saved.slice(0, 6).map((asset) => ({
+        value: `view:${keyOf(asset)}`,
+        label: titleOf(asset),
+        asset,
+        disabled: false,
+        picked: Message.Viewed({ key: keyOf(asset) }),
+      })),
+    ];
     const edit = model.editing;
+    const barsShown =
+      model.awake || model.overBar || model.listed || edit !== null || !model.playing;
     const status = () =>
       model.note === ""
         ? null
@@ -280,106 +469,152 @@ export const WorkbenchRecordings = Html.component({
 
     return h.div.attr("class", "effect-options").children(
       Popover(h, {
-        props: { open: model.open, align: "end", sideOffset: 6, positionMethod: "fixed" },
+        props: {
+          open: model.open,
+          align: "end",
+          sideOffset: 6,
+          positionMethod: "fixed",
+          modal: true,
+          finalFocus: false,
+        },
         onEmit: {
           RequestedOpen: () => Message.OpenedMenu(),
           RequestedClose: () => Message.ClosedMenu(),
           Settled: () => undefined,
         },
-        view: (popover) =>
+        view: (menu) =>
           h.div(
-            popover
+            menu
               .trigger({
                 element: h.button
+                  .ref(RecordingTrigger)
                   .attr("type", "button")
-                  .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+                  .attr(
+                    "class",
+                    buttonVariants({
+                      variant: running.length === 0 ? "ghost" : "destructive",
+                      size: "icon-sm",
+                    }),
+                  )
+                  .attr("aria-label", running.length === 0 ? "Recording" : "Recording in progress")
+                  .attr("title", running.length === 0 ? "Recording" : "Recording in progress")
                   .attr("data-workbench-recording", ""),
               })
-              .children(running.length === 0 ? "Recordings" : "Recording"),
-            popover.portal(h.div)?.children(
-              popover.positioner(h.div).children(
-                popover
-                  .popup(h.div.attr("class", `effect-recordings ${popoverContentClassName}`))
+              .children(uiIcon("record", 16, running.length > 0)),
+            menu.portal(h.div)?.children(
+              menu.positioner(h.div).children(
+                menu
+                  .popup(
+                    h.div
+                      .attr("class", `effect-recordings ${popoverContentClassName}`)
+                      .attr("data-slot", "dropdown-menu-content"),
+                  )
                   .children(
-                    tab === null
-                      ? null
-                      : [
-                          button(
-                            "Screenshot",
-                            Message.Asked({ operation: Operation.Screenshot({ tab }) }),
-                            !writable || model.busy,
-                          ),
-                          button(
-                            "Record this tab",
-                            Message.Asked({
-                              operation: Operation.Start({ tab, follow: model.settings.follow }),
-                            }),
-                            !writable || model.busy || running.some((one) => one.tab === tab),
-                          ),
-                        ],
-                    running.map((one) =>
-                      h.div
-                        .key(one.id)
-                        .attr("class", "effect-recording-item")
-                        .children(
-                          h.span(titleOf(one)),
-                          button(
-                            "Stop recording",
-                            Message.Asked({
-                              operation: Operation.Stop({ id: one.id, settings: model.settings }),
-                            }),
-                            !writable || model.busy,
-                          ),
+                    h.div
+                      .attr("role", "menu")
+                      .attr("aria-label", "Recording actions")
+                      .on(
+                        "keydown",
+                        ({ key }) => {
+                          const last = items.length - 1;
+                          if (key === "ArrowDown" || key === "ArrowUp") {
+                            return Message.MoveItem({ by: key === "ArrowDown" ? 1 : -1, last });
+                          }
+                          if (key === "Home" || key === "End")
+                            return Message.MoveItem({ by: key === "Home" ? -last : last, last });
+                          return undefined;
+                        },
+                        { preventDefault: true },
+                      )
+                      .children(
+                        items.map(({ value, label, asset, disabled, picked }, index) =>
+                          h.button
+                            .key(value)
+                            .ref(recordingItem(index))
+                            .attr("type", "button")
+                            .attr("role", model.open ? "menuitem" : undefined)
+                            .attr("aria-disabled", disabled ? "true" : undefined)
+                            .attr("class", "effect-picture-item effect-recording-item")
+                            .attr(
+                              "data-kept",
+                              asset === undefined
+                                ? undefined
+                                : asset._tag === "Recording"
+                                  ? "recording"
+                                  : "screenshot",
+                            )
+                            .attr("data-kept-id", asset?.id)
+                            .on("focus", Message.FocusedItem({ index }))
+                            .on("click", () => (disabled ? undefined : picked))
+                            .children(
+                              asset?.preview == null
+                                ? null
+                                : h.img.attr("src", asset.preview).attr("alt", ""),
+                              h.span(label),
+                              asset?._tag === "Recording"
+                                ? h.small
+                                    .attr("data-recording-state", asset.state)
+                                    .children(asset.state)
+                                : null,
+                            ),
                         ),
-                    ),
-                    writable
-                      ? h.details.children(
-                          h.summary
-                            .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                            .children("Recording settings"),
-                          controls(model.settings, true),
-                        )
-                      : null,
-                    saved.slice(0, 6).map(assetButton),
+                      ),
                     status(),
                   ),
               ),
             ),
           ),
       }),
+      model.failed && viewed === undefined
+        ? h.p.attr("class", "effect-recording-failure").attr("role", "alert").children(model.note)
+        : null,
+      model.configuring
+        ? h.dialog
+            .modal(true)
+            .on("cancel", Message.ClosedSettings(), { preventDefault: true })
+            .on("close", Message.ClosedSettings())
+            .attr("class", "effect-recording-gallery")
+            .attr("aria-label", "Recording settings")
+            .children(
+              h.h2("Recording settings"),
+              controls(model.settings, true),
+              button("Done", Message.ClosedSettings()),
+            )
+        : null,
       viewed === undefined
         ? null
         : h.dialog
             .modal(true)
+            .on("cancel", Message.Closed(), { preventDefault: true })
             .on("close", Message.Closed())
-            .attr("class", "effect-recording-gallery")
+            .attr("class", "effect-recording-gallery effect-recording-preview")
             .attr("data-kept-gallery", "")
+            .on("pointermove", Message.WokeBars())
             .attr("aria-label", titleOf(viewed))
             .children(
-              h.header.children(
-                h.h2(titleOf(viewed)),
-                button("Library", Message.ToggledList()).attr("data-kept-list-button", ""),
-                h.a
-                  .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
-                  .attr("href", viewed.file)
-                  .attr("download", "")
-                  .children("Download"),
-                viewed._tag === "Recording" && viewed.state === "Finished" && writable
-                  ? button("Edit again", Message.BeganEdit({ settings: viewed.settings })).attr(
-                      "data-kept-edit-again",
-                      "",
-                    )
-                  : null,
-                button("Close", Message.Closed()),
-              ),
+              h.header
+                .attr("data-kept-bars", barsShown ? "shown" : "hidden")
+                .on("pointerenter", Message.HoveredBar({ hovering: true }))
+                .on("pointerleave", Message.HoveredBar({ hovering: false }))
+                .children(
+                  h.h2(titleOf(viewed)),
+                  button("Library", Message.ToggledList()).attr("data-kept-list-button", ""),
+                  h.a
+                    .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+                    .attr("href", viewed.file)
+                    .attr("aria-label", "Download")
+                    .attr("download", "")
+                    .children("Download"),
+                  viewed._tag === "Recording" && viewed.state === "Finished" && writable
+                    ? button("Edit again", Message.BeganEdit({ settings: viewed.settings })).attr(
+                        "data-kept-edit-again",
+                        "",
+                      )
+                    : null,
+                  button("Close", Message.Closed()).attr("aria-label", "Close"),
+                ),
               viewed._tag === "Recording"
-                ? h.video
-                    .key(viewed.file)
-                    .attr("src", viewed.file)
-                    .attr("poster", viewed.preview ?? undefined)
-                    .attr("data-kept-shown", "recording")
-                    .attr("controls", "")
-                    .attr("playsinline", "")
+                ? h.children.player?.()
                 : h.img
                     .attr("data-kept-shown", "screenshot")
                     .attr("src", viewed.file)
@@ -394,7 +629,7 @@ export const WorkbenchRecordings = Html.component({
                 : null,
               edit !== null && viewed._tag === "Recording"
                 ? h.section.children(
-                    controls(edit, false),
+                    editControls(edit),
                     button("Cancel", Message.CancelledEdit(), model.busy),
                     button(
                       "Make the edit",
@@ -420,7 +655,8 @@ const refreshUrl = (file: string, made: number | null | undefined) => {
 
 export function recordingsLayer(session: Session) {
   const live = session.effect;
-  return Layer.merge(
+  return Layer.mergeAll(
+    recordingTrackLayer,
     Kept.toLayer(({ enabled }) =>
       enabled
         ? Effect.all([live.recordings.list, live.screenshots.list], { concurrency: 2 }).pipe(
@@ -447,6 +683,10 @@ export function recordingsLayer(session: Session) {
                         ? session.fileUrl(one.file)
                         : refreshUrl(session.fileUrl(edit.file), edit.made_at_ms),
                     preview: one.preview === null ? null : session.fileUrl(one.preview),
+                    timeline:
+                      edit?.timeline == null
+                        ? null
+                        : refreshUrl(session.fileUrl(edit.timeline), edit.made_at_ms),
                     settings:
                       edit === null
                         ? { ...DEFAULTS, follow: one.follow }

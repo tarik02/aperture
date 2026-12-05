@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@aperture-browser/control-api": "workspace:*",
+    "@aperture-browser/ui": "workspace:*",
     "@scalar/api-reference": "catalog:",
     "effect": "catalog:",
     "mermaid": "catalog:"

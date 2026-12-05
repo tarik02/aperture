@@ -1,6 +1,14 @@
 import type { Session } from "@aperture-browser/session-client";
+import { createStoredJson } from "@aperture-browser/ui/storage";
 import { Context, Effect, Schema, Stream } from "effect";
 import { Command, Component, Mount } from "effect/ui";
+
+export const pointerPreference = createStoredJson<boolean>("aperture.session.pointers");
+export const StorePointers = Command.make(
+  "StoreWorkbenchPointers",
+  { args: { show: Schema.Boolean } },
+  ({ show }) => Effect.sync(() => pointerPreference.set(show)).pipe(Effect.as(Component.noop)),
+);
 
 const THEME_KEY = "aperture.workbench.theme";
 

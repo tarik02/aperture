@@ -4,6 +4,7 @@ import { formatBytes } from "@aperture-browser/ui/format-bytes";
 import { Cause, Effect, Layer, Option, Queue, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";
+import { uiIcon } from "@aperture-browser/ui/icons";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 const Request = Schema.Struct({ id: Schema.Number, multiple: Schema.Boolean });
@@ -353,11 +354,13 @@ export const EffectWorkbenchFiles = Html.component({
     return h.div.attr("class", "effect-options").children(
       h.button
         .attr("type", "button")
-        .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+        .attr("class", buttonVariants({ variant: "ghost", size: "icon-sm" }))
+        .attr("aria-label", "Files")
+        .attr("title", "Files")
         .attr("data-session-files-button", "")
         .attr("aria-expanded", visible ? "true" : "false")
         .on("click", Message.ToggledPanel())
-        .children("Files"),
+        .children(uiIcon("files")),
       h.input
         .ref(Picker)
         .attr("type", "file")

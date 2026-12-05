@@ -3,6 +3,8 @@ import {
   inputClassName,
   popoverContentClassName,
 } from "@aperture-browser/ui/control-styles";
+import { uiIcon } from "@aperture-browser/ui/icons";
+import { Popover } from "effect/ui/kit";
 import { Effect, Redacted, Schema, Stream } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { BrowserHost, Html, HtmlSubscription } from "effect/ui/html";
@@ -144,7 +146,8 @@ const Action = UiSchema.TaggedEnum({
 
 const Message = UiSchema.TaggedEnum({
   Asked: { action: Action },
-  ToggledConnectionMenu: {},
+  OpenedConnectionMenu: {},
+  ClosedConnectionMenu: {},
   AskedToRemove: { id: Schema.String },
   KeptConnection: {},
   ChangedTheme: { dark: Schema.Boolean },
@@ -308,7 +311,8 @@ const Companion = Html.component({
           return $.run(command);
       }
     },
-    ToggledConnectionMenu: ($) => $.evolve({ menu: !$.model.menu, removing: null }),
+    OpenedConnectionMenu: ($) => $.evolve({ menu: true, removing: null }),
+    ClosedConnectionMenu: ($) => $.evolve({ menu: false, removing: null }),
     AskedToRemove: ($, { id }) => $.evolve({ removing: id }),
     KeptConnection: ($) => $.evolve({ removing: null }),
     ChangedTheme: ($, { dark }) => $.evolve({ dark }),
@@ -463,91 +467,200 @@ const Companion = Html.component({
       );
     const home = (active: NonNullable<typeof popup.active>) =>
       h.div.attr("class", Group + " companion-home").children(
-        h.header
-          .attr("class", Row)
-          .children(mark, button(active.label, Message.ToggledConnectionMenu(), busy)),
-        model.menu
-          ? h.section.attr("class", popoverContentClassName).children(
-              popup.connections.map((item, index) => {
-                const previous = popup.connections[index - 1];
-                const next = popup.connections[index + 1];
-                return h.div
-                  .key(item.id)
-                  .attr("class", Group)
+        Popover(h, {
+          props: { open: model.menu, align: "start", sideOffset: 4, positionMethod: "fixed" },
+          onEmit: {
+            RequestedOpen: () => Message.OpenedConnectionMenu(),
+            RequestedClose: () => Message.ClosedConnectionMenu(),
+            Settled: () => undefined,
+          },
+          view: (menu) =>
+            h.div(
+              h.header.attr("class", Row).children(
+                mark,
+                menu
+                  .trigger({
+                    element: h.button
+                      .attr("type", "button")
+                      .attr(
+                        "class",
+                        buttonVariants({
+                          variant: "outline",
+                          className: "aperture:min-w-0 aperture:flex-1 aperture:justify-between",
+                        }),
+                      )
+                      .disabled(busy),
+                  })
                   .children(
-                    h.div.attr("class", Row).children(
-                      button(
-                        item.label,
-                        ask(Action.SelectedConnection({ id: item.id })),
-                        busy || item.id === active.id,
-                        "ghost",
-                      ),
-                      previous === undefined
-                        ? null
-                        : button(
-                            "↑",
-                            ask(
-                              Action.ReorderedConnection({
-                                id: item.id,
-                                before: previous.id,
-                                placement: "before",
-                              }),
-                            ),
-                            busy,
-                            "ghost",
-                            "Move connection up",
-                          ),
-                      next === undefined
-                        ? null
-                        : button(
-                            "↓",
-                            ask(
-                              Action.ReorderedConnection({
-                                id: item.id,
-                                before: next.id,
-                                placement: "after",
-                              }),
-                            ),
-                            busy,
-                            "ghost",
-                            "Move connection down",
-                          ),
-                      button(
-                        "×",
-                        Message.AskedToRemove({ id: item.id }),
-                        busy,
-                        "ghost",
-                        `${item.oauth ? "Disconnect" : "Remove"} ${item.label}`,
-                      ),
-                    ),
-                    model.removing === item.id
-                      ? h.div
-                          .attr("class", Row)
-                          .children(
-                            button(
-                              item.oauth ? "Disconnect" : "Remove",
-                              ask(Action.RemovedConnection({ id: item.id })),
-                              busy,
-                              "default",
-                            ),
-                            button("Keep", Message.KeptConnection(), busy),
+                    h.span.attr("class", "aperture:truncate").children(active.label),
+                    uiIcon("down"),
+                  ),
+              ),
+              menu.portal(h.div)?.children(
+                menu.positioner(h.div).children(
+                  menu
+                    .popup(h.div.attr("class", popoverContentClassName + " companion-connections"))
+                    .children(
+                      popup.connections.map((item, index) => {
+                        const grip = h.button
+                          .attr("type", "button")
+                          .attr(
+                            "class",
+                            buttonVariants({
+                              variant: "ghost",
+                              size: "icon-xs",
+                              className: "aperture:cursor-grab aperture:active:cursor-grabbing",
+                            }),
                           )
-                      : null,
-                  );
-              }),
-              button("Add connection", ask(Action.OpenedConnections()), busy, "ghost"),
-            )
-          : null,
-        h.div.attr("class", Group + " companion-home-content").children(
-          h.label
-            .attr("class", Group)
-            .children(
-              "Tabs",
-              button(popup.selectedLabel, ask(Action.OpenedTabs()), busy).attr(
-                "id",
-                "teleport-tabs",
+                          .attr("aria-label", `Reorder ${item.label}`)
+                          .attr("title", "Drag to reorder")
+                          .disabled(busy)
+                          .on(
+                            "keydown",
+                            ({ key }) => {
+                              const earlier = key === "ArrowUp";
+                              if (busy || (!earlier && key !== "ArrowDown")) return undefined;
+                              const other = popup.connections[index + (earlier ? -1 : 1)];
+                              return other === undefined
+                                ? undefined
+                                : ask(
+                                    Action.ReorderedConnection({
+                                      id: item.id,
+                                      before: other.id,
+                                      placement: earlier ? "before" : "after",
+                                    }),
+                                  );
+                            },
+                            { preventDefault: true },
+                          )
+                          .children(uiIcon("grip", 12));
+                        return h.div
+                          .key(item.id)
+                          .attr("class", "aperture:grid aperture:gap-1")
+                          .dropTarget({
+                            accepts: busy ? [] : ["application/x-aperture-connection"],
+                            dropEffect: "move",
+                          })
+                          .on("drop", ({ data, y, height }) => {
+                            const id = data["application/x-aperture-connection"];
+                            return id === undefined ||
+                              id === item.id ||
+                              !popup.connections.some((one) => one.id === id)
+                              ? undefined
+                              : ask(
+                                  Action.ReorderedConnection({
+                                    id,
+                                    before: item.id,
+                                    placement: y < height / 2 ? "before" : "after",
+                                  }),
+                                );
+                          })
+                          .children(
+                            h.div.attr("class", Row).children(
+                              busy
+                                ? grip
+                                : grip
+                                    .draggable(
+                                      { "application/x-aperture-connection": item.id },
+                                      { effectAllowed: "move" },
+                                    )
+                                    .on("dragstart", () => undefined),
+                              h.button
+                                .attr("type", "button")
+                                .attr(
+                                  "class",
+                                  buttonVariants({
+                                    variant: item.id === active.id ? "secondary" : "ghost",
+                                    size: "sm",
+                                    className:
+                                      "aperture:min-w-0 aperture:flex-1 aperture:justify-start",
+                                  }),
+                                )
+                                .disabled(busy)
+                                .on("click", ask(Action.SelectedConnection({ id: item.id })))
+                                .children(
+                                  h.span.attr("class", "aperture:truncate").children(item.label),
+                                ),
+                              h.button
+                                .attr("type", "button")
+                                .attr(
+                                  "class",
+                                  buttonVariants({ variant: "ghost", size: "icon-xs" }),
+                                )
+                                .attr(
+                                  "aria-label",
+                                  `${item.oauth ? "Disconnect" : "Remove"} ${item.label}`,
+                                )
+                                .attr("title", item.oauth ? "Disconnect" : "Remove")
+                                .disabled(busy)
+                                .on("click", Message.AskedToRemove({ id: item.id }))
+                                .children(uiIcon("delete", 12)),
+                            ),
+                            model.removing === item.id
+                              ? h.div
+                                  .attr("class", Row + " aperture:justify-between")
+                                  .attr("role", "group")
+                                  .attr("aria-label", `Confirm removal of ${item.label}`)
+                                  .children(
+                                    h.p
+                                      .attr(
+                                        "class",
+                                        "aperture:truncate aperture:text-xs aperture:text-muted-foreground",
+                                      )
+                                      .children(
+                                        item.oauth
+                                          ? "Disconnect and revoke access?"
+                                          : "Remove this connection?",
+                                      ),
+                                    h.div.attr("class", Row).children(
+                                      button("Cancel", Message.KeptConnection(), busy, "ghost"),
+                                      h.button
+                                        .attr("type", "button")
+                                        .attr(
+                                          "class",
+                                          buttonVariants({ variant: "destructive", size: "xs" }),
+                                        )
+                                        .disabled(busy)
+                                        .on("click", ask(Action.RemovedConnection({ id: item.id })))
+                                        .children(item.oauth ? "Disconnect" : "Remove"),
+                                    ),
+                                  )
+                              : null,
+                          );
+                      }),
+                      h.hr,
+                      h.button
+                        .attr("type", "button")
+                        .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+                        .disabled(busy)
+                        .on("click", ask(Action.OpenedConnections()))
+                        .children(uiIcon("newTab"), "Add connection"),
+                    ),
+                ),
               ),
             ),
+        }),
+        h.div.attr("class", Group + " companion-home-content").children(
+          h.label.attr("class", Group).children(
+            "Tabs",
+            h.button
+              .attr("id", "teleport-tabs")
+              .attr("type", "button")
+              .attr(
+                "class",
+                buttonVariants({
+                  variant: "outline",
+                  className:
+                    "aperture:w-full aperture:min-w-0 aperture:justify-between aperture:font-normal",
+                }),
+              )
+              .disabled(busy)
+              .on("click", ask(Action.OpenedTabs()))
+              .children(
+                h.span.attr("class", "aperture:truncate").children(popup.selectedLabel),
+                uiIcon("next"),
+              ),
+          ),
           h.div
             .attr("class", Row)
             .children(
@@ -652,17 +765,22 @@ const Companion = Html.component({
             : null,
           notice,
         ),
-        h.footer
-          .attr("class", Row)
-          .children(
-            button(
-              popup.teleportLabel,
-              ask(Action.Teleported()),
-              busy || popup.selectedLabel === "Select tabs",
-              "default",
-            ),
-            button("Reset", ask(Action.Reset()), busy, "ghost"),
-          ),
+        h.footer.attr("class", Row).children(
+          h.button
+            .attr("type", "button")
+            .attr("class", buttonVariants({ variant: "outline", size: "icon" }))
+            .attr("aria-label", "Reset")
+            .attr("title", "Reset")
+            .disabled(busy)
+            .on("click", ask(Action.Reset()))
+            .children(uiIcon("reload")),
+          button(
+            popup.teleportLabel,
+            ask(Action.Teleported()),
+            busy || popup.selectedLabel === "Select tabs",
+            "default",
+          ).attr("class", buttonVariants({ className: "aperture:flex-1" })),
+        ),
       );
     const awaiting = popup.awaiting;
     return h.main
