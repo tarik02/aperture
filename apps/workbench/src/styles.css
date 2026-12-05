@@ -25,7 +25,7 @@ body {
  * left there has the workbench's own background, in its theme, and not the system's. Its foot
  * the workbench keeps clear itself: a phone's picture goes on under it.
  */
-#root > .aperture-root {
+#root > .aperture-root:not(.effect-workbench) {
   box-sizing: border-box;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--background);
@@ -46,7 +46,7 @@ body {
  * Under a phone's status bar, a solid edge of the page that stays where it is: iOS takes the
  * status bar's colour from such an edge, and blurs nothing of the picture into it.
  */
-#root > .aperture-root::before {
+#root > .aperture-root:not(.effect-workbench)::before {
   content: "";
   position: fixed;
   inset: 0 0 auto;

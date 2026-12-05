@@ -1,7 +1,11 @@
 import { Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { buttonVariants } from "@aperture-browser/ui/components/button";
+import { inputClassName } from "@aperture-browser/ui/components/input";
+import { popoverContentClassName } from "@aperture-browser/ui/components/popover";
 import { addressOf } from "@aperture-browser/session-react/headless";
+import { AttachStage, ObserveKeyboardInset } from "./effect-workbench-browser.ts";
 import { EffectWorkbenchFiles, FilesProps } from "./effect-workbench-files.ts";
 
 const Tab = Schema.Struct({
@@ -17,6 +21,7 @@ const Tab = Schema.Struct({
 });
 
 const Props = Schema.Struct({
+  theme: Schema.Literals(["system", "light", "dark"]),
   phone: Schema.Boolean,
   typing: Schema.Boolean,
   connection: Schema.Literals(["connecting", "open", "closed"]),
@@ -78,6 +83,8 @@ export const Message = UiSchema.TaggedEnum({
   OpenedPhoneAddress: {},
   ClosedPhonePanel: {},
   HidPhoneBar: {},
+  ChangedSystemTheme: { dark: Schema.Boolean },
+  ChangedKeyboardInset: { inset: Schema.Number },
   ShowedPhoneBar: {},
   EditedAddress: { value: Schema.String },
   BlurredAddress: {},
@@ -102,6 +109,8 @@ export const EffectWorkbench = Html.component({
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Struct({ tab: Schema.Number, value: Schema.String })),
     recording: Schema.NullOr(Schema.String),
+    systemDark: Schema.Boolean,
+    keyboardInset: Schema.Number,
     phonePanel: Schema.NullOr(Schema.Literals(["tabs", "address", "options"])),
     hiddenOnPage: Schema.NullOr(Schema.Struct({ id: Schema.Number, url: Schema.String })),
     note: Schema.String,
@@ -109,8 +118,24 @@ export const EffectWorkbench = Html.component({
   message: Message,
   children: ($) => ({ files: Component.child(EffectWorkbenchFiles, { props: $.props.files }) }),
 }).make({
-  init: () => ({ draft: null, recording: null, note: "", phonePanel: null, hiddenOnPage: null }),
+  init: () => ({
+    draft: null,
+    recording: null,
+    note: "",
+    systemDark: false,
+    keyboardInset: 0,
+    phonePanel: null,
+    hiddenOnPage: null,
+  }),
+  subscriptions: ({ props }) => [
+    props.theme === "system" &&
+      HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) =>
+        Message.ChangedSystemTheme({ dark }),
+      ),
+  ],
   update: {
+    ChangedSystemTheme: ($, { dark }) => $.evolve({ systemDark: dark }),
+    ChangedKeyboardInset: ($, { inset }) => $.evolve({ keyboardInset: inset }),
     Asked: ($, { action }) =>
       action._tag === "SelectedTab" ||
       action._tag === "OpenedTab" ||
@@ -190,7 +215,10 @@ export const EffectWorkbench = Html.component({
       disabled = false,
     ) =>
       h.button
-        .attr("class", "effect-phone-button")
+        .attr(
+          "class",
+          buttonVariants({ variant: "ghost", size: "sm", className: "effect-phone-button" }),
+        )
         .attr("type", "button")
         .attr("aria-label", label)
         .disabled(disabled)
@@ -201,6 +229,10 @@ export const EffectWorkbench = Html.component({
       draft !== null && draft.tab === props.selected ? draft.value : (current?.url ?? "");
     const action = (label: string, message: typeof Action.Type, disabled = false, text = label) =>
       h.button
+        .attr(
+          "class",
+          buttonVariants({ variant: "ghost", size: text === label ? "sm" : "icon-sm" }),
+        )
         .attr("type", "button")
         .attr("aria-label", label)
         .attr("title", label)
@@ -223,7 +255,7 @@ export const EffectWorkbench = Html.component({
               : "";
 
     const options = h.div
-      .attr("class", "effect-menu")
+      .attr("class", `effect-menu ${popoverContentClassName}`)
       .children(
         h.div
           .attr("class", "effect-menu-row")
@@ -286,7 +318,17 @@ export const EffectWorkbench = Html.component({
       );
 
     return h.main
-      .attr("class", "effect-workbench")
+      .attr(
+        "class",
+        props.theme === "dark" || (props.theme === "system" && model.systemDark)
+          ? "aperture-root aperture-dark effect-workbench"
+          : "aperture-root effect-workbench",
+      )
+      .attr("style", `--effect-keyboard-inset:${model.keyboardInset}px`)
+      .attr("data-effect-keyboard", model.keyboardInset >= 100 ? "" : undefined)
+      .onMount(
+        ObserveKeyboardInset().pipe(Mount.map((inset) => Message.ChangedKeyboardInset({ inset }))),
+      )
       .attr("data-effect-workbench", "")
       .attr("data-workbench-phone", props.phone ? "" : undefined)
       .attr("data-phone-panel", props.phone ? (phonePanel ?? undefined) : undefined)
@@ -322,6 +364,7 @@ export const EffectWorkbench = Html.component({
                       .children(
                         h.button
                           .attr("type", "button")
+                          .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
                           .attr("role", "tab")
                           .attr("aria-selected", tab.id === props.selected ? "true" : "false")
                           .attr("title", tab.title || tab.url)
@@ -335,6 +378,7 @@ export const EffectWorkbench = Html.component({
                           ),
                         h.button
                           .attr("type", "button")
+                          .attr("class", buttonVariants({ variant: "ghost", size: "icon-xs" }))
                           .attr("data-workbench-tab-close", String(tab.id))
                           .attr("aria-label", "Close tab")
                           .disabled(!props.canNavigate)
@@ -375,6 +419,7 @@ export const EffectWorkbench = Html.component({
                 : null,
               h.input
                 .ref(Field)
+                .attr("class", inputClassName)
                 .attr("data-workbench-address", "")
                 .attr("aria-label", "Address")
                 .attr("placeholder", "URL or search")
@@ -418,16 +463,18 @@ export const EffectWorkbench = Html.component({
                       phoneButton("Workbench options", Message.ToggledPhoneOptions(), "Options"),
                       phonePanel === "options" ? options : null,
                     )
-                : h.details
-                    .attr("class", "effect-options")
-                    .children(
-                      h.summary.attr("aria-label", "Workbench options").children("Options"),
-                      options,
-                    ),
+                : h.details.attr("class", "effect-options").children(
+                    h.summary
+                      .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
+                      .attr("aria-label", "Workbench options")
+                      .children("Options"),
+                    options,
+                  ),
             ),
           ),
         h.div
           .attr("data-aperture-stage", "")
+          .onMount(AttachStage())
           .attr("class", "effect-stage")
           .children(
             h.video
@@ -467,7 +514,7 @@ export const EffectWorkbench = Html.component({
         barHidden
           ? h.button
               .attr("type", "button")
-              .attr("class", "effect-phone-mark")
+              .attr("class", buttonVariants({ variant: "outline", className: "effect-phone-mark" }))
               .attr("aria-label", "Show workbench controls")
               .on("click", Message.ShowedPhoneBar())
               .children("Show controls")
@@ -475,7 +522,10 @@ export const EffectWorkbench = Html.component({
         props.phone && props.typing && props.canGiveInput && phonePanel === null
           ? h.button
               .attr("type", "button")
-              .attr("class", "effect-field-keyboard")
+              .attr(
+                "class",
+                buttonVariants({ variant: "outline", className: "effect-field-keyboard" }),
+              )
               .attr("data-workbench-field-keyboard", "")
               .attr("aria-label", "Show keyboard for page field")
               .on("click", Message.Asked({ action: Action.OpenedKeyboard() }))
@@ -489,7 +539,7 @@ export const EffectWorkbench = Html.component({
                 .attr("aria-label", "Dismiss page menu")
                 .on("click", Message.Asked({ action: Action.DismissedMenu() })),
               h.div
-                .attr("class", "effect-menu effect-page-menu")
+                .attr("class", `effect-menu effect-page-menu ${popoverContentClassName}`)
                 .attr("style", `--menu-x:${pageMenu.x}px;--menu-y:${pageMenu.y}px`)
                 .children(
                   action("Back", Action.WentAlong({ along: "back" }), !navigates || !current?.back),

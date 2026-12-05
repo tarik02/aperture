@@ -491,6 +491,9 @@ importers:
       '@aperture-browser/session-react':
         specifier: workspace:*
         version: link:../../packages/session-react
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@fontsource-variable/geist':
         specifier: 'catalog:'
         version: 5.3.0

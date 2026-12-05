@@ -1,4 +1,6 @@
 import { SessionError, type Session, type Snapshot } from "@aperture-browser/session-client";
+import { buttonVariants } from "@aperture-browser/ui/components/button";
+import { popoverContentClassName } from "@aperture-browser/ui/components/popover";
 import { formatBytes } from "@aperture-browser/session-react";
 import { Cause, Effect, Layer, Option, Queue, Result, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -321,6 +323,13 @@ export const EffectWorkbenchFiles = Html.component({
         : [];
     const button = (label: string, message: typeof Message.Type, disabled = false, text = label) =>
       h.button
+        .attr(
+          "class",
+          buttonVariants({
+            variant: message._tag === "GaveUploads" ? "default" : "ghost",
+            size: "sm",
+          }),
+        )
         .attr("type", "button")
         .attr("aria-label", label)
         .disabled(disabled)
@@ -345,6 +354,7 @@ export const EffectWorkbenchFiles = Html.component({
     return h.div.attr("class", "effect-options").children(
       h.button
         .attr("type", "button")
+        .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
         .attr("data-session-files-button", "")
         .attr("aria-expanded", visible ? "true" : "false")
         .on("click", Message.ToggledPanel())
@@ -364,7 +374,7 @@ export const EffectWorkbenchFiles = Html.component({
         ),
       visible
         ? h.section
-            .attr("class", "effect-menu effect-files")
+            .attr("class", `effect-menu effect-files ${popoverContentClassName}`)
             .attr("data-session-files", "")
             .attr("aria-label", "Files")
             .dropTarget({
@@ -428,6 +438,7 @@ export const EffectWorkbenchFiles = Html.component({
                             ? h.span(file.name)
                             : h.button
                                 .attr("type", "button")
+                                .attr("class", buttonVariants({ variant: "ghost", size: "sm" }))
                                 .attr(
                                   "aria-pressed",
                                   selected.includes(file.name) ? "true" : "false",

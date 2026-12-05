@@ -4,7 +4,7 @@ import {
   type Session,
   type Snapshot,
 } from "@aperture-browser/session-client";
-import { Cause, Effect, Stream } from "effect";
+import { Cause, Effect, Layer, Stream } from "effect";
 import { Component } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 import {
@@ -14,13 +14,19 @@ import {
   WorkbenchAction,
   type WorkbenchProps,
 } from "./effect-workbench-view.ts";
+import { WorkbenchSession } from "./effect-workbench-browser.ts";
 import { filesLayer, filesProps } from "./effect-workbench-files.ts";
 import "./effect-workbench.css";
 
-function workbenchProps(session: Session, snapshot: Snapshot): WorkbenchProps {
+function workbenchProps(
+  session: Session,
+  snapshot: Snapshot,
+  theme: WorkbenchProps["theme"],
+): WorkbenchProps {
   const { connection, features } = snapshot;
   const open = connection.state === "open" && snapshot.restoring === undefined;
   return {
+    theme,
     phone: snapshot.phone,
     typing: snapshot.typing,
     connection: connection.state,
@@ -158,7 +164,6 @@ export function mountEffectWorkbench(
   connection: ConnectOptions,
   options: { readonly fit: boolean; readonly theme: "light" | "dark" | "system" },
 ) {
-  container.dataset.effectTheme = options.theme;
   const viewportMeta = container.ownerDocument.querySelector('meta[name="viewport"]');
   if (viewportMeta instanceof HTMLMetaElement) {
     // When the keyboard opens, the chrome follows the visible window and the stage keeps its size.
@@ -167,120 +172,79 @@ export function mountEffectWorkbench(
       "interactive-widget=resizes-visual",
     );
   }
-  const fiber = Effect.runFork(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const session = yield* Effect.acquireRelease(
+  const run = Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const client = connect(connection);
+          window.apertureSession = client;
+          return client;
+        }),
+        (client) =>
           Effect.sync(() => {
-            const client = connect(connection);
-            window.apertureSession = client;
-            return client;
+            client.close();
+            window.apertureSession = undefined;
           }),
-          (client) =>
-            Effect.sync(() => {
-              client.close();
-              window.apertureSession = undefined;
-            }),
-        );
-        const component = EffectWorkbench.pipe(
-          Component.provide(
-            WorkbenchAction.toLayer(({ action }) => perform(session, container, action)),
-          ),
-          Component.provide(filesLayer(session)),
-        );
-        const root = yield* BrowserHost.mountEffect(
-          component,
-          workbenchProps(session, session.getSnapshot()),
-          container,
-          { head: false },
-        );
-        yield* root.adopted;
-        const stage = container.querySelector("[data-aperture-stage]");
-        const video = container.querySelector('[data-aperture-surface="video"]');
-        const canvas = container.querySelector('[data-aperture-surface="canvas"]');
-        const keys = container.querySelector('[data-aperture-surface="keys"]');
-        if (
-          !(stage instanceof HTMLElement) ||
-          !(video instanceof HTMLVideoElement) ||
-          !(canvas instanceof HTMLCanvasElement) ||
-          !(keys instanceof HTMLTextAreaElement)
-        ) {
-          return yield* Effect.die("The Effect workbench is missing its session surfaces");
-        }
-        yield* session.effect.attach({ stage, video, canvas, keys });
-
-        const viewport = window.visualViewport;
-        if (viewport !== null) {
-          yield* Effect.acquireRelease(
-            Effect.sync(() => {
-              const listen = new AbortController();
-              const size = () => {
-                const inset =
-                  Math.abs(viewport.scale - 1) < 0.01
-                    ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-                    : 0;
-                container.style.setProperty("--effect-keyboard-inset", `${Math.round(inset)}px`);
-                container.toggleAttribute("data-effect-keyboard", inset >= 100);
-              };
-              viewport.addEventListener("resize", size, { signal: listen.signal });
-              viewport.addEventListener("scroll", size, { signal: listen.signal });
-              window.addEventListener("resize", size, { signal: listen.signal });
-              size();
-              return listen;
-            }),
-            (listen) =>
-              Effect.sync(() => {
-                listen.abort();
-                container.style.removeProperty("--effect-keyboard-inset");
-                container.removeAttribute("data-effect-keyboard");
-              }),
-          );
-        }
-
-        let fit = options.fit;
-        const snapshots = Stream.runForEach(session.effect.changes, (snapshot) =>
-          Effect.gen(function* () {
-            root.setProps(workbenchProps(session, snapshot));
-            if (
-              fit &&
-              snapshot.connection.state === "open" &&
-              snapshot.selected !== undefined &&
-              snapshot.features.tabs.write
-            ) {
-              fit = false;
-              yield* session.effect.setViewport("fit", { whenFree: true });
-            }
-          }),
-        );
-        const failures = Stream.runForEach(session.effect.failures, ({ reason }) =>
-          Effect.sync(() => root.send(report(reason))),
-        );
-        let dragged = 0;
-        let lastDrag = 0;
-        const phoneBar = Stream.runForEach(session.effect.dragged, ({ x, y }) =>
-          Effect.sync(() => {
-            if (!session.getSnapshot().phone || Math.abs(y) <= Math.abs(x)) return;
-            const now = performance.now();
-            if (now - lastDrag > 400 || Math.sign(y) !== Math.sign(dragged)) dragged = 0;
-            lastDrag = now;
-            dragged += y;
-            if (dragged > 48 || dragged < -24) {
-              root.send(dragged > 0 ? Message.HidPhoneBar() : Message.ShowedPhoneBar());
-              dragged = 0;
-            }
-          }),
-        );
-        yield* Effect.all([snapshots, failures, phoneBar], { concurrency: "unbounded" });
-      }),
-    ).pipe(
-      Effect.tapCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.void
-          : Effect.logError("Effect workbench failed", cause),
-      ),
+      );
+      const component = EffectWorkbench.pipe(
+        Component.provide(
+          WorkbenchAction.toLayer(({ action }) => perform(session, container, action)),
+        ),
+        Component.provide(filesLayer(session)),
+        Component.provide(Layer.succeed(WorkbenchSession, session)),
+      );
+      const root = yield* BrowserHost.mountEffect(
+        component,
+        workbenchProps(session, session.getSnapshot(), options.theme),
+        container,
+        { head: false },
+      );
+      yield* root.adopted;
+      let fit = options.fit;
+      const snapshots = Stream.runForEach(session.effect.changes, (snapshot) =>
+        Effect.gen(function* () {
+          root.setProps(workbenchProps(session, snapshot, options.theme));
+          if (
+            fit &&
+            snapshot.connection.state === "open" &&
+            snapshot.selected !== undefined &&
+            snapshot.features.tabs.write
+          ) {
+            fit = false;
+            yield* session.effect.setViewport("fit", { whenFree: true });
+          }
+        }),
+      );
+      const failures = Stream.runForEach(session.effect.failures, ({ reason }) =>
+        Effect.sync(() => root.send(report(reason))),
+      );
+      let dragged = 0;
+      let lastDrag = 0;
+      const phoneBar = Stream.runForEach(session.effect.dragged, ({ x, y }) =>
+        Effect.sync(() => {
+          if (!session.getSnapshot().phone || Math.abs(y) <= Math.abs(x)) return;
+          const now = performance.now();
+          if (now - lastDrag > 400 || Math.sign(y) !== Math.sign(dragged)) dragged = 0;
+          lastDrag = now;
+          dragged += y;
+          if (dragged > 48 || dragged < -24) {
+            root.send(dragged > 0 ? Message.HidPhoneBar() : Message.ShowedPhoneBar());
+            dragged = 0;
+          }
+        }),
+      );
+      yield* Effect.all([snapshots, failures, phoneBar], { concurrency: "unbounded" });
+    }),
+  ).pipe(
+    Effect.tapCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : Effect.logError("Effect workbench failed", cause),
     ),
   );
-  window.addEventListener("pagehide", (event) => {
-    if (!event.persisted) fiber.interruptUnsafe();
-  });
+  const leave = Stream.fromEventListener<PageTransitionEvent>(window, "pagehide").pipe(
+    Stream.filter((event) => !event.persisted),
+    Stream.runHead,
+  );
+  Effect.runFork(Effect.raceFirst(run, leave));
 }
