@@ -10,6 +10,7 @@ pub mod proxy;
 
 use std::{
     fs, io,
+    net::IpAddr,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -57,6 +58,10 @@ pub struct Spec {
     /// The UDP ports WebRTC media uses, so a firewall needs to open only these; any port
     /// without.
     pub rtc_ports: Option<PortRange>,
+    /// Addresses WebRTC media is offered on besides the node's own, for clients that reach
+    /// it through one its interfaces do not have, such as a public address forwarded to it.
+    #[serde(default)]
+    pub rtc_advertised_ips: Vec<IpAddr>,
     /// The cursor theme the pointer is drawn from in recordings, a directory with `cursors`
     /// in it.
     pub cursor_theme: Option<PathBuf>,

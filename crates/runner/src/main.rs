@@ -570,6 +570,7 @@ impl Session {
             restore: restore::Restoring::new(spec.restoring),
             egress: self.egress.clone(),
             rtc_ports: spec.rtc_ports,
+            rtc_advertised_ips: spec.rtc_advertised_ips.clone(),
             downloads,
             pages,
             sound: self.sound.clone(),

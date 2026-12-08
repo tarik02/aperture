@@ -1,9 +1,14 @@
 //! A peer's UDP sockets, one per local address. The session offers host candidates only: the
 //! browser probes them and answers come back from the same address, so its own candidates
 //! (often obfuscated mDNS names) are never needed.
+//!
+//! Behind a NAT that forwards an address of its own to the machine, the browser reaches the
+//! sockets at that address instead, which no interface has. It is offered as a host
+//! candidate on each socket's port too: its checks arrive at the socket's own address, which
+//! the session answers from, and the NAT turns that back into the address it offered.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     net::{IpAddr, SocketAddr},
     sync::Arc,
@@ -35,13 +40,16 @@ pub struct Sockets {
 
 impl Sockets {
     /// Binds a socket on every local address, within `ports` when given, and returns them
-    /// with their host candidates; none when no address could be bound.
-    pub async fn bind(ports: Option<PortRange>) -> (Self, Vec<Candidate>) {
+    /// with their host candidates, and those of `advertised` on their ports; none when no
+    /// address could be bound.
+    pub async fn bind(ports: Option<PortRange>, advertised: &[IpAddr]) -> (Self, Vec<Candidate>) {
         let mut readers = JoinSet::new();
         let (datagrams_tx, datagrams) = mpsc::channel(DATAGRAM_BUFFER);
         let mut sockets = HashMap::new();
         let mut candidates = Vec::new();
-        for ip in local_addresses() {
+        let local = local_addresses();
+        let mut offered = HashSet::new();
+        for &ip in &local {
             let socket = match bind(ip, ports).await {
                 Ok(socket) => Arc::new(socket),
                 Err(err) => {
@@ -65,6 +73,24 @@ impl Sockets {
             }
             sockets.insert(addr, socket.clone());
             readers.spawn(read_socket(socket, addr, datagrams_tx.clone()));
+            // A NAT forwards nothing to loopback, and an address an interface has is bound
+            // as it is.
+            if ip.is_loopback() {
+                continue;
+            }
+            for &public in advertised {
+                if public.is_ipv4() != ip.is_ipv4() || local.contains(&public) {
+                    continue;
+                }
+                let public = SocketAddr::new(public, addr.port());
+                if !offered.insert(public) {
+                    continue;
+                }
+                match Candidate::host(public, "udp") {
+                    Ok(candidate) => candidates.push(candidate),
+                    Err(err) => debug!(%public, %err, "skipping advertised candidate"),
+                }
+            }
         }
         let sockets = Self {
             sockets,
