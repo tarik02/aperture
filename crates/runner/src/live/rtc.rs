@@ -6,6 +6,7 @@
 //! stream (see [`stream`](super::stream)), which every client of it shares.
 
 use std::{
+    net::IpAddr,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -102,6 +103,7 @@ pub type Watch = mpsc::Sender<Watched>;
 pub async fn connect(
     streams: Arc<Streams>,
     ports: Option<PortRange>,
+    advertised: &[IpAddr],
     offer: &str,
     events: mpsc::Sender<FromPeer>,
     // None for a client that may not hear the session.
@@ -144,7 +146,7 @@ pub async fn connect(
     );
     let mut rtc = config.build(Instant::now());
 
-    let (sockets, candidates) = Sockets::bind(ports).await;
+    let (sockets, candidates) = Sockets::bind(ports, advertised).await;
     if candidates.is_empty() {
         return Err(ConnectError::NoAddress);
     }

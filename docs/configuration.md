@@ -186,6 +186,7 @@ None of these has a module option: set them in `services.aperture.node.environme
 |---|---|---|---|---|
 | `APERTURE_FEATURES` | `features` | list, comma-separated | module: `sound,uploads,downloads,recordings,clipboard,cdp,devtools,mcp`; none | What the node's sessions offer at most. See [Session features](#session-features) |
 | `APERTURE_RTC_PORTS` | `rtcPorts` | range, such as `60000-60999` | any port | The UDP ports sessions' video and sound use. Clients reach them directly, not through the proxy |
+| `APERTURE_RTC_ADVERTISED_IP` | `rtcAdvertisedIps` | list of addresses, comma-separated | none | Addresses clients reach those ports at that are not on the machine's interfaces, such as a public address a NAT forwards to it. Each port is offered on them as it is bound here, so the NAT keeps ports as they are. Offered besides the machine's own |
 | | `openFirewall` | bool | `false` | Open `rtcPorts` in the firewall |
 | `APERTURE_EGRESS_ALLOW` | `environment` | list of addresses and networks | none | Local addresses sessions' browsers may reach, such as `10.1.2.3` or `192.168.0.0/16`. What is local to the machine and its network is otherwise refused them |
 | `APERTURE_NETWORK_TCP` | `environment` | `proxied` or `direct` | `proxied` | `proxied`: a browser's TCP goes nowhere but through the session's egress, which holds it to the session's routing. `direct`: out as well, held to nothing, the local network included |

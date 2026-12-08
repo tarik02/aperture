@@ -57,6 +57,12 @@ in
       example = "60000-60999";
       description = "The UDP ports sessions' video and sound use, for a firewall that opens only some. Any port by default. Clients reach them directly, not through the proxy.";
     };
+    rtcAdvertisedIps = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "203.0.113.10" ];
+      description = "Addresses clients reach `rtcPorts` at that are not on the machine's interfaces, such as a public address a NAT forwards to it with the ports kept as they are. Offered besides the machine's own.";
+    };
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -141,6 +147,9 @@ in
       }
       // lib.optionalAttrs (cfg.internalUrl != null) { APERTURE_INTERNAL_URL = cfg.internalUrl; }
       // lib.optionalAttrs (cfg.rtcPorts != null) { APERTURE_RTC_PORTS = cfg.rtcPorts; }
+      // lib.optionalAttrs (cfg.rtcAdvertisedIps != [ ]) {
+        APERTURE_RTC_ADVERTISED_IP = lib.concatStringsSep "," cfg.rtcAdvertisedIps;
+      }
       // lib.optionalAttrs cfg.metrics.enable {
         APERTURE_METRICS_LISTEN = cfg.metrics.listen;
         APERTURE_METRICS_NO_PER_SESSION = lib.boolToString (!cfg.metrics.perSession);

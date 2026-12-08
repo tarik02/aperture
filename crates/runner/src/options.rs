@@ -2,7 +2,10 @@
 //! are, and what its browser gets. The same options make a session's spec whether an
 //! executor starts the session or it runs on its own.
 
-use std::path::{Path, PathBuf};
+use std::{
+    net::IpAddr,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Context;
 use clap::ValueEnum;
@@ -25,6 +28,16 @@ pub struct Options {
     /// some. Any port by default.
     #[arg(long, env = "APERTURE_RTC_PORTS", value_parser = port_range)]
     rtc_ports: Option<PortRange>,
+    /// An address clients reach WebRTC media at that is not on this machine's interfaces,
+    /// such as a public address forwarded to it, offered besides the machine's own. Each
+    /// port is offered on it as it is bound here, so the forwarding keeps ports as they
+    /// are. May be repeated.
+    #[arg(
+        long = "rtc-advertised-ip",
+        env = "APERTURE_RTC_ADVERTISED_IP",
+        value_delimiter = ','
+    )]
+    rtc_advertised_ips: Vec<IpAddr>,
     /// The cursor theme the pointer is drawn from in recordings, a directory with `cursors`
     /// in it.
     #[arg(long, env = "APERTURE_CURSOR_THEME")]
@@ -103,6 +116,7 @@ pub struct Options {
 pub struct Setup {
     tools: Tools,
     rtc_ports: Option<PortRange>,
+    rtc_advertised_ips: Vec<IpAddr>,
     cursor_theme: Option<PathBuf>,
     gpu: bool,
     egress_allow: Vec<String>,
@@ -161,6 +175,7 @@ impl Options {
             },
             network,
             rtc_ports: self.rtc_ports,
+            rtc_advertised_ips: self.rtc_advertised_ips,
             cursor_theme: self.cursor_theme,
             gpu: !self.no_gpu,
             egress_allow: self.egress_allow,
@@ -214,6 +229,7 @@ impl Setup {
             tools: self.tools.clone(),
             viewport: VIEWPORT,
             rtc_ports: self.rtc_ports,
+            rtc_advertised_ips: self.rtc_advertised_ips.clone(),
             cursor_theme: self.cursor_theme.clone(),
             gpu: self.gpu,
             egress_allow: self.egress_allow.clone(),

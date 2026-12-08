@@ -177,7 +177,7 @@ Whatever stands in front has to pass WebSockets (a session's socket, DevTools an
 Two things follow from the extra hop:
 
 - Traefik takes what a request says of where it came from, and of whether it came over HTTPS, only from peers it is told to trust, and the control plane reads both. Tell it to trust the TLS proxy: `services.aperture.proxy.environment.TRAEFIK_ENTRYPOINTS_WEB_FORWARDEDHEADERS_TRUSTEDIPS = "127.0.0.1/32";`. Without it the events name the proxy's address for everyone. The control plane itself takes `X-Forwarded-For` from this machine alone by default (`127.0.0.0/8`, `::1`); a proxy on another machine that reaches it directly is named in `APERTURE_CONTROL_TRUSTED_PROXIES`.
-- A session's video and sound do not go through any proxy. They are WebRTC, from the node's UDP ports straight to the client. Set `services.aperture.node.rtcPorts` (such as `"60000-60999"`) and `openFirewall = true` so a firewall lets them through. Where they are blocked the picture comes over the session's socket instead, as encoded frames or tiles, and still works.
+- A session's video and sound do not go through any proxy. They are WebRTC, from the node's UDP ports straight to the client. Set `services.aperture.node.rtcPorts` (such as `"60000-60999"`) and `openFirewall = true` so a firewall lets them through. A node behind a NAT, which clients reach at an address none of its interfaces has, is told that address in `rtcAdvertisedIps`, with those ports forwarded to it as they are. Where they are blocked the picture comes over the session's socket instead, as encoded frames or tiles, and still works.
 
 ### A second node
 

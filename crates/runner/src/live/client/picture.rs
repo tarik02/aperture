@@ -20,6 +20,7 @@ impl Client {
         let connected = rtc::connect(
             self.live.streams.clone(),
             self.live.rtc_ports,
+            &self.live.rtc_advertised_ips,
             offer,
             self.from_peer.clone(),
             self.grant(Area::Sound)

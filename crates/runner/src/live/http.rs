@@ -3,6 +3,7 @@
 
 use std::{
     io::Cursor,
+    net::IpAddr,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -66,6 +67,8 @@ pub struct Live {
     pub restore: Restoring,
     pub egress: Arc<Egress>,
     pub rtc_ports: Option<PortRange>,
+    /// Addresses media is offered on besides the node's own.
+    pub rtc_advertised_ips: Vec<IpAddr>,
     pub downloads: watch::Receiver<Vec<Download>>,
     pub pages: Pages,
     /// The session's sound.
