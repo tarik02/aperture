@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.0-beta.13](https://github.com/tarik02/aperture/compare/v1.0.0-beta.12...v1.0.0-beta.13) (2026-12-09)
+
+
+### Bug Fixes
+
+* **e2e:** flush breaking download headers before closing ([#318](https://github.com/tarik02/aperture/issues/318)) ([498717d](https://github.com/tarik02/aperture/commit/498717d1da1fd57ba8923b2654cb0751532f656b))
+* **runner:** offer an advertised address for WebRTC behind a NAT ([#316](https://github.com/tarik02/aperture/issues/316)) ([1881f23](https://github.com/tarik02/aperture/commit/1881f23324172b3f07cdd430666e8eef4c38bc91))
+* **session:** stop stale clients from hijacking viewports and fix page-mode toasts ([#319](https://github.com/tarik02/aperture/issues/319)) ([532d90e](https://github.com/tarik02/aperture/commit/532d90edcdc2b603eedd678327e365792ee67b47))
+
 ## [1.0.0-beta.12](https://github.com/tarik02/aperture/compare/v1.0.0-beta.11...v1.0.0-beta.12) (2026-12-04)
 
 
