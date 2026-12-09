@@ -234,17 +234,6 @@ export function PhoneWorkbench() {
   const onSide = usePhoneOnSide();
   const railSide = useRailSide();
   const lay: BarLay = onSide ? railSide : "foot";
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    if (lay === "foot") {
-      root.style.setProperty("--workbench-bar-inset", "4.5rem");
-    } else {
-      root.style.removeProperty("--workbench-bar-inset");
-    }
-    return () => {
-      root.style.removeProperty("--workbench-bar-inset");
-    };
-  }, [lay]);
   const sheetSide = lay === "foot" ? "bottom" : lay;
   const root = useRef<HTMLDivElement>(null);
   const room = useRoomBeside(root, lay);

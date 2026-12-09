@@ -19,11 +19,13 @@ import {
   type Snapshot,
   type Target,
 } from "@aperture-browser/session-client";
+import { useStream } from "@aperture-browser/ui/hooks/use-effect";
+import { pageActivity, type PagePause } from "@aperture-browser/ui/hooks/use-page-lifecycle";
 
 /** How long a hidden tab stays connected before disconnecting to free presence and video. */
-const HIDDEN_DISCONNECT_MS = 30_000;
+const HIDDEN_DISCONNECT_AFTER = "30 seconds";
 
-export type PauseReason = "hidden" | "offline";
+export type PauseReason = PagePause;
 
 export interface SessionConnection {
   /** None until the page has mounted, while paused, and between two connections. */
@@ -59,153 +61,42 @@ export function useConnectedSession({
   const [attempt, setAttempt] = useState(0);
   const firstTab = useRef(tab);
   firstTab.current = tab;
-  const currentSession = useRef<Session | null>(null);
-  const pausedRef = useRef<PauseReason | null>(paused);
-  pausedRef.current = paused;
   const notifySession = useEffectEvent((connected: Session | null) => onSession?.(connected));
 
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") {
-      return;
-    }
-    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-    let hiddenAt: number | null = document.visibilityState === "hidden" ? Date.now() : null;
-
-    const clearHiddenTimer = () => {
-      if (hiddenTimer !== undefined) {
-        clearTimeout(hiddenTimer);
-        hiddenTimer = undefined;
-      }
-    };
-
-    const setPause = (next: PauseReason | null) => {
-      if (pausedRef.current === next) {
+  useStream(
+    () => pageActivity(HIDDEN_DISCONNECT_AFTER),
+    (activity) => {
+      // Keep server-initiated closes with a reason (suspended, revoked, expired) visible
+      // rather than pausing or silently reconnecting over them.
+      const connection = session?.getSnapshot().connection;
+      if (connection?.state === "closed" && connection.reason !== undefined) {
         return;
       }
-      pausedRef.current = next;
-      setPaused(next);
-    };
-
-    // Keep server-initiated closes with a reason (suspended, revoked, expired) visible
-    // rather than silently reconnecting over them.
-    const closedByServer = () => {
-      const connection = currentSession.current?.getSnapshot().connection;
-      return connection?.state === "closed" && connection.reason !== undefined;
-    };
-
-    const scheduleHiddenDisconnect = () => {
-      clearHiddenTimer();
-      hiddenAt ??= Date.now();
-      hiddenTimer = setTimeout(() => {
-        hiddenTimer = undefined;
-        if (document.visibilityState === "hidden" && !closedByServer()) {
-          setPause(pausedRef.current ?? "hidden");
-        }
-      }, HIDDEN_DISCONNECT_MS);
-    };
-
-    const resumeIfActive = (forced = false) => {
-      if (document.visibilityState === "hidden") {
+      if (activity._tag === "Paused") {
+        setPaused(activity.reason);
         return;
       }
-      if (navigator.onLine === false) {
-        if (!closedByServer()) {
-          setPause("offline");
-        }
+      if (paused !== null) {
+        setPaused(null);
         return;
       }
-      const hiddenFor = hiddenAt === null ? 0 : Date.now() - hiddenAt;
-      hiddenAt = null;
-      clearHiddenTimer();
-      if (pausedRef.current !== null) {
-        setPause(null);
-        return;
-      }
-      // If the OS froze timers in the background past the threshold, or the socket
-      // dropped without a server reason while hidden/offline, start a fresh connection.
-      const connection = currentSession.current?.getSnapshot().connection;
-      const droppedSilently = connection?.state === "closed" && connection.reason === undefined;
-      if ((forced || droppedSilently || hiddenFor >= HIDDEN_DISCONNECT_MS) && !closedByServer()) {
+      if (activity.stale || connection?.state === "closed") {
         setAttempt((count) => count + 1);
       }
-    };
-
-    if (document.visibilityState === "hidden" && navigator.onLine !== false) {
-      scheduleHiddenDisconnect();
-    }
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        if (navigator.onLine !== false) {
-          scheduleHiddenDisconnect();
-        }
-      } else {
-        resumeIfActive();
-      }
-    };
-    const pauseHiddenNow = () => {
-      clearHiddenTimer();
-      hiddenAt = Date.now();
-      if (!closedByServer()) {
-        setPause(pausedRef.current ?? "hidden");
-      }
-    };
-    const onPageShow = (event: PageTransitionEvent) => {
-      resumeIfActive(event.persisted);
-    };
-    const onResume = () => {
-      resumeIfActive();
-    };
-    const onOffline = () => {
-      clearHiddenTimer();
-      if (!closedByServer()) {
-        setPause("offline");
-      }
-    };
-    const onOnline = () => {
-      if (document.visibilityState === "hidden") {
-        if (pausedRef.current === "offline") {
-          setPause("hidden");
-        } else {
-          scheduleHiddenDisconnect();
-        }
-      } else {
-        resumeIfActive();
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    document.addEventListener("freeze", pauseHiddenNow);
-    document.addEventListener("resume", onResume);
-    window.addEventListener("pagehide", pauseHiddenNow);
-    window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
-    return () => {
-      clearHiddenTimer();
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      document.removeEventListener("freeze", pauseHiddenNow);
-      document.removeEventListener("resume", onResume);
-      window.removeEventListener("pagehide", pauseHiddenNow);
-      window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
-    };
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (paused !== null) {
-      currentSession.current = null;
       setSession(null);
       notifySession(null);
       return;
     }
     const connected = connect({ url, token, name, pixels, tab: firstTab.current });
-    currentSession.current = connected;
     setSession(connected);
     notifySession(connected);
     return () => {
-      currentSession.current = null;
       setSession(null);
       notifySession(null);
       connected.close();
@@ -217,7 +108,6 @@ export function useConnectedSession({
       session,
       paused,
       reconnect: () => {
-        pausedRef.current = null;
         setPaused(null);
         setAttempt((current) => current + 1);
       },

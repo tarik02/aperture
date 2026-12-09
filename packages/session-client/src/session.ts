@@ -1113,14 +1113,16 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   }
 
   if (typeof document !== "undefined") {
-    const onVisibility = () => {
-      if (isVisible()) {
-        follow();
-      }
-    };
-    yield* Effect.acquireRelease(
-      Effect.sync(() => document.addEventListener("visibilitychange", onVisibility)),
-      () => Effect.sync(() => document.removeEventListener("visibilitychange", onVisibility)),
+    runFork(
+      Stream.fromEventListener(document, "visibilitychange").pipe(
+        Stream.runForEach(() =>
+          Effect.sync(() => {
+            if (isVisible()) {
+              follow();
+            }
+          }),
+        ),
+      ),
     );
   }
 
