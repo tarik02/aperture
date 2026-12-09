@@ -273,6 +273,26 @@ function usePageModeNotices() {
     ) ?? false;
   const shown = watched === undefined ? undefined : `${watched.id} ${watched.mobile}`;
   const before = useRef<{ id: string; mobile: boolean; url: string } | undefined>(undefined);
+  // Remember the mode each tab's current document loaded under so round-trips like
+  // phone -> desktop -> phone without a reload do not ask to reload again.
+  const loaded = useRef(new Map<string, { mobile: boolean; url: string }>());
+
+  useEffect(() => {
+    const known = loaded.current;
+    const ids = new Set<string>();
+    for (const target of snapshot.targets) {
+      ids.add(target.id);
+      const entry = known.get(target.id);
+      if (entry === undefined || entry.url !== target.url) {
+        known.set(target.id, { mobile: target.mobile, url: target.url });
+      }
+    }
+    for (const id of known.keys()) {
+      if (!ids.has(id)) {
+        known.delete(id);
+      }
+    }
+  }, [snapshot.targets]);
 
   const checkMode = useEffectEvent((current: Target | undefined, holder: boolean) => {
     const was = before.current;
@@ -280,6 +300,10 @@ function usePageModeNotices() {
       current === undefined
         ? undefined
         : { id: current.id, mobile: current.mobile, url: current.url };
+    if (was !== undefined && current !== undefined && was.id !== current.id) {
+      toast.dismiss("aperture-session-page-mode");
+      return;
+    }
     if (
       current === undefined ||
       was === undefined ||
@@ -292,6 +316,11 @@ function usePageModeNotices() {
     ) {
       return;
     }
+    const original = loaded.current.get(current.id);
+    if (original !== undefined && original.mobile === current.mobile) {
+      toast.dismiss("aperture-session-page-mode");
+      return;
+    }
     toast(
       current.mobile
         ? "This tab is now shown as on a phone"
@@ -302,7 +331,13 @@ function usePageModeNotices() {
           ? "Reload it if the page still has its desktop layout."
           : "Reload it if the page still has its phone layout.",
         duration: 8000,
-        action: { label: "Reload", onClick: () => session.go({ along: "reload" }) },
+        action: {
+          label: "Reload",
+          onClick: () => {
+            loaded.current.set(current.id, { mobile: current.mobile, url: current.url });
+            session.go({ along: "reload" });
+          },
+        },
       },
     );
   });

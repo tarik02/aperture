@@ -449,6 +449,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
           onThemeChange={setTheme}
           onSession={watch}
           onDrawn={() => setDrawnPath(session.path)}
+          features={{ toaster: false }}
           contributions={CONTRIBUTIONS}
         />
       </Actions.Provider>

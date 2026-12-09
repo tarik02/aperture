@@ -1,7 +1,10 @@
 //! A running session's own endpoints: requests go on to the session, which serves them on
 //! a socket of its own. The session's root answers with a page that shows it.
 
-use std::{sync::Arc, time::SystemTime};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant, SystemTime},
+};
 
 use axum::{
     Extension, Router,
@@ -86,6 +89,12 @@ const DISMISSALS: usize = 64;
 
 /// What a client is told its socket was closed for: nothing of the protocol is wrong.
 pub(crate) const CLOSED_BY_POLICY: u16 = 1008;
+
+/// How often a client's session socket is pinged, and how long one that says nothing is
+/// kept. The runner pings its own end, which the gateway's WebSocket client answers on the
+/// local socket: without this, a client that drops without closing stays in the session.
+const PINGED_EVERY: Duration = Duration::from_secs(15);
+const SILENT_FOR: Duration = Duration::from_secs(50);
 
 pub fn router(sessions: Arc<dyn Sessions>) -> Router {
     Router::new()
@@ -248,15 +257,46 @@ async fn session_socket(
         // Two tell the client things: what the runner says, and why it is put out.
         let to_client = tokio::sync::Mutex::new(to_client);
         let up = async {
-            while let Some(Ok(message)) = from_client.next().await {
-                let message = match message {
-                    Message::Binary(data) => RunnerMessage::Binary(data),
-                    Message::Text(text) => RunnerMessage::Text(text.as_str().into()),
-                    Message::Close(_) => break,
-                    _ => continue,
-                };
-                if to_runner.send(message).await.is_err() {
-                    break;
+            let mut ping = tokio::time::interval(PINGED_EVERY);
+            ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            ping.tick().await;
+            let mut said = Instant::now();
+            loop {
+                tokio::select! {
+                    frame = from_client.next() => match frame {
+                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                        Some(Ok(message)) => {
+                            said = Instant::now();
+                            let message = match message {
+                                Message::Binary(data) => RunnerMessage::Binary(data),
+                                Message::Text(text) => RunnerMessage::Text(text.as_str().into()),
+                                Message::Ping(_) | Message::Pong(_) | Message::Close(_) => continue,
+                            };
+                            if to_runner.send(message).await.is_err() {
+                                break;
+                            }
+                        }
+                    },
+                    _ = ping.tick() => {
+                        if said.elapsed() > SILENT_FOR {
+                            debug!("a client that says nothing is gone");
+                            break;
+                        }
+                        // A stalled write on the client socket must not hold back the silence check.
+                        let left = SILENT_FOR.saturating_sub(said.elapsed());
+                        let sent = tokio::time::timeout(left, async {
+                            to_client
+                                .lock()
+                                .await
+                                .send(Message::Ping(Default::default()))
+                                .await
+                        })
+                        .await;
+                        if !matches!(sent, Ok(Ok(()))) {
+                            debug!("a client that takes no ping is gone");
+                            break;
+                        }
+                    }
                 }
             }
         };

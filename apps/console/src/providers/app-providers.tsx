@@ -51,7 +51,15 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
           <TooltipProvider>
             {children}
             <NotAnsweringNotice />
-            <Toaster richColors closeButton position="bottom-center" />
+            <Toaster
+              richColors
+              closeButton
+              position="bottom-center"
+              mobileOffset={{
+                bottom:
+                  "calc(var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--workbench-bar-inset, 1rem))",
+              }}
+            />
           </TooltipProvider>
         </QueryClientProvider>
       </ThemeProvider>
