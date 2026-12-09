@@ -896,6 +896,9 @@ impl Follower {
                     .is_some_and(|(shown, _)| shown.mobile);
                 let came = event.method == "Page.frameNavigated"
                     && event.params["frame"]["parentId"].is_null();
+                if page && came {
+                    self.pages.tabs.loaded(&target, phone_shown);
+                }
                 if page
                     && came
                     && phone_shown

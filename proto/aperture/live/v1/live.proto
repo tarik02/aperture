@@ -717,6 +717,9 @@ message Target {
   // it: a client that watches the tab leaves it so, and only one that holds the tab sizes
   // it, which ends it.
   bool own_size = 13;
+  // Whether the page's current document loaded as on a phone: differs from `mobile` when
+  // an auto-mode tab switched devices without reloading.
+  bool loaded_mobile = 14;
 }
 
 // Every target of the session, in the tab strip's order. Sent after `hello` and whenever

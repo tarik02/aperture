@@ -181,6 +181,7 @@ impl Client {
                 }
                 .into(),
                 mobile: target.mobile,
+                loaded_mobile: target.loaded_mobile,
                 own_size: target.own,
                 sounds: sounding.contains(&target.browser_tab),
                 ..Default::default()
