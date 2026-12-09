@@ -87,12 +87,20 @@ const downloads = Site.by((request) => {
     }
     case "/breaking": {
       // The answer ends short of the length it told, and its connection with it.
+      // Pause after the first chunk so Node uncorks and flushes the headers before
+      // strictContentLength destroys the socket on end; otherwise Chromium sees an empty reply.
       const broken = attached("broken.zip", HALTED_OF);
       return Effect.succeed(
-        HttpServerResponse.stream(sent("x".repeat(10)), {
-          ...broken,
-          headers: { ...broken.headers, Connection: "close" },
-        }),
+        HttpServerResponse.stream(
+          Stream.concat(
+            sent("x".repeat(10)),
+            Stream.drain(Stream.fromEffect(Effect.sleep("50 millis"))),
+          ),
+          {
+            ...broken,
+            headers: { ...broken.headers, Connection: "close" },
+          },
+        ),
       );
     }
     default: {
