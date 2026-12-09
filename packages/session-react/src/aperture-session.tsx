@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Loader2, WifiOff } from "lucide-react";
 import type { ConnectOptions, Session } from "@aperture-browser/session-client";
 import { Toaster } from "@aperture-browser/ui/components/sonner";
 import { SessionWorkbench, type SessionWorkbenchProps } from "./components/session-workbench.tsx";
@@ -34,7 +34,7 @@ export function ApertureSession({
   onSession,
   ...workbench
 }: ApertureSessionProps) {
-  const { session, reconnect } = useConnectedSession({
+  const { session, paused, reconnect } = useConnectedSession({
     url,
     token,
     name,
@@ -47,8 +47,17 @@ export function ApertureSession({
     <ApertureUIRoot theme={theme} className={className}>
       {session === null ? (
         <div className="aperture:flex aperture:h-full aperture:flex-col aperture:items-center aperture:justify-center aperture:gap-2 aperture:bg-background aperture:text-sm aperture:text-muted-foreground">
-          <Loader2 className="aperture:size-5 aperture:animate-spin" />
-          Connecting to the session
+          {paused === "offline" ? (
+            <>
+              <WifiOff className="aperture:size-5" />
+              Offline — waiting for a connection
+            </>
+          ) : (
+            <>
+              <Loader2 className="aperture:size-5 aperture:animate-spin" />
+              Connecting to the session
+            </>
+          )}
         </div>
       ) : (
         <SessionProvider session={session} reconnect={reconnect}>

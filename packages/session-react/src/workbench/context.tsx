@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -265,51 +264,62 @@ function useFailureNotices() {
  */
 function usePageModeNotices() {
   const session = useSession();
-  const snapshot = useSessionSnapshot();
-  const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
-  const holds =
-    snapshot.presence?.held.some(
-      (held) => held.tab === watched?.tab && held.holder === snapshot.presence?.you,
-    ) ?? false;
-  const shown = watched === undefined ? undefined : `${watched.id} ${watched.mobile}`;
   const before = useRef<{ id: string; mobile: boolean; url: string } | undefined>(undefined);
 
-  const checkMode = useEffectEvent((current: Target | undefined, holder: boolean) => {
-    const was = before.current;
-    before.current =
-      current === undefined
-        ? undefined
-        : { id: current.id, mobile: current.mobile, url: current.url };
-    if (
-      current === undefined ||
-      was === undefined ||
-      was.id !== current.id ||
-      was.mobile === current.mobile ||
-      current.mode !== "auto" ||
-      !holder ||
-      // Nothing of the web is there to load again.
-      !/^https?:/u.test(was.url)
-    ) {
-      return;
-    }
-    toast(
-      current.mobile
-        ? "This tab is now shown as on a phone"
-        : "This tab is now shown as on a desktop",
-      {
-        id: "aperture-session-page-mode",
-        description: current.mobile
-          ? "Reload it if the page still has its desktop layout."
-          : "Reload it if the page still has its phone layout.",
-        duration: 8000,
-        action: { label: "Reload", onClick: () => session.go({ along: "reload" }) },
-      },
-    );
-  });
-
-  useEffect(() => {
-    checkMode(watched, holds);
-  }, [shown]);
+  useStream(
+    () => {
+      before.current = undefined;
+      return session.effect.changes;
+    },
+    (snapshot) => {
+      const current = snapshot.targets.find((target) => target.tab === snapshot.selected);
+      const was = before.current;
+      if (current !== undefined && current.mobile === current.loadedMobile) {
+        toast.dismiss("aperture-session-page-mode");
+      }
+      if (was?.id === current?.id && was?.mobile === current?.mobile) {
+        return;
+      }
+      before.current =
+        current === undefined
+          ? undefined
+          : { id: current.id, mobile: current.mobile, url: current.url };
+      if (was !== undefined && current !== undefined && was.id !== current.id) {
+        toast.dismiss("aperture-session-page-mode");
+        return;
+      }
+      const holds =
+        snapshot.presence?.held.some(
+          (held) => held.tab === current?.tab && held.holder === snapshot.presence?.you,
+        ) ?? false;
+      if (
+        current === undefined ||
+        was === undefined ||
+        was.id !== current.id ||
+        current.mode !== "auto" ||
+        current.mobile === current.loadedMobile ||
+        !holds ||
+        // Nothing of the web is there to load again.
+        !/^https?:/u.test(was.url)
+      ) {
+        return;
+      }
+      toast(
+        current.mobile
+          ? "This tab is now shown as on a phone"
+          : "This tab is now shown as on a desktop",
+        {
+          id: "aperture-session-page-mode",
+          description: current.mobile
+            ? "Reload it if the page still has its desktop layout."
+            : "Reload it if the page still has its phone layout.",
+          duration: 8000,
+          action: { label: "Reload", onClick: () => session.go({ along: "reload" }) },
+        },
+      );
+    },
+    [session],
+  );
 }
 
 function copyByHand(session: Session, forms: Parameters<Session["copyHere"]>[0]) {

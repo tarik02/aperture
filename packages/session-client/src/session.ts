@@ -840,6 +840,17 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     }
   };
 
+  const holdsTab = (target: Target) => {
+    const presence = snapshot.presence;
+    if (presence === undefined) {
+      return false;
+    }
+    const held = presence.held.find((one) => one.tab === target.tab);
+    return held !== undefined && held.holder === presence.you;
+  };
+
+  const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+
   /**
    * Whether the watched tab is this member's to size without being asked to: it holds the
    * tab, or nobody holds it and nobody else watches it. A tab has one size for everyone, so
@@ -868,29 +879,56 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     );
   };
 
-  /**
-   * The target that was last fitted because it was this member's to size, and whether it
-   * was shown as on a phone then: it is fitted another way once that changes.
-   */
-  let followed: string | undefined;
+  /** The tab already settled on since fitting started, or since the watched tab changed. */
+  let settledTab: number | undefined;
+  /** The held tab and mode last fitted while this member held its lease. */
+  let heldFitted: string | undefined;
 
-  /** Fits the watched target once it becomes this member's to size, and each one that does. */
-  const follow = () => {
-    const target = watched();
-    const mine =
-      fitting && target !== undefined && free() ? `${target.tab} ${target.mobile}` : undefined;
-    if (mine === followed) {
+  const scheduleFit = (stillApplies: () => boolean) => {
+    if (attached === undefined) {
       return;
     }
-    followed = mine;
-    if (mine !== undefined && attached !== undefined) {
-      // Subscribers lay out the selected tab first; its stage may differ from the last
-      // tab's. Reading it in this message's stack would fit against the old layout.
-      queueMicrotask(() => {
-        if (!closed && followed === mine) {
-          fit(false);
-        }
-      });
+    // Subscribers lay out the selected tab first; its stage may differ from the last
+    // tab's. Reading it in this message's stack would fit against the old layout.
+    queueMicrotask(() => {
+      if (!closed && stillApplies()) {
+        fit(false);
+      }
+    });
+  };
+
+  /**
+   * Fits the watched target once when this member arrives on a free tab, and whenever this
+   * member holds its lease (including when the tab's page mode updates for it). Another
+   * member leaving a shared tab does not cause a passive watcher to take and resize it.
+   */
+  const follow = () => {
+    const target = watched();
+    if (target === undefined) {
+      settledTab = undefined;
+      heldFitted = undefined;
+      return;
+    }
+    if (!fitting || attached === undefined || !isVisible() || snapshot.presence === undefined) {
+      return;
+    }
+    if (holdsTab(target)) {
+      settledTab = target.tab;
+      const key = `${target.tab} ${target.mobile}`;
+      if (key !== heldFitted) {
+        heldFitted = key;
+        scheduleFit(() => fitting && isVisible() && heldFitted === key);
+      }
+      return;
+    }
+    heldFitted = undefined;
+    if (settledTab === target.tab) {
+      return;
+    }
+    settledTab = target.tab;
+    if (free()) {
+      const arrived = target.tab;
+      scheduleFit(() => fitting && isVisible() && settledTab === arrived && free());
     }
   };
 
@@ -903,7 +941,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     if (!fitting || attached === undefined || target === undefined) {
       return;
     }
-    if (unasked && !free()) {
+    if (unasked && (!isVisible() || !free())) {
       return;
     }
     const { clientWidth, clientHeight } = attached.stage;
@@ -995,6 +1033,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         surfaces.video.addEventListener("resize", syncDrawn, { signal: events.signal });
         surfaces.video.addEventListener("loadedmetadata", syncDrawn, { signal: events.signal });
         syncDrawn();
+        follow();
         return events;
       }),
       (events) =>
@@ -1056,7 +1095,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       update({ phone });
       socket.send({ case: "device", value: { phone } });
-      followed = undefined;
+      settledTab = undefined;
+      heldFitted = undefined;
       follow();
     };
     yield* Effect.acquireRelease(
@@ -1069,6 +1109,20 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
           window.removeEventListener("resize", looked);
           coarse.removeEventListener("change", looked);
         }),
+    );
+  }
+
+  if (typeof document !== "undefined") {
+    runFork(
+      Stream.fromEventListener(document, "visibilitychange").pipe(
+        Stream.runForEach(() =>
+          Effect.sync(() => {
+            if (isVisible()) {
+              follow();
+            }
+          }),
+        ),
+      ),
     );
   }
 
@@ -1157,14 +1211,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
           send({ case: "lease", value: { action: LEASE_ACTIONS.take } });
         }
         if (viewport === "fit") {
-          followed = undefined;
+          settledTab = undefined;
+          heldFitted = undefined;
           if (options?.whenFree === true) {
             follow();
           } else {
+            settledTab = watched()?.tab;
             fit(false);
           }
           return;
         }
+        settledTab = undefined;
+        heldFitted = undefined;
         const { width, height, scale } = viewport;
         send({ case: "viewport", value: { width: pixels(width), height: pixels(height), scale } });
       }),

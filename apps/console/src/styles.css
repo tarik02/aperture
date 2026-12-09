@@ -8,6 +8,10 @@
   --aperture-font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
+:root:has([data-workbench-phone][data-lay="foot"]) {
+  --workbench-bar-inset: 4.5rem;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 180ms;

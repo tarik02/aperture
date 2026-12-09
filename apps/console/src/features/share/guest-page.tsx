@@ -133,7 +133,7 @@ export function GuestPage({ shareId }: { shareId: string }) {
           theme={isTheme(theme) ? theme : "system"}
           onThemeChange={setTheme}
           onSession={expose}
-          features={tab === null ? undefined : { tabs: false }}
+          features={tab === null ? { toaster: false } : { tabs: false, toaster: false }}
           contributions={CONTRIBUTIONS}
         />
       </Naming.Provider>

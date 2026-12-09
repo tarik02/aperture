@@ -105,6 +105,8 @@ pub struct Target {
     pub mode: Mode,
     /// The page is shown as on a phone: what the mode comes to.
     pub mobile: bool,
+    /// Whether the page's current document loaded as on a phone.
+    pub loaded_mobile: bool,
     /// How many times the page was to load again for being shown another way.
     pub loads: u32,
     /// The page that opened this one, where a page did.
@@ -223,6 +225,8 @@ struct Ready {
     opener: Option<String>,
     mode: Mode,
     mobile: bool,
+    /// Whether the page's current document loaded as on a phone.
+    loaded_mobile: bool,
     /// The page's viewport as it was last given here; the window's own without.
     asked: Option<Viewport>,
     /// The viewport the tab had before it came to be shown as on a phone.
@@ -535,6 +539,22 @@ impl Tabs {
                 .then(|| ready.show(phone, now, otherwise))
                 .flatten()
         });
+    }
+
+    /// Notes whether the target's current document loaded as on a phone.
+    pub fn loaded(&self, target: &str, mobile: bool) {
+        let changed = {
+            let mut state = self.0.state.lock().expect("not poisoned");
+            let Some(ready) = state.ready.get_mut(target) else {
+                return;
+            };
+            let changed = ready.loaded_mobile != mobile;
+            ready.loaded_mobile = mobile;
+            changed
+        };
+        if changed {
+            self.0.publish();
+        }
     }
 
     /// Keeps pages from becoming targets until it is dropped: a tab that is being opened
@@ -1170,6 +1190,7 @@ impl Inner {
                         .map_or(1.0, |narrow| f64::from(NARROWEST) / f64::from(narrow.width)),
                     mode: ready.mode,
                     mobile: ready.mobile,
+                    loaded_mobile: ready.loaded_mobile,
                     loads: ready.loads,
                     opener: ready.opener.clone(),
                     own: ready.own,
@@ -1305,6 +1326,7 @@ impl State {
                 opener: opened_by,
                 mode: like.mode,
                 mobile: like.mobile,
+                loaded_mobile: like.mobile,
                 asked: None,
                 desktop: None,
                 loads: 0,

@@ -19,10 +19,19 @@ import {
   type Snapshot,
   type Target,
 } from "@aperture-browser/session-client";
+import { useStream } from "@aperture-browser/ui/hooks/use-effect";
+import { pageActivity, type PagePause } from "@aperture-browser/ui/hooks/use-page-lifecycle";
+
+/** How long a hidden tab stays connected before disconnecting to free presence and video. */
+const HIDDEN_DISCONNECT_AFTER = "30 seconds";
+
+export type PauseReason = PagePause;
 
 export interface SessionConnection {
-  /** None until the page has mounted, and none between two connections. */
+  /** None until the page has mounted, while paused, and between two connections. */
   readonly session: Session | null;
+  /** Why the connection is paused instead of open, if it is. */
+  readonly paused: PauseReason | null;
   /** Ends the connection there is and makes a new one: a closed connection does not come back. */
   readonly reconnect: () => void;
 }
@@ -46,12 +55,44 @@ export function useConnectedSession({
   onSession,
 }: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
+  const [paused, setPaused] = useState<PauseReason | null>(() =>
+    typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : null,
+  );
   const [attempt, setAttempt] = useState(0);
   const firstTab = useRef(tab);
   firstTab.current = tab;
   const notifySession = useEffectEvent((connected: Session | null) => onSession?.(connected));
 
+  useStream(
+    () => pageActivity(HIDDEN_DISCONNECT_AFTER),
+    (activity) => {
+      // Keep server-initiated closes with a reason (suspended, revoked, expired) visible
+      // rather than pausing or silently reconnecting over them.
+      const connection = session?.getSnapshot().connection;
+      if (connection?.state === "closed" && connection.reason !== undefined) {
+        return;
+      }
+      if (activity._tag === "Paused") {
+        setPaused(activity.reason);
+        return;
+      }
+      if (paused !== null) {
+        setPaused(null);
+        return;
+      }
+      if (activity.stale || connection?.state === "closed") {
+        setAttempt((count) => count + 1);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
+    if (paused !== null) {
+      setSession(null);
+      notifySession(null);
+      return;
+    }
     const connected = connect({ url, token, name, pixels, tab: firstTab.current });
     setSession(connected);
     notifySession(connected);
@@ -60,14 +101,18 @@ export function useConnectedSession({
       notifySession(null);
       connected.close();
     };
-  }, [url, token, name, pixels, attempt]);
+  }, [url, token, name, pixels, attempt, paused]);
 
   return useMemo(
     () => ({
       session,
-      reconnect: () => setAttempt((current) => current + 1),
+      paused,
+      reconnect: () => {
+        setPaused(null);
+        setAttempt((current) => current + 1);
+      },
     }),
-    [session],
+    [session, paused],
   );
 }
 
