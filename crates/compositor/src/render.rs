@@ -604,20 +604,22 @@ where
         let (from, to) = if first {
             (0, region.size.w as usize)
         } else if kept != source {
-            let differs: Vec<bool> = kept
+            let mut from = None;
+            let mut to = 0;
+            for (index, (old, new)) in kept
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .zip(source.as_chunks::<4>().0)
-                .map(|(old, new)| old != new)
-                .collect();
-            change.pixels += differs.iter().filter(|differs| **differs).count() as u64;
-            let from = differs.iter().position(|differs| *differs).unwrap_or(0);
-            let to = differs
-                .iter()
-                .rposition(|differs| *differs)
-                .map_or(0, |at| at + 1);
-            (from, to)
+                .enumerate()
+            {
+                if old != new {
+                    change.pixels += 1;
+                    from.get_or_insert(index);
+                    to = index + 1;
+                }
+            }
+            (from.unwrap_or(0), to)
         } else {
             continue;
         };

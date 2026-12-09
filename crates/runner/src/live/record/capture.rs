@@ -134,7 +134,7 @@ pub(super) async fn record(
     let mut fill = tokio::time::interval(SOUND_FILL_EVERY);
     loop {
         tokio::select! {
-            packet = subscription.packets.recv() => match packet {
+            packet = subscription.recv() => match packet {
                 Ok(packet) => {
                     write(&packet, subscription.key.window, &mut cursor, &mut decodable)?;
                     if decodable && sound_start.is_none() {
@@ -185,7 +185,7 @@ pub(super) async fn record(
                 subscription.keyframe();
                 let latest = async {
                     loop {
-                        match subscription.packets.recv().await {
+                        match subscription.recv().await {
                             Ok(packet) if packet.keyframe => return Some(packet),
                             Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                             Err(broadcast::error::RecvError::Closed) => return None,

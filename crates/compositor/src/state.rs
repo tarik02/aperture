@@ -588,23 +588,102 @@ impl State {
         });
     }
 
-    pub fn watch(&mut self, id: WindowId) -> Result<Frames, Error> {
-        self.window(id)?;
+    pub fn watch(
+        &mut self,
+        id: WindowId,
+        read_back: bool,
+    ) -> Result<(Frames, Option<Pixels>), Error> {
+        let window = self.window(id)?;
         let watched = self.watched.entry(id).or_insert_with(Watched::new);
+        let fresh = watched.frames.receiver_count() == 0;
         // Nobody watched for a while: what the channel holds is out of date.
-        if watched.frames.receiver_count() == 0 {
+        if fresh {
             watched.frame = None;
             watched.frames.send_replace(None);
         }
-        Ok(watched.frames.subscribe())
+        let pixels = read_back.then(|| Pixels(watched.pixels.clone()));
+        let needs_pixels = read_back
+            && watched
+                .frames
+                .borrow()
+                .as_ref()
+                .is_none_or(|frame| frame.rgba.is_empty());
+        if needs_pixels {
+            watched.frame = None;
+        }
+        let mut frames = watched.frames.subscribe();
+        if fresh || needs_pixels {
+            let time = self.start.elapsed();
+            let scale = self.viewport_of(&window).scale;
+            let sized = self.sized(&window);
+            self.render_watched(&window, id, scale, sized, time);
+        } else if frames.borrow().is_some() {
+            frames.mark_changed();
+        }
+        Ok((frames, pixels))
     }
 
     pub fn read_back(&mut self, id: WindowId) -> Result<Pixels, Error> {
-        self.window(id)?;
+        let window = self.window(id)?;
         let watched = self.watched.entry(id).or_insert_with(Watched::new);
+        let pixels = Pixels(watched.pixels.clone());
         // Drawn anew, so the next frame is whole and comes without the window changing.
         watched.frame = None;
-        Ok(Pixels(watched.pixels.clone()))
+        if watched.frames.receiver_count() > 0 {
+            let time = self.start.elapsed();
+            let scale = self.viewport_of(&window).scale;
+            let sized = self.sized(&window);
+            self.render_watched(&window, id, scale, sized, time);
+        }
+        Ok(pixels)
+    }
+
+    fn render_watched(
+        &mut self,
+        window: &Window,
+        id: WindowId,
+        scale: f64,
+        sized: bool,
+        time: Duration,
+    ) {
+        let Some(watched) = self.watched.get_mut(&id) else {
+            return;
+        };
+        if watched.frames.receiver_count() == 0 {
+            return;
+        }
+        let rendered = WindowFrame::render(
+            &mut watched.frame,
+            &mut self.renderer,
+            window,
+            scale,
+            true,
+            Arc::strong_count(&watched.pixels) > 1,
+        );
+        match rendered {
+            Ok(None) => {}
+            Ok(Some(change)) => {
+                if let Some(frame) = &watched.frame {
+                    let (width, height) = frame.size();
+                    let whole = u64::from(width) * u64::from(height);
+                    // Viewers get a flicker like any change; it only does not count.
+                    if !watched.flicker.is(change, whole, Instant::now()) {
+                        watched.changed += change.pixels;
+                    }
+                    watched.frames.send_replace(Some(Arc::new(Frame {
+                        width,
+                        height,
+                        scale,
+                        sized,
+                        rgba: frame.pixels().to_vec(),
+                        buffer: frame.shared(),
+                        time,
+                        changed: watched.changed,
+                    })));
+                }
+            }
+            Err(err) => warn!(id = id.0, %err, "failed to render a window"),
+        }
     }
 
     pub fn screenshot(&mut self, id: WindowId) -> Result<Frame, Error> {
@@ -682,45 +761,8 @@ impl State {
             .map(|(window, id)| (*id, (self.viewport_of(window).scale, self.sized(window))))
             .collect();
         for (window, id) in &windows {
-            let Some(watched) = self.watched.get_mut(id) else {
-                continue;
-            };
-            if watched.frames.receiver_count() == 0 {
-                continue;
-            }
             let (scale, sized) = scales[id];
-            let rendered = WindowFrame::render(
-                &mut watched.frame,
-                &mut self.renderer,
-                window,
-                scale,
-                true,
-                Arc::strong_count(&watched.pixels) > 1,
-            );
-            match rendered {
-                Ok(None) => {}
-                Ok(Some(change)) => {
-                    if let Some(frame) = &watched.frame {
-                        let (width, height) = frame.size();
-                        let whole = u64::from(width) * u64::from(height);
-                        // Viewers get a flicker like any change; it only does not count.
-                        if !watched.flicker.is(change, whole, Instant::now()) {
-                            watched.changed += change.pixels;
-                        }
-                        watched.frames.send_replace(Some(Arc::new(Frame {
-                            width,
-                            height,
-                            scale,
-                            sized,
-                            rgba: frame.pixels().to_vec(),
-                            buffer: frame.shared(),
-                            time,
-                            changed: watched.changed,
-                        })));
-                    }
-                }
-                Err(err) => warn!(id = id.0, %err, "failed to render a window"),
-            }
+            self.render_watched(window, *id, scale, sized, time);
         }
 
         self.announce_windows();

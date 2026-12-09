@@ -418,6 +418,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     message: (message) => receive(message),
     closed: (reason) => {
+      pendingSelect = undefined;
       update({
         connection: reason === undefined ? { state: "closed" } : { state: "closed", reason },
       });
@@ -828,6 +829,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "selected": {
+        pendingSelect = undefined;
         update({ selected: message.value.tab, typing: false });
         break;
       }
@@ -852,13 +854,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
   /**
-   * Whether the watched tab is this member's to size without being asked to: it holds the
-   * tab, or nobody holds it and nobody else watches it. A tab has one size for everyone, so
-   * a window that merely opens or changes its size does not take the tab from those at work
+   * Whether `target` is this member's to size without being asked to: it holds the tab, or
+   * nobody holds it and nobody else watches it. A tab has one size for everyone, so a
+   * window that merely opens or changes its size does not take the tab from those at work
    * in it.
    */
-  const free = () => {
-    const target = watched();
+  const freeTarget = (target: Target | undefined) => {
     if (target === undefined) {
       return false;
     }
@@ -878,7 +879,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       (one) => !one.agent && one.id !== presence.you && one.tab === target.tab,
     );
   };
+  const free = () => freeTarget(watched());
 
+  /** The tab this client asked to select and has not yet heard `Selected` for. */
+  let pendingSelect: number | undefined;
   /** The tab already settled on since fitting started, or since the watched tab changed. */
   let settledTab: number | undefined;
   /** The held tab and mode last fitted while this member held its lease. */
@@ -933,15 +937,14 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   };
 
   /**
-   * Gives the watched target the size of the stage, while the viewport is to fit it.
+   * Gives `target` the size of the stage, while the viewport is to fit it.
    * `unasked` is for what no one chose just now, such as the window changing its size.
    */
-  const fit = (unasked: boolean) => {
-    const target = watched();
-    if (!fitting || attached === undefined || target === undefined) {
+  const fitTarget = (target: Target, unasked: boolean, onlyIfChanged: boolean) => {
+    if (!fitting || attached === undefined) {
       return;
     }
-    if (unasked && (!isVisible() || !free())) {
+    if (unasked && (!isVisible() || !freeTarget(target))) {
       return;
     }
     const { clientWidth, clientHeight } = attached.stage;
@@ -953,6 +956,14 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       // its pixels as many of the screen's as the screen has, up to what is worth sending.
       if (snapshot.phone) {
         const scale = Math.min(Math.max(window.devicePixelRatio, 1), SHARPEST);
+        if (
+          onlyIfChanged &&
+          target.width === clientWidth &&
+          target.height === clientHeight &&
+          Math.abs(target.scale - scale) < 0.01
+        ) {
+          return;
+        }
         send({ case: "viewport", value: { width: clientWidth, height: clientHeight, scale } });
       } else if (target.mode === "auto") {
         // A tab that goes by its holder is a desktop's once this member holds it, and is
@@ -964,13 +975,19 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     // A stage narrower than a browser's window gets has a page of its shape, shown
     // smaller: one of the stage's height would leave bands above and below it.
     const widened = Math.max(1, NARROWEST / clientWidth);
-    send({
-      case: "viewport",
-      value: {
-        width: Math.round(clientWidth * widened),
-        height: Math.round(clientHeight * widened),
-      },
-    });
+    const width = Math.round(clientWidth * widened);
+    const height = Math.round(clientHeight * widened);
+    if (onlyIfChanged && target.width === width && target.height === height) {
+      return;
+    }
+    send({ case: "viewport", value: { width, height } });
+  };
+
+  const fit = (unasked: boolean) => {
+    const target = watched();
+    if (target !== undefined) {
+      fitTarget(target, unasked, false);
+    }
   };
 
   const namedFile = (file: File) => {
@@ -1173,7 +1190,47 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     point: (at) =>
       Effect.sync(() => send({ case: "pointing", value: at === undefined ? {} : { at } })),
 
-    select: (tab) => Effect.sync(() => send({ case: "select", value: { tab } })),
+    select: (tab) =>
+      Effect.sync(() => {
+        if (snapshot.selected === tab && pendingSelect === undefined) {
+          const following = snapshot.presence?.members.some(
+            (member) => member.id === snapshot.presence?.you && member.follows !== undefined,
+          );
+          if (following) {
+            send({ case: "select", value: { tab } });
+          }
+          return;
+        }
+        if (pendingSelect === tab) {
+          return;
+        }
+        const target = snapshot.targets.find((one) => one.tab === tab);
+        if (target !== undefined) {
+          pendingSelect = tab;
+        }
+        send({ case: "select", value: { tab } });
+        // Pipeline viewport fit directly behind `Select` on the ordered socket so a tab
+        // whose size drifted while in the background starts resizing in the first RTT.
+        if (
+          target !== undefined &&
+          fitting &&
+          attached !== undefined &&
+          isVisible() &&
+          snapshot.presence !== undefined
+        ) {
+          const current = watched();
+          if (
+            (current === undefined || target.mobile === current.mobile) &&
+            (holdsTab(target) || freeTarget(target))
+          ) {
+            settledTab = target.tab;
+            if (holdsTab(target)) {
+              heldFitted = `${target.tab} ${target.mobile}`;
+            }
+            fitTarget(target, false, true);
+          }
+        }
+      }),
     go: (to, { newTab = false, after } = {}) =>
       Effect.sync(() => {
         const destination =

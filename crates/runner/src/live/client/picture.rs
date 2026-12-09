@@ -66,9 +66,12 @@ impl Client {
         }
         self.next_frames = None;
         self.delivery.restart();
+        // Release the previous stream first so its encoder pipeline returns to the pool
+        // before subscribing to the new window.
+        self.frames = None;
         self.frames = self.subscribe().await;
-        self.request_keyframe();
         if let Some(frames) = &self.frames {
+            self.awaits_keyframe = true;
             self.send_status(frames.key).await?;
         }
         let tiles = self
