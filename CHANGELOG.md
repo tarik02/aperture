@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0-beta.16](https://github.com/tarik02/aperture/compare/v1.0.0-beta.15...v1.0.0-beta.16) (2026-12-10)
+
+
+### Features
+
+* **control:** browser settings, and chrome:// diagnostic pages ([#328](https://github.com/tarik02/aperture/issues/328)) ([0f21bfb](https://github.com/tarik02/aperture/commit/0f21bfb97c9fffca2eea1f1c3d65c903fa3962eb))
+
+
+### Bug Fixes
+
+* **gateway:** name the public address in CDP discovery behind a proxy ([#329](https://github.com/tarik02/aperture/issues/329)) ([eaca542](https://github.com/tarik02/aperture/commit/eaca54250d94581b08e23a158bd6ef6234d1294c))
+
 ## [1.0.0-beta.15](https://github.com/tarik02/aperture/compare/v1.0.0-beta.14...v1.0.0-beta.15) (2026-12-10)
 
 
