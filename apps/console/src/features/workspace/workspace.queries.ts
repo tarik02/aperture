@@ -28,6 +28,26 @@ export function useSelectedWorkspace() {
   return workspaces.data?.find((workspace) => workspace.id === id) ?? null;
 }
 
+/** Whose of no workspace a list shows: an admin is sent every account's. */
+export const WHOSE = [
+  { value: "mine", label: "Mine" },
+  { value: "everyone", label: "Everyone's" },
+] as const;
+export type Whose = (typeof WHOSE)[number]["value"];
+
+/**
+ * Whether something is shown where it is looked at: in the selected workspace, or with
+ * none, the signed-in account's own, and every account's for an admin who asks for them.
+ */
+export function useIsHere(whose: Whose = "mine") {
+  const here = useSelectedWorkspace()?.id ?? null;
+  const accountId = useAccountQuery().data?.id;
+  const admin = useAccess().may("admin");
+  const everyone = whose === "everyone" && admin;
+  return (one: { readonly workspaceId: string | null; readonly accountId: string | null }) =>
+    one.workspaceId === here && (here !== null || everyone || one.accountId === accountId);
+}
+
 /**
  * The workspaces to choose among: those the account is in, and for an admin who asked for
  * them, the rest as well. One that is selected is among them, whatever it is.

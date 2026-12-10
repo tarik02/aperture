@@ -60,9 +60,14 @@ export function SaveSnapshotDialog({
         <SaveForm
           session={session}
           replaces={replaces}
-          // A snapshot takes the place of another of the same workspace, newest first.
+          // A snapshot takes the place of another of the same workspace, or of the same
+          // account's own, newest first.
           replaceable={(snapshots.data ?? [])
-            .filter((snapshot) => snapshot.workspaceId === session.workspaceId)
+            .filter(
+              (snapshot) =>
+                snapshot.workspaceId === session.workspaceId &&
+                (session.workspaceId !== null || snapshot.accountId === session.accountId),
+            )
             .toSorted(
               (one, other) => other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds,
             )}

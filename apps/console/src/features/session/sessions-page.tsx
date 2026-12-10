@@ -52,7 +52,13 @@ import {
 } from "#/features/session/starred-sessions.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
-import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
+import {
+  useIsHere,
+  useOnlooks,
+  useSelectedWorkspace,
+  WHOSE,
+  type Whose,
+} from "#/features/workspace/workspace.queries.ts";
 import { CARD_GRID, CardsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { useListSearch, useSearchText } from "#/lib/list-search.ts";
@@ -65,6 +71,7 @@ export const SESSIONS_SEARCH = {
   q: "text",
   status: ["all", "active", "suspended", "failed"],
   sort: ["created", "label"],
+  whose: ["mine", "everyone"],
 } as const;
 
 const VIEWS = [
@@ -243,7 +250,10 @@ export function SessionsPage() {
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("sessions:write") && !onlooks;
-  const [{ q, status, sort: order }, setList] = useListSearch(SESSIONS_SEARCH);
+  const [{ q, status, sort: order, whose }, setList] = useListSearch(SESSIONS_SEARCH);
+  const isHere = useIsHere(whose);
+  /** Whether whose sessions of no workspace are shown is chosen: an admin's to choose. */
+  const choosesWhose = workspace === null && access.may("admin");
   const [view, setView] = useStoredChoice(
     "aperture.console.sessions-view",
     VIEWS.map((one) => one.value),
@@ -267,9 +277,7 @@ export function SessionsPage() {
   useCardsMoving(grid, view);
 
   const sought = search.trim().toLowerCase();
-  const owned = (sessions.data ?? []).filter(
-    (session) => session.workspaceId === (workspace?.id ?? null),
-  );
+  const owned = (sessions.data ?? []).filter(isHere);
   /** How the sessions that are not starred are ordered, as it is asked. */
   const byOrder = (one: Session, other: Session) =>
     order === "label"
@@ -452,6 +460,16 @@ export function SessionsPage() {
           filters={[
             filter({ label: "Status", value: status, options: STATUSES, onChange: setStatus }),
             filter({ label: "Sort", value: order, options: ORDERS, onChange: setOrder }),
+            ...(choosesWhose
+              ? [
+                  filter({
+                    label: "Whose",
+                    value: whose,
+                    options: WHOSE,
+                    onChange: (next: Whose) => setList({ whose: next }),
+                  }),
+                ]
+              : []),
           ]}
         />
         {makes ? (

@@ -42,7 +42,13 @@ import {
 } from "#/features/snapshot/snapshot.mutations.ts";
 import { type Snapshot, useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
-import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
+import {
+  useIsHere,
+  useOnlooks,
+  useSelectedWorkspace,
+  WHOSE,
+  type Whose,
+} from "#/features/workspace/workspace.queries.ts";
 import { told } from "#/lib/api.ts";
 import { copyText } from "#/lib/copy.ts";
 import { useListSearch, useSearchText } from "#/lib/list-search.ts";
@@ -56,6 +62,7 @@ export const SNAPSHOTS_SEARCH = {
   tag: "text",
   kept: ["all", "shared", "node"],
   sort: ["created", "oldest", "name"],
+  whose: ["mine", "everyone"],
 } as const;
 
 const KEPT = [
@@ -405,7 +412,10 @@ export function SnapshotsPage() {
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("snapshots:write") && !onlooks;
   const remove = useDeleteSnapshotsMutation();
-  const [{ q, tag, kept, sort: order }, setList] = useListSearch(SNAPSHOTS_SEARCH);
+  const [{ q, tag, kept, sort: order, whose }, setList] = useListSearch(SNAPSHOTS_SEARCH);
+  const isHere = useIsHere(whose);
+  /** Whether whose snapshots of no workspace are shown is chosen: an admin's to choose. */
+  const choosesWhose = workspace === null && access.may("admin");
   const [search, setSearch] = useSearchText(q, (text) => setList({ q: text }));
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** How many snapshots are asked to be deleted, while that is asked. */
@@ -417,8 +427,7 @@ export function SnapshotsPage() {
   /** Where a range that Shift extends starts. */
   const anchor = useRef<string>(undefined);
 
-  const here = workspace?.id ?? null;
-  const sessions = (sessionsQuery.data ?? []).filter((session) => session.workspaceId === here);
+  const sessions = (sessionsQuery.data ?? []).filter(isHere);
   const sessionsById = new Map(sessions.map((session) => [session.id, session]));
   // Running ones first, as those are most likely what a snapshot is brought up to date from.
   const updatable = sessions
@@ -430,7 +439,7 @@ export function SnapshotsPage() {
     );
 
   const sought = search.trim().toLowerCase();
-  const owned = (snapshots.data ?? []).filter((snapshot) => snapshot.workspaceId === here);
+  const owned = (snapshots.data ?? []).filter(isHere);
   /** Every tag the snapshots here have: each name with the values it is set to. */
   const tags = new Map<string, Set<string>>();
   for (const [key, value] of owned.flatMap((snapshot) => Object.entries(snapshot.tags))) {
@@ -550,6 +559,16 @@ export function SnapshotsPage() {
               options: ORDERS,
               onChange: (next: Order) => setList({ sort: next }),
             }),
+            ...(choosesWhose
+              ? [
+                  filter({
+                    label: "Whose",
+                    value: whose,
+                    options: WHOSE,
+                    onChange: (next: Whose) => setList({ whose: next }),
+                  }),
+                ]
+              : []),
           ]}
         />
       </PageHeaderActions>

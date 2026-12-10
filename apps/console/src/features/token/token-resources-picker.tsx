@@ -16,6 +16,7 @@ import {
 import { useRef } from "react";
 import { useSessionsQuery } from "#/features/session/session.queries.ts";
 import { useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
+import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { useShownWorkspaces } from "#/features/workspace/workspace.queries.ts";
 
 const KINDS = {
@@ -68,10 +69,17 @@ export function TokenResourcesPicker({ id, chosen, onChange }: TokenResourcesPic
   const { workspaces, joined, others } = useShownWorkspaces();
   const sessions = useSessionsQuery();
   const snapshots = useSnapshotsQuery();
-  // What is of a workspace that is not offered is not offered either.
+  const accountId = useAccountQuery().data?.id;
+  // What is of a workspace that is not offered is not offered either, nor another
+  // account's own, which an admin is sent too.
   const shown = [...joined, ...others];
-  const offered = (one: { readonly workspaceId: string | null }) =>
-    one.workspaceId === null || shown.some((workspace) => workspace.id === one.workspaceId);
+  const offered = (one: {
+    readonly workspaceId: string | null;
+    readonly accountId: string | null;
+  }) =>
+    one.workspaceId === null
+      ? one.accountId === accountId
+      : shown.some((workspace) => workspace.id === one.workspaceId);
 
   const groups: Group[] = [
     {
