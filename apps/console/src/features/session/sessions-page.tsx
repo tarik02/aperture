@@ -56,8 +56,6 @@ import {
   useIsHere,
   useOnlooks,
   useSelectedWorkspace,
-  WHOSE,
-  type Whose,
 } from "#/features/workspace/workspace.queries.ts";
 import { CARD_GRID, CardsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
@@ -71,7 +69,6 @@ export const SESSIONS_SEARCH = {
   q: "text",
   status: ["all", "active", "suspended", "failed"],
   sort: ["created", "label"],
-  whose: ["mine", "everyone"],
 } as const;
 
 const VIEWS = [
@@ -250,10 +247,8 @@ export function SessionsPage() {
   const access = useAccess();
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("sessions:write") && !onlooks;
-  const [{ q, status, sort: order, whose }, setList] = useListSearch(SESSIONS_SEARCH);
-  const isHere = useIsHere(whose);
-  /** Whether whose sessions of no workspace are shown is chosen: an admin's to choose. */
-  const choosesWhose = workspace === null && access.may("admin");
+  const [{ q, status, sort: order }, setList] = useListSearch(SESSIONS_SEARCH);
+  const isHere = useIsHere();
   const [view, setView] = useStoredChoice(
     "aperture.console.sessions-view",
     VIEWS.map((one) => one.value),
@@ -460,16 +455,6 @@ export function SessionsPage() {
           filters={[
             filter({ label: "Status", value: status, options: STATUSES, onChange: setStatus }),
             filter({ label: "Sort", value: order, options: ORDERS, onChange: setOrder }),
-            ...(choosesWhose
-              ? [
-                  filter({
-                    label: "Whose",
-                    value: whose,
-                    options: WHOSE,
-                    onChange: (next: Whose) => setList({ whose: next }),
-                  }),
-                ]
-              : []),
           ]}
         />
         {makes ? (

@@ -46,8 +46,6 @@ import {
   useIsHere,
   useOnlooks,
   useSelectedWorkspace,
-  WHOSE,
-  type Whose,
 } from "#/features/workspace/workspace.queries.ts";
 import { told } from "#/lib/api.ts";
 import { copyText } from "#/lib/copy.ts";
@@ -62,7 +60,6 @@ export const SNAPSHOTS_SEARCH = {
   tag: "text",
   kept: ["all", "shared", "node"],
   sort: ["created", "oldest", "name"],
-  whose: ["mine", "everyone"],
 } as const;
 
 const KEPT = [
@@ -412,10 +409,8 @@ export function SnapshotsPage() {
   const onlooks = useOnlooks()(workspace?.id ?? null);
   const writes = access.may("snapshots:write") && !onlooks;
   const remove = useDeleteSnapshotsMutation();
-  const [{ q, tag, kept, sort: order, whose }, setList] = useListSearch(SNAPSHOTS_SEARCH);
-  const isHere = useIsHere(whose);
-  /** Whether whose snapshots of no workspace are shown is chosen: an admin's to choose. */
-  const choosesWhose = workspace === null && access.may("admin");
+  const [{ q, tag, kept, sort: order }, setList] = useListSearch(SNAPSHOTS_SEARCH);
+  const isHere = useIsHere();
   const [search, setSearch] = useSearchText(q, (text) => setList({ q: text }));
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   /** How many snapshots are asked to be deleted, while that is asked. */
@@ -559,16 +554,6 @@ export function SnapshotsPage() {
               options: ORDERS,
               onChange: (next: Order) => setList({ sort: next }),
             }),
-            ...(choosesWhose
-              ? [
-                  filter({
-                    label: "Whose",
-                    value: whose,
-                    options: WHOSE,
-                    onChange: (next: Whose) => setList({ whose: next }),
-                  }),
-                ]
-              : []),
           ]}
         />
       </PageHeaderActions>
