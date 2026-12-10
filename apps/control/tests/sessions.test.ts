@@ -234,26 +234,25 @@ suite(needs)("sessions on a node that registered", (it) => {
     }),
   );
 
-  it.effect(
-    "another account neither sees nor touches it, and an admin sees it but lists it not",
-    () =>
-      Effect.gen(function* () {
-        const eve = yield* Control.account("Eve");
-        const at = { params: { id: session } };
-        expect(yield* eve.api.sessions.list({ query: {} })).toEqual([]);
-        expect((yield* Effect.flip(eve.api.sessions.get(at)))._tag).toBe("SessionNotFound");
-        expect((yield* Effect.flip(eve.api.sessions.suspend(at)))._tag).toBe("SessionNotFound");
-        expect((yield* Effect.flip(eve.api.sessions.resume(at)))._tag).toBe("SessionNotFound");
-        expect((yield* Effect.flip(eve.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
-        expect(
-          (yield* Effect.flip(eve.api.sessions.createTicket({ ...at, payload: {} })))._tag,
-        ).toBe("SessionNotFound");
-        expect((yield* ada.api.sessions.get(at)).observedState).toBe("running");
+  it.effect("another account neither sees nor touches it, an admin neither", () =>
+    Effect.gen(function* () {
+      const eve = yield* Control.account("Eve");
+      const at = { params: { id: session } };
+      expect(yield* eve.api.sessions.list({ query: {} })).toEqual([]);
+      expect((yield* Effect.flip(eve.api.sessions.get(at)))._tag).toBe("SessionNotFound");
+      expect((yield* Effect.flip(eve.api.sessions.suspend(at)))._tag).toBe("SessionNotFound");
+      expect((yield* Effect.flip(eve.api.sessions.resume(at)))._tag).toBe("SessionNotFound");
+      expect((yield* Effect.flip(eve.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
+      expect((yield* Effect.flip(eve.api.sessions.createTicket({ ...at, payload: {} })))._tag).toBe(
+        "SessionNotFound",
+      );
+      expect((yield* ada.api.sessions.get(at)).observedState).toBe("running");
 
-        const root = yield* Control.account("Root", true);
-        expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
-        expect((yield* root.api.sessions.get(at)).observedState).toBe("running");
-      }),
+      const root = yield* Control.account("Root", true);
+      expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
+      expect((yield* Effect.flip(root.api.sessions.get(at)))._tag).toBe("SessionNotFound");
+      expect((yield* Effect.flip(root.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
+    }),
   );
 
   it.effect("a snapshot is taken on the session's node, and a session is created from it", () =>
@@ -471,7 +470,7 @@ suite(needs)("sessions on a node that registered", (it) => {
   );
 
   it.effect(
-    "an admin sees what is in a workspace they are not in, and acts there once they join it",
+    "an admin reaches nothing in a workspace they are not in, and everything once they join it",
     () =>
       Effect.gen(function* () {
         const team = yield* ada.api.workspaces.create({ payload: { name: "Looked at" } });
@@ -486,66 +485,47 @@ suite(needs)("sessions on a node that registered", (it) => {
         const at = { params: { id: shared.id } };
         const snapshot = { params: { id: kept.id } };
 
-        // What reads is answered: the workspace, its members, its sessions and snapshots.
+        // The workspace and its members are an admin's to administer.
         expect(
           (yield* root.api.workspaces.list()).find((one) => one.id === team.id)?.role,
         ).toBeNull();
         expect((yield* root.api.workspaces.members({ params: { id: team.id } })).length).toBe(1);
-        expect((yield* root.api.sessions.get(at)).label).toBe("Theirs");
-        expect((yield* root.api.snapshots.get(snapshot)).name).toBe("looked-at");
-        expect(yield* root.api.sessions.proxy(at)).toEqual({ proxy: null });
-        // A ticket that only watches is a way of seeing the session.
-        expect((yield* root.api.sessions.createTicket({ ...at, payload: {} })).ticket).not.toBe("");
-
-        // What acts is refused, and says why.
-        const refusals: ReadonlyArray<Effect.Effect<unknown, { readonly _tag: string }>> = [
-          root.api.sessions.create({ payload: { workspaceId: team.id, suspended: true } }),
-          root.api.sessions.create({ payload: { suspended: true, snapshotId: kept.id } }),
-          root.api.sessions.describe({ ...at, payload: { label: "Mine now" } }),
-          root.api.sessions.setProxy({ ...at, payload: { proxy: null } }),
-          root.api.sessions.resume(at),
-          root.api.sessions.suspend(at),
-          root.api.sessions.delete(at),
-          root.api.sessions.createTicket({ ...at, payload: { access: { input: "rw" } } }),
-          root.api.sessions.createFileLink({
-            ...at,
-            payload: { path: "uploads/a.txt", write: true },
-          }),
-          root.api.shares.create({ ...at, payload: { name: "out", role: "watch" } }),
-          root.api.snapshots.take({ ...at, payload: { name: "taken" } }),
-          root.api.snapshots.describe({ ...snapshot, payload: { name: "renamed" } }),
-          root.api.snapshots.delete(snapshot),
+        // Its sessions and snapshots are its members' alone.
+        expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
+        expect(yield* root.api.snapshots.list({ query: {} })).toEqual([]);
+        const refusals: ReadonlyArray<
+          readonly [Effect.Effect<unknown, { readonly _tag: string }>, string]
+        > = [
+          [root.api.sessions.get(at), "SessionNotFound"],
+          [root.api.sessions.createTicket({ ...at, payload: {} }), "SessionNotFound"],
+          [root.api.sessions.delete(at), "SessionNotFound"],
+          [root.api.snapshots.get(snapshot), "SnapshotNotFound"],
+          [root.api.snapshots.delete(snapshot), "SnapshotNotFound"],
+          [
+            root.api.sessions.create({ payload: { suspended: true, snapshotId: kept.id } }),
+            "SnapshotNotFound",
+          ],
+          [
+            root.api.sessions.create({ payload: { workspaceId: team.id, suspended: true } }),
+            "WorkspaceNotFound",
+          ],
         ];
-        for (const [index, refusal] of refusals.entries()) {
-          const refused = yield* Effect.flip(refusal);
-          expect([index, refused._tag]).toEqual([index, "Forbidden"]);
-          expect(refused).toMatchObject({ message: expect.stringContaining("join the workspace") });
+        for (const [index, [refusal, tag]] of refusals.entries()) {
+          expect([index, (yield* Effect.flip(refusal))._tag]).toEqual([index, tag]);
         }
-        expect((yield* ada.api.sessions.get(at)).label).toBe("Theirs");
-        // The same goes for a token of theirs that is for an admin's doings.
-        const asAdmin = yield* root.api.accounts.createOwnToken({
-          payload: { name: "admin", scopes: ["admin", "sessions:write", "snapshots:write"] },
-        });
-        const control = yield* Control.Control;
-        const byToken = yield* control.as(asAdmin.token);
-        expect((yield* byToken.sessions.get(at)).label).toBe("Theirs");
-        expect((yield* Effect.flip(byToken.sessions.delete(at)))._tag).toBe("Forbidden");
 
-        // Who is in the workspace is still an admin's to say: they put themselves in.
+        // An admin puts themselves into the workspace, and is a member as any other.
         yield* root.api.workspaces.admit({
           params: { id: team.id, accountId: root.account.id },
           payload: { role: "member" },
         });
-        expect((yield* root.api.workspaces.list()).find((one) => one.id === team.id)?.role).toBe(
-          "member",
-        );
         const described = yield* root.api.sessions.describe({
           ...at,
           payload: { label: "Ours" },
         });
         expect(described.label).toBe("Ours");
         yield* root.api.snapshots.delete(snapshot);
-        yield* byToken.sessions.delete(at);
+        yield* root.api.sessions.delete(at);
         yield* root.api.workspaces.delete({ params: { id: team.id } });
       }),
   );
@@ -575,21 +555,19 @@ suite(needs)("sessions on a node that registered", (it) => {
         expect([made.accountId, taken.accountId]).toEqual([cy.account.id, cy.account.id]);
         expect((yield* ada.api.sessions.get({ params: { id: made.id } })).label).toBe("Cy's work");
 
-        // What is an account's own names it, and keeps it from being removed.
+        // What is an account's own names it, and goes with it.
         const own = yield* asCy.sessions.create({ payload: { suspended: true } });
         expect(own).toMatchObject({ accountId: cy.account.id, workspaceId: null });
-        expect(yield* Effect.flip(bootstrap.accounts.remove(at))).toMatchObject({
-          _tag: "AccountInUse",
-          message: expect.stringContaining("1 session and 0 snapshots of its own"),
-        });
         // Nothing is of no workspace and of no account: the bootstrap token is no account's.
         expect(
           (yield* Effect.flip(bootstrap.sessions.create({ payload: { suspended: true } })))._tag,
         ).toBe("Forbidden");
-        yield* asCy.sessions.delete({ params: { id: own.id } });
 
-        // What it made in the workspace does not keep it, and stays with nobody named.
+        // What it made in the workspace stays, with nobody named.
         yield* bootstrap.accounts.remove(at);
+        expect(
+          yield* control.sql`SELECT deleted_at IS NULL AS live FROM sessions WHERE id = ${own.id}`,
+        ).toEqual([{ live: false }]);
         expect((yield* Effect.flip(asCy.sessions.list({ query: {} })))._tag).toBe("Unauthorized");
         const kept = yield* ada.api.sessions.get({ params: { id: made.id } });
         expect(kept).toMatchObject({ accountId: null, workspaceId: team.id, label: "Cy's work" });
@@ -735,27 +713,28 @@ suite(needs)("sessions on a node that registered", (it) => {
     }),
   );
 
-  it.effect("an account a session names is disabled with it, and removed once it is gone", () =>
+  it.effect("an account a session names is disabled with it, and removed with it", () =>
     Effect.gen(function* () {
       const control = yield* Control.Control;
+      const executor = yield* Executor.Executor;
       const bootstrap = yield* control.as(control.bootstrapToken);
       const bea = yield* Control.account("Bea");
       const at = { params: { id: bea.account.id } };
       const made = yield* bea.api.sessions.create({ payload: { suspended: true } });
 
-      expect(yield* Effect.flip(bootstrap.accounts.remove(at))).toMatchObject({
-        _tag: "AccountInUse",
-        message: expect.stringContaining("1 session and 0 snapshots"),
-      });
-      // Disabled, it is nobody's caller, and what is its own stays for an admin to see.
+      // Disabled, it is nobody's caller, and what is its own is nobody else's either.
       yield* bootstrap.accounts.disable(at);
       expect((yield* Effect.flip(bea.api.sessions.list({ query: {} })))._tag).toBe("Unauthorized");
-      expect((yield* bootstrap.sessions.get({ params: { id: made.id } })).accountId).toBe(
-        bea.account.id,
+      expect((yield* Effect.flip(bootstrap.sessions.get({ params: { id: made.id } })))._tag).toBe(
+        "SessionNotFound",
       );
 
-      yield* bootstrap.sessions.delete({ params: { id: made.id } });
+      // Removed, it takes its own sessions with it, on their node too.
       yield* bootstrap.accounts.remove(at);
+      expect((yield* Effect.flip(executor.client.sessions.get(made.id))).code).toBe("not_found");
+      expect(
+        yield* control.sql`SELECT deleted_at IS NULL AS live FROM sessions WHERE id = ${made.id}`,
+      ).toEqual([{ live: false }]);
       expect(
         (yield* bootstrap.accounts.list()).filter((account) => account.id === bea.account.id),
       ).toEqual([]);

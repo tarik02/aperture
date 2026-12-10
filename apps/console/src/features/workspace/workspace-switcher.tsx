@@ -44,7 +44,7 @@ export function WorkspaceSwitcher() {
           <SidebarMenuButton
             data-console-workspace-switcher
             data-console-workspace-onlooked={onlooks ? "" : undefined}
-            tooltip={onlooks ? `${selected.name} · read only` : (selected?.name ?? "Personal")}
+            tooltip={onlooks ? `${selected.name} · not a member` : (selected?.name ?? "Personal")}
             // What opens a menu is named after that, and is as tall under a finger as the rest.
             className="aperture:border aperture:pointer-coarse:min-h-10"
           />
@@ -79,7 +79,7 @@ export function WorkspaceSwitcher() {
           {others.length > 0 ? (
             <DropdownMenuGroup data-console-workspace-others>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Not a member · read only</DropdownMenuLabel>
+              <DropdownMenuLabel>Not a member</DropdownMenuLabel>
               {others.map((workspace) => (
                 <WorkspaceItem key={workspace.id} workspace={workspace} />
               ))}

@@ -74,6 +74,8 @@ const accounts = HttpApiBuilder.group(
   Effect.fn(function* (handlers) {
     const accounts = yield* Accounts;
     const policy = yield* Policy;
+    const sessions = yield* Sessions;
+    const snapshots = yield* Snapshots;
     /** Refuses a token that lasts longer than its account's settings let one. */
     const tokenLifetime = Effect.fn(function* (accountId: string, days: number | undefined) {
       const effective = yield* policy.of({
@@ -159,7 +161,13 @@ const accounts = HttpApiBuilder.group(
       )
       .handle("enable", ({ params }) => Effect.andThen(admin, accounts.enable(params.id)))
       .handle("remove", ({ params }) =>
-        Effect.flatMap(admin, (caller) => accounts.remove(caller, params.id)),
+        Effect.flatMap(admin, (caller) =>
+          accounts.remove(
+            caller,
+            params.id,
+            Effect.andThen(snapshots.deleteOwn(params.id), sessions.deleteOwn(params.id)),
+          ),
+        ),
       )
       .handle(
         "removePasskeys",

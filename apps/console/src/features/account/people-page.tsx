@@ -69,7 +69,7 @@ const CONFIRM: Record<
   delete: {
     title: (name) => `Delete ${name}?`,
     description:
-      "Their API tokens, connected apps and places in workspaces go with them. This is not undone.",
+      "Their own sessions and snapshots, API tokens, connected apps and places in workspaces go with them. What they made in workspaces stays. This is not undone.",
     confirmLabel: "Delete",
   },
 };

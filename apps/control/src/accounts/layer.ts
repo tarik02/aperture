@@ -36,7 +36,7 @@ import { Settings } from "../settings/service.ts";
 import { V1Credentials } from "../v1-credentials/service.ts";
 import { Vault } from "../vault/service.ts";
 import { after, ends, now } from "../time.ts";
-import { accountOf, reaches } from "./caller.ts";
+import { accountOf, administers } from "./caller.ts";
 import type { Account, AccountKind, ApiToken } from "./schemas.ts";
 import { Accounts, type Brought } from "./service.ts";
 import { AccountsStore } from "./store.ts";
@@ -411,15 +411,21 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     return enabled.value;
   });
 
-  const remove = Effect.fn("Accounts.remove")(function* (caller: Caller, id: string) {
+  const remove = Effect.fn("Accounts.remove")(function* <E>(
+    caller: Caller,
+    id: string,
+    deleteOwn: Effect.Effect<void, E>,
+  ) {
     const account = yield* dispensable(caller, id);
-    // What is its own: what it made in a workspace is the workspace's, and stays there.
+    yield* deleteOwn;
+    // What is its own, as something may have been made since: what it made in a workspace
+    // is the workspace's, and stays there.
     const itsSessions = (yield* sessions.listOf(id, [])).length;
     const itsSnapshots = (yield* snapshots.listOf(id, [])).length;
     if (itsSessions + itsSnapshots > 0) {
       return yield* new AccountInUse({
         id,
-        message: `it still has ${counted(itsSessions, "session")} and ${counted(itsSnapshots, "snapshot")} of its own: remove them first, or disable the account`,
+        message: `it still has ${counted(itsSessions, "session")} and ${counted(itsSnapshots, "snapshot")} of its own: try again, or disable the account`,
       });
     }
     if (account.email !== null) {
@@ -530,9 +536,7 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     if (caller.resources !== null) {
       return yield* new Forbidden({ message: "a token held to resources takes no tokens back" });
     }
-    yield* revoke(id, (token) =>
-      reaches(caller, { accountId: token.accountId, workspaceId: null }),
-    );
+    yield* revoke(id, (token) => administers(caller, token.accountId));
   });
 
   const tokensOf = Effect.fn("Accounts.tokensOf")(function* (accountId: string) {

@@ -568,17 +568,30 @@ suite(needs)("share links into a session", (it) => {
         const control = yield* Control.Control;
         const executor = yield* Executor.Executor;
         const bootstrap = yield* control.as(control.bootstrapToken);
-        const at = { url: `${executor.url}/sessions/${session}` };
-        // An admin reaches the session, and so makes a link into it that is their own.
-        const root = yield* Control.account(`Root-of-links`, true);
-        // The last admin stays, so there is another beside them.
-        yield* Control.account(`Another-admin`, true);
-        const made = yield* root.api.shares.create({
-          params: { id: session },
-          payload: { name: "An admin's", role: "watch" },
+        // A member of the session's workspace reaches it, and so makes a link into it that
+        // is their own.
+        const lin = yield* Control.account("Lin");
+        const team = yield* ada.api.workspaces.create({ payload: { name: "Linked" } });
+        yield* ada.api.workspaces.admit({
+          params: { id: team.id, accountId: lin.account.id },
+          payload: { role: "member" },
+        });
+        const theirs = yield* ada.api.sessions.create({ payload: { workspaceId: team.id } });
+        yield* until(
+          "the workspace's session running",
+          ada.api.sessions
+            .get({ params: { id: theirs.id } })
+            .pipe(Effect.map((one) => one.observedState === "running")),
+          "60 seconds",
+        );
+        const path = theirs.path ?? "";
+        const at = { url: `${executor.url}/sessions/${theirs.id}` };
+        const made = yield* lin.api.shares.create({
+          params: { id: theirs.id },
+          payload: { name: "A member's", role: "watch" },
         });
         const link = linkOf(made.url);
-        const whose = { params: { id: root.account.id } };
+        const whose = { params: { id: lin.account.id } };
         const asked = `/api/control/share/${link.id}`;
 
         const grace = yield* enter(link, "Grace");
@@ -609,8 +622,10 @@ suite(needs)("share links into a session", (it) => {
         );
         expect((yield* browse("GET", `${path}/targets`, grace.cookie)).status).toBe(401);
         expect(
-          (yield* ada.api.shares.list({ params: { id: session } })).map((one) => one.id),
+          (yield* ada.api.shares.list({ params: { id: theirs.id } })).map((one) => one.id),
         ).not.toContain(link.id);
+        yield* ada.api.sessions.delete({ params: { id: theirs.id } });
+        yield* ada.api.workspaces.delete({ params: { id: team.id } });
       }),
   );
 

@@ -13,8 +13,8 @@ import {
 } from "#/features/workspace/workspace.queries.ts";
 
 /**
- * Said above what a workspace the admin is not in has: they see it, and act in it once
- * they join it.
+ * Said in place of what a workspace the admin is not in has: its sessions and snapshots
+ * are its members' alone, and theirs once they join it.
  */
 export function OnlookedNote() {
   const workspace = useSelectedWorkspace();
@@ -26,8 +26,8 @@ export function OnlookedNote() {
   return (
     <Alert role="status" data-console-onlooked-note>
       <Eye />
-      <AlertTitle>Not a member · read only</AlertTitle>
-      <AlertDescription>Join the workspace to act in it.</AlertDescription>
+      <AlertTitle>Not a member</AlertTitle>
+      <AlertDescription>Join the workspace to see its sessions and snapshots.</AlertDescription>
       {joins ? (
         <AlertAction>
           <Button

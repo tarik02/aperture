@@ -182,7 +182,7 @@ export const makeShares = Effect.fn("Shares.make")(function* () {
   ) {
     const account = yield* accountOf(caller);
     const name = link.name?.trim() ?? "";
-    const session = yield* sessions.acted(caller, sessionId);
+    const session = yield* sessions.get(caller, sessionId);
     const effective = yield* policy.of({
       workspaceId: session.workspaceId,
       accountId: session.accountId,
@@ -231,7 +231,7 @@ export const makeShares = Effect.fn("Shares.make")(function* () {
     sessionId: string,
     id: string,
   ) {
-    const session = yield* sessions.acted(caller, sessionId);
+    const session = yield* sessions.get(caller, sessionId);
     const share = Option.filter(yield* store.find(id), (found) => found.sessionId === sessionId);
     if (Option.isNone(share)) {
       return yield* new ShareNotFound({ id });

@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { accountOf, actsOn, lists, notTheirs, reaches, type Reach } from "../accounts/caller.ts";
+import { accountOf, reaches } from "../accounts/caller.ts";
 import {
   FileLinkInvalid,
   Forbidden,
@@ -182,17 +182,8 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     });
   });
 
-  /** The caller's session to act on: one they only see is refused, and said why. */
-  const acted = Effect.fn("Sessions.acted")(function* (caller: Caller, id: string) {
+  const placed = Effect.fn("Sessions.placed")(function* (caller: Caller, id: string) {
     const session = yield* owned(caller, id);
-    if (!actsOn(caller, session, { kind: "sessions", id })) {
-      return yield* notTheirs();
-    }
-    return session;
-  });
-
-  const placed = Effect.fn("Sessions.placed")(function* (caller: Caller, id: string, reach: Reach) {
-    const session = yield* (reach === "act" ? acted : owned)(caller, id);
     const node = session.nodeId === null ? Option.none<Node>() : yield* nodes.find(session.nodeId);
     if (Option.isNone(node)) {
       return yield* new SessionHasNoNode({ id });
@@ -221,10 +212,6 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     );
     if (Option.isNone(snapshot)) {
       return yield* new SnapshotNotFound({ id: snapshotId });
-    }
-    // A session of a snapshot has what the snapshot has: its logins are used, not seen.
-    if (!actsOn(caller, snapshot.value, { kind: "snapshots", id: snapshotId })) {
-      return yield* notTheirs();
     }
     const { shared, nodeId } = snapshot.value;
     return candidates.filter((node) =>
@@ -382,7 +369,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       });
     }
     if (workspaceId !== null && !caller.workspaces.some((one) => one.id === workspaceId)) {
-      return yield* caller.admin ? notTheirs() : new WorkspaceNotFound({ id: workspaceId });
+      return yield* new WorkspaceNotFound({ id: workspaceId });
     }
     // A session of a snapshot has what the snapshot has: making one reads it.
     if (options.snapshotId !== undefined && !covers(caller.scopes, "snapshots:read")) {
@@ -458,17 +445,15 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   }, Metrics.sessionRequest("create"));
 
   const list = Effect.fn("Sessions.list")(function* (caller: Caller) {
-    const all = caller.admin
-      ? yield* store.list()
-      : yield* Option.match(caller.account, {
-          onSome: (account) =>
-            store.listOf(
-              account.id,
-              caller.workspaces.map((workspace) => workspace.id),
-            ),
-          onNone: () => Effect.succeed([]),
-        });
-    return all.filter((session) => lists(caller, session, { kind: "sessions", id: session.id }));
+    const all = yield* Option.match(caller.account, {
+      onSome: (account) =>
+        store.listOf(
+          account.id,
+          caller.workspaces.map((workspace) => workspace.id),
+        ),
+      onNone: () => Effect.succeed([]),
+    });
+    return all.filter((session) => reaches(caller, session, { kind: "sessions", id: session.id }));
   });
 
   const get = Effect.fn("Sessions.get")(function* (caller: Caller, id: string) {
@@ -480,7 +465,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     id: string,
     said: SessionDescription,
   ) {
-    yield* acted(caller, id);
+    yield* owned(caller, id);
     yield* store.describe(id, said);
     return yield* current(id);
   });
@@ -504,7 +489,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     id: string,
     given: ProxyConfig | null,
   ) {
-    const { node } = yield* placed(caller, id, "act");
+    const { node } = yield* placed(caller, id);
     yield* nodes
       .executor(node)
       .sessions.setProxy(id, given === null ? undefined : toExecutor(given))
@@ -513,7 +498,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   });
 
   const suspend = Effect.fn("Sessions.suspend")(function* (caller: Caller, id: string) {
-    const { session, node } = yield* placed(caller, id, "act");
+    const { session, node } = yield* placed(caller, id);
     forget(id);
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -529,7 +514,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   }, Metrics.sessionRequest("suspend"));
 
   const resume = Effect.fn("Sessions.resume")(function* (caller: Caller, id: string) {
-    const { session, node } = yield* placed(caller, id, "act");
+    const { session, node } = yield* placed(caller, id);
     forget(id);
     const effective = yield* policy.of({
       workspaceId: session.workspaceId,
@@ -579,17 +564,25 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         asked(node),
       );
 
-  const delete_ = Effect.fn("Sessions.delete")(function* (caller: Caller, id: string) {
-    const session = yield* acted(caller, id);
+  /** Deletes a session on its node, and its record. */
+  const drop = Effect.fn(function* (session: Session) {
     const node = session.nodeId === null ? Option.none<Node>() : yield* nodes.find(session.nodeId);
     // One that is on no node is had by nothing but its record.
     if (Option.isSome(node)) {
-      yield* removedOn(node.value, id);
+      yield* removedOn(node.value, session.id);
     }
-    yield* store.delete(id, yield* now);
-    forget(id);
+    yield* store.delete(session.id, yield* now);
+    forget(session.id);
     yield* events.record({ kind: "session.deleted", ...about(session) });
+  });
+
+  const delete_ = Effect.fn("Sessions.delete")(function* (caller: Caller, id: string) {
+    yield* drop(yield* owned(caller, id));
   }, Metrics.sessionRequest("delete"));
+
+  const deleteOwn = Effect.fn("Sessions.deleteOwn")(function* (accountId: string) {
+    yield* Effect.forEach(yield* store.listOf(accountId, []), drop, { discard: true });
+  });
 
   const expire = Effect.fn("Sessions.expire")(function* (
     id: string,
@@ -635,7 +628,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   });
 
   const pin = Effect.fn("Sessions.pin")(function* (caller: Caller, id: string, pinned: boolean) {
-    const session = yield* acted(caller, id);
+    const session = yield* owned(caller, id);
     if (session.pinned === pinned) {
       return session;
     }
@@ -714,7 +707,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     starred: boolean,
     before: string | null | undefined,
   ) {
-    const session = yield* acted(caller, id);
+    const session = yield* owned(caller, id);
     // Starred again with no place asked, it stays where it is.
     if (starred === (session.starPosition !== null) && (!starred || before === undefined)) {
       return session;
@@ -748,9 +741,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     origin: string,
   ) {
     const account = yield* accountOf(caller);
-    // A ticket that gives no access watches, which is seeing the session.
-    const watches = Object.values(options.access).every((given) => given === undefined);
-    const { node } = yield* placed(caller, id, watches ? "read" : "act");
+    const { node } = yield* placed(caller, id);
     const issued = yield* tickets.issue({
       sessionId: id,
       subject: account.id,
@@ -775,8 +766,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     origin: string,
   ) {
     const account = yield* accountOf(caller);
-    // A file the session has is read by whoever sees it; one is put into it by whoever acts.
-    const { session, node } = yield* placed(caller, id, asked.write ? "act" : "read");
+    const { session, node } = yield* placed(caller, id);
     const [directory = "", ...below] = asked.path.split("/");
     const area = FILE_AREAS[directory];
     if (area === undefined || below.length === 0) {
@@ -949,10 +939,10 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     proxy,
     setProxy,
     placed,
-    acted,
     suspend,
     resume,
     delete: delete_,
+    deleteOwn,
     expire,
     pin,
     star,
