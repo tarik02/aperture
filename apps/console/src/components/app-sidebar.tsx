@@ -13,8 +13,8 @@ import {
   useSidebar,
 } from "@aperture-browser/ui/components/sidebar";
 import { Button } from "@aperture-browser/ui/components/button";
-import { X } from "lucide-react";
-import { useEffect } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { ApertureMark } from "#/components/aperture-mark.tsx";
@@ -23,6 +23,7 @@ import { ThemeToggle } from "#/components/theme-toggle.tsx";
 import { VersionLabel } from "#/features/about/version-label.tsx";
 import { AccountSidebarGroup } from "#/features/auth/account-sidebar-group.tsx";
 import { useAccess } from "#/features/auth/access.ts";
+import { InstanceSettingsDialog } from "#/features/settings/level-settings-dialogs.tsx";
 import { RecentSessionsSidebarGroup } from "#/features/session/recent-sessions-sidebar-group.tsx";
 import { WorkspaceSwitcher } from "#/features/workspace/workspace-switcher.tsx";
 import { type NavItem, primaryNavItems, resolveNavItem } from "#/lib/navigation.ts";
@@ -99,7 +100,9 @@ export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" 
             label="Administration"
             items={primaryNavItems.filter((item) => item.group === "admin" && access.offers(item))}
             activeItem={activeItem}
-          />
+          >
+            <InstanceSettingsItem />
+          </NavGroup>
         ) : null}
         <RecentSessionsSidebarGroup pathname={pathname} />
       </SidebarContent>
@@ -117,10 +120,12 @@ function NavGroup({
   label,
   items,
   activeItem,
+  children,
 }: {
   label: string;
   items: NavItem[];
   activeItem: NavItem | undefined;
+  children?: ReactNode;
 }) {
   const closeDrawer = useCloseDrawer();
   return (
@@ -140,8 +145,31 @@ function NavGroup({
               </SidebarMenuButton>
             </SidebarMenuItem>
           ))}
+          {children}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
+  );
+}
+
+/** The instance's settings, over whatever page is shown. */
+function InstanceSettingsItem() {
+  const [open, setOpen] = useState(false);
+  const closeDrawer = useCloseDrawer();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        data-console-instance-settings
+        tooltip="Settings"
+        onClick={() => {
+          closeDrawer();
+          setOpen(true);
+        }}
+      >
+        <SlidersHorizontal />
+        <span data-sidebar-collapse-label>Settings</span>
+      </SidebarMenuButton>
+      <InstanceSettingsDialog open={open} onOpenChange={setOpen} />
+    </SidebarMenuItem>
   );
 }

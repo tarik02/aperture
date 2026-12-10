@@ -9,7 +9,6 @@ import {
   TableRow,
 } from "@aperture-browser/ui/components/table";
 import { Building2, LogIn, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { filter, Filters } from "#/components/filter-menu.tsx";
@@ -21,6 +20,7 @@ import { TablePage } from "#/components/table-page.tsx";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { useAccess, useMay } from "#/features/auth/access.ts";
+import { WorkspaceSettingsDialog } from "#/features/settings/level-settings-dialogs.tsx";
 import { WorkspaceMembersDialog } from "#/features/workspace/workspace-members-dialog.tsx";
 import { showEveryWorkspace } from "#/features/workspace/selected-workspace.ts";
 import {
@@ -40,8 +40,7 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
   const remove = useDeleteWorkspaceMutation();
   const rename = useRenameWorkspaceMutation();
   const join = useJoinWorkspaceMutation();
-  const navigate = useNavigate();
-  const [dialog, setDialog] = useState<"members" | "rename" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"members" | "settings" | "rename" | "delete" | null>(null);
   // Who is in it is told to all its members, and changed by its admins alone.
   const administers =
     access.may("workspaces:write") && (workspace.role === "admin" || access.may("admin"));
@@ -71,11 +70,7 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
             key: "settings",
             label: "Settings",
             icon: SlidersHorizontal,
-            onSelect: () =>
-              void navigate({
-                to: "/-/workspaces/$workspaceId/settings",
-                params: { workspaceId: workspace.id },
-              }),
+            onSelect: () => setDialog("settings"),
           },
         ] satisfies ReadonlyArray<RowAction>)
       : []),
@@ -133,6 +128,11 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
             administers={administers}
             open={dialog === "members"}
             onOpenChange={(open) => setDialog(open ? "members" : null)}
+          />
+          <WorkspaceSettingsDialog
+            workspace={workspace}
+            open={dialog === "settings"}
+            onOpenChange={(open) => setDialog(open ? "settings" : null)}
           />
           <ConfirmDialog
             open={dialog === "delete"}

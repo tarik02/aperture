@@ -968,20 +968,27 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* placed(page, DIALOG);
         yield* shot(page, fs, "console-settings-session");
         yield* closed(page);
-        const settingsAt = (path: string, level: string, name = level) =>
+        // Every level's settings open alike, over the page they are opened from.
+        const settingsOf = (level: string, name = level) =>
           Effect.gen(function* () {
-            yield* page.evaluate(
-              `void (history.pushState({}, "", ${JSON.stringify(path)}), dispatchEvent(new PopStateEvent("popstate")))`,
-            );
             yield* page.until(
-              `!!document.querySelector('[data-console-settings="${level}"] [data-console-setting]')`,
+              `!!document.querySelector('${DIALOG} [data-console-settings="${level}"] [data-console-setting]')`,
             );
+            yield* placed(page);
             yield* shot(page, fs, `console-settings-${name}`);
           });
-        yield* settingsAt(`/-/workspaces/${apart.id}/settings`, "workspace");
+        yield* page.click(`a[href="/-/workspaces"]`);
+        yield* page.click(`[data-console-workspace="Kept apart"] [data-console-row-actions]`);
+        yield* page.click(`[data-console-row-action="settings"]`);
+        yield* settingsOf("workspace");
+        yield* closed(page);
         // The workspace they joined is the one selected: theirs as a member of it.
-        yield* settingsAt("/-/account/settings", "member", "account");
-        yield* settingsAt("/-/settings", "instance");
+        yield* page.click(`a[href="/-/account"]`);
+        yield* page.click("[data-console-account-settings]");
+        yield* settingsOf("member", "account");
+        yield* closed(page);
+        yield* page.click("[data-console-instance-settings]");
+        yield* settingsOf("instance");
         yield* page.cdp.call("Emulation.setEmulatedMedia", {
           features: [{ name: "prefers-color-scheme", value: "dark" }],
         });
@@ -1003,14 +1010,16 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* page.click(`${idle} [data-console-setting-limit]`);
         yield* page.click(`${idle} input[data-console-setting-amount="max"]`);
         yield* page.type("8");
-        yield* page.until(`!!document.querySelector("[data-console-settings-save]")`);
-        expect(yield* page.text("[data-console-settings-save]")).toContain("2 unsaved changes");
         yield* page.until(
-          `document.querySelector("[data-console-settings-save]")?.getAnimations().every((one) => one.playState === "finished")`,
+          `document.querySelector("[data-console-settings-footer]")?.textContent.includes("2 unsaved changes")`,
         );
+        yield* rested(page);
         yield* shot(page, fs, "console-settings-unsaved");
         yield* page.click("[data-console-settings-discard]");
-        yield* page.until(`!document.querySelector("[data-console-settings-save]")`);
+        yield* page.until(
+          `!document.querySelector("[data-console-settings-footer]")?.textContent.includes("unsaved")`,
+        );
+        yield* closed(page);
         expect(page.errors()).toEqual([]);
 
         // What an admin says of one person, from their row among the people.
@@ -1104,24 +1113,29 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             Schema.Boolean,
           ),
         );
-        yield* page.goto("/-/account/settings");
+        yield* page.goto("/-/account");
         yield* signInWithToken(page, plainToken.token);
         // Their own first, of no workspace; then theirs in the workspace, once it is selected.
+        yield* page.click("[data-console-account-settings]");
         yield* page.until(
           `!!document.querySelector('[data-console-settings="account"] [data-console-setting="clipboard"]')`,
         );
-        expect(yield* page.text(`[data-console-settings-own="account"]`)).toContain(
-          "Your settings everywhere",
-        );
+        expect(yield* page.text(`[data-console-settings-own="account"]`)).toContain("Everywhere");
+        yield* closed(page);
         yield* page.click("[data-console-workspace-switcher]");
         yield* choose(page, `[role="menuitemradio"]`, "Kept apart");
         yield* page.key("Escape", "Escape", ESCAPE);
         yield* page.until(`!document.querySelector('[role="menuitemradio"]')`);
+        yield* page.click("[data-console-account-settings]");
         yield* page.until(
           `!!document.querySelector('[data-console-settings="member"] [data-console-setting="clipboard"]')`,
         );
         // A quota they lower themselves, up to what an admin gave them.
         const own = `[data-console-setting="runningSessions"]`;
+        // Below what the dialog shows at first: scrolled to, as whoever presses it would.
+        yield* page.evaluate(
+          `void document.querySelector('${own}').scrollIntoView({ block: "nearest" })`,
+        );
         expect(yield* page.text(own)).toContain("At most 2 by an admin");
         expect(yield* page.text(own)).toContain("Inherit · admin");
         expect(
@@ -1154,8 +1168,9 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* page.until(reads("1"));
         yield* page.click(`${own} [data-console-setting-step="less"]`);
         yield* page.until(reads("0"));
+        const unsaved = `document.querySelector("[data-console-settings-footer]")?.textContent.includes("unsaved")`;
         yield* page.click("[data-console-settings-submit]");
-        yield* page.until(`!document.querySelector("[data-console-settings-save]")`);
+        yield* page.until(`!${unsaved}`);
         const theirsToo = yield* control.as(plainToken.token);
         const memberOf = {
           params: { key: "runningSessions" as const },
@@ -1170,13 +1185,15 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
           yield* page.evaluate(`!!document.querySelector('${own} [data-console-setting-problem]')`),
         ).toBe(false);
 
-        // Another workspace is another level of theirs: what is not saved is not left unasked.
+        // Everywhere is another level of theirs: what is not saved is not left unasked.
+        yield* page.evaluate(
+          `void document.querySelector('[data-console-setting="suspendIdleAfter"]').scrollIntoView({ block: "nearest" })`,
+        );
         yield* page.click(
           `[data-console-setting="suspendIdleAfter"] [data-console-setting-step="more"]`,
         );
-        yield* page.until(`!!document.querySelector("[data-console-settings-save]")`);
-        yield* page.click("[data-console-workspace-switcher]");
-        yield* choose(page, `[role="menuitemradio"]`, "Personal");
+        yield* page.until(unsaved);
+        yield* page.click(`[data-console-settings-level="account"]`);
         yield* page.until(`document.body.textContent.includes("Discard unsaved changes?")`);
         yield* rested(page);
         yield* shot(page, fs, "console-settings-own-switch");
@@ -1184,30 +1201,16 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* page.until(`!document.body.textContent.includes("Discard unsaved changes?")`);
         expect(
           yield* page.evaluate(
-            `!!document.querySelector('[data-console-settings="member"]') && !!document.querySelector("[data-console-settings-save]")`,
+            `!!document.querySelector('[data-console-settings="member"]') && ${unsaved}`,
           ),
         ).toBe(true);
-        // Whether the list stays open under what asked is the menu's to say: it is there again.
-        if (
-          !(yield* page.evaluate(
-            `!!document.querySelector('[role="menuitemradio"]')`,
-            Schema.Boolean,
-          ))
-        ) {
-          yield* page.click("[data-console-workspace-switcher]");
-        }
-        yield* choose(page, `[role="menuitemradio"]`, "Personal");
+        yield* page.click(`[data-console-settings-level="account"]`);
         yield* page.until(`document.body.textContent.includes("Discard unsaved changes?")`);
         yield* choose(page, `${DIALOG} button`, "Discard changes");
         yield* page.until(
-          `!!document.querySelector('[data-console-settings="account"] [data-console-setting="clipboard"]') && !document.querySelector("[data-console-settings-save]")`,
+          `!!document.querySelector('[data-console-settings="account"] [data-console-setting="clipboard"]') && !${unsaved}`,
         );
-        if (
-          yield* page.evaluate(`!!document.querySelector('[role="menuitemradio"]')`, Schema.Boolean)
-        ) {
-          yield* page.key("Escape", "Escape", ESCAPE);
-          yield* page.until(`!document.querySelector('[role="menuitemradio"]')`);
-        }
+        yield* closed(page);
         yield* theirsToo.settings.clearAccount(memberOf);
         expect(page.errors()).toEqual([]);
 
