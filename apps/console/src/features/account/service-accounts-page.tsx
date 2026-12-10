@@ -51,7 +51,8 @@ const CONFIRM: Record<
   },
   delete: {
     title: (name) => `Delete ${name}?`,
-    description: "Its API tokens and places in workspaces go with it. This is not undone.",
+    description:
+      "Its own sessions and snapshots, API tokens and places in workspaces go with it. What it made in workspaces stays. This is not undone.",
     confirmLabel: "Delete",
   },
 };

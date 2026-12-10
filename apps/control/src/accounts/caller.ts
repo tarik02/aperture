@@ -43,27 +43,13 @@ const named = (caller: Caller, owned: Owned, resource?: Resource) =>
   (owned.workspaceId !== null && caller.resources.workspaces.includes(owned.workspaceId));
 
 /**
- * Whether something is the caller's to see: what is their own account's, what is of a
- * workspace they are in, and anything for an admin. A token held to resources reaches of
- * that only what they name: the thing itself, or the workspace it is of.
+ * Whether a session or a snapshot is the caller's: their own account's, or of a workspace
+ * they are in. Being an admin makes nobody else's theirs. A token held to resources
+ * reaches of that only what it names: the thing itself, or the workspace it is of.
  */
 export const reaches = (caller: Caller, owned: Owned, resource?: Resource) =>
-  (caller.admin || held(caller, owned)) && named(caller, owned, resource);
+  held(caller, owned) && named(caller, owned, resource);
 
-/**
- * Whether something is the caller's to change, use and act on. An admin sees what is of a
- * workspace they are not in, and acts there once they are in it; what is of no workspace
- * they act on as on their own, there being no workspace to join.
- */
-export const actsOn = (caller: Caller, owned: Owned, resource?: Resource) =>
-  (held(caller, owned) || (caller.admin && owned.workspaceId === null)) &&
-  named(caller, owned, resource);
-
-/** Why an admin who sees what is of a workspace may not act on it. */
-export const notTheirs = () =>
-  new Forbidden({
-    message: "join the workspace to act in it: an admin who is not in it only sees what is there",
-  });
-
-/** What a caller asks to do with something: see it, or act on it. */
-export type Reach = "read" | "act";
+/** Whether the caller administers what an account has, such as its tokens: its own or, as an admin, anyone's. */
+export const administers = (caller: Caller, accountId: string) =>
+  caller.admin || Option.exists(caller.account, (account) => account.id === accountId);

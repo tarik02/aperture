@@ -57,6 +57,8 @@ export interface SnapshotsShape {
     caller: Caller,
     id: string,
   ) => Effect.Effect<void, SnapshotNotFound | NodeUnreachable | NodeRefused | Forbidden>;
+  /** Deletes all of an account's own snapshots, as the account is removed. */
+  readonly deleteOwn: (accountId: string) => Effect.Effect<void, NodeUnreachable | NodeRefused>;
 }
 
 export class Snapshots extends Context.Service<Snapshots, SnapshotsShape>()(

@@ -898,7 +898,7 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         expect(yield* has(row)).toBe(false);
         yield* pick(page, shown, "All workspaces");
         yield* page.until(`!!document.querySelector('${row} [data-console-workspace-onlooked]')`);
-        expect(yield* page.text(row)).toContain("Not a member · read only");
+        expect(yield* page.text(row)).toContain("Not a member");
         expect(yield* has(`${row} [data-console-row-action="join"]`)).toBe(true);
         yield* shot(page, fs, "console-workspaces-every");
         // It is kept by the browser, and the switcher has the same.
@@ -931,28 +931,17 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* page.key("Escape", "Escape", ESCAPE);
         yield* page.until(`!document.querySelector('[role="menuitemradio"]')`);
 
-        // What is there is seen, and nothing that acts is offered: joining is.
+        // What is there is its members' alone, and nothing is offered but joining.
         yield* page.click(`a[href="/-/sessions"]`);
         const card = `[data-console-session="${theirs.id}"]`;
-        yield* page.until(`!!document.querySelector('${card}')`);
         yield* page.until(`!!document.querySelector("[data-console-onlooked-note]")`);
+        expect(yield* has(card)).toBe(false);
         expect(yield* has("[data-console-create]")).toBe(false);
-        expect(yield* has(`${card} input[type="checkbox"]`)).toBe(false);
-        yield* page.click(`${card} [aria-label="Session actions"]`);
-        yield* page.until(`!!document.querySelector('[data-slot="dropdown-menu-item"]')`);
-        expect(
-          yield* page.evaluate(
-            `[...document.querySelectorAll('[data-slot="dropdown-menu-item"]')].map((item) => item.textContent.trim())`,
-            Schema.Array(Schema.String),
-          ),
-        ).toEqual(["Open", "Copy link", "Details", "Settings"]);
         yield* shot(page, fs, "console-workspace-onlooked");
-        yield* page.key("Escape", "Escape", ESCAPE);
-        yield* page.until(`!document.querySelector('[data-slot="dropdown-menu-item"]')`);
 
         yield* page.click("[data-console-workspace-join]");
         yield* page.until(
-          `!document.querySelector("[data-console-onlooked-note]") && !!document.querySelector("[data-console-create]")`,
+          `!document.querySelector("[data-console-onlooked-note]") && !!document.querySelector("[data-console-create]") && !!document.querySelector('${card}')`,
         );
         expect(yield* has("[data-console-workspace-onlooked]")).toBe(false);
         expect((yield* looker.api.workspaces.list()).find((one) => one.id === apart.id)?.role).toBe(

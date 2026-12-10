@@ -572,7 +572,7 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
     }),
     HttpApiEndpoint.delete("remove", "/accounts/:id", {
       params: { id: Id },
-      error: [Forbidden, AccountNotFound, AccountInUse],
+      error: [Forbidden, AccountNotFound, AccountInUse, NodeUnreachable, NodeRefused],
     }),
     HttpApiEndpoint.post("removePasskeys", "/accounts/:id/passkeys/remove", {
       params: { id: Id },

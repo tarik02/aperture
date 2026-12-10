@@ -2,7 +2,7 @@ import type { Caller } from "@aperture-browser/control-api";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { actsOn, notTheirs, reaches } from "../accounts/caller.ts";
+import { reaches } from "../accounts/caller.ts";
 import { SnapshotNotFound } from "../errors.ts";
 import { Events } from "../events/service.ts";
 import { asked } from "../nodes/asked.ts";
@@ -41,15 +41,6 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
     );
   });
 
-  /** The caller's snapshot to act on: one they only see is refused, and said why. */
-  const acted = Effect.fn(function* (caller: Caller, id: string) {
-    const snapshot = yield* owned(caller, id);
-    if (!actsOn(caller, snapshot, { kind: "snapshots", id })) {
-      return yield* notTheirs();
-    }
-    return snapshot;
-  });
-
   /** A node that has the snapshot: the one it was taken on, or another that finds it. */
   const holder = Effect.fn(function* (snapshot: Snapshot) {
     const own = snapshot.nodeId === null ? Option.none<Node>() : yield* nodes.find(snapshot.nodeId);
@@ -84,9 +75,9 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
     sessionId: string,
     options: TakeOptions,
   ) {
-    const { session, node } = yield* sessions.placed(caller, sessionId, "act");
+    const { session, node } = yield* sessions.placed(caller, sessionId);
     const replaced =
-      options.replaces === undefined ? undefined : yield* acted(caller, options.replaces);
+      options.replaces === undefined ? undefined : yield* owned(caller, options.replaces);
     const name = options.name ?? replaced?.name ?? undefined;
     const taken = yield* nodes
       .executor(node)
@@ -124,16 +115,14 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
   });
 
   const list = Effect.fn("Snapshots.list")(function* (caller: Caller) {
-    const all = caller.admin
-      ? yield* store.list()
-      : yield* Option.match(caller.account, {
-          onSome: (account) =>
-            store.listOf(
-              account.id,
-              caller.workspaces.map((workspace) => workspace.id),
-            ),
-          onNone: () => Effect.succeed([]),
-        });
+    const all = yield* Option.match(caller.account, {
+      onSome: (account) =>
+        store.listOf(
+          account.id,
+          caller.workspaces.map((workspace) => workspace.id),
+        ),
+      onNone: () => Effect.succeed([]),
+    });
     return all.filter((snapshot) =>
       reaches(caller, snapshot, { kind: "snapshots", id: snapshot.id }),
     );
@@ -148,18 +137,25 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
     id: string,
     said: SnapshotDescription,
   ) {
-    yield* acted(caller, id);
+    yield* owned(caller, id);
     yield* store.describe(id, said);
     return yield* owned(caller, id);
   });
 
-  const delete_ = Effect.fn("Snapshots.delete")(function* (caller: Caller, id: string) {
-    const snapshot = yield* acted(caller, id);
+  const drop = Effect.fn(function* (snapshot: Snapshot) {
     yield* remove(snapshot);
     yield* events.record({ kind: "snapshot.deleted", ...about(snapshot) });
   });
 
-  return Snapshots.of({ take, list, get, describe, delete: delete_ });
+  const delete_ = Effect.fn("Snapshots.delete")(function* (caller: Caller, id: string) {
+    yield* drop(yield* owned(caller, id));
+  });
+
+  const deleteOwn = Effect.fn("Snapshots.deleteOwn")(function* (accountId: string) {
+    yield* Effect.forEach(yield* store.listOf(accountId, []), drop, { discard: true });
+  });
+
+  return Snapshots.of({ take, list, get, describe, delete: delete_, deleteOwn });
 });
 
 export const layer = Layer.effect(Snapshots, makeSnapshots());

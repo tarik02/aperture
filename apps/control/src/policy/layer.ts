@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { accountOf, actsOn, reaches } from "../accounts/caller.ts";
+import { accountOf, reaches } from "../accounts/caller.ts";
 import { AccountsStore } from "../accounts/store.ts";
 import {
   AccountNotFound,
@@ -277,7 +277,6 @@ export const makePolicy = Effect.fn("Policy.make")(function* () {
         }
         const session = found.value;
         const mine = Option.exists(caller.account, (account) => account.id === session.accountId);
-        const acts = actsOn(caller, session, { kind: "sessions", id: session.id });
         const adminThere = caller.workspaces.some(
           (one) => one.id === session.workspaceId && one.role === "admin",
         );
@@ -290,8 +289,8 @@ export const makePolicy = Effect.fn("Policy.make")(function* () {
           }),
           pinned: session.pinned,
           // What a session's maker says of it, or an admin of its workspace; its quotas, an admin.
-          values: acts && (mine || administers),
-          bounds: acts && (caller.admin || (session.workspaceId !== null && adminThere)),
+          values: mine || administers,
+          bounds: caller.admin || (session.workspaceId !== null && adminThere),
           admin: caller.admin,
           // Of the owner's own levels, whoever does not read them sees what they come to.
           hidden:

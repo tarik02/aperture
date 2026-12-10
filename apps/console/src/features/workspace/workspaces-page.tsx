@@ -102,7 +102,7 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
               data-console-workspace-onlooked
               className="aperture:text-muted-foreground"
             >
-              Not a member · read only
+              Not a member
             </Badge>
           ) : (
             <Badge variant={workspace.role === "admin" ? "default" : "outline"}>

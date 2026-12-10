@@ -15,7 +15,6 @@ import type {
   SnapshotNotFound,
   WorkspaceNotFound,
 } from "../errors.ts";
-import type { Reach } from "../accounts/caller.ts";
 import type { Node } from "../nodes/schemas.ts";
 import type { Admission, FileLink, Session } from "./schemas.ts";
 import type { ExpiryDue, SessionDescription } from "./store.ts";
@@ -34,7 +33,7 @@ export interface NewSessionOptions {
 
 /** What asking a session's node for something may come to. */
 export type NodeError = SessionNotFound | SessionHasNoNode | NodeUnreachable | NodeRefused;
-/** What acting on a session through its node may come to: an admin who only sees it is refused. */
+/** What acting on a session through its node may come to. */
 export type ActError = NodeError | Forbidden;
 
 /** Why a session was deleted by itself: for being too old, or suspended too long. */
@@ -65,26 +64,17 @@ export interface SessionsShape {
     id: string,
     said: SessionDescription,
   ) => Effect.Effect<Session, SessionNotFound | Forbidden>;
-  /** The caller's own sessions; all of them for an admin. */
+  /** The caller's own sessions, and those of the workspaces they are in. */
   readonly list: (caller: Caller) => Effect.Effect<ReadonlyArray<Session>>;
   readonly get: (caller: Caller, id: string) => Effect.Effect<Session, SessionNotFound>;
-  /**
-   * The caller's session and the node it is on, for what is asked of that node: one they
-   * see, or one they act on, which an admin who only sees it is refused.
-   */
+  /** The caller's session and the node it is on, for what is asked of that node. */
   readonly placed: (
     caller: Caller,
     id: string,
-    reach: Reach,
   ) => Effect.Effect<
     { readonly session: Session; readonly node: Node },
     SessionNotFound | SessionHasNoNode | Forbidden
   >;
-  /** The caller's session to act on, which an admin who only sees it is refused. */
-  readonly acted: (
-    caller: Caller,
-    id: string,
-  ) => Effect.Effect<Session, SessionNotFound | Forbidden>;
   /** A session's routing as it was last set here; none where everything goes direct. */
   readonly proxy: (
     caller: Caller,
@@ -100,6 +90,8 @@ export interface SessionsShape {
   /** Resumes a session, unless as many of its kind run as its settings let. */
   readonly resume: (caller: Caller, id: string) => Effect.Effect<Session, ActError | QuotaExceeded>;
   readonly delete: (caller: Caller, id: string) => Effect.Effect<void, ActError>;
+  /** Deletes all of an account's own sessions, as the account is removed. */
+  readonly deleteOwn: (accountId: string) => Effect.Effect<void, NodeUnreachable | NodeRefused>;
   /**
    * Deletes a session by itself, as its settings say, if it is still due to go when it is
    * deleted: on its node where it is on one, and its record. Whether it was deleted.

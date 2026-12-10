@@ -107,14 +107,15 @@ export interface AccountsShape {
   /**
    * Removes an account with its person, its API tokens, its grants, the share links it
    * made, whose guests are put out, and its places in workspaces. What it made in
-   * workspaces stays theirs, with nobody said to have made it. Not while it has a session
-   * or a snapshot of its own: those are removed first. Nobody removes their own account,
-   * and the last admin stays.
+   * workspaces stays theirs, with nobody said to have made it. Its own sessions and
+   * snapshots are deleted first, by `deleteOwn`, once it is known to be removed. Nobody
+   * removes their own account, and the last admin stays.
    */
-  readonly remove: (
+  readonly remove: <E>(
     caller: Caller,
     id: string,
-  ) => Effect.Effect<void, AccountNotFound | Forbidden | AccountInUse>;
+    deleteOwn: Effect.Effect<void, E>,
+  ) => Effect.Effect<void, AccountNotFound | Forbidden | AccountInUse | E>;
   /** A new API token of the account. The secret is told here and kept nowhere. */
   readonly createToken: (
     accountId: string,
