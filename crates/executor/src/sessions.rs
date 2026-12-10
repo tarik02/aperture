@@ -480,8 +480,10 @@ impl Sessions {
     /// Sets what the session offers, of what the executor's sessions do; none for all of
     /// it. Its browser has it from when it next starts.
     pub async fn set_features(&self, id: &str, features: Option<Vec<Feature>>) -> Result<()> {
-        let record = self.store.session(id)?;
+        self.store.session(id)?;
         let _busy = self.busy(id).await;
+        // Read once nothing else changes the session, so what another setter said stays.
+        let record = self.store.session(id)?;
         let options = Asked {
             features,
             ..kept_options(record.options)?
@@ -499,8 +501,10 @@ impl Sessions {
 
     /// Sets how the session's browser behaves. Its browser behaves so from when it next starts.
     pub async fn set_browser(&self, id: &str, browser: Browser) -> Result<()> {
-        let record = self.store.session(id)?;
+        self.store.session(id)?;
         let _busy = self.busy(id).await;
+        // Read once nothing else changes the session, so what another setter said stays.
+        let record = self.store.session(id)?;
         let options = Asked {
             browser,
             ..kept_options(record.options)?

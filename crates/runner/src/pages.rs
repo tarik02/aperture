@@ -1085,10 +1085,10 @@ async fn attach_frame(browser: &cdp::Client, session: &str) -> anyhow::Result<()
 
 /// The browser's own pages that may be opened: those that only tell of it. The others change
 /// the browser or its profile, which whoever a session is shared with has no say in.
+/// Not `about`, which links to all of them, and a click on a page is not held to this.
 const BROWSER_PAGES: &[&str] = &[
     "gpu",
     "version",
-    "about",
     "media-internals",
     "webrtc-internals",
     "net-internals",
