@@ -1,7 +1,7 @@
 // oxlint-disable-next-line import/no-nodejs-modules
 import { argon2 } from "node:crypto";
 import { compare } from "bcryptjs";
-import { hashPassword, symmetricEncrypt } from "better-auth/crypto";
+import { hashPassword } from "better-auth/crypto";
 import type { Digest as CryptoDigest, SecureRandom } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -11,12 +11,9 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { NewApiToken } from "../accounts/store.ts";
-import { AccountsStore } from "../accounts/store.ts";
 import * as Secrets from "../secrets.ts";
 import { done, first, one } from "../store/rows.ts";
 import { now } from "../time.ts";
-import { Vault } from "../vault/service.ts";
 import { V1Credentials } from "./service.ts";
 
 /** A token of v1: `apt_`, its id, and its secret, which may have underscores of its own. */
@@ -27,8 +24,6 @@ const unconverted = (id: string) => `v1:${id}`;
 const PHC = /^\$argon2id\$v=19\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/u;
 /** What better-auth keeps a person's password under, among what they sign in with. */
 const PASSWORD = "credential";
-/** How better-auth's second factor is told that a secret is in base32, as it came from elsewhere. */
-const BASE32 = "base32:";
 
 /** Bytes of base64 as v1's Argon2 library wrote it, without the padding. */
 const bytesOf = (unpadded: string) =>
@@ -42,57 +37,11 @@ const derive = (parameters: Parameters<typeof argon2>[1]) =>
   });
 
 const Digest = Schema.Struct({ digest: Schema.String });
-const Person = Schema.Struct({ personId: Schema.NullOr(Schema.String) });
 const Counts = Schema.Struct({ tokens: Schema.Number, passwords: Schema.Number });
 
 export const makeV1Credentials = Effect.fn("V1Credentials.make")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const accounts = yield* AccountsStore;
   const crypto = yield* Effect.context<CryptoDigest.Digest | SecureRandom.SecureRandom>();
-
-  const keepToken = Effect.fn("V1Credentials.keepToken")(function* (
-    token: Omit<NewApiToken, "tokenHash">,
-    digest: string,
-  ) {
-    const kept = yield* accounts.insertToken({ ...token, tokenHash: unconverted(token.id) });
-    yield* done(sql`INSERT INTO v1_api_tokens (token_id, digest) VALUES (${token.id}, ${digest})`);
-    return kept;
-  });
-
-  const keepSignIn = Effect.fn("V1Credentials.keepSignIn")(function* (
-    accountId: string,
-    kept: { readonly password: string | null; readonly secondFactor: string | null },
-  ) {
-    const { personId } = yield* sql`SELECT person_id FROM accounts WHERE id = ${accountId}`.pipe(
-      one(Person),
-    );
-    if (personId === null) {
-      return;
-    }
-    const at = yield* now;
-    if (kept.password !== null) {
-      yield* done(sql`
-          INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
-          VALUES (${yield* Secrets.id}, ${personId}, ${PASSWORD}, ${personId}, ${kept.password}, ${at}, ${at})
-        `);
-    }
-    if (kept.secondFactor !== null) {
-      // What better-auth seals a second factor's secret with.
-      const identity = yield* (yield* Vault).secret("identity");
-      const secret = yield* Effect.promise(() =>
-        symmetricEncrypt({ key: identity, data: `${BASE32}${kept.secondFactor}` }),
-      );
-      // v1 kept no backup codes v2 could check: whoever wants some makes new ones.
-      const backupCodes = yield* Effect.promise(() =>
-        symmetricEncrypt({ key: identity, data: "[]" }),
-      );
-      yield* done(sql`
-          INSERT INTO "twoFactor" (id, secret, "backupCodes", "userId", verified)
-          VALUES (${yield* Secrets.id}, ${secret}, ${backupCodes}, ${personId}, true)
-        `);
-      yield* done(sql`UPDATE "user" SET "twoFactorEnabled" = true WHERE id = ${personId}`);
-    }
-  }, Effect.provide(crypto));
 
   const convertToken = Effect.fn("V1Credentials.convertToken")(function* (bearer: string) {
     const [, id, secret] = TOKEN.exec(bearer) ?? [];
@@ -161,8 +110,6 @@ export const makeV1Credentials = Effect.fn("V1Credentials.make")(function* () {
   });
 
   return V1Credentials.of({
-    keepToken,
-    keepSignIn,
     convertToken,
     checkPassword,
     unconverted: unconvertedCounts,

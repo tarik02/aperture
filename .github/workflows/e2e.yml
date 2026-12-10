@@ -74,10 +74,6 @@ jobs:
             console: true
             companion: true
             run: pnpm --filter @aperture-browser/control test
-          - name: migrator
-            console: false
-            companion: false
-            run: pnpm --filter @aperture-browser/migrate test
     steps:
       - uses: actions/checkout@v7.0.0
 

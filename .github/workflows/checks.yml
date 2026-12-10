@@ -194,7 +194,6 @@ jobs:
           nix build
           .#aperture
           .#aperture-control
-          .#aperture-migrate
           .#aperture-keys
           .#checks.x86_64-linux.aperture-ffmpeg-features
           --no-link --print-build-logs
