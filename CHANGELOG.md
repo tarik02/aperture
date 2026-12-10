@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.17](https://github.com/tarik02/aperture/compare/v1.0.0-beta.16...v1.0.0-beta.17) (2026-12-10)
+
+
+### Bug Fixes
+
+* **control:** reach sessions and snapshots only as their owner or a member, admins too ([#331](https://github.com/tarik02/aperture/issues/331)) ([1409ecb](https://github.com/tarik02/aperture/commit/1409ecb43f1bf8e08838572d68554c22c5b7ece8))
+
 ## [1.0.0-beta.16](https://github.com/tarik02/aperture/compare/v1.0.0-beta.15...v1.0.0-beta.16) (2026-12-10)
 
 
