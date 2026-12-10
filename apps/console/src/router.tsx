@@ -31,11 +31,6 @@ import { GuestPage } from "#/features/share/guest-page.tsx";
 import { SNAPSHOTS_SEARCH, SnapshotsPage } from "#/features/snapshot/snapshots-page.tsx";
 import { TOKENS_SEARCH, TokensPage } from "#/features/token/tokens-page.tsx";
 import { WorkspacesPage } from "#/features/workspace/workspaces-page.tsx";
-import {
-  AccountSettingsPage,
-  InstanceSettingsPage,
-  WorkspaceSettingsPage,
-} from "#/features/settings/settings-pages.tsx";
 import { useAccess } from "#/features/auth/access.ts";
 import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { InvitePage } from "#/features/auth/invite-page.tsx";
@@ -189,39 +184,6 @@ const workspaces = createRoute({
   component: WorkspacesPage,
 });
 
-const workspaceSettings = createRoute({
-  getParentRoute: () => pages,
-  path: "/-/workspaces/$workspaceId/settings",
-  component: function Settings() {
-    const { workspaceId } = workspaceSettings.useParams();
-    return (
-      <Only needs="workspaces:read">
-        <WorkspaceSettingsPage workspaceId={workspaceId} />
-      </Only>
-    );
-  },
-});
-
-const instanceSettings = createRoute({
-  getParentRoute: () => pages,
-  path: "/-/settings",
-  component: () => (
-    <Only needs="admin">
-      <InstanceSettingsPage />
-    </Only>
-  ),
-});
-
-const accountSettings = createRoute({
-  getParentRoute: () => account,
-  path: "settings",
-  component: () => (
-    <Only needs="sessions:write">
-      <AccountSettingsPage />
-    </Only>
-  ),
-});
-
 const nodes = createRoute({
   getParentRoute: () => pages,
   path: "/-/nodes",
@@ -333,16 +295,8 @@ export const router = createRouter({
       pages.addChildren([
         sessions,
         snapshots,
-        account.addChildren([
-          accountHome,
-          accountSecurity,
-          accountTokens,
-          accountConnections,
-          accountSettings,
-        ]),
+        account.addChildren([accountHome, accountSecurity, accountTokens, accountConnections]),
         workspaces,
-        workspaceSettings,
-        instanceSettings,
         nodes,
         registrationTokens,
         people,

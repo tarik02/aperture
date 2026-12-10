@@ -64,6 +64,14 @@ export function useSettingsEditor(target: SettingsTarget) {
   const save = useSaveSettingsMutation(target);
   const [drafts, setDrafts] = useState<Partial<Record<SettingKey, Draft>>>({});
   const [problems, setProblems] = useState<Partial<Record<SettingKey, string>>>({});
+  // What was changed of one level is not carried over to another shown in its place.
+  const level = JSON.stringify(target);
+  const [draftedAt, setDraftedAt] = useState(level);
+  if (draftedAt !== level) {
+    setDraftedAt(level);
+    setDrafts({});
+    setProblems({});
+  }
   const views = (settings.data ?? []).filter((setting) => saidAt(setting.key, target.level));
   const bounds = (setting: SettingView) => limitsBelow(setting, target.level);
   const changed = views.filter((setting) => {
@@ -562,7 +570,7 @@ function SettingRow({
   );
 }
 
-export function SectionsSkeleton() {
+function SectionsSkeleton() {
   return Array.from({ length: 2 }, (_, section) => (
     <section
       key={section}
@@ -664,27 +672,5 @@ export function SaveActions({ editor }: { editor: SettingsEditor }) {
         </Button>
       </div>
     </>
-  );
-}
-
-/**
- * At the foot of a page, over the middle of what it shows, while anything is changed and
- * not saved.
- */
-export function SaveBar({ editor }: { editor: SettingsEditor }) {
-  if (editor.count === 0) {
-    return null;
-  }
-  return (
-    <div className="aperture:pointer-events-none aperture:absolute aperture:inset-x-3 aperture:bottom-5 aperture:z-40 aperture:flex aperture:justify-center">
-      <div
-        data-console-settings-save
-        role="toolbar"
-        aria-label="Unsaved changes"
-        className="aperture:pointer-events-auto aperture:flex aperture:min-h-11 aperture:w-full aperture:max-w-md aperture:animate-in aperture:items-center aperture:justify-between aperture:gap-3 aperture:rounded-xl aperture:bg-popover aperture:py-1.5 aperture:pr-1.5 aperture:pl-3 aperture:text-popover-foreground aperture:shadow-lg aperture:ring-1 aperture:ring-foreground/10 aperture:duration-150 aperture:fade-in-0 aperture:slide-in-from-bottom-2"
-      >
-        <SaveActions editor={editor} />
-      </div>
-    </div>
   );
 }

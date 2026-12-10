@@ -8,7 +8,7 @@ import {
 } from "@aperture-browser/ui/components/sidebar";
 import { Link } from "@tanstack/react-router";
 import { useAccess } from "#/features/auth/access.ts";
-import { useAccountTabs } from "#/features/auth/account-tabs.ts";
+import { useAccountTabs, useOwnSettingsOffered } from "#/features/auth/account-tabs.ts";
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { type NavItem, primaryNavItems } from "#/lib/navigation.ts";
 
@@ -16,10 +16,11 @@ import { type NavItem, primaryNavItems } from "#/lib/navigation.ts";
 export function AccountSidebarGroup({ activeItem }: { activeItem: NavItem | undefined }) {
   const access = useAccess();
   const tabs = useAccountTabs();
+  const settings = useOwnSettingsOffered();
   const closeDrawer = useCloseDrawer();
   const items = primaryNavItems.filter((item) =>
     item.to === "/-/account"
-      ? tabs.length > 0
+      ? tabs.length > 0 || settings
       : (item.group === "account" || (item.otherwise === "account" && !access.may("admin"))) &&
         access.offers(item),
   );

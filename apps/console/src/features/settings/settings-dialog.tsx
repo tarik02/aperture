@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@aperture-browser/ui/components/dialog";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import {
   SaveActions,
@@ -21,6 +21,11 @@ type SettingsDialogProps = {
   title: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Over the settings, given what asks before what was changed and not saved is forgotten,
+   * for what it changes: another level shown in place of this one.
+   */
+  head?: (ask: (go: () => void) => void) => ReactNode;
 };
 
 /**
@@ -28,10 +33,10 @@ type SettingsDialogProps = {
  * foot. What is changed and not saved is not closed away without being asked first, and
  * nothing closes while it is being saved.
  */
-export function SettingsDialog({ target, title, open, onOpenChange }: SettingsDialogProps) {
-  const [shown, setShown] = useState(open);
+export function SettingsDialog(props: SettingsDialogProps) {
+  const [shown, setShown] = useState(props.open);
   const [opened, setOpened] = useState(0);
-  if (open && !shown) {
+  if (props.open && !shown) {
     setShown(true);
     setOpened(opened + 1);
   }
@@ -39,16 +44,7 @@ export function SettingsDialog({ target, title, open, onOpenChange }: SettingsDi
     return null;
   }
 
-  return (
-    <OpenedSettingsDialog
-      key={opened}
-      target={target}
-      title={title}
-      open={open}
-      onOpenChange={onOpenChange}
-      onClosed={() => setShown(false)}
-    />
-  );
+  return <OpenedSettingsDialog key={opened} {...props} onClosed={() => setShown(false)} />;
 }
 
 function OpenedSettingsDialog({
@@ -56,22 +52,24 @@ function OpenedSettingsDialog({
   title,
   open,
   onOpenChange,
+  head,
   onClosed,
 }: SettingsDialogProps & { onClosed: () => void }) {
   const editor = useSettingsEditor(target);
-  const [asking, setAsking] = useState(false);
+  const [pending, setPending] = useState<(() => void) | null>(null);
   const writes = editor.views.some((setting) => setting.changeable);
 
-  const close = (next: boolean) => {
-    if (!next && editor.saving) {
+  const ask = (go: () => void) => {
+    if (editor.saving) {
       return;
     }
-    if (!next && editor.count > 0) {
-      setAsking(true);
+    if (editor.count > 0) {
+      setPending(() => go);
       return;
     }
-    onOpenChange(next);
+    go();
   };
+  const close = (next: boolean) => (next ? onOpenChange(true) : ask(() => onOpenChange(false)));
 
   return (
     <Dialog
@@ -87,6 +85,7 @@ function OpenedSettingsDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
+        {head?.(ask)}
         <DialogBody height="min(40rem, 75dvh)">
           <SettingsSections editor={editor} />
         </DialogBody>
@@ -112,15 +111,20 @@ function OpenedSettingsDialog({
           )}
         </DialogFooter>
         <ConfirmDialog
-          open={asking}
+          open={pending !== null}
           title="Discard unsaved changes?"
           description="What was changed here and not saved is forgotten."
           confirmLabel="Discard changes"
           variant="destructive"
-          onOpenChange={setAsking}
+          onOpenChange={(next) => {
+            if (!next) {
+              setPending(null);
+            }
+          }}
           onConfirm={() => {
-            setAsking(false);
-            onOpenChange(false);
+            const go = pending;
+            setPending(null);
+            go?.();
           }}
         />
       </DialogContent>
