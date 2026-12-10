@@ -1083,8 +1083,25 @@ async fn attach_frame(browser: &cdp::Client, session: &str) -> anyhow::Result<()
     attach_frames(browser, session).await
 }
 
+/// The browser's own pages that may be opened: those that only tell of it. The others change
+/// the browser or its profile, which whoever a session is shared with has no say in.
+/// Not `about`, which links to all of them, and a click on a page is not held to this.
+const BROWSER_PAGES: &[&str] = &[
+    "gpu",
+    "version",
+    "media-internals",
+    "webrtc-internals",
+    "net-internals",
+];
+
 fn ensure_web(url: &str) -> anyhow::Result<()> {
-    let web = url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    let web = url::Url::parse(url).is_ok_and(|url| match url.scheme() {
+        "http" | "https" => true,
+        "chrome" => url
+            .host_str()
+            .is_some_and(|page| BROWSER_PAGES.contains(&page)),
+        _ => false,
+    });
     anyhow::ensure!(web, "not a page on the web");
     Ok(())
 }

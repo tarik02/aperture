@@ -92,6 +92,27 @@ export const SETTING_WORDS: Readonly<
     description: "Recordings and screenshots are removed after this.",
     none: "Forever",
   },
+  overlayScrollbars: {
+    label: "Overlay scrollbars",
+    description: "Scrollbars are drawn over the page and take none of its width.",
+  },
+  smoothScrolling: {
+    label: "Smooth scrolling",
+    description: "Pages scroll with an animation rather than at once.",
+  },
+  reducedMotion: {
+    label: "Reduced motion",
+    description: "Pages are told the user prefers less motion.",
+  },
+  autoplay: {
+    label: "Autoplay",
+    description: "Media plays without a click first.",
+  },
+  webSecurity: {
+    label: "Web security",
+    description:
+      "Pages are held to the same-origin policy. Off, any page reads any site with the session's cookies.",
+  },
   shareLinkMaxLifetime: {
     label: "Share link lifetime",
     description: "How long a share link stays good at most.",
@@ -107,6 +128,8 @@ export const SETTING_WORDS: Readonly<
 /** The settings in the groups they are shown in, in the order they are shown. */
 export const SETTING_GROUPS: ReadonlyArray<{
   readonly title: string;
+  /** What holds of all of them, shown under the title. */
+  readonly note?: string;
   readonly keys: ReadonlyArray<SettingKey>;
 }> = [
   {
@@ -127,6 +150,11 @@ export const SETTING_GROUPS: ReadonlyArray<{
   {
     title: "Data",
     keys: ["clipboard", "uploads", "uploadMaxSize", "downloads", "recording", "recordingRetention"],
+  },
+  {
+    title: "Browser",
+    note: "A session's browser takes these when it next starts.",
+    keys: ["overlayScrollbars", "smoothScrolling", "reducedMotion", "autoplay", "webSecurity"],
   },
   { title: "Access", keys: ["shareLinkMaxLifetime", "apiTokenMaxLifetime"] },
 ];

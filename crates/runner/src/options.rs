@@ -236,6 +236,7 @@ impl Setup {
             proxy,
             network,
             browser_args: self.browser_args.clone(),
+            browser: Default::default(),
             features,
             upload_most: self.upload_most,
             restoring: false,

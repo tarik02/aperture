@@ -21,7 +21,7 @@ use std::{
 
 use aperture_gateway::Refused;
 use aperture_runner::{
-    Cdp, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
+    Browser, Cdp, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
     options::{Directories, Setup},
     proxy, read_status,
 };
@@ -155,6 +155,8 @@ pub struct Session {
     /// What it offers and the network its browser has, when it runs.
     pub features: Features,
     pub network: Network,
+    /// How its browser behaves, when it runs.
+    pub browser: Browser,
     pub usage: Option<Usage>,
     /// Since when nobody uses it, in milliseconds since the epoch, while it runs and
     /// nobody does.
@@ -478,8 +480,10 @@ impl Sessions {
     /// Sets what the session offers, of what the executor's sessions do; none for all of
     /// it. Its browser has it from when it next starts.
     pub async fn set_features(&self, id: &str, features: Option<Vec<Feature>>) -> Result<()> {
-        let record = self.store.session(id)?;
+        self.store.session(id)?;
         let _busy = self.busy(id).await;
+        // Read once nothing else changes the session, so what another setter said stays.
+        let record = self.store.session(id)?;
         let options = Asked {
             features,
             ..kept_options(record.options)?
@@ -492,6 +496,26 @@ impl Sessions {
             shared.put_session(&self.store.session(id)?).await?;
         }
         info!(session = %id, features = ?options.features, "session features set");
+        Ok(())
+    }
+
+    /// Sets how the session's browser behaves. Its browser behaves so from when it next starts.
+    pub async fn set_browser(&self, id: &str, browser: Browser) -> Result<()> {
+        self.store.session(id)?;
+        let _busy = self.busy(id).await;
+        // Read once nothing else changes the session, so what another setter said stays.
+        let record = self.store.session(id)?;
+        let options = Asked {
+            browser,
+            ..kept_options(record.options)?
+        };
+        let kept = (options != Asked::default())
+            .then(|| serde_json::to_value(&options).expect("options are serializable"));
+        self.store.set_session_options(id, kept)?;
+        if let Some(shared) = &self.config.shared_sessions {
+            shared.put_session(&self.store.session(id)?).await?;
+        }
+        info!(session = %id, ?browser, "session browser set");
         Ok(())
     }
 
@@ -826,7 +850,8 @@ impl Sessions {
             }
         };
         let own = kept_limits(record.limits.clone())?;
-        let (features, network) = kept_options(record.options.clone())?.within(&self.config.setup);
+        let asked = kept_options(record.options.clone())?;
+        let (features, network) = asked.within(&self.config.setup);
         let running = state == State::Running;
         let idle_since_ms = running
             .then(|| {
@@ -848,6 +873,7 @@ impl Sessions {
             limits: own.over(self.config.limits),
             features,
             network,
+            browser: asked.browser,
             usage,
             idle_since_ms,
             record,
@@ -948,7 +974,8 @@ impl Sessions {
             None => proxy::Config::default(),
         };
         let limits = kept_limits(record.limits)?.over(self.config.limits);
-        let (features, network) = kept_options(record.options)?.within(&self.config.setup);
+        let asked = kept_options(record.options)?;
+        let (features, network) = asked.within(&self.config.setup);
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -971,6 +998,7 @@ impl Sessions {
                 .spec(id, runtime.clone(), directories, proxy, features, network);
         spec.restoring = restoring;
         spec.upload_most = limits.upload_bytes;
+        spec.browser = asked.browser;
         fs::write(
             aperture_runner::spec_path(&runtime),
             serde_json::to_vec_pretty(&spec).expect("a spec is serializable"),

@@ -1,8 +1,8 @@
-//! What a session says itself of how it runs: what it offers, and what network its
-//! browser has. The executor's own options are what a session has where it says nothing,
-//! and the most a session may have.
+//! What a session says itself of how it runs: what it offers, what network its browser
+//! has and how its browser behaves. The executor's own options are what a session has
+//! where it says nothing, and the most a session may have.
 
-use aperture_runner::{Feature, Features, Network, Tcp, Udp, options::Setup};
+use aperture_runner::{Browser, Feature, Features, Network, Tcp, Udp, options::Setup};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +14,8 @@ pub struct Asked {
     pub tcp: Option<Tcp>,
     #[serde(default)]
     pub udp: Option<Udp>,
+    #[serde(default)]
+    pub browser: Browser,
 }
 
 impl Asked {

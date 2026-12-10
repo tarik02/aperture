@@ -29,6 +29,9 @@ service ExecutorService {
   // with. It is told at once, and holds from when its browser next starts: a browser that
   // runs keeps what it started with, its automation's included.
   rpc UpdateSessionFeatures(UpdateSessionFeaturesRequest) returns (UpdateSessionFeaturesResponse);
+  // Sets how the session's browser behaves in place of how it was created to. It is told
+  // at once, and holds from when its browser next starts.
+  rpc UpdateSessionBrowser(UpdateSessionBrowserRequest) returns (UpdateSessionBrowserResponse);
   // Stops the session and removes its profile and files. Snapshots taken of it stay.
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
   // The node's sessions as they change: each as it is now, then each again when what
@@ -116,6 +119,21 @@ message Features {
   repeated Feature on = 1;
 }
 
+// How a session's browser behaves, where it is not as Chromium is by itself.
+message Browser {
+  // Scrollbars are drawn over the page, and take none of its width.
+  bool overlay_scrollbars = 1;
+  // A page scrolls at once, without the animation it scrolls with otherwise.
+  bool instant_scrolling = 2;
+  // Pages are told their user prefers reduced motion.
+  bool reduced_motion = 3;
+  // Media plays without a gesture of the user first.
+  bool autoplay = 4;
+  // Pages are not held to the same-origin policy: any page reads what any site answers,
+  // with the session's cookies.
+  bool no_web_security = 5;
+}
+
 // Where the TCP of a session's browser goes.
 enum NetworkTcp {
   NETWORK_TCP_UNSPECIFIED = 0;
@@ -165,6 +183,8 @@ message Session {
   repeated Feature features = 11;
   // The network its browser has when it runs.
   Network network = 12;
+  // How its browser behaves when it runs.
+  Browser browser = 13;
 }
 
 // What a session may use, and how long it may sit idle. Resources are held only by an
@@ -301,6 +321,8 @@ message CreateSessionRequest {
   // browser runs, in the state `RESTORING`: it is `RUNNING` once all of the state is in,
   // and `FAILED`, with its browser stopped, where its browser did not take it.
   optional string storage_state = 7;
+  // How the session's browser behaves. Left out, as Chromium does by itself.
+  Browser browser = 8;
 }
 
 message CreateSessionResponse {
@@ -364,6 +386,14 @@ message UpdateSessionFeaturesRequest {
 }
 
 message UpdateSessionFeaturesResponse {}
+
+message UpdateSessionBrowserRequest {
+  string id = 1;
+  // Left out, as Chromium does by itself.
+  Browser browser = 2;
+}
+
+message UpdateSessionBrowserResponse {}
 
 message DeleteSessionRequest {
   string id = 1;

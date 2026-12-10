@@ -6,7 +6,12 @@ import {
   ProxyConfig,
   type SettingSource,
 } from "@aperture-browser/control-api";
-import { type LimitsInit, proto, type ProxyConfigInit } from "@aperture-browser/executor-client";
+import {
+  type BrowserInit,
+  type LimitsInit,
+  proto,
+  type ProxyConfigInit,
+} from "@aperture-browser/executor-client";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -33,7 +38,7 @@ import * as Metrics from "../metrics.ts";
 import { asked } from "../nodes/asked.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Nodes } from "../nodes/service.ts";
-import { featuresOn } from "../policy/data.ts";
+import { browserOf, featuresOn } from "../policy/data.ts";
 import { limitsOf } from "../policy/limits.ts";
 import { type Effective, Policy } from "../policy/service.ts";
 import { SnapshotsStore } from "../snapshots/store.ts";
@@ -236,6 +241,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       readonly storageState: string | undefined;
       readonly limits: (node: Node) => LimitsInit;
       readonly features: (node: Node) => { on: Array<proto.Feature> } | undefined;
+      readonly browser: BrowserInit;
     },
   ): Effect.Effect<readonly [Node, proto.Session], NoNode | NodeRefused> => {
     const [node, ...rest] = candidates;
@@ -248,6 +254,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         suspended: wanted.suspended,
         snapshotId: wanted.snapshotId,
         limits: wanted.limits(node),
+        browser: wanted.browser,
         ...(wanted.features(node) === undefined ? {} : { features: wanted.features(node) }),
         ...(wanted.proxy === undefined ? {} : { proxy: toExecutor(wanted.proxy) }),
         ...(wanted.storageState === undefined ? {} : { storageState: wanted.storageState }),
@@ -397,6 +404,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     const placing = place(candidates, {
       limits: (node) => limitsOf(effective, node),
       features: (node) => featuresOn(node.offers?.features, effective),
+      browser: browserOf(effective),
       suspended: options.suspended,
       snapshotId: options.snapshotId,
       proxy: options.proxy,

@@ -1,5 +1,5 @@
 import type { Access } from "@aperture-browser/control-api";
-import { proto } from "@aperture-browser/executor-client";
+import { type BrowserInit, proto } from "@aperture-browser/executor-client";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { SettingOutOfBounds } from "../errors.ts";
@@ -125,3 +125,24 @@ export const withinLifetime = (
       )
     : Effect.void;
 };
+
+/** How a session's browser is to behave, as its settings say. */
+export const browserOf = (effective: Effective): BrowserInit => ({
+  overlayScrollbars: effective.overlayScrollbars.value === true,
+  instantScrolling: effective.smoothScrolling.value === false,
+  reducedMotion: effective.reducedMotion.value === true,
+  autoplay: effective.autoplay.value === true,
+  noWebSecurity: effective.webSecurity.value === false,
+});
+
+/**
+ * Whether a session's browser is to behave as its settings say, as its node tells: nothing
+ * to hold it to on a node that does not tell.
+ */
+export const behavesAsSaid = (told: proto.Browser | undefined, wanted: BrowserInit) =>
+  told === undefined ||
+  (told.overlayScrollbars === wanted.overlayScrollbars &&
+    told.instantScrolling === wanted.instantScrolling &&
+    told.reducedMotion === wanted.reducedMotion &&
+    told.autoplay === wanted.autoplay &&
+    told.noWebSecurity === wanted.noWebSecurity);

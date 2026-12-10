@@ -570,12 +570,49 @@ fn arguments(spec: &Spec, given: &Given) -> Vec<String> {
             given.certificate_key
         ),
     ];
+    let browser = spec.browser;
+    let chosen = [
+        (browser.instant_scrolling, "--disable-smooth-scrolling"),
+        (browser.reduced_motion, "--force-prefers-reduced-motion"),
+        (
+            browser.autoplay,
+            "--autoplay-policy=no-user-gesture-required",
+        ),
+        (browser.no_web_security, "--disable-web-security"),
+    ]
+    .into_iter()
+    .filter(|&(on, _)| on)
+    .map(|(_, argument)| argument.to_owned());
+    // Chromium takes the last of the features it is told to enable and none before, so the
+    // session's are told together with those the arguments for every browser name.
+    let mut enabled: Vec<String> = browser
+        .overlay_scrollbars
+        .then(|| "OverlayScrollbar".to_owned())
+        .into_iter()
+        .collect();
+    let given_args: Vec<String> = spec
+        .browser_args
+        .iter()
+        .filter(|argument| match argument.strip_prefix(ENABLE_FEATURES) {
+            Some(named) => {
+                enabled.extend(named.split(',').map(str::to_owned));
+                false
+            }
+            None => true,
+        })
+        .cloned()
+        .collect();
+    let enable = (!enabled.is_empty()).then(|| format!("{ENABLE_FEATURES}{}", enabled.join(",")));
     own.into_iter()
         .chain(fixed.map(str::to_owned))
         .chain(drawn)
-        .chain(spec.browser_args.iter().cloned())
+        .chain(chosen)
+        .chain(enable)
+        .chain(given_args)
         .collect()
 }
+
+const ENABLE_FEATURES: &str = "--enable-features=";
 
 fn endpoint_poll_step(attempt: u32) -> Duration {
     match attempt {

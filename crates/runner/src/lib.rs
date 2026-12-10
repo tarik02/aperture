@@ -79,6 +79,9 @@ pub struct Spec {
     pub network: Network,
     /// Arguments for the browser after the runner's own.
     pub browser_args: Vec<String>,
+    /// How the browser behaves, as whoever starts the session says.
+    #[serde(default)]
+    pub browser: Browser,
     #[serde(default)]
     pub features: Features,
     /// The largest file clients put into the session, in bytes; any size without.
@@ -87,6 +90,23 @@ pub struct Spec {
     /// session says it is being restored, from its first moment.
     #[serde(default)]
     pub restoring: bool,
+}
+
+/// How the browser behaves, where it is not as Chromium is by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Browser {
+    /// Scrollbars are drawn over the page, and take none of its width.
+    pub overlay_scrollbars: bool,
+    /// A page scrolls at once, without the animation it scrolls with otherwise.
+    pub instant_scrolling: bool,
+    /// Pages are told their user prefers reduced motion.
+    pub reduced_motion: bool,
+    /// Media plays without a gesture of the user first.
+    pub autoplay: bool,
+    /// Pages are not held to the same-origin policy: any page reads what any site answers,
+    /// with the session's cookies.
+    pub no_web_security: bool,
 }
 
 /// What network the browser has in its sandbox, besides its proxy, which is the session's
