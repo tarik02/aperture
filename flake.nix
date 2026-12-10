@@ -493,6 +493,14 @@
 
         programsVendor = craneLib.vendorCargoDeps {
           cargoLockContents = depsCargoLockText;
+          # With a hash, a git dependency is fetched when it is built, and comes from a
+          # binary cache like any other path. Without one, crane fetches it with
+          # builtins.fetchGit as the flake is evaluated, which needs git and the network
+          # on every machine that evaluates a configuration taking these packages.
+          outputHashes = {
+            "git+https://github.com/anomalyco/browse?rev=be5528ff2194c8defab74d41e13abb7cb149548e#be5528ff2194c8defab74d41e13abb7cb149548e" =
+              "sha256-BIzCe/atioMcWg+UvuXeEpijh6CHIXe5tPpR5L0JYcU=";
+          };
           # browse-script takes a file of browse-capture's by its place next to it in their
           # repository, which is not its name among vendored crates.
           overrideVendorGitCheckout =
