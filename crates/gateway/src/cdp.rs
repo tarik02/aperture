@@ -275,6 +275,54 @@ async fn relay<S>(
     }
 }
 
+/// Names this route in place of the browser's own address in what the browser listed, as
+/// whoever asked reaches it. A proxy before the gateway says in `X-Forwarded-Prefix` what it
+/// stripped of the path, such as a node's `/n/<id>`, and in `X-Forwarded-Proto` whether it
+/// was reached over TLS. They are taken as they come: they only change what is told back to
+/// the one who sent them.
+fn rewrite(text: &str, headers: &HeaderMap, prefix: &str) -> String {
+    let said = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let host = said(header::HOST.as_str()).unwrap_or("localhost");
+    let stripped = said("x-forwarded-prefix")
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    let scheme = match said("x-forwarded-proto") {
+        Some(proto) if proto.eq_ignore_ascii_case("https") => "wss",
+        _ => "ws",
+    };
+    let here = format!("{host}{stripped}{prefix}");
+    // `webSocketDebuggerUrl` carries a scheme, `devtoolsFrontendUrl` names it as its
+    // parameter (`ws=` or `wss=`), and anything else is the bare address. One pass, so an
+    // address put in, which may itself be the browser's own, is not rewritten again.
+    let mut rewritten = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(DEVTOOLS_AUTHORITY) {
+        let before = &rest[..at];
+        if let Some(head) = before.strip_suffix("ws://") {
+            rewritten.push_str(head);
+            rewritten.push_str(scheme);
+            rewritten.push_str("://");
+        } else if let Some(head) = before.strip_suffix("ws=") {
+            rewritten.push_str(head);
+            rewritten.push_str(scheme);
+            rewritten.push('=');
+        } else {
+            rewritten.push_str(before);
+        }
+        rewritten.push_str(&here);
+        rest = &rest[at + DEVTOOLS_AUTHORITY.len()..];
+    }
+    rewritten.push_str(rest);
+    rewritten
+}
+
 /// The browser's HTTP discovery routes. The browser names its own address in the WebSocket
 /// URLs it lists, which a client could not reach, or not with the gateway's say; they are
 /// rewritten to this route.
@@ -321,12 +369,8 @@ async fn discovery(
         Ok(answered) => answered,
         Err(err) => return (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
     };
-    let host = headers
-        .get(header::HOST)
-        .and_then(|host| host.to_str().ok())
-        .unwrap_or("localhost");
     let body = match std::str::from_utf8(&body) {
-        Ok(text) => Bytes::from(text.replace(DEVTOOLS_AUTHORITY, &format!("{host}{prefix}"))),
+        Ok(text) => Bytes::from(rewrite(text, &headers, &prefix)),
         Err(_) => body,
     };
     (
