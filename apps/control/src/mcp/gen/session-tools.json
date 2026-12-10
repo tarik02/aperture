@@ -250,7 +250,7 @@
   },
   {
     "name": "files",
-    "description": "The session's files: `recordings` (each recording's raw `.mkv`, its edited video once that is made, and its journal), `screenshots`, `downloads` (what the browser downloaded) and `uploads` (what was put there for a page to take). `list` (the default) gives each file's `path`, `size` in bytes, `modified_ms` and `absolute` path, the newest first, of one `directory` or of all four; `absolute` is what `upload` takes to give a file to a page. `delete` removes the upload at `path`. The files' bytes are not read here: where the session is reached through a control plane, its `sessions.file_link` makes an address a file is fetched from or put to; where it serves itself, a file is at `/files/<path>` and an upload is put at `/uploads/<name>`.",
+    "description": "The session's files: `recordings` (each recording's raw `.mkv`, its edited video once that is made, and its journal), `screenshots`, `downloads` (what the browser downloaded) and `uploads` (what was put there for a page to take). `list` (the default) gives each file's `path`, `size` in bytes, `modified_ms` and `absolute` path, the newest first, of one `directory` or of all four; `absolute` is what `upload` takes to give a file to a page. `delete` removes the upload or the download at `path`; a download the browser is still saving is not deleted. The files' bytes are not read here: where the session is reached through a control plane, its `sessions.file_link` makes an address a file is fetched from or put to; where it serves itself, a file is at `/files/<path>` and an upload is put at `/uploads/<name>`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -273,7 +273,7 @@
         },
         "path": {
           "type": "string",
-          "description": "delete: the upload, as `uploads/<name>`."
+          "description": "delete: the upload or the download, as `uploads/<name>` or `downloads/<name>`."
         }
       }
     }

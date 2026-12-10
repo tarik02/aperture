@@ -3,6 +3,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -10,7 +11,7 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::cdp;
+use crate::{beneath::Beneath, cdp};
 
 pub const DOWNLOADS: &str = "downloads";
 pub const UPLOADS: &str = "uploads";
@@ -48,13 +49,81 @@ pub fn named(directory: &Path, name: &str) -> Option<PathBuf> {
     (plain && !name.starts_with('.') && name.len() <= 255).then(|| directory.join(name))
 }
 
+/// What the browser downloads, as it goes, and what removes one of the files it saved.
+#[derive(Clone)]
+pub struct Downloads {
+    told: Arc<watch::Sender<Vec<Download>>>,
+    /// The session's files.
+    files: PathBuf,
+}
+
+/// Why a download's file is not deleted.
+#[derive(Debug)]
+pub enum Kept {
+    /// No file of the downloads is named so.
+    NoName,
+    /// The browser is still saving it.
+    Running,
+    Missing,
+    Failed(std::io::Error),
+}
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoName => f.write_str("that is no download's name"),
+            Self::Running => f.write_str("that download is still running"),
+            Self::Missing => f.write_str("no such download"),
+            Self::Failed(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl Downloads {
+    pub fn subscribe(&self) -> watch::Receiver<Vec<Download>> {
+        self.told.subscribe()
+    }
+
+    pub fn borrow(&self) -> watch::Ref<'_, Vec<Download>> {
+        self.told.borrow()
+    }
+
+    /// Deletes the file `name` of the downloads, and what tells of the download it came of.
+    /// One the browser is still saving is left to it.
+    pub fn delete(&self, name: &str) -> Result<(), Kept> {
+        named(&self.files.join(DOWNLOADS), name).ok_or(Kept::NoName)?;
+        let running = self
+            .told
+            .borrow()
+            .iter()
+            .any(|download| download.name == name && download.state == Progress::Running);
+        if running {
+            return Err(Kept::Running);
+        }
+        let removed = Beneath::open(&self.files)
+            .and_then(|files| files.directory(Path::new(DOWNLOADS)))
+            .and_then(|downloads| downloads.remove(name));
+        match removed {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(Kept::Missing),
+            Err(err) => return Err(Kept::Failed(err)),
+        }
+        self.told.send_if_modified(|list| {
+            let before = list.len();
+            list.retain(|download| download.name != name);
+            list.len() != before
+        });
+        Ok(())
+    }
+}
+
 /// Has the browser save what it downloads into the session's files without asking, and
 /// follows what it downloads.
 pub async fn follow_downloads(
     browser: cdp::Client,
     files: &Path,
     allowed: bool,
-) -> anyhow::Result<watch::Receiver<Vec<Download>>> {
+) -> anyhow::Result<Downloads> {
     let directory = files.join(DOWNLOADS);
     tokio::fs::create_dir_all(&directory).await?;
     let mut events = browser.events();
@@ -66,9 +135,12 @@ pub async fn follow_downloads(
     browser
         .call("Browser.setDownloadBehavior", behavior)
         .await?;
-    let (told, downloads) = watch::channel(Vec::new());
+    let told = Arc::new(watch::Sender::new(Vec::new()));
+    let downloads = Downloads {
+        told: told.clone(),
+        files: files.to_owned(),
+    };
     tokio::spawn(async move {
-        let mut list: Vec<Download> = Vec::new();
         let mut last = Instant::now();
         while let Some(event) = events.next().await {
             // The list stays empty, and is still someone's to wait on.
@@ -76,7 +148,8 @@ pub async fn follow_downloads(
                 continue;
             }
             let id = event.params["guid"].as_str().unwrap_or_default();
-            match event.method.as_str() {
+            // What only got further is kept, and told no sooner than a while after the last.
+            let changed = told.send_if_modified(|list| match event.method.as_str() {
                 "Browser.downloadWillBegin" => {
                     if list.len() == KEPT {
                         list.remove(0);
@@ -90,10 +163,11 @@ pub async fn follow_downloads(
                         total: None,
                         state: Progress::Running,
                     });
+                    true
                 }
                 "Browser.downloadProgress" => {
                     let Some(download) = list.iter_mut().find(|download| download.id == id) else {
-                        continue;
+                        return false;
                     };
                     let bytes = |field: &str| event.params[field].as_f64().unwrap_or(0.0) as u64;
                     download.received = bytes("receivedBytes");
@@ -107,14 +181,13 @@ pub async fn follow_downloads(
                     if let Some(name) = saved.and_then(|saved| saved.file_name()?.to_str()) {
                         name.clone_into(&mut download.name);
                     }
-                    if download.state == Progress::Running && last.elapsed() < TOLD_APART {
-                        continue;
-                    }
+                    download.state != Progress::Running || last.elapsed() >= TOLD_APART
                 }
-                _ => continue,
+                _ => false,
+            });
+            if changed {
+                last = Instant::now();
             }
-            last = Instant::now();
-            told.send_replace(list.clone());
         }
     });
     Ok(downloads)

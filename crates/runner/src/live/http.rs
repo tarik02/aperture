@@ -16,7 +16,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path as RoutePath, Query, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,7 @@ use crate::{
     beneath::Beneath,
     cdp,
     egress::Egress,
-    files::{Download, Progress},
+    files::{Download, Downloads, Kept, Progress},
     pace::{Pace, Paced},
     pages::Pages,
     presence::{Identity, Presence},
@@ -69,7 +69,7 @@ pub struct Live {
     pub rtc_ports: Option<PortRange>,
     /// Addresses media is offered on besides the node's own.
     pub rtc_advertised_ips: Vec<IpAddr>,
-    pub downloads: watch::Receiver<Vec<Download>>,
+    pub downloads: Downloads,
     pub pages: Pages,
     /// The session's sound.
     pub sound: Arc<Sound>,
@@ -109,6 +109,7 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
         .route("/recordings/annotations/{kind}", post(recording_annotate))
         .route("/pace", get(pace_get).put(pace_set))
         .route("/downloads", get(downloads_list))
+        .route("/downloads/{name}", delete(download_delete))
         .route("/busy", get(busy))
         .route("/files/{*path}", get(file));
     if live.features.mcp {
@@ -268,6 +269,20 @@ impl Live {
 
 async fn downloads_list(State(live): State<Live>) -> Json<Vec<Download>> {
     Json(live.downloads.borrow().clone())
+}
+
+/// Deletes a file the browser downloaded, and what tells of its download.
+async fn download_delete(
+    State(live): State<Live>,
+    RoutePath(name): RoutePath<String>,
+) -> Result<StatusCode, Refusal> {
+    match live.downloads.delete(&name) {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(kept @ Kept::NoName) => Err(Refusal::bad_request(kept)),
+        Err(kept @ Kept::Running) => Err(Refusal(StatusCode::CONFLICT, kept.to_string())),
+        Err(kept @ Kept::Missing) => Err(Refusal::not_found(kept)),
+        Err(Kept::Failed(err)) => Err(err.into()),
+    }
 }
 
 /// What the session does that nobody has to be connected for.
