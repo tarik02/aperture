@@ -7,7 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 import * as Control from "./src/control.ts";
-import { cookiesOf, signedIn } from "./src/person.ts";
+import { cookiesOf, ownToken, signedIn } from "./src/person.ts";
 import { totp } from "./src/totp.ts";
 import { V1_PASSWORD, V1_PASSWORD_DIGEST, V1_TOKEN_DIGEST, V1_TOKEN_SECRET } from "./src/v1.ts";
 
@@ -627,6 +627,26 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         root.api.accounts.revokeTokenOf({ params: { id: ada.account.id, tokenId: made.id } }),
       );
       expect(elsewhere._tag).toBe("ApiTokenNotFound");
+      // A person's tokens are theirs alone: an admin neither sees nor makes nor takes them back.
+      const person = yield* signedIn("Pia", "pia-tokens@example.test");
+      const of = { id: person.account.id };
+      const theirs = yield* ownToken(person.cookie, { name: "pia's", scopes: ["sessions:read"] });
+      const refusals = [
+        root.api.accounts.tokensOf({ params: of }),
+        root.api.accounts.createToken({
+          params: of,
+          payload: { name: "as pia", scopes: ["sessions:read"] },
+        }),
+        root.api.accounts.revokeTokenOf({ params: { ...of, tokenId: theirs.id } }),
+        root.api.accounts.revokeToken({ params: { id: theirs.id } }),
+      ];
+      for (const [index, refusal] of refusals.entries()) {
+        const refused = yield* Effect.flip(refusal as Effect.Effect<unknown, { _tag: string }>);
+        expect([index, refused._tag]).toEqual([
+          index,
+          index === 3 ? "ApiTokenNotFound" : "Forbidden",
+        ]);
+      }
       const nobody = "00000000-0000-7000-8000-000000000000";
       expect(
         (yield* Effect.flip(root.api.accounts.tokensOf({ params: { id: nobody } })))._tag,
@@ -717,13 +737,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       Effect.gen(function* () {
         const control = yield* Control.Control;
         const http = yield* HttpClient.HttpClient;
-        const bootstrap = yield* control.as(control.bootstrapToken);
         const mira = yield* signedIn(`Mira-disabled`, `mira-off@example.test`);
         const at = { params: { id: mira.account.id } };
-        const held = yield* bootstrap.accounts.createToken({
-          ...at,
-          payload: { name: "held", scopes: Control.ALL_SCOPES },
-        });
+        const held = yield* ownToken(mira.cookie, { name: "held", scopes: Control.ALL_SCOPES });
         const withToken = yield* control.as(held.token);
         const root = yield* Control.account(`Root-disabling`, true);
         const other = yield* Control.account(`Other-disabling`);
@@ -791,10 +807,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const email = `gil@example.test`;
       const gil = yield* signedIn(`Gil`, email);
       const at = { params: { id: gil.account.id } };
-      const held = yield* bootstrap.accounts.createToken({
-        ...at,
-        payload: { name: "held", scopes: Control.ALL_SCOPES },
-      });
+      const held = yield* ownToken(gil.cookie, { name: "held", scopes: Control.ALL_SCOPES });
       const withToken = yield* control.as(held.token);
       const root = yield* Control.account(`Root-removing`, true);
       const other = yield* Control.account(`Other-removing`);
@@ -849,10 +862,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         const email = "hal@example.test";
         const hal = yield* signedIn("Hal", email);
         const at = { params: { id: hal.account.id } };
-        const held = yield* bootstrap.accounts.createToken({
-          ...at,
-          payload: { name: "held", scopes: Control.ALL_SCOPES },
-        });
+        const held = yield* ownToken(hal.cookie, { name: "held", scopes: Control.ALL_SCOPES });
         const root = yield* Control.account("Root-keeping", true);
         const team = yield* root.api.workspaces.create({ payload: { name: "Hal's team" } });
         const seat = { params: { id: team.id, accountId: hal.account.id } };

@@ -50,6 +50,6 @@ const named = (caller: Caller, owned: Owned, resource?: Resource) =>
 export const reaches = (caller: Caller, owned: Owned, resource?: Resource) =>
   held(caller, owned) && named(caller, owned, resource);
 
-/** Whether the caller administers what an account has, such as its tokens: its own or, as an admin, anyone's. */
-export const administers = (caller: Caller, accountId: string) =>
-  caller.admin || Option.exists(caller.account, (account) => account.id === accountId);
+/** Whether the caller is the account: what a person has, such as their tokens, is theirs alone. */
+export const isAccount = (caller: Caller, accountId: string) =>
+  Option.exists(caller.account, (account) => account.id === accountId);

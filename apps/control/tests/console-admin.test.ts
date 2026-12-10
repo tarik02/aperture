@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Control from "./src/control.ts";
 import * as Dex from "./src/dex.ts";
 import { signInThrough } from "./src/sso.ts";
+import { ownToken, signedIn } from "./src/person.ts";
 import * as Proxy from "./src/proxy.ts";
 import {
   BUTTONS,
@@ -858,9 +859,8 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         const looker = yield* Control.account("Looker", true);
         const keeper = yield* Control.account("Keeper");
         const control = yield* Control.Control;
-        const plain = yield* (yield* control.as(control.bootstrapToken)).accounts.create({
-          payload: { name: "Plain", kind: "person", email: "plain@example.test" },
-        });
+        const plainPerson = yield* signedIn("Plain", "plain@example.test");
+        const plain = plainPerson.account;
         const apart = yield* keeper.api.workspaces.create({ payload: { name: "Kept apart" } });
         yield* keeper.api.workspaces.admit({
           params: { id: apart.id, accountId: plain.id },
@@ -1091,9 +1091,9 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         expect(page.errors()).toEqual([]);
 
         // The person reads what was said for them and by whom, and says their own values alone.
-        const plainToken = yield* (yield* control.as(control.bootstrapToken)).accounts.createToken({
-          params: { id: plain.id },
-          payload: { name: "checks", scopes: Control.ALL_SCOPES },
+        const plainToken = yield* ownToken(plainPerson.cookie, {
+          name: "checks",
+          scopes: Control.ALL_SCOPES,
         });
         yield* until(
           "the page being there to sign out from",

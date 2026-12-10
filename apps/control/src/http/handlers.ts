@@ -128,6 +128,7 @@ const accounts = HttpApiBuilder.group(
         "createToken",
         Effect.fn(function* ({ params, payload }) {
           const caller = yield* admin;
+          yield* accounts.keepsTokensOf(caller, params.id);
           yield* tokenLifetime(params.id, payload.expiresInDays);
           const { token, secret } = yield* accounts.createToken(
             params.id,
@@ -211,9 +212,13 @@ const accounts = HttpApiBuilder.group(
       .handle("revokeToken", ({ params }) =>
         Effect.flatMap(scoped("tokens:write"), (caller) => accounts.revokeToken(caller, params.id)),
       )
-      .handle("tokensOf", ({ params }) => Effect.andThen(admin, accounts.tokensOf(params.id)))
+      .handle("tokensOf", ({ params }) =>
+        Effect.flatMap(admin, (caller) => accounts.tokensOf(caller, params.id)),
+      )
       .handle("revokeTokenOf", ({ params }) =>
-        Effect.andThen(admin, accounts.revokeTokenOf(params.id, params.tokenId)),
+        Effect.flatMap(admin, (caller) =>
+          accounts.revokeTokenOf(caller, params.id, params.tokenId),
+        ),
       );
   }),
 );
