@@ -299,16 +299,28 @@ fn rewrite(text: &str, headers: &HeaderMap, prefix: &str) -> String {
     };
     let here = format!("{host}{stripped}{prefix}");
     // `webSocketDebuggerUrl` carries a scheme, `devtoolsFrontendUrl` names it as its
-    // parameter (`ws=` or `wss=`), and anything else is the bare address.
-    text.replace(
-        &format!("ws://{DEVTOOLS_AUTHORITY}"),
-        &format!("{scheme}://{here}"),
-    )
-    .replace(
-        &format!("ws={DEVTOOLS_AUTHORITY}"),
-        &format!("{scheme}={here}"),
-    )
-    .replace(DEVTOOLS_AUTHORITY, &here)
+    // parameter (`ws=` or `wss=`), and anything else is the bare address. One pass, so an
+    // address put in, which may itself be the browser's own, is not rewritten again.
+    let mut rewritten = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(DEVTOOLS_AUTHORITY) {
+        let before = &rest[..at];
+        if let Some(head) = before.strip_suffix("ws://") {
+            rewritten.push_str(head);
+            rewritten.push_str(scheme);
+            rewritten.push_str("://");
+        } else if let Some(head) = before.strip_suffix("ws=") {
+            rewritten.push_str(head);
+            rewritten.push_str(scheme);
+            rewritten.push('=');
+        } else {
+            rewritten.push_str(before);
+        }
+        rewritten.push_str(&here);
+        rest = &rest[at + DEVTOOLS_AUTHORITY.len()..];
+    }
+    rewritten.push_str(rest);
+    rewritten
 }
 
 /// The browser's HTTP discovery routes. The browser names its own address in the WebSocket
