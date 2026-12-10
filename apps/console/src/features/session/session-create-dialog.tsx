@@ -1,5 +1,15 @@
 import { Button } from "@aperture-browser/ui/components/button";
 import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+  ComboboxValue,
+} from "@aperture-browser/ui/components/combobox";
+import {
   DialogBody,
   DialogFooter,
   DialogHeader,
@@ -14,7 +24,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@aperture-browser/ui/components/tabs";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useId, useState } from "react";
-import { Choice } from "#/components/choice.tsx";
 import { FreshDialog } from "#/components/fresh-dialog.tsx";
 import { TextField } from "#/components/text-field.tsx";
 import { emptyDraft, proxyOf, proxyRules } from "#/features/proxy/proxy-config.ts";
@@ -129,9 +138,8 @@ function CreateForm({ onDone }: { onDone: () => void }) {
               {(field) => (
                 <Field>
                   <FieldLabel htmlFor={snapshotId}>Start from</FieldLabel>
-                  <Choice
+                  <StartFrom
                     id={snapshotId}
-                    className="aperture:w-full"
                     value={field.state.value}
                     options={from}
                     onChange={field.handleChange}
@@ -169,5 +177,63 @@ function CreateForm({ onDone }: { onDone: () => void }) {
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+type Start = { readonly value: string; readonly label: string };
+
+/** What a session starts from, found among many snapshots by what they are named. */
+function StartFrom({
+  id,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  options: ReadonlyArray<Start>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Combobox
+      autoHighlight
+      items={options}
+      value={options.find((option) => option.value === value) ?? null}
+      itemToStringLabel={(option: Start) => option.label}
+      itemToStringValue={(option: Start) => option.value}
+      isItemEqualToValue={(one: Start, other: Start) => one.value === other.value}
+      onValueChange={(next: Start | null) => {
+        if (next !== null) {
+          onChange(next.value);
+        }
+      }}
+    >
+      <ComboboxTrigger
+        id={id}
+        data-console-start-from
+        render={
+          <Button
+            variant="outline"
+            className="aperture:w-full aperture:justify-between aperture:font-normal"
+          />
+        }
+      >
+        <span className="aperture:truncate">
+          <ComboboxValue />
+        </span>
+      </ComboboxTrigger>
+      {/* As wide as what opens it, which shows what is chosen. */}
+      <ComboboxContent className="aperture:min-w-(--anchor-width)">
+        <ComboboxInput showTrigger={false} placeholder="Search snapshots" autoComplete="off" />
+        <ComboboxEmpty>No snapshot found</ComboboxEmpty>
+        <ComboboxList>
+          {(option: Start) => (
+            <ComboboxItem key={option.value} value={option}>
+              <span className="aperture:truncate">{option.label}</span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
