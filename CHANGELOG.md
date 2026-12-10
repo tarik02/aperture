@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.15](https://github.com/tarik02/aperture/compare/v1.0.0-beta.14...v1.0.0-beta.15) (2026-12-10)
+
+
+### Bug Fixes
+
+* **nix:** fetch git dependencies at build time, not evaluation ([#325](https://github.com/tarik02/aperture/issues/325)) ([5ebc8f8](https://github.com/tarik02/aperture/commit/5ebc8f8d6ee8abfa70ec6d8714d42352938ccb0e))
+
 ## [1.0.0-beta.14](https://github.com/tarik02/aperture/compare/v1.0.0-beta.13...v1.0.0-beta.14) (2026-12-10)
 
 
