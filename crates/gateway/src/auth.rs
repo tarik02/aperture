@@ -292,6 +292,8 @@ fn needs(method: &Method, rest: &str) -> Needs {
         ("uploads", None) if *method == Method::OPTIONS => Needs::Writing(Area::Uploads),
         ("uploads", _) => either(Area::Uploads),
         ("downloads", None) if reads => Needs::Reading(Area::Downloads),
+        // A file the browser downloaded is deleted by whoever may write the downloads.
+        ("downloads", Some(_)) if *method == Method::DELETE => Needs::Writing(Area::Downloads),
         ("files", Some("recordings" | "screenshots")) if reads => Needs::Reading(Area::Recordings),
         ("files", Some("downloads")) if reads => Needs::Reading(Area::Downloads),
         ("files", Some("uploads")) if reads => Needs::Reading(Area::Uploads),

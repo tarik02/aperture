@@ -16,16 +16,19 @@ use rustix::fs::FileType;
 
 use crate::{
     beneath::Beneath,
-    files::{self, UPLOADS},
+    files::{self, DOWNLOADS, Downloads, Kept, UPLOADS},
 };
 
 /// The directories of the session's files, as a file's `path` begins.
-const DIRECTORIES: [&str; 4] = ["recordings", "screenshots", "downloads", UPLOADS];
+const DIRECTORIES: [&str; 4] = ["recordings", "screenshots", DOWNLOADS, UPLOADS];
 /// How many files one listing tells; the newest first.
 const LISTED: usize = 200;
 
 /// The session's files.
-pub(super) struct FilesTool(pub PathBuf);
+pub(super) struct FilesTool {
+    pub files: PathBuf,
+    pub downloads: Downloads,
+}
 
 #[derive(Serialize)]
 struct Listed {
@@ -48,7 +51,8 @@ impl FilesTool {
                 take). `list` (the default) gives each file's `path`, `size` in bytes, \
                 `modified_ms` and `absolute` path, the newest first, of one `directory` or of \
                 all four; `absolute` is what `upload` takes to give a file to a page. `delete` \
-                removes the upload at `path`. The files' bytes are not read here: where the \
+                removes the upload or the download at `path`; a download the browser is \
+                still saving is not deleted. The files' bytes are not read here: where the \
                 session is reached through a control plane, its `sessions.file_link` makes an \
                 address a file is fetched from or put to; where it serves itself, a file is \
                 at `/files/<path>` and an upload is put at `/uploads/<name>`."
@@ -64,7 +68,7 @@ impl FilesTool {
                     },
                     "path": {
                         "type": "string",
-                        "description": "delete: the upload, as `uploads/<name>`.",
+                        "description": "delete: the upload or the download, as `uploads/<name>` or `downloads/<name>`.",
                     },
                 },
             }),
@@ -97,7 +101,7 @@ impl Tool for FilesTool {
                     ],
                     None => DIRECTORIES.to_vec(),
                 };
-                let root = self.0.clone();
+                let root = self.files.clone();
                 let mut listed = tokio::task::spawn_blocking(move || {
                     let files = Beneath::open(&root)?;
                     let mut listed = Vec::new();
@@ -115,13 +119,27 @@ impl Tool for FilesTool {
                 ))
             }
             "delete" => {
-                let path = asked.path.context("pass the upload's `path`")?;
-                let name = path
-                    .strip_prefix(UPLOADS)
-                    .and_then(|name| name.strip_prefix('/'))
-                    .context("only an upload is deleted: `uploads/<name>`")?;
-                files::named(&self.0.join(UPLOADS), name).context("that is no upload's name")?;
-                let removed = Beneath::open(&self.0)
+                let path = asked.path.context("pass the file's `path`")?;
+                let below = |directory: &str| {
+                    path.strip_prefix(directory)
+                        .and_then(|name| name.strip_prefix('/'))
+                };
+                if let Some(name) = below(DOWNLOADS) {
+                    return match self.downloads.delete(name) {
+                        Ok(()) => Ok(ToolOutput::text(json!({ "deleted": path }).to_string())),
+                        Err(Kept::Missing) => {
+                            bail!("no download {name}; `files` lists the downloads there are")
+                        }
+                        Err(Kept::Failed(err)) => Err(err.into()),
+                        Err(kept) => bail!("{kept}"),
+                    };
+                }
+                let name = below(UPLOADS).context(
+                    "only an upload or a download is deleted: `uploads/<name>` or `downloads/<name>`",
+                )?;
+                files::named(&self.files.join(UPLOADS), name)
+                    .context("that is no upload's name")?;
+                let removed = Beneath::open(&self.files)
                     .and_then(|files| files.directory(Path::new(UPLOADS)))
                     .and_then(|uploads| uploads.remove(name));
                 match removed {

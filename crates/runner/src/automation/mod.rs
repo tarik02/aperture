@@ -48,6 +48,7 @@ use self::{
 };
 use crate::{
     cdp,
+    files::Downloads,
     live::record::Recordings,
     pace::{Pace, Paced},
     pages::Pages,
@@ -182,6 +183,7 @@ impl Automation {
         recordings: Recordings,
         pace: Paced,
         files: PathBuf,
+        downloads: Downloads,
         pages: Pages,
         presence: &Arc<Presence>,
     ) -> Self {
@@ -201,7 +203,10 @@ impl Automation {
             }),
             Arc::new(RecordingTool(recordings.clone())),
             Arc::new(PaceTool(pace)),
-            Arc::new(FilesTool(files.clone())),
+            Arc::new(FilesTool {
+                files: files.clone(),
+                downloads,
+            }),
             Arc::new(ChooserTool {
                 pages,
                 targets: targets.clone(),

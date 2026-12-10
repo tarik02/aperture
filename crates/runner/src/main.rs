@@ -552,6 +552,7 @@ impl Session {
             recordings.clone(),
             pace.clone(),
             spec.files_dir.clone(),
+            downloads.clone(),
             pages.clone(),
             &presence,
         ));

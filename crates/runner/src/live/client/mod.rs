@@ -80,7 +80,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         pace: live.pace.watch(),
         restore: live.restore.watch(),
         upload_most: live.uploads.watch_most(),
-        downloads: live.downloads.clone(),
+        downloads: live.downloads.subscribe(),
         file_requests: live.pages.requests(),
         menus: live.pages.menus(),
         typing: live.pages.typing(),
