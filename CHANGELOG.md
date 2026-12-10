@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.0-beta.14](https://github.com/tarik02/aperture/compare/v1.0.0-beta.13...v1.0.0-beta.14) (2026-12-10)
+
+
+### Features
+
+* **console:** open every level's settings in a dialog ([#321](https://github.com/tarik02/aperture/issues/321)) ([6718e08](https://github.com/tarik02/aperture/commit/6718e08f541ae9dfe566946475d900612ffa8a82))
+* **console:** search snapshots to start a new session from ([#322](https://github.com/tarik02/aperture/issues/322)) ([31b18b3](https://github.com/tarik02/aperture/commit/31b18b36a31ee0b24bc295ae2c3fa15ff911df94))
+* **runner:** delete downloaded files over HTTP and MCP ([#324](https://github.com/tarik02/aperture/issues/324)) ([2f0fdb8](https://github.com/tarik02/aperture/commit/2f0fdb83bbe71b494aefe62cbe86be14da6eda1f))
+
+
+### Performance Improvements
+
+* **session:** speed up tab switching ([#320](https://github.com/tarik02/aperture/issues/320)) ([aa03998](https://github.com/tarik02/aperture/commit/aa03998b6c7819cc3aede8399fd1ea6303aac59c))
+
 ## [1.0.0-beta.13](https://github.com/tarik02/aperture/compare/v1.0.0-beta.12...v1.0.0-beta.13) (2026-12-09)
 
 
