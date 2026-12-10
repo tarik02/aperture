@@ -2,7 +2,7 @@ import type { Caller } from "@aperture-browser/control-api";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { actsOn, notTheirs, reaches } from "../accounts/caller.ts";
+import { actsOn, lists, notTheirs, reaches } from "../accounts/caller.ts";
 import { SnapshotNotFound } from "../errors.ts";
 import { Events } from "../events/service.ts";
 import { asked } from "../nodes/asked.ts";
@@ -135,7 +135,7 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
           onNone: () => Effect.succeed([]),
         });
     return all.filter((snapshot) =>
-      reaches(caller, snapshot, { kind: "snapshots", id: snapshot.id }),
+      lists(caller, snapshot, { kind: "snapshots", id: snapshot.id }),
     );
   });
 

@@ -29,17 +29,6 @@ export function useSelectedWorkspace() {
 }
 
 /**
- * Whether something is shown where it is looked at: in the selected workspace, or with
- * none, the signed-in account's own, also to an admin, who is sent every account's.
- */
-export function useIsHere() {
-  const here = useSelectedWorkspace()?.id ?? null;
-  const accountId = useAccountQuery().data?.id;
-  return (one: { readonly workspaceId: string | null; readonly accountId: string | null }) =>
-    one.workspaceId === here && (here !== null || one.accountId === accountId);
-}
-
-/**
  * The workspaces to choose among: those the account is in, and for an admin who asked for
  * them, the rest as well. One that is selected is among them, whatever it is.
  */

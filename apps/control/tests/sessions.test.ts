@@ -234,25 +234,26 @@ suite(needs)("sessions on a node that registered", (it) => {
     }),
   );
 
-  it.effect("another account neither sees nor touches it, and an admin sees it", () =>
-    Effect.gen(function* () {
-      const eve = yield* Control.account("Eve");
-      const at = { params: { id: session } };
-      expect(yield* eve.api.sessions.list({ query: {} })).toEqual([]);
-      expect((yield* Effect.flip(eve.api.sessions.get(at)))._tag).toBe("SessionNotFound");
-      expect((yield* Effect.flip(eve.api.sessions.suspend(at)))._tag).toBe("SessionNotFound");
-      expect((yield* Effect.flip(eve.api.sessions.resume(at)))._tag).toBe("SessionNotFound");
-      expect((yield* Effect.flip(eve.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
-      expect((yield* Effect.flip(eve.api.sessions.createTicket({ ...at, payload: {} })))._tag).toBe(
-        "SessionNotFound",
-      );
-      expect((yield* ada.api.sessions.get(at)).observedState).toBe("running");
+  it.effect(
+    "another account neither sees nor touches it, and an admin sees it but lists it not",
+    () =>
+      Effect.gen(function* () {
+        const eve = yield* Control.account("Eve");
+        const at = { params: { id: session } };
+        expect(yield* eve.api.sessions.list({ query: {} })).toEqual([]);
+        expect((yield* Effect.flip(eve.api.sessions.get(at)))._tag).toBe("SessionNotFound");
+        expect((yield* Effect.flip(eve.api.sessions.suspend(at)))._tag).toBe("SessionNotFound");
+        expect((yield* Effect.flip(eve.api.sessions.resume(at)))._tag).toBe("SessionNotFound");
+        expect((yield* Effect.flip(eve.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
+        expect(
+          (yield* Effect.flip(eve.api.sessions.createTicket({ ...at, payload: {} })))._tag,
+        ).toBe("SessionNotFound");
+        expect((yield* ada.api.sessions.get(at)).observedState).toBe("running");
 
-      const root = yield* Control.account("Root", true);
-      expect((yield* root.api.sessions.list({ query: {} })).map((listed) => listed.id)).toEqual([
-        session,
-      ]);
-    }),
+        const root = yield* Control.account("Root", true);
+        expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
+        expect((yield* root.api.sessions.get(at)).observedState).toBe("running");
+      }),
   );
 
   it.effect("a snapshot is taken on the session's node, and a session is created from it", () =>

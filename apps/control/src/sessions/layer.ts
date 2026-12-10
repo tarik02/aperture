@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { accountOf, actsOn, notTheirs, reaches, type Reach } from "../accounts/caller.ts";
+import { accountOf, actsOn, lists, notTheirs, reaches, type Reach } from "../accounts/caller.ts";
 import {
   FileLinkInvalid,
   Forbidden,
@@ -468,7 +468,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
             ),
           onNone: () => Effect.succeed([]),
         });
-    return all.filter((session) => reaches(caller, session, { kind: "sessions", id: session.id }));
+    return all.filter((session) => lists(caller, session, { kind: "sessions", id: session.id }));
   });
 
   const get = Effect.fn("Sessions.get")(function* (caller: Caller, id: string) {

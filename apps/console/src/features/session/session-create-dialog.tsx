@@ -30,7 +30,7 @@ import { emptyDraft, proxyOf, proxyRules } from "#/features/proxy/proxy-config.t
 import { ProxyEditor } from "#/features/proxy/proxy-editor.tsx";
 import { useOpenNewSession } from "#/features/session/session.mutations.ts";
 import { useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
-import { useIsHere, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
+import { useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
 
 /** Stands for no snapshot where one is chosen. */
 const EMPTY = "empty";
@@ -57,7 +57,6 @@ export function SessionCreateDialog({ open, onOpenChange }: SessionCreateDialogP
 function CreateForm({ onDone }: { onDone: () => void }) {
   const snapshots = useSnapshotsQuery();
   const workspace = useSelectedWorkspace();
-  const isHere = useIsHere();
   const open = useOpenNewSession();
   const snapshotId = useId();
   const [tab, setTab] = useState("general");
@@ -92,7 +91,7 @@ function CreateForm({ onDone }: { onDone: () => void }) {
   const from = [
     { value: EMPTY, label: "An empty profile" },
     ...(snapshots.data ?? [])
-      .filter(isHere)
+      .filter((snapshot) => snapshot.workspaceId === (workspace?.id ?? null))
       .map((snapshot) => ({ value: snapshot.id, label: snapshot.name ?? snapshot.id })),
   ];
 

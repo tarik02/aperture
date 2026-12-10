@@ -51,6 +51,13 @@ export const reaches = (caller: Caller, owned: Owned, resource?: Resource) =>
   (caller.admin || held(caller, owned)) && named(caller, owned, resource);
 
 /**
+ * Whether something is listed to the caller: what they reach, and of what is of no
+ * workspace only their own, to an admin too, who reaches another's by its id.
+ */
+export const lists = (caller: Caller, owned: Owned, resource?: Resource) =>
+  reaches(caller, owned, resource) && (owned.workspaceId !== null || held(caller, owned));
+
+/**
  * Whether something is the caller's to change, use and act on. An admin sees what is of a
  * workspace they are not in, and acts there once they are in it; what is of no workspace
  * they act on as on their own, there being no workspace to join.
