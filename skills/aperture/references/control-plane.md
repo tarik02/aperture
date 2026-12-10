@@ -29,7 +29,7 @@ Something that is another account's is told as not found, never as forbidden.
 
 ## Accounts and tokens
 
-An account is a person, who signs in, or a service, which has API tokens alone. Both hold sessions and snapshots and are let into workspaces. Making, changing, disabling and removing accounts takes an admin's token with the `admin` scope.
+An account is a person, who signs in, or a service, which has API tokens alone. Both hold sessions and snapshots and are let into workspaces. Making, changing, disabling and removing accounts takes an admin's token with the `admin` scope. An admin makes, lists and revokes the tokens of a service account (`/accounts/{id}/tokens`); a person's tokens and grants are theirs alone, made and revoked by them (`/account/tokens`).
 
 A service account with a token, let into a workspace:
 

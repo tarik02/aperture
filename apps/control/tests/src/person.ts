@@ -32,3 +32,20 @@ export const signedIn = Effect.fn("Control.signedIn")(function* (name: string, e
   const answer = yield* post("/api/auth/sign-in/email", { email, password: PASSWORD });
   return { account, email, password: PASSWORD, cookie: cookiesOf(answer) };
 });
+
+/** A token a signed-in person makes of their own, as only they do. */
+export const ownToken = Effect.fn("Control.ownToken")(function* (
+  cookie: string,
+  payload: { readonly name: string; readonly scopes: ReadonlyArray<string> },
+) {
+  const control = yield* Control.Control;
+  const http = yield* HttpClient.HttpClient;
+  const answer = yield* http.execute(
+    HttpClientRequest.post(`${control.url}/api/control/account/tokens`).pipe(
+      HttpClientRequest.setHeader("cookie", cookie),
+      HttpClientRequest.setHeader("origin", control.url),
+      HttpClientRequest.bodyJsonUnsafe(payload),
+    ),
+  );
+  return (yield* answer.json) as { readonly id: string; readonly token: string };
+});

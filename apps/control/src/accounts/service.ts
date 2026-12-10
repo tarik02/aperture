@@ -141,13 +141,25 @@ export interface AccountsShape {
     caller: Caller,
     id: string,
   ) => Effect.Effect<void, ApiTokenNotFound | Forbidden>;
-  /** The tokens of an account an admin names, those taken back among them. */
-  readonly tokensOf: (accountId: string) => Effect.Effect<ReadonlyArray<ApiToken>, AccountNotFound>;
-  /** Takes back a token of an account an admin names: one of another's is none of it. */
+  /**
+   * Refuses an admin the tokens of an account that is not theirs to keep: a service
+   * account's are its admins', a person's are theirs alone.
+   */
+  readonly keepsTokensOf: (
+    caller: Caller,
+    accountId: string,
+  ) => Effect.Effect<void, AccountNotFound | Forbidden>;
+  /** The tokens of an account an admin keeps them of, those taken back among them. */
+  readonly tokensOf: (
+    caller: Caller,
+    accountId: string,
+  ) => Effect.Effect<ReadonlyArray<ApiToken>, AccountNotFound | Forbidden>;
+  /** Takes back a token of an account an admin keeps them of: one of another's is none of it. */
   readonly revokeTokenOf: (
+    caller: Caller,
     accountId: string,
     id: string,
-  ) => Effect.Effect<void, AccountNotFound | ApiTokenNotFound>;
+  ) => Effect.Effect<void, AccountNotFound | Forbidden | ApiTokenNotFound>;
   /** Whose a bearer token is. */
   readonly identify: (bearer: string) => Effect.Effect<Caller, Unauthorized>;
 }

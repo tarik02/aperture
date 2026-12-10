@@ -603,7 +603,7 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
     OpenApi.annotations({
       title: "Accounts",
       description:
-        "Accounts and their API tokens. Only an admin makes them, changes what they are called and whether they are admins, disables them and removes them, and sees and takes back the tokens of an account that is not their own. Whoever says who is in a workspace finds a person's account by the whole of their email address.",
+        "Accounts and their API tokens. Only an admin makes them, changes what they are called and whether they are admins, disables them and removes them, and makes, sees and takes back the tokens of a service account. A person's tokens and grants are theirs alone. Whoever says who is in a workspace finds a person's account by the whole of their email address.",
     }),
   ) {}
 

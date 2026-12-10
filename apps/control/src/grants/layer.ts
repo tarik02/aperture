@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { accountOf, administers } from "../accounts/caller.ts";
+import { accountOf, isAccount } from "../accounts/caller.ts";
 import {
   ClientInvalid,
   Forbidden,
@@ -286,7 +286,7 @@ export const makeGrants = Effect.fn("Grants.make")(function* () {
       return yield* new Forbidden({ message: "a token held to resources takes no grants back" });
     }
     const grant = Option.filter(yield* store.findGrant(id), (found) =>
-      administers(caller, found.accountId),
+      isAccount(caller, found.accountId),
     );
     if (Option.isNone(grant)) {
       return yield* new GrantNotFound({ id });

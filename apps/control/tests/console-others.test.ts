@@ -12,7 +12,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Schema from "effect/Schema";
 import * as Control from "./src/control.ts";
 import * as Dex from "./src/dex.ts";
-import { signedIn } from "./src/person.ts";
+import { ownToken, signedIn } from "./src/person.ts";
 import * as Proxy from "./src/proxy.ts";
 import {
   DIALOG,
@@ -35,10 +35,9 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
       const viewer = yield* Viewer.Viewer;
       const fs = yield* FileSystem.FileSystem;
       const sana = yield* signedIn("Sana", "sana@example.test");
-      const bootstrap = yield* control.as(control.bootstrapToken);
-      const own = yield* bootstrap.accounts.createToken({
-        params: { id: sana.account.id },
-        payload: { name: "checks", scopes: ["workspaces:write", "tokens:write"] },
+      const own = yield* ownToken(sana.cookie, {
+        name: "checks",
+        scopes: ["workspaces:write", "tokens:write"],
       });
       const asSana = yield* control.as(own.token);
       const crawlers = yield* asSana.workspaces.create({ payload: { name: "Crawlers of Sana" } });
@@ -333,12 +332,11 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         const viewer = yield* Viewer.Viewer;
         const fs = yield* FileSystem.FileSystem;
         const control = yield* Control.Control;
-        const bootstrap = yield* control.as(control.bootstrapToken);
         // A person, whom every page of the browser has signed in at once.
         const person = yield* signedIn("Owner of the shared", "owner-of-the-shared@example.test");
-        const { token } = yield* bootstrap.accounts.createToken({
-          params: { id: person.account.id },
-          payload: { name: "checks", scopes: Control.ALL_SCOPES },
+        const { token } = yield* ownToken(person.cookie, {
+          name: "checks",
+          scopes: Control.ALL_SCOPES,
         });
         const owner = { api: yield* control.as(token) };
         // The node may only now have told of itself, where no check ran before this one.

@@ -36,7 +36,7 @@ import { Settings } from "../settings/service.ts";
 import { V1Credentials } from "../v1-credentials/service.ts";
 import { Vault } from "../vault/service.ts";
 import { after, ends, now } from "../time.ts";
-import { accountOf, administers } from "./caller.ts";
+import { accountOf, isAccount } from "./caller.ts";
 import type { Account, AccountKind, ApiToken } from "./schemas.ts";
 import { Accounts, type Brought } from "./service.ts";
 import { AccountsStore } from "./store.ts";
@@ -536,23 +536,37 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     if (caller.resources !== null) {
       return yield* new Forbidden({ message: "a token held to resources takes no tokens back" });
     }
-    yield* revoke(id, (token) => administers(caller, token.accountId));
+    // A person's are theirs alone; a service account's are its admins' as well.
+    const found = yield* store.findToken(id);
+    const owner = Option.isSome(found) ? yield* store.find(found.value.accountId) : Option.none();
+    const service = caller.admin && Option.exists(owner, (account) => account.kind === "service");
+    yield* revoke(id, (token) => service || isAccount(caller, token.accountId));
   });
 
-  const tokensOf = Effect.fn("Accounts.tokensOf")(function* (accountId: string) {
-    if (Option.isNone(yield* store.find(accountId))) {
+  const keepsTokensOf = Effect.fn("Accounts.keepsTokensOf")(function* (
+    caller: Caller,
+    accountId: string,
+  ) {
+    const account = yield* store.find(accountId);
+    if (Option.isNone(account)) {
       return yield* new AccountNotFound({ id: accountId });
     }
+    if (account.value.kind !== "service" && !isAccount(caller, accountId)) {
+      return yield* new Forbidden({ message: "a person's tokens are theirs alone" });
+    }
+  });
+
+  const tokensOf = Effect.fn("Accounts.tokensOf")(function* (caller: Caller, accountId: string) {
+    yield* keepsTokensOf(caller, accountId);
     return yield* store.listTokens(accountId);
   });
 
   const revokeTokenOf = Effect.fn("Accounts.revokeTokenOf")(function* (
+    caller: Caller,
     accountId: string,
     id: string,
   ) {
-    if (Option.isNone(yield* store.find(accountId))) {
-      return yield* new AccountNotFound({ id: accountId });
-    }
+    yield* keepsTokensOf(caller, accountId);
     yield* revoke(id, (token) => token.accountId === accountId);
   });
 
@@ -572,6 +586,7 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     enable,
     remove,
     createToken,
+    keepsTokensOf,
     tokens,
     revokeToken,
     tokensOf,
