@@ -261,6 +261,49 @@ export const SETTINGS = {
     variable: "APERTURE_CONTROL_RECORDING_RETENTION",
     deletes: true,
   },
+  /** Whether scrollbars are drawn over the page, taking none of its width. */
+  overlayScrollbars: {
+    type: { kind: "choice", choices: [true, false] },
+    none: false,
+    levels: LEVELS,
+    fallback: false,
+    variable: "APERTURE_CONTROL_OVERLAY_SCROLLBARS",
+  },
+  /** Whether a page scrolls with an animation, or at once. */
+  smoothScrolling: {
+    type: { kind: "choice", choices: [true, false] },
+    none: false,
+    levels: LEVELS,
+    fallback: true,
+    variable: "APERTURE_CONTROL_SMOOTH_SCROLLING",
+  },
+  /** Whether pages are told their user prefers reduced motion. */
+  reducedMotion: {
+    type: { kind: "choice", choices: [true, false] },
+    none: false,
+    levels: LEVELS,
+    fallback: false,
+    variable: "APERTURE_CONTROL_REDUCED_MOTION",
+  },
+  /** Whether media plays without a gesture of the user first. */
+  autoplay: {
+    type: { kind: "choice", choices: [true, false] },
+    none: false,
+    levels: LEVELS,
+    fallback: false,
+    variable: "APERTURE_CONTROL_AUTOPLAY",
+  },
+  /**
+   * Whether pages are held to the same-origin policy. Without it, any page reads what any
+   * site answers, with the session's cookies.
+   */
+  webSecurity: {
+    type: { kind: "choice", choices: [true, false] },
+    none: false,
+    levels: LEVELS,
+    fallback: true,
+    variable: "APERTURE_CONTROL_WEB_SECURITY",
+  },
   /** How long a share link is good for at most; one that never runs out is refused. */
   shareLinkMaxLifetime: {
     type: { kind: "duration" },

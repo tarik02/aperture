@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file aperture/executor/v1/executor.proto.
  */
 export const file_aperture_executor_v1_executor: GenFile = /*@__PURE__*/
-  fileDesc("CiNhcGVydHVyZS9leGVjdXRvci92MS9leGVjdXRvci5wcm90bxIUYXBlcnR1cmUuZXhlY3V0b3IudjEi3QEKCEV4ZWN1dG9yEg8KB3ZlcnNpb24YASABKAkSLwoIZmVhdHVyZXMYAiADKA4yHS5hcGVydHVyZS5leGVjdXRvci52MS5GZWF0dXJlEi4KB25ldHdvcmsYAyABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5OZXR3b3JrEiwKBmxpbWl0cxgEIAEoCzIcLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpbWl0cxIXCg9ob2xkc19yZXNvdXJjZXMYBSABKAgSGAoQc2hhcmVzX3NuYXBzaG90cxgGIAEoCCIUChJHZXRFeGVjdXRvclJlcXVlc3QiRwoTR2V0RXhlY3V0b3JSZXNwb25zZRIwCghleGVjdXRvchgBIAEoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkV4ZWN1dG9yIjUKCEZlYXR1cmVzEikKAm9uGAEgAygOMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuRmVhdHVyZSJnCgdOZXR3b3JrEi0KA3RjcBgBIAEoDjIgLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLk5ldHdvcmtUY3ASLQoDdWRwGAIgASgOMiAuYXBlcnR1cmUuZXhlY3V0b3IudjEuTmV0d29ya1VkcCKpBAoHU2Vzc2lvbhIKCgJpZBgBIAEoCRIxCgVzdGF0ZRgCIAEoDjIiLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNlc3Npb25TdGF0ZRIYCgtzbmFwc2hvdF9pZBgDIAEoCUgAiAEBEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKCWVuZHBvaW50cxgFIAEoCzIfLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkVuZHBvaW50c0gBiAEBEhQKB2ZhaWx1cmUYBiABKAlIAogBARIsCgZsaW1pdHMYByABKAsyHC5hcGVydHVyZS5leGVjdXRvci52MS5MaW1pdHMSLwoFdXNhZ2UYCCABKAsyGy5hcGVydHVyZS5leGVjdXRvci52MS5Vc2FnZUgDiAEBEjMKCmlkbGVfc2luY2UYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSASIAQESDgoGYXNsZWVwGAogASgIEi8KCGZlYXR1cmVzGAsgAygOMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuRmVhdHVyZRIuCgduZXR3b3JrGAwgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuTmV0d29ya0IOCgxfc25hcHNob3RfaWRCDAoKX2VuZHBvaW50c0IKCghfZmFpbHVyZUIICgZfdXNhZ2VCDQoLX2lkbGVfc2luY2Ui4gIKBkxpbWl0cxIZCgxtZW1vcnlfYnl0ZXMYASABKARIAIgBARIXCgpzd2FwX2J5dGVzGAUgASgESAGIAQESEQoEY3B1cxgCIAEoAUgCiAEBEhIKBXRhc2tzGAMgASgESAOIAQESOgoSc3VzcGVuZF9pZGxlX2FmdGVyGAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uSASIAQESNwoPa2VlcF9yZWNvcmRpbmdzGAYgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uSAWIAQESGQoMdXBsb2FkX2J5dGVzGAcgASgESAaIAQFCDwoNX21lbW9yeV9ieXRlc0INCgtfc3dhcF9ieXRlc0IHCgVfY3B1c0IICgZfdGFza3NCFQoTX3N1c3BlbmRfaWRsZV9hZnRlckISChBfa2VlcF9yZWNvcmRpbmdzQg8KDV91cGxvYWRfYnl0ZXMihwEKBVVzYWdlEhQKDG1lbW9yeV9ieXRlcxgBIAEoBBIZChFtZW1vcnlfcGVha19ieXRlcxgCIAEoBBIrCghjcHVfdGltZRgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhINCgV0YXNrcxgEIAEoBBIRCglvb21fa2lsbHMYBSABKAQiUgoJRW5kcG9pbnRzEhAKCGNkcF9wYXRoGAEgASgJEgwKBHBhdGgYAiABKAkSEAoIbWNwX3BhdGgYAyABKAkSEwoLdHVubmVsX3BhdGgYBCABKAkijgIKC1Byb3h5Q29uZmlnEkMKCXVwc3RyZWFtcxgBIAMoCzIwLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlByb3h5Q29uZmlnLlVwc3RyZWFtc0VudHJ5Ei4KBXJ1bGVzGAIgAygLMh8uYXBlcnR1cmUuZXhlY3V0b3IudjEuUHJveHlSdWxlEisKA2RucxgDIAEoCzIZLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRuc0gAiAEBGlUKDlVwc3RyZWFtc0VudHJ5EgsKA2tleRgBIAEoCRIyCgV2YWx1ZRgCIAEoCzIjLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlByb3h5VXBzdHJlYW06AjgBQgYKBF9kbnMiSAoDRG5zEg8KB3NlcnZlcnMYASADKAkSMAoHcmVjb3JkcxgCIAMoCzIfLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRuc1JlY29yZCIsCglEbnNSZWNvcmQSDAoEbmFtZRgBIAEoCRIRCglhZGRyZXNzZXMYAiADKAkiOAoNUHJveHlVcHN0cmVhbRILCgN1cmwYASABKAkSEQoEYXV0aBgCIAEoCUgAiAEBQgcKBV9hdXRoIkwKCVByb3h5UnVsZRINCgVtYXRjaBgBIAEoCRILCgN2aWEYAiABKAkSDwoCdG8YAyABKAlIAIgBARILCgN0bHMYBCABKAhCBQoDX3RvInYKCFNuYXBzaG90EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARISCgpzZXNzaW9uX2lkGAMgASgJEi4KCmNyZWF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgcKBV9uYW1lIuQCChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIYCgtzbmFwc2hvdF9pZBgBIAEoCUgAiAEBEhEKCXN1c3BlbmRlZBgCIAEoCBI1CgVwcm94eRgDIAEoCzIhLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlByb3h5Q29uZmlnSAGIAQESLAoGbGltaXRzGAQgASgLMhwuYXBlcnR1cmUuZXhlY3V0b3IudjEuTGltaXRzEjUKCGZlYXR1cmVzGAUgASgLMh4uYXBlcnR1cmUuZXhlY3V0b3IudjEuRmVhdHVyZXNIAogBARIuCgduZXR3b3JrGAYgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuTmV0d29yaxIaCg1zdG9yYWdlX3N0YXRlGAcgASgJSAOIAQFCDgoMX3NuYXBzaG90X2lkQggKBl9wcm94eUILCglfZmVhdHVyZXNCEAoOX3N0b3JhZ2Vfc3RhdGUiRwoVQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEi4KB3Nlc3Npb24YASABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5TZXNzaW9uIh8KEUdldFNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJIkQKEkdldFNlc3Npb25SZXNwb25zZRIuCgdzZXNzaW9uGAEgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvbiIVChNMaXN0U2Vzc2lvbnNSZXF1ZXN0IkcKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEi8KCHNlc3Npb25zGAEgAygLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvbiIjChVTdXNwZW5kU2Vzc2lvblJlcXVlc3QSCgoCaWQYASABKAkiSAoWU3VzcGVuZFNlc3Npb25SZXNwb25zZRIuCgdzZXNzaW9uGAEgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvbiI0ChRSZXN1bWVTZXNzaW9uUmVxdWVzdBIKCgJpZBgBIAEoCRIQCgh0YWtlb3ZlchgCIAEoCCJHChVSZXN1bWVTZXNzaW9uUmVzcG9uc2USLgoHc2Vzc2lvbhgBIAEoCzIdLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNlc3Npb24iaAoZVXBkYXRlU2Vzc2lvblByb3h5UmVxdWVzdBIKCgJpZBgBIAEoCRI1CgVwcm94eRgCIAEoCzIhLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlByb3h5Q29uZmlnSACIAQFCCAoGX3Byb3h5IhwKGlVwZGF0ZVNlc3Npb25Qcm94eVJlc3BvbnNlIlYKGlVwZGF0ZVNlc3Npb25MaW1pdHNSZXF1ZXN0EgoKAmlkGAEgASgJEiwKBmxpbWl0cxgCIAEoCzIcLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpbWl0cyIdChtVcGRhdGVTZXNzaW9uTGltaXRzUmVzcG9uc2UibgocVXBkYXRlU2Vzc2lvbkZlYXR1cmVzUmVxdWVzdBIKCgJpZBgBIAEoCRI1CghmZWF0dXJlcxgCIAEoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkZlYXR1cmVzSACIAQFCCwoJX2ZlYXR1cmVzIh8KHVVwZGF0ZVNlc3Npb25GZWF0dXJlc1Jlc3BvbnNlIiIKFERlbGV0ZVNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJIhcKFURlbGV0ZVNlc3Npb25SZXNwb25zZSIWChRXYXRjaFNlc3Npb25zUmVxdWVzdCJiChVXYXRjaFNlc3Npb25zUmVzcG9uc2USMAoHc2Vzc2lvbhgBIAEoCzIdLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNlc3Npb25IABIOCgRnb25lGAIgASgJSABCBwoFZXZlbnQiIQoTRXZpY3RTZXNzaW9uUmVxdWVzdBIKCgJpZBgBIAEoCSIWChRFdmljdFNlc3Npb25SZXNwb25zZSIbChlMaXN0U3RvcmVkU2Vzc2lvbnNSZXF1ZXN0IlMKGkxpc3RTdG9yZWRTZXNzaW9uc1Jlc3BvbnNlEjUKCHNlc3Npb25zGAEgAygLMiMuYXBlcnR1cmUuZXhlY3V0b3IudjEuU3RvcmVkU2Vzc2lvbiKXAQoNU3RvcmVkU2Vzc2lvbhIKCgJpZBgBIAEoCRIYCgtzbmFwc2hvdF9pZBgCIAEoCUgAiAEBEi4KCmNyZWF0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKB2hlbGRfYnkYBCABKAlIAYgBAUIOCgxfc25hcHNob3RfaWRCCgoIX2hlbGRfYnkiRwoVQ3JlYXRlU25hcHNob3RSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBQgcKBV9uYW1lIkoKFkNyZWF0ZVNuYXBzaG90UmVzcG9uc2USMAoIc25hcHNob3QYASABKAsyHi5hcGVydHVyZS5leGVjdXRvci52MS5TbmFwc2hvdCIgChJHZXRTbmFwc2hvdFJlcXVlc3QSCgoCaWQYASABKAkiRwoTR2V0U25hcHNob3RSZXNwb25zZRIwCghzbmFwc2hvdBgBIAEoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNuYXBzaG90IhYKFExpc3RTbmFwc2hvdHNSZXF1ZXN0IkoKFUxpc3RTbmFwc2hvdHNSZXNwb25zZRIxCglzbmFwc2hvdHMYASADKAsyHi5hcGVydHVyZS5leGVjdXRvci52MS5TbmFwc2hvdCIjChVEZWxldGVTbmFwc2hvdFJlcXVlc3QSCgoCaWQYASABKAkiGAoWRGVsZXRlU25hcHNob3RSZXNwb25zZSrWAQoMU2Vzc2lvblN0YXRlEh0KGVNFU1NJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIbChdTRVNTSU9OX1NUQVRFX1NVU1BFTkRFRBABEhoKFlNFU1NJT05fU1RBVEVfU1RBUlRJTkcQAhIZChVTRVNTSU9OX1NUQVRFX1JVTk5JTkcQAxIcChhTRVNTSU9OX1NUQVRFX1NVU1BFTkRJTkcQBBIYChRTRVNTSU9OX1NUQVRFX0ZBSUxFRBAFEhsKF1NFU1NJT05fU1RBVEVfUkVTVE9SSU5HEAYq3AEKB0ZlYXR1cmUSFwoTRkVBVFVSRV9VTlNQRUNJRklFRBAAEhEKDUZFQVRVUkVfU09VTkQQARITCg9GRUFUVVJFX1VQTE9BRFMQAhIVChFGRUFUVVJFX0RPV05MT0FEUxADEhYKEkZFQVRVUkVfUkVDT1JESU5HUxAEEhUKEUZFQVRVUkVfQ0xJUEJPQVJEEAUSDwoLRkVBVFVSRV9NQ1AQBhIPCgtGRUFUVVJFX0NEUBAHEhIKDkZFQVRVUkVfVFVOTkVMEAgSFAoQRkVBVFVSRV9ERVZUT09MUxAJKloKCk5ldHdvcmtUY3ASGwoXTkVUV09SS19UQ1BfVU5TUEVDSUZJRUQQABIXChNORVRXT1JLX1RDUF9QUk9YSUVEEAESFgoSTkVUV09SS19UQ1BfRElSRUNUEAIqVwoKTmV0d29ya1VkcBIbChdORVRXT1JLX1VEUF9VTlNQRUNJRklFRBAAEhQKEE5FVFdPUktfVURQX05PTkUQARIWChJORVRXT1JLX1VEUF9ESVJFQ1QQAjLUDgoPRXhlY3V0b3JTZXJ2aWNlEmIKC0dldEV4ZWN1dG9yEiguYXBlcnR1cmUuZXhlY3V0b3IudjEuR2V0RXhlY3V0b3JSZXF1ZXN0GikuYXBlcnR1cmUuZXhlY3V0b3IudjEuR2V0RXhlY3V0b3JSZXNwb25zZRJoCg1DcmVhdGVTZXNzaW9uEiouYXBlcnR1cmUuZXhlY3V0b3IudjEuQ3JlYXRlU2Vzc2lvblJlcXVlc3QaKy5hcGVydHVyZS5leGVjdXRvci52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USXwoKR2V0U2Vzc2lvbhInLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkdldFNlc3Npb25SZXF1ZXN0GiguYXBlcnR1cmUuZXhlY3V0b3IudjEuR2V0U2Vzc2lvblJlc3BvbnNlEmUKDExpc3RTZXNzaW9ucxIpLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaKi5hcGVydHVyZS5leGVjdXRvci52MS5MaXN0U2Vzc2lvbnNSZXNwb25zZRJrCg5TdXNwZW5kU2Vzc2lvbhIrLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlN1c3BlbmRTZXNzaW9uUmVxdWVzdBosLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlN1c3BlbmRTZXNzaW9uUmVzcG9uc2USaAoNUmVzdW1lU2Vzc2lvbhIqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlJlc3VtZVNlc3Npb25SZXF1ZXN0GisuYXBlcnR1cmUuZXhlY3V0b3IudjEuUmVzdW1lU2Vzc2lvblJlc3BvbnNlEncKElVwZGF0ZVNlc3Npb25Qcm94eRIvLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVwZGF0ZVNlc3Npb25Qcm94eVJlcXVlc3QaMC5hcGVydHVyZS5leGVjdXRvci52MS5VcGRhdGVTZXNzaW9uUHJveHlSZXNwb25zZRJ6ChNVcGRhdGVTZXNzaW9uTGltaXRzEjAuYXBlcnR1cmUuZXhlY3V0b3IudjEuVXBkYXRlU2Vzc2lvbkxpbWl0c1JlcXVlc3QaMS5hcGVydHVyZS5leGVjdXRvci52MS5VcGRhdGVTZXNzaW9uTGltaXRzUmVzcG9uc2USgAEKFVVwZGF0ZVNlc3Npb25GZWF0dXJlcxIyLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVwZGF0ZVNlc3Npb25GZWF0dXJlc1JlcXVlc3QaMy5hcGVydHVyZS5leGVjdXRvci52MS5VcGRhdGVTZXNzaW9uRmVhdHVyZXNSZXNwb25zZRJoCg1EZWxldGVTZXNzaW9uEiouYXBlcnR1cmUuZXhlY3V0b3IudjEuRGVsZXRlU2Vzc2lvblJlcXVlc3QaKy5hcGVydHVyZS5leGVjdXRvci52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USagoNV2F0Y2hTZXNzaW9ucxIqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLldhdGNoU2Vzc2lvbnNSZXF1ZXN0GisuYXBlcnR1cmUuZXhlY3V0b3IudjEuV2F0Y2hTZXNzaW9uc1Jlc3BvbnNlMAESZQoMRXZpY3RTZXNzaW9uEikuYXBlcnR1cmUuZXhlY3V0b3IudjEuRXZpY3RTZXNzaW9uUmVxdWVzdBoqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkV2aWN0U2Vzc2lvblJlc3BvbnNlEncKEkxpc3RTdG9yZWRTZXNzaW9ucxIvLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTdG9yZWRTZXNzaW9uc1JlcXVlc3QaMC5hcGVydHVyZS5leGVjdXRvci52MS5MaXN0U3RvcmVkU2Vzc2lvbnNSZXNwb25zZRJrCg5DcmVhdGVTbmFwc2hvdBIrLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkNyZWF0ZVNuYXBzaG90UmVxdWVzdBosLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkNyZWF0ZVNuYXBzaG90UmVzcG9uc2USYgoLR2V0U25hcHNob3QSKC5hcGVydHVyZS5leGVjdXRvci52MS5HZXRTbmFwc2hvdFJlcXVlc3QaKS5hcGVydHVyZS5leGVjdXRvci52MS5HZXRTbmFwc2hvdFJlc3BvbnNlEmgKDUxpc3RTbmFwc2hvdHMSKi5hcGVydHVyZS5leGVjdXRvci52MS5MaXN0U25hcHNob3RzUmVxdWVzdBorLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTbmFwc2hvdHNSZXNwb25zZRJrCg5EZWxldGVTbmFwc2hvdBIrLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRlbGV0ZVNuYXBzaG90UmVxdWVzdBosLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRlbGV0ZVNuYXBzaG90UmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("CiNhcGVydHVyZS9leGVjdXRvci92MS9leGVjdXRvci5wcm90bxIUYXBlcnR1cmUuZXhlY3V0b3IudjEi3QEKCEV4ZWN1dG9yEg8KB3ZlcnNpb24YASABKAkSLwoIZmVhdHVyZXMYAiADKA4yHS5hcGVydHVyZS5leGVjdXRvci52MS5GZWF0dXJlEi4KB25ldHdvcmsYAyABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5OZXR3b3JrEiwKBmxpbWl0cxgEIAEoCzIcLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpbWl0cxIXCg9ob2xkc19yZXNvdXJjZXMYBSABKAgSGAoQc2hhcmVzX3NuYXBzaG90cxgGIAEoCCIUChJHZXRFeGVjdXRvclJlcXVlc3QiRwoTR2V0RXhlY3V0b3JSZXNwb25zZRIwCghleGVjdXRvchgBIAEoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkV4ZWN1dG9yIjUKCEZlYXR1cmVzEikKAm9uGAEgAygOMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuRmVhdHVyZSKDAQoHQnJvd3NlchIaChJvdmVybGF5X3Njcm9sbGJhcnMYASABKAgSGQoRaW5zdGFudF9zY3JvbGxpbmcYAiABKAgSFgoOcmVkdWNlZF9tb3Rpb24YAyABKAgSEAoIYXV0b3BsYXkYBCABKAgSFwoPbm9fd2ViX3NlY3VyaXR5GAUgASgIImcKB05ldHdvcmsSLQoDdGNwGAEgASgOMiAuYXBlcnR1cmUuZXhlY3V0b3IudjEuTmV0d29ya1RjcBItCgN1ZHAYAiABKA4yIC5hcGVydHVyZS5leGVjdXRvci52MS5OZXR3b3JrVWRwItkECgdTZXNzaW9uEgoKAmlkGAEgASgJEjEKBXN0YXRlGAIgASgOMiIuYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvblN0YXRlEhgKC3NuYXBzaG90X2lkGAMgASgJSACIAQESLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoJZW5kcG9pbnRzGAUgASgLMh8uYXBlcnR1cmUuZXhlY3V0b3IudjEuRW5kcG9pbnRzSAGIAQESFAoHZmFpbHVyZRgGIAEoCUgCiAEBEiwKBmxpbWl0cxgHIAEoCzIcLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpbWl0cxIvCgV1c2FnZRgIIAEoCzIbLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVzYWdlSAOIAQESMwoKaWRsZV9zaW5jZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIBIgBARIOCgZhc2xlZXAYCiABKAgSLwoIZmVhdHVyZXMYCyADKA4yHS5hcGVydHVyZS5leGVjdXRvci52MS5GZWF0dXJlEi4KB25ldHdvcmsYDCABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5OZXR3b3JrEi4KB2Jyb3dzZXIYDSABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5Ccm93c2VyQg4KDF9zbmFwc2hvdF9pZEIMCgpfZW5kcG9pbnRzQgoKCF9mYWlsdXJlQggKBl91c2FnZUINCgtfaWRsZV9zaW5jZSLiAgoGTGltaXRzEhkKDG1lbW9yeV9ieXRlcxgBIAEoBEgAiAEBEhcKCnN3YXBfYnl0ZXMYBSABKARIAYgBARIRCgRjcHVzGAIgASgBSAKIAQESEgoFdGFza3MYAyABKARIA4gBARI6ChJzdXNwZW5kX2lkbGVfYWZ0ZXIYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25IBIgBARI3Cg9rZWVwX3JlY29yZGluZ3MYBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25IBYgBARIZCgx1cGxvYWRfYnl0ZXMYByABKARIBogBAUIPCg1fbWVtb3J5X2J5dGVzQg0KC19zd2FwX2J5dGVzQgcKBV9jcHVzQggKBl90YXNrc0IVChNfc3VzcGVuZF9pZGxlX2FmdGVyQhIKEF9rZWVwX3JlY29yZGluZ3NCDwoNX3VwbG9hZF9ieXRlcyKHAQoFVXNhZ2USFAoMbWVtb3J5X2J5dGVzGAEgASgEEhkKEW1lbW9yeV9wZWFrX2J5dGVzGAIgASgEEisKCGNwdV90aW1lGAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEg0KBXRhc2tzGAQgASgEEhEKCW9vbV9raWxscxgFIAEoBCJSCglFbmRwb2ludHMSEAoIY2RwX3BhdGgYASABKAkSDAoEcGF0aBgCIAEoCRIQCghtY3BfcGF0aBgDIAEoCRITCgt0dW5uZWxfcGF0aBgEIAEoCSKOAgoLUHJveHlDb25maWcSQwoJdXBzdHJlYW1zGAEgAygLMjAuYXBlcnR1cmUuZXhlY3V0b3IudjEuUHJveHlDb25maWcuVXBzdHJlYW1zRW50cnkSLgoFcnVsZXMYAiADKAsyHy5hcGVydHVyZS5leGVjdXRvci52MS5Qcm94eVJ1bGUSKwoDZG5zGAMgASgLMhkuYXBlcnR1cmUuZXhlY3V0b3IudjEuRG5zSACIAQEaVQoOVXBzdHJlYW1zRW50cnkSCwoDa2V5GAEgASgJEjIKBXZhbHVlGAIgASgLMiMuYXBlcnR1cmUuZXhlY3V0b3IudjEuUHJveHlVcHN0cmVhbToCOAFCBgoEX2RucyJICgNEbnMSDwoHc2VydmVycxgBIAMoCRIwCgdyZWNvcmRzGAIgAygLMh8uYXBlcnR1cmUuZXhlY3V0b3IudjEuRG5zUmVjb3JkIiwKCURuc1JlY29yZBIMCgRuYW1lGAEgASgJEhEKCWFkZHJlc3NlcxgCIAMoCSI4Cg1Qcm94eVVwc3RyZWFtEgsKA3VybBgBIAEoCRIRCgRhdXRoGAIgASgJSACIAQFCBwoFX2F1dGgiTAoJUHJveHlSdWxlEg0KBW1hdGNoGAEgASgJEgsKA3ZpYRgCIAEoCRIPCgJ0bxgDIAEoCUgAiAEBEgsKA3RscxgEIAEoCEIFCgNfdG8idgoIU25hcHNob3QSCgoCaWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBEhIKCnNlc3Npb25faWQYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCBwoFX25hbWUilAMKFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhgKC3NuYXBzaG90X2lkGAEgASgJSACIAQESEQoJc3VzcGVuZGVkGAIgASgIEjUKBXByb3h5GAMgASgLMiEuYXBlcnR1cmUuZXhlY3V0b3IudjEuUHJveHlDb25maWdIAYgBARIsCgZsaW1pdHMYBCABKAsyHC5hcGVydHVyZS5leGVjdXRvci52MS5MaW1pdHMSNQoIZmVhdHVyZXMYBSABKAsyHi5hcGVydHVyZS5leGVjdXRvci52MS5GZWF0dXJlc0gCiAEBEi4KB25ldHdvcmsYBiABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5OZXR3b3JrEhoKDXN0b3JhZ2Vfc3RhdGUYByABKAlIA4gBARIuCgdicm93c2VyGAggASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuQnJvd3NlckIOCgxfc25hcHNob3RfaWRCCAoGX3Byb3h5QgsKCV9mZWF0dXJlc0IQCg5fc3RvcmFnZV9zdGF0ZSJHChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USLgoHc2Vzc2lvbhgBIAEoCzIdLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNlc3Npb24iHwoRR2V0U2Vzc2lvblJlcXVlc3QSCgoCaWQYASABKAkiRAoSR2V0U2Vzc2lvblJlc3BvbnNlEi4KB3Nlc3Npb24YASABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5TZXNzaW9uIhUKE0xpc3RTZXNzaW9uc1JlcXVlc3QiRwoUTGlzdFNlc3Npb25zUmVzcG9uc2USLwoIc2Vzc2lvbnMYASADKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5TZXNzaW9uIiMKFVN1c3BlbmRTZXNzaW9uUmVxdWVzdBIKCgJpZBgBIAEoCSJIChZTdXNwZW5kU2Vzc2lvblJlc3BvbnNlEi4KB3Nlc3Npb24YASABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5TZXNzaW9uIjQKFFJlc3VtZVNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJEhAKCHRha2VvdmVyGAIgASgIIkcKFVJlc3VtZVNlc3Npb25SZXNwb25zZRIuCgdzZXNzaW9uGAEgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvbiJoChlVcGRhdGVTZXNzaW9uUHJveHlSZXF1ZXN0EgoKAmlkGAEgASgJEjUKBXByb3h5GAIgASgLMiEuYXBlcnR1cmUuZXhlY3V0b3IudjEuUHJveHlDb25maWdIAIgBAUIICgZfcHJveHkiHAoaVXBkYXRlU2Vzc2lvblByb3h5UmVzcG9uc2UiVgoaVXBkYXRlU2Vzc2lvbkxpbWl0c1JlcXVlc3QSCgoCaWQYASABKAkSLAoGbGltaXRzGAIgASgLMhwuYXBlcnR1cmUuZXhlY3V0b3IudjEuTGltaXRzIh0KG1VwZGF0ZVNlc3Npb25MaW1pdHNSZXNwb25zZSJuChxVcGRhdGVTZXNzaW9uRmVhdHVyZXNSZXF1ZXN0EgoKAmlkGAEgASgJEjUKCGZlYXR1cmVzGAIgASgLMh4uYXBlcnR1cmUuZXhlY3V0b3IudjEuRmVhdHVyZXNIAIgBAUILCglfZmVhdHVyZXMiHwodVXBkYXRlU2Vzc2lvbkZlYXR1cmVzUmVzcG9uc2UiWQobVXBkYXRlU2Vzc2lvbkJyb3dzZXJSZXF1ZXN0EgoKAmlkGAEgASgJEi4KB2Jyb3dzZXIYAiABKAsyHS5hcGVydHVyZS5leGVjdXRvci52MS5Ccm93c2VyIh4KHFVwZGF0ZVNlc3Npb25Ccm93c2VyUmVzcG9uc2UiIgoURGVsZXRlU2Vzc2lvblJlcXVlc3QSCgoCaWQYASABKAkiFwoVRGVsZXRlU2Vzc2lvblJlc3BvbnNlIhYKFFdhdGNoU2Vzc2lvbnNSZXF1ZXN0ImIKFVdhdGNoU2Vzc2lvbnNSZXNwb25zZRIwCgdzZXNzaW9uGAEgASgLMh0uYXBlcnR1cmUuZXhlY3V0b3IudjEuU2Vzc2lvbkgAEg4KBGdvbmUYAiABKAlIAEIHCgVldmVudCIhChNFdmljdFNlc3Npb25SZXF1ZXN0EgoKAmlkGAEgASgJIhYKFEV2aWN0U2Vzc2lvblJlc3BvbnNlIhsKGUxpc3RTdG9yZWRTZXNzaW9uc1JlcXVlc3QiUwoaTGlzdFN0b3JlZFNlc3Npb25zUmVzcG9uc2USNQoIc2Vzc2lvbnMYASADKAsyIy5hcGVydHVyZS5leGVjdXRvci52MS5TdG9yZWRTZXNzaW9uIpcBCg1TdG9yZWRTZXNzaW9uEgoKAmlkGAEgASgJEhgKC3NuYXBzaG90X2lkGAIgASgJSACIAQESLgoKY3JlYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoHaGVsZF9ieRgEIAEoCUgBiAEBQg4KDF9zbmFwc2hvdF9pZEIKCghfaGVsZF9ieSJHChVDcmVhdGVTbmFwc2hvdFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIRCgRuYW1lGAIgASgJSACIAQFCBwoFX25hbWUiSgoWQ3JlYXRlU25hcHNob3RSZXNwb25zZRIwCghzbmFwc2hvdBgBIAEoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNuYXBzaG90IiAKEkdldFNuYXBzaG90UmVxdWVzdBIKCgJpZBgBIAEoCSJHChNHZXRTbmFwc2hvdFJlc3BvbnNlEjAKCHNuYXBzaG90GAEgASgLMh4uYXBlcnR1cmUuZXhlY3V0b3IudjEuU25hcHNob3QiFgoUTGlzdFNuYXBzaG90c1JlcXVlc3QiSgoVTGlzdFNuYXBzaG90c1Jlc3BvbnNlEjEKCXNuYXBzaG90cxgBIAMoCzIeLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlNuYXBzaG90IiMKFURlbGV0ZVNuYXBzaG90UmVxdWVzdBIKCgJpZBgBIAEoCSIYChZEZWxldGVTbmFwc2hvdFJlc3BvbnNlKtYBCgxTZXNzaW9uU3RhdGUSHQoZU0VTU0lPTl9TVEFURV9VTlNQRUNJRklFRBAAEhsKF1NFU1NJT05fU1RBVEVfU1VTUEVOREVEEAESGgoWU0VTU0lPTl9TVEFURV9TVEFSVElORxACEhkKFVNFU1NJT05fU1RBVEVfUlVOTklORxADEhwKGFNFU1NJT05fU1RBVEVfU1VTUEVORElORxAEEhgKFFNFU1NJT05fU1RBVEVfRkFJTEVEEAUSGwoXU0VTU0lPTl9TVEFURV9SRVNUT1JJTkcQBircAQoHRmVhdHVyZRIXChNGRUFUVVJFX1VOU1BFQ0lGSUVEEAASEQoNRkVBVFVSRV9TT1VORBABEhMKD0ZFQVRVUkVfVVBMT0FEUxACEhUKEUZFQVRVUkVfRE9XTkxPQURTEAMSFgoSRkVBVFVSRV9SRUNPUkRJTkdTEAQSFQoRRkVBVFVSRV9DTElQQk9BUkQQBRIPCgtGRUFUVVJFX01DUBAGEg8KC0ZFQVRVUkVfQ0RQEAcSEgoORkVBVFVSRV9UVU5ORUwQCBIUChBGRUFUVVJFX0RFVlRPT0xTEAkqWgoKTmV0d29ya1RjcBIbChdORVRXT1JLX1RDUF9VTlNQRUNJRklFRBAAEhcKE05FVFdPUktfVENQX1BST1hJRUQQARIWChJORVRXT1JLX1RDUF9ESVJFQ1QQAipXCgpOZXR3b3JrVWRwEhsKF05FVFdPUktfVURQX1VOU1BFQ0lGSUVEEAASFAoQTkVUV09SS19VRFBfTk9ORRABEhYKEk5FVFdPUktfVURQX0RJUkVDVBACMtMPCg9FeGVjdXRvclNlcnZpY2USYgoLR2V0RXhlY3V0b3ISKC5hcGVydHVyZS5leGVjdXRvci52MS5HZXRFeGVjdXRvclJlcXVlc3QaKS5hcGVydHVyZS5leGVjdXRvci52MS5HZXRFeGVjdXRvclJlc3BvbnNlEmgKDUNyZWF0ZVNlc3Npb24SKi5hcGVydHVyZS5leGVjdXRvci52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBorLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkNyZWF0ZVNlc3Npb25SZXNwb25zZRJfCgpHZXRTZXNzaW9uEicuYXBlcnR1cmUuZXhlY3V0b3IudjEuR2V0U2Vzc2lvblJlcXVlc3QaKC5hcGVydHVyZS5leGVjdXRvci52MS5HZXRTZXNzaW9uUmVzcG9uc2USZQoMTGlzdFNlc3Npb25zEikuYXBlcnR1cmUuZXhlY3V0b3IudjEuTGlzdFNlc3Npb25zUmVxdWVzdBoqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEmsKDlN1c3BlbmRTZXNzaW9uEisuYXBlcnR1cmUuZXhlY3V0b3IudjEuU3VzcGVuZFNlc3Npb25SZXF1ZXN0GiwuYXBlcnR1cmUuZXhlY3V0b3IudjEuU3VzcGVuZFNlc3Npb25SZXNwb25zZRJoCg1SZXN1bWVTZXNzaW9uEiouYXBlcnR1cmUuZXhlY3V0b3IudjEuUmVzdW1lU2Vzc2lvblJlcXVlc3QaKy5hcGVydHVyZS5leGVjdXRvci52MS5SZXN1bWVTZXNzaW9uUmVzcG9uc2USdwoSVXBkYXRlU2Vzc2lvblByb3h5Ei8uYXBlcnR1cmUuZXhlY3V0b3IudjEuVXBkYXRlU2Vzc2lvblByb3h5UmVxdWVzdBowLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVwZGF0ZVNlc3Npb25Qcm94eVJlc3BvbnNlEnoKE1VwZGF0ZVNlc3Npb25MaW1pdHMSMC5hcGVydHVyZS5leGVjdXRvci52MS5VcGRhdGVTZXNzaW9uTGltaXRzUmVxdWVzdBoxLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVwZGF0ZVNlc3Npb25MaW1pdHNSZXNwb25zZRKAAQoVVXBkYXRlU2Vzc2lvbkZlYXR1cmVzEjIuYXBlcnR1cmUuZXhlY3V0b3IudjEuVXBkYXRlU2Vzc2lvbkZlYXR1cmVzUmVxdWVzdBozLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLlVwZGF0ZVNlc3Npb25GZWF0dXJlc1Jlc3BvbnNlEn0KFFVwZGF0ZVNlc3Npb25Ccm93c2VyEjEuYXBlcnR1cmUuZXhlY3V0b3IudjEuVXBkYXRlU2Vzc2lvbkJyb3dzZXJSZXF1ZXN0GjIuYXBlcnR1cmUuZXhlY3V0b3IudjEuVXBkYXRlU2Vzc2lvbkJyb3dzZXJSZXNwb25zZRJoCg1EZWxldGVTZXNzaW9uEiouYXBlcnR1cmUuZXhlY3V0b3IudjEuRGVsZXRlU2Vzc2lvblJlcXVlc3QaKy5hcGVydHVyZS5leGVjdXRvci52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USagoNV2F0Y2hTZXNzaW9ucxIqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLldhdGNoU2Vzc2lvbnNSZXF1ZXN0GisuYXBlcnR1cmUuZXhlY3V0b3IudjEuV2F0Y2hTZXNzaW9uc1Jlc3BvbnNlMAESZQoMRXZpY3RTZXNzaW9uEikuYXBlcnR1cmUuZXhlY3V0b3IudjEuRXZpY3RTZXNzaW9uUmVxdWVzdBoqLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkV2aWN0U2Vzc2lvblJlc3BvbnNlEncKEkxpc3RTdG9yZWRTZXNzaW9ucxIvLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTdG9yZWRTZXNzaW9uc1JlcXVlc3QaMC5hcGVydHVyZS5leGVjdXRvci52MS5MaXN0U3RvcmVkU2Vzc2lvbnNSZXNwb25zZRJrCg5DcmVhdGVTbmFwc2hvdBIrLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkNyZWF0ZVNuYXBzaG90UmVxdWVzdBosLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkNyZWF0ZVNuYXBzaG90UmVzcG9uc2USYgoLR2V0U25hcHNob3QSKC5hcGVydHVyZS5leGVjdXRvci52MS5HZXRTbmFwc2hvdFJlcXVlc3QaKS5hcGVydHVyZS5leGVjdXRvci52MS5HZXRTbmFwc2hvdFJlc3BvbnNlEmgKDUxpc3RTbmFwc2hvdHMSKi5hcGVydHVyZS5leGVjdXRvci52MS5MaXN0U25hcHNob3RzUmVxdWVzdBorLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkxpc3RTbmFwc2hvdHNSZXNwb25zZRJrCg5EZWxldGVTbmFwc2hvdBIrLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRlbGV0ZVNuYXBzaG90UmVxdWVzdBosLmFwZXJ0dXJlLmV4ZWN1dG9yLnYxLkRlbGV0ZVNuYXBzaG90UmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message aperture.executor.v1.Executor
@@ -116,6 +116,56 @@ export const FeaturesSchema: GenMessage<Features> = /*@__PURE__*/
   messageDesc(file_aperture_executor_v1_executor, 3);
 
 /**
+ * How a session's browser behaves, where it is not as Chromium is by itself.
+ *
+ * @generated from message aperture.executor.v1.Browser
+ */
+export type Browser = Message<"aperture.executor.v1.Browser"> & {
+  /**
+   * Scrollbars are drawn over the page, and take none of its width.
+   *
+   * @generated from field: bool overlay_scrollbars = 1;
+   */
+  overlayScrollbars: boolean;
+
+  /**
+   * A page scrolls at once, without the animation it scrolls with otherwise.
+   *
+   * @generated from field: bool instant_scrolling = 2;
+   */
+  instantScrolling: boolean;
+
+  /**
+   * Pages are told their user prefers reduced motion.
+   *
+   * @generated from field: bool reduced_motion = 3;
+   */
+  reducedMotion: boolean;
+
+  /**
+   * Media plays without a gesture of the user first.
+   *
+   * @generated from field: bool autoplay = 4;
+   */
+  autoplay: boolean;
+
+  /**
+   * Pages are not held to the same-origin policy: any page reads what any site answers,
+   * with the session's cookies.
+   *
+   * @generated from field: bool no_web_security = 5;
+   */
+  noWebSecurity: boolean;
+};
+
+/**
+ * Describes the message aperture.executor.v1.Browser.
+ * Use `create(BrowserSchema)` to create a new message.
+ */
+export const BrowserSchema: GenMessage<Browser> = /*@__PURE__*/
+  messageDesc(file_aperture_executor_v1_executor, 4);
+
+/**
  * @generated from message aperture.executor.v1.Network
  */
 export type Network = Message<"aperture.executor.v1.Network"> & {
@@ -135,7 +185,7 @@ export type Network = Message<"aperture.executor.v1.Network"> & {
  * Use `create(NetworkSchema)` to create a new message.
  */
 export const NetworkSchema: GenMessage<Network> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 4);
+  messageDesc(file_aperture_executor_v1_executor, 5);
 
 /**
  * @generated from message aperture.executor.v1.Session
@@ -220,6 +270,13 @@ export type Session = Message<"aperture.executor.v1.Session"> & {
    * @generated from field: aperture.executor.v1.Network network = 12;
    */
   network?: Network | undefined;
+
+  /**
+   * How its browser behaves when it runs.
+   *
+   * @generated from field: aperture.executor.v1.Browser browser = 13;
+   */
+  browser?: Browser | undefined;
 };
 
 /**
@@ -227,7 +284,7 @@ export type Session = Message<"aperture.executor.v1.Session"> & {
  * Use `create(SessionSchema)` to create a new message.
  */
 export const SessionSchema: GenMessage<Session> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 5);
+  messageDesc(file_aperture_executor_v1_executor, 6);
 
 /**
  * What a session may use, and how long it may sit idle. Resources are held only by an
@@ -296,7 +353,7 @@ export type Limits = Message<"aperture.executor.v1.Limits"> & {
  * Use `create(LimitsSchema)` to create a new message.
  */
 export const LimitsSchema: GenMessage<Limits> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 6);
+  messageDesc(file_aperture_executor_v1_executor, 7);
 
 /**
  * @generated from message aperture.executor.v1.Usage
@@ -339,7 +396,7 @@ export type Usage = Message<"aperture.executor.v1.Usage"> & {
  * Use `create(UsageSchema)` to create a new message.
  */
 export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 7);
+  messageDesc(file_aperture_executor_v1_executor, 8);
 
 /**
  * Where a running session is reached: the executor's paths of it.
@@ -388,7 +445,7 @@ export type Endpoints = Message<"aperture.executor.v1.Endpoints"> & {
  * Use `create(EndpointsSchema)` to create a new message.
  */
 export const EndpointsSchema: GenMessage<Endpoints> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 8);
+  messageDesc(file_aperture_executor_v1_executor, 9);
 
 /**
  * How a session's browser connections are routed. The first rule that matches a
@@ -422,7 +479,7 @@ export type ProxyConfig = Message<"aperture.executor.v1.ProxyConfig"> & {
  * Use `create(ProxyConfigSchema)` to create a new message.
  */
 export const ProxyConfigSchema: GenMessage<ProxyConfig> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 9);
+  messageDesc(file_aperture_executor_v1_executor, 10);
 
 /**
  * For the names the session resolves itself: those of connections made from its node, and
@@ -452,7 +509,7 @@ export type Dns = Message<"aperture.executor.v1.Dns"> & {
  * Use `create(DnsSchema)` to create a new message.
  */
 export const DnsSchema: GenMessage<Dns> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 10);
+  messageDesc(file_aperture_executor_v1_executor, 11);
 
 /**
  * @generated from message aperture.executor.v1.DnsRecord
@@ -476,7 +533,7 @@ export type DnsRecord = Message<"aperture.executor.v1.DnsRecord"> & {
  * Use `create(DnsRecordSchema)` to create a new message.
  */
 export const DnsRecordSchema: GenMessage<DnsRecord> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 11);
+  messageDesc(file_aperture_executor_v1_executor, 12);
 
 /**
  * @generated from message aperture.executor.v1.ProxyUpstream
@@ -503,7 +560,7 @@ export type ProxyUpstream = Message<"aperture.executor.v1.ProxyUpstream"> & {
  * Use `create(ProxyUpstreamSchema)` to create a new message.
  */
 export const ProxyUpstreamSchema: GenMessage<ProxyUpstream> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 12);
+  messageDesc(file_aperture_executor_v1_executor, 13);
 
 /**
  * @generated from message aperture.executor.v1.ProxyRule
@@ -550,7 +607,7 @@ export type ProxyRule = Message<"aperture.executor.v1.ProxyRule"> & {
  * Use `create(ProxyRuleSchema)` to create a new message.
  */
 export const ProxyRuleSchema: GenMessage<ProxyRule> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 13);
+  messageDesc(file_aperture_executor_v1_executor, 14);
 
 /**
  * @generated from message aperture.executor.v1.Snapshot
@@ -584,7 +641,7 @@ export type Snapshot = Message<"aperture.executor.v1.Snapshot"> & {
  * Use `create(SnapshotSchema)` to create a new message.
  */
 export const SnapshotSchema: GenMessage<Snapshot> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 14);
+  messageDesc(file_aperture_executor_v1_executor, 15);
 
 /**
  * @generated from message aperture.executor.v1.CreateSessionRequest
@@ -641,6 +698,13 @@ export type CreateSessionRequest = Message<"aperture.executor.v1.CreateSessionRe
    * @generated from field: optional string storage_state = 7;
    */
   storageState?: string | undefined;
+
+  /**
+   * How the session's browser behaves. Left out, as Chromium does by itself.
+   *
+   * @generated from field: aperture.executor.v1.Browser browser = 8;
+   */
+  browser?: Browser | undefined;
 };
 
 /**
@@ -648,7 +712,7 @@ export type CreateSessionRequest = Message<"aperture.executor.v1.CreateSessionRe
  * Use `create(CreateSessionRequestSchema)` to create a new message.
  */
 export const CreateSessionRequestSchema: GenMessage<CreateSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 15);
+  messageDesc(file_aperture_executor_v1_executor, 16);
 
 /**
  * @generated from message aperture.executor.v1.CreateSessionResponse
@@ -665,7 +729,7 @@ export type CreateSessionResponse = Message<"aperture.executor.v1.CreateSessionR
  * Use `create(CreateSessionResponseSchema)` to create a new message.
  */
 export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 16);
+  messageDesc(file_aperture_executor_v1_executor, 17);
 
 /**
  * @generated from message aperture.executor.v1.GetSessionRequest
@@ -682,7 +746,7 @@ export type GetSessionRequest = Message<"aperture.executor.v1.GetSessionRequest"
  * Use `create(GetSessionRequestSchema)` to create a new message.
  */
 export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 17);
+  messageDesc(file_aperture_executor_v1_executor, 18);
 
 /**
  * @generated from message aperture.executor.v1.GetSessionResponse
@@ -699,7 +763,7 @@ export type GetSessionResponse = Message<"aperture.executor.v1.GetSessionRespons
  * Use `create(GetSessionResponseSchema)` to create a new message.
  */
 export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 18);
+  messageDesc(file_aperture_executor_v1_executor, 19);
 
 /**
  * @generated from message aperture.executor.v1.ListSessionsRequest
@@ -712,7 +776,7 @@ export type ListSessionsRequest = Message<"aperture.executor.v1.ListSessionsRequ
  * Use `create(ListSessionsRequestSchema)` to create a new message.
  */
 export const ListSessionsRequestSchema: GenMessage<ListSessionsRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 19);
+  messageDesc(file_aperture_executor_v1_executor, 20);
 
 /**
  * @generated from message aperture.executor.v1.ListSessionsResponse
@@ -729,7 +793,7 @@ export type ListSessionsResponse = Message<"aperture.executor.v1.ListSessionsRes
  * Use `create(ListSessionsResponseSchema)` to create a new message.
  */
 export const ListSessionsResponseSchema: GenMessage<ListSessionsResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 20);
+  messageDesc(file_aperture_executor_v1_executor, 21);
 
 /**
  * @generated from message aperture.executor.v1.SuspendSessionRequest
@@ -746,7 +810,7 @@ export type SuspendSessionRequest = Message<"aperture.executor.v1.SuspendSession
  * Use `create(SuspendSessionRequestSchema)` to create a new message.
  */
 export const SuspendSessionRequestSchema: GenMessage<SuspendSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 21);
+  messageDesc(file_aperture_executor_v1_executor, 22);
 
 /**
  * @generated from message aperture.executor.v1.SuspendSessionResponse
@@ -763,7 +827,7 @@ export type SuspendSessionResponse = Message<"aperture.executor.v1.SuspendSessio
  * Use `create(SuspendSessionResponseSchema)` to create a new message.
  */
 export const SuspendSessionResponseSchema: GenMessage<SuspendSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 22);
+  messageDesc(file_aperture_executor_v1_executor, 23);
 
 /**
  * @generated from message aperture.executor.v1.ResumeSessionRequest
@@ -789,7 +853,7 @@ export type ResumeSessionRequest = Message<"aperture.executor.v1.ResumeSessionRe
  * Use `create(ResumeSessionRequestSchema)` to create a new message.
  */
 export const ResumeSessionRequestSchema: GenMessage<ResumeSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 23);
+  messageDesc(file_aperture_executor_v1_executor, 24);
 
 /**
  * @generated from message aperture.executor.v1.ResumeSessionResponse
@@ -806,7 +870,7 @@ export type ResumeSessionResponse = Message<"aperture.executor.v1.ResumeSessionR
  * Use `create(ResumeSessionResponseSchema)` to create a new message.
  */
 export const ResumeSessionResponseSchema: GenMessage<ResumeSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 24);
+  messageDesc(file_aperture_executor_v1_executor, 25);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionProxyRequest
@@ -830,7 +894,7 @@ export type UpdateSessionProxyRequest = Message<"aperture.executor.v1.UpdateSess
  * Use `create(UpdateSessionProxyRequestSchema)` to create a new message.
  */
 export const UpdateSessionProxyRequestSchema: GenMessage<UpdateSessionProxyRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 25);
+  messageDesc(file_aperture_executor_v1_executor, 26);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionProxyResponse
@@ -843,7 +907,7 @@ export type UpdateSessionProxyResponse = Message<"aperture.executor.v1.UpdateSes
  * Use `create(UpdateSessionProxyResponseSchema)` to create a new message.
  */
 export const UpdateSessionProxyResponseSchema: GenMessage<UpdateSessionProxyResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 26);
+  messageDesc(file_aperture_executor_v1_executor, 27);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionLimitsRequest
@@ -867,7 +931,7 @@ export type UpdateSessionLimitsRequest = Message<"aperture.executor.v1.UpdateSes
  * Use `create(UpdateSessionLimitsRequestSchema)` to create a new message.
  */
 export const UpdateSessionLimitsRequestSchema: GenMessage<UpdateSessionLimitsRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 27);
+  messageDesc(file_aperture_executor_v1_executor, 28);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionLimitsResponse
@@ -880,7 +944,7 @@ export type UpdateSessionLimitsResponse = Message<"aperture.executor.v1.UpdateSe
  * Use `create(UpdateSessionLimitsResponseSchema)` to create a new message.
  */
 export const UpdateSessionLimitsResponseSchema: GenMessage<UpdateSessionLimitsResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 28);
+  messageDesc(file_aperture_executor_v1_executor, 29);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionFeaturesRequest
@@ -904,7 +968,7 @@ export type UpdateSessionFeaturesRequest = Message<"aperture.executor.v1.UpdateS
  * Use `create(UpdateSessionFeaturesRequestSchema)` to create a new message.
  */
 export const UpdateSessionFeaturesRequestSchema: GenMessage<UpdateSessionFeaturesRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 29);
+  messageDesc(file_aperture_executor_v1_executor, 30);
 
 /**
  * @generated from message aperture.executor.v1.UpdateSessionFeaturesResponse
@@ -917,7 +981,44 @@ export type UpdateSessionFeaturesResponse = Message<"aperture.executor.v1.Update
  * Use `create(UpdateSessionFeaturesResponseSchema)` to create a new message.
  */
 export const UpdateSessionFeaturesResponseSchema: GenMessage<UpdateSessionFeaturesResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 30);
+  messageDesc(file_aperture_executor_v1_executor, 31);
+
+/**
+ * @generated from message aperture.executor.v1.UpdateSessionBrowserRequest
+ */
+export type UpdateSessionBrowserRequest = Message<"aperture.executor.v1.UpdateSessionBrowserRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Left out, as Chromium does by itself.
+   *
+   * @generated from field: aperture.executor.v1.Browser browser = 2;
+   */
+  browser?: Browser | undefined;
+};
+
+/**
+ * Describes the message aperture.executor.v1.UpdateSessionBrowserRequest.
+ * Use `create(UpdateSessionBrowserRequestSchema)` to create a new message.
+ */
+export const UpdateSessionBrowserRequestSchema: GenMessage<UpdateSessionBrowserRequest> = /*@__PURE__*/
+  messageDesc(file_aperture_executor_v1_executor, 32);
+
+/**
+ * @generated from message aperture.executor.v1.UpdateSessionBrowserResponse
+ */
+export type UpdateSessionBrowserResponse = Message<"aperture.executor.v1.UpdateSessionBrowserResponse"> & {
+};
+
+/**
+ * Describes the message aperture.executor.v1.UpdateSessionBrowserResponse.
+ * Use `create(UpdateSessionBrowserResponseSchema)` to create a new message.
+ */
+export const UpdateSessionBrowserResponseSchema: GenMessage<UpdateSessionBrowserResponse> = /*@__PURE__*/
+  messageDesc(file_aperture_executor_v1_executor, 33);
 
 /**
  * @generated from message aperture.executor.v1.DeleteSessionRequest
@@ -934,7 +1035,7 @@ export type DeleteSessionRequest = Message<"aperture.executor.v1.DeleteSessionRe
  * Use `create(DeleteSessionRequestSchema)` to create a new message.
  */
 export const DeleteSessionRequestSchema: GenMessage<DeleteSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 31);
+  messageDesc(file_aperture_executor_v1_executor, 34);
 
 /**
  * @generated from message aperture.executor.v1.DeleteSessionResponse
@@ -947,7 +1048,7 @@ export type DeleteSessionResponse = Message<"aperture.executor.v1.DeleteSessionR
  * Use `create(DeleteSessionResponseSchema)` to create a new message.
  */
 export const DeleteSessionResponseSchema: GenMessage<DeleteSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 32);
+  messageDesc(file_aperture_executor_v1_executor, 35);
 
 /**
  * @generated from message aperture.executor.v1.WatchSessionsRequest
@@ -960,7 +1061,7 @@ export type WatchSessionsRequest = Message<"aperture.executor.v1.WatchSessionsRe
  * Use `create(WatchSessionsRequestSchema)` to create a new message.
  */
 export const WatchSessionsRequestSchema: GenMessage<WatchSessionsRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 33);
+  messageDesc(file_aperture_executor_v1_executor, 36);
 
 /**
  * @generated from message aperture.executor.v1.WatchSessionsResponse
@@ -994,7 +1095,7 @@ export type WatchSessionsResponse = Message<"aperture.executor.v1.WatchSessionsR
  * Use `create(WatchSessionsResponseSchema)` to create a new message.
  */
 export const WatchSessionsResponseSchema: GenMessage<WatchSessionsResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 34);
+  messageDesc(file_aperture_executor_v1_executor, 37);
 
 /**
  * @generated from message aperture.executor.v1.EvictSessionRequest
@@ -1011,7 +1112,7 @@ export type EvictSessionRequest = Message<"aperture.executor.v1.EvictSessionRequ
  * Use `create(EvictSessionRequestSchema)` to create a new message.
  */
 export const EvictSessionRequestSchema: GenMessage<EvictSessionRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 35);
+  messageDesc(file_aperture_executor_v1_executor, 38);
 
 /**
  * @generated from message aperture.executor.v1.EvictSessionResponse
@@ -1024,7 +1125,7 @@ export type EvictSessionResponse = Message<"aperture.executor.v1.EvictSessionRes
  * Use `create(EvictSessionResponseSchema)` to create a new message.
  */
 export const EvictSessionResponseSchema: GenMessage<EvictSessionResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 36);
+  messageDesc(file_aperture_executor_v1_executor, 39);
 
 /**
  * @generated from message aperture.executor.v1.ListStoredSessionsRequest
@@ -1037,7 +1138,7 @@ export type ListStoredSessionsRequest = Message<"aperture.executor.v1.ListStored
  * Use `create(ListStoredSessionsRequestSchema)` to create a new message.
  */
 export const ListStoredSessionsRequestSchema: GenMessage<ListStoredSessionsRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 37);
+  messageDesc(file_aperture_executor_v1_executor, 40);
 
 /**
  * @generated from message aperture.executor.v1.ListStoredSessionsResponse
@@ -1054,7 +1155,7 @@ export type ListStoredSessionsResponse = Message<"aperture.executor.v1.ListStore
  * Use `create(ListStoredSessionsResponseSchema)` to create a new message.
  */
 export const ListStoredSessionsResponseSchema: GenMessage<ListStoredSessionsResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 38);
+  messageDesc(file_aperture_executor_v1_executor, 41);
 
 /**
  * A session as it is where nodes share sessions.
@@ -1090,7 +1191,7 @@ export type StoredSession = Message<"aperture.executor.v1.StoredSession"> & {
  * Use `create(StoredSessionSchema)` to create a new message.
  */
 export const StoredSessionSchema: GenMessage<StoredSession> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 39);
+  messageDesc(file_aperture_executor_v1_executor, 42);
 
 /**
  * @generated from message aperture.executor.v1.CreateSnapshotRequest
@@ -1112,7 +1213,7 @@ export type CreateSnapshotRequest = Message<"aperture.executor.v1.CreateSnapshot
  * Use `create(CreateSnapshotRequestSchema)` to create a new message.
  */
 export const CreateSnapshotRequestSchema: GenMessage<CreateSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 40);
+  messageDesc(file_aperture_executor_v1_executor, 43);
 
 /**
  * @generated from message aperture.executor.v1.CreateSnapshotResponse
@@ -1129,7 +1230,7 @@ export type CreateSnapshotResponse = Message<"aperture.executor.v1.CreateSnapsho
  * Use `create(CreateSnapshotResponseSchema)` to create a new message.
  */
 export const CreateSnapshotResponseSchema: GenMessage<CreateSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 41);
+  messageDesc(file_aperture_executor_v1_executor, 44);
 
 /**
  * @generated from message aperture.executor.v1.GetSnapshotRequest
@@ -1146,7 +1247,7 @@ export type GetSnapshotRequest = Message<"aperture.executor.v1.GetSnapshotReques
  * Use `create(GetSnapshotRequestSchema)` to create a new message.
  */
 export const GetSnapshotRequestSchema: GenMessage<GetSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 42);
+  messageDesc(file_aperture_executor_v1_executor, 45);
 
 /**
  * @generated from message aperture.executor.v1.GetSnapshotResponse
@@ -1163,7 +1264,7 @@ export type GetSnapshotResponse = Message<"aperture.executor.v1.GetSnapshotRespo
  * Use `create(GetSnapshotResponseSchema)` to create a new message.
  */
 export const GetSnapshotResponseSchema: GenMessage<GetSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 43);
+  messageDesc(file_aperture_executor_v1_executor, 46);
 
 /**
  * @generated from message aperture.executor.v1.ListSnapshotsRequest
@@ -1176,7 +1277,7 @@ export type ListSnapshotsRequest = Message<"aperture.executor.v1.ListSnapshotsRe
  * Use `create(ListSnapshotsRequestSchema)` to create a new message.
  */
 export const ListSnapshotsRequestSchema: GenMessage<ListSnapshotsRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 44);
+  messageDesc(file_aperture_executor_v1_executor, 47);
 
 /**
  * @generated from message aperture.executor.v1.ListSnapshotsResponse
@@ -1193,7 +1294,7 @@ export type ListSnapshotsResponse = Message<"aperture.executor.v1.ListSnapshotsR
  * Use `create(ListSnapshotsResponseSchema)` to create a new message.
  */
 export const ListSnapshotsResponseSchema: GenMessage<ListSnapshotsResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 45);
+  messageDesc(file_aperture_executor_v1_executor, 48);
 
 /**
  * @generated from message aperture.executor.v1.DeleteSnapshotRequest
@@ -1210,7 +1311,7 @@ export type DeleteSnapshotRequest = Message<"aperture.executor.v1.DeleteSnapshot
  * Use `create(DeleteSnapshotRequestSchema)` to create a new message.
  */
 export const DeleteSnapshotRequestSchema: GenMessage<DeleteSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 46);
+  messageDesc(file_aperture_executor_v1_executor, 49);
 
 /**
  * @generated from message aperture.executor.v1.DeleteSnapshotResponse
@@ -1223,7 +1324,7 @@ export type DeleteSnapshotResponse = Message<"aperture.executor.v1.DeleteSnapsho
  * Use `create(DeleteSnapshotResponseSchema)` to create a new message.
  */
 export const DeleteSnapshotResponseSchema: GenMessage<DeleteSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_aperture_executor_v1_executor, 47);
+  messageDesc(file_aperture_executor_v1_executor, 50);
 
 /**
  * @generated from enum aperture.executor.v1.SessionState
@@ -1521,6 +1622,17 @@ export const ExecutorService: GenService<{
     methodKind: "unary";
     input: typeof UpdateSessionFeaturesRequestSchema;
     output: typeof UpdateSessionFeaturesResponseSchema;
+  },
+  /**
+   * Sets how the session's browser behaves in place of how it was created to. It is told
+   * at once, and holds from when its browser next starts.
+   *
+   * @generated from rpc aperture.executor.v1.ExecutorService.UpdateSessionBrowser
+   */
+  updateSessionBrowser: {
+    methodKind: "unary";
+    input: typeof UpdateSessionBrowserRequestSchema;
+    output: typeof UpdateSessionBrowserResponseSchema;
   },
   /**
    * Stops the session and removes its profile and files. Snapshots taken of it stay.

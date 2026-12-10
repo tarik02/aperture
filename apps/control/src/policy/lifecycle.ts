@@ -12,7 +12,7 @@ import type { Session } from "../sessions/schemas.ts";
 import { Sessions } from "../sessions/service.ts";
 import { type ExpiryDue, SessionsStore } from "../sessions/store.ts";
 import { ago, now } from "../time.ts";
-import { featuresOn, offersAsSaid } from "./data.ts";
+import { behavesAsSaid, browserOf, featuresOn, offersAsSaid } from "./data.ts";
 import { holds, limitsOf } from "./limits.ts";
 import { type Effective, Policy } from "./service.ts";
 import { PolicyStore } from "./store.ts";
@@ -106,13 +106,20 @@ export const makeLifecycle = Effect.fn("Lifecycle.make")(function* () {
           const effective = effectiveOf(placeOf(session));
           const wanted = limitsOf(effective, node);
           const features = featuresOn(node.offers?.features, effective);
-          return Effect.andThen(
-            holds(told.limits, wanted, node.offers?.limits)
-              ? Effect.void
-              : executor.sessions.setLimits(told.id, wanted).pipe(asked(node)),
-            offersAsSaid(told.features, features, node.offers?.features)
-              ? Effect.void
-              : executor.sessions.setFeatures(told.id, features).pipe(asked(node)),
+          const browser = browserOf(effective);
+          return Effect.all(
+            [
+              holds(told.limits, wanted, node.offers?.limits)
+                ? Effect.void
+                : executor.sessions.setLimits(told.id, wanted).pipe(asked(node)),
+              offersAsSaid(told.features, features, node.offers?.features)
+                ? Effect.void
+                : executor.sessions.setFeatures(told.id, features).pipe(asked(node)),
+              behavesAsSaid(told.browser, browser)
+                ? Effect.void
+                : executor.sessions.setBrowser(told.id, browser).pipe(asked(node)),
+            ],
+            { discard: true },
           );
         },
         { discard: true },

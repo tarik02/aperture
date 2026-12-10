@@ -6,7 +6,7 @@ use std::{
     time::Duration as Every,
 };
 
-use aperture_runner::{Feature, Features, Network, Tcp, Udp, proxy};
+use aperture_runner::{Browser, Feature, Features, Network, Tcp, Udp, proxy};
 use aperture_store::{SnapshotRecord, StoreError};
 use buffa::{EnumValue, MessageField};
 use buffa_types::google::protobuf::{Duration, Timestamp};
@@ -158,6 +158,17 @@ impl ExecutorService for Executor {
         let features = features_asked(request.features.as_option())?;
         self.sessions.set_features(&request.id, features).await?;
         Response::ok(pb::UpdateSessionFeaturesResponse::default())
+    }
+
+    async fn update_session_browser(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, pb::UpdateSessionBrowserRequest>,
+    ) -> ServiceResult<pb::UpdateSessionBrowserResponse> {
+        let request = request.to_owned_message();
+        let browser = browser_asked(request.browser.as_option());
+        self.sessions.set_browser(&request.id, browser).await?;
+        Response::ok(pb::UpdateSessionBrowserResponse::default())
     }
 
     async fn delete_session(
@@ -370,6 +381,7 @@ impl From<Session> for pb::Session {
             idle_since: session.idle_since_ms.map(timestamp).into(),
             features: features_message(session.features),
             network: MessageField::some(network_message(session.network)),
+            browser: MessageField::some(browser_message(session.browser)),
             asleep: session.record.asleep && session.state == State::Suspended,
             id: session.record.id,
             ..Default::default()
@@ -409,6 +421,29 @@ fn network_message(network: Network) -> pb::Network {
         }),
         ..Default::default()
     }
+}
+
+fn browser_message(browser: Browser) -> pb::Browser {
+    pb::Browser {
+        overlay_scrollbars: browser.overlay_scrollbars,
+        instant_scrolling: browser.instant_scrolling,
+        reduced_motion: browser.reduced_motion,
+        autoplay: browser.autoplay,
+        no_web_security: browser.no_web_security,
+        ..Default::default()
+    }
+}
+
+/// How a request says the session's browser behaves; as Chromium does by itself, where it
+/// says nothing.
+fn browser_asked(browser: Option<&pb::Browser>) -> Browser {
+    browser.map_or_else(Browser::default, |browser| Browser {
+        overlay_scrollbars: browser.overlay_scrollbars,
+        instant_scrolling: browser.instant_scrolling,
+        reduced_motion: browser.reduced_motion,
+        autoplay: browser.autoplay,
+        no_web_security: browser.no_web_security,
+    })
 }
 
 fn limits_message(limits: Limits) -> pb::Limits {
@@ -461,7 +496,13 @@ fn options(request: &pb::CreateSessionRequest) -> Result<Asked, ConnectError> {
         Some(Some(pb::NetworkUdp::NETWORK_UDP_DIRECT)) => Some(Udp::Direct),
         Some(None) => return Err(unknown("a network for UDP that is none")),
     };
-    Ok(Asked { features, tcp, udp })
+    let browser = browser_asked(request.browser.as_option());
+    Ok(Asked {
+        features,
+        tcp,
+        udp,
+        browser,
+    })
 }
 
 fn limits(limits: &pb::Limits) -> Limits {

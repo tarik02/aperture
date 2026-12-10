@@ -625,6 +625,11 @@ export function SettingsSections({ editor }: { editor: SettingsEditor }) {
             <h2 className="aperture:px-1 aperture:text-xs aperture:font-medium aperture:tracking-wide aperture:text-muted-foreground aperture:uppercase">
               {group.title}
             </h2>
+            {group.note === undefined ? null : (
+              <p className="aperture:px-1 aperture:text-xs aperture:text-muted-foreground">
+                {group.note}
+              </p>
+            )}
             <div className="aperture:divide-y aperture:rounded-xl aperture:border aperture:bg-card aperture:text-card-foreground">
               {shown.map((setting) => (
                 <SettingRow

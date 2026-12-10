@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { ExecutorError } from "./errors.ts";
 import {
+  type BrowserSchema,
   type CreateSessionRequestSchema,
   type CreateSnapshotRequestSchema,
   ExecutorService,
@@ -28,6 +29,7 @@ export type CreateSnapshot = MessageInitShape<typeof CreateSnapshotRequestSchema
 export type ProxyConfigInit = MessageInitShape<typeof ProxyConfigSchema>;
 export type LimitsInit = MessageInitShape<typeof LimitsSchema>;
 export type FeaturesInit = MessageInitShape<typeof FeaturesSchema>;
+export type BrowserInit = MessageInitShape<typeof BrowserSchema>;
 
 // The executor always sends the message a response is made for.
 const sent = <A>(value: A | undefined, what: string) =>
@@ -107,6 +109,14 @@ export const make = (address: Address) => {
        */
       setFeatures: (id: string, features: FeaturesInit | undefined) =>
         asked((signal) => client.updateSessionFeatures({ id, features }, { signal })).pipe(
+          Effect.asVoid,
+        ),
+      /**
+       * Sets how the session's browser behaves; as Chromium does by itself, without. Its
+       * browser behaves so from when it next starts.
+       */
+      setBrowser: (id: string, browser: BrowserInit | undefined) =>
+        asked((signal) => client.updateSessionBrowser({ id, browser }, { signal })).pipe(
           Effect.asVoid,
         ),
       /** Stops the session and removes its profile and files. Snapshots taken of it stay. */
