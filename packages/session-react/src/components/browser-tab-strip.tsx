@@ -345,7 +345,9 @@ function BrowserTab({
           <HoverCardTrigger
             handle={previewHandle}
             payload={target.tab}
-            delay={0}
+            // Wait briefly so sweeping across or clicking a tab does not trigger a full-frame
+            // screenshot capture right before switching to it.
+            delay={250}
             // Long enough to reach the next tab, which then takes the preview over.
             closeDelay={80}
             render={tab}
@@ -357,6 +359,14 @@ function BrowserTab({
           aria-current={active ? "page" : undefined}
           disabled={disabled}
           className="aperture:flex aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-1.5 aperture:self-stretch aperture:text-left aperture:outline-none"
+          onPointerDown={(event) => {
+            // Switch desktop tabs on press like native browser tabs; touch keeps `onClick` so
+            // horizontal scrolling and long-press drags do not switch tabs.
+            if (event.button === 0 && event.pointerType !== "touch" && !disabled) {
+              onPreviewClose();
+              session.select(target.tab);
+            }
+          }}
           onClick={() => {
             onPreviewClose();
             session.select(target.tab);

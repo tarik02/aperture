@@ -10,9 +10,10 @@
 //! through memory; a software encoder takes its pixels.
 
 use std::sync::{
-    Arc, OnceLock,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 use aperture_compositor::{Frame, GpuBuffer};
@@ -23,7 +24,7 @@ use gstreamer_video as gst_video;
 use std::os::fd::{AsRawFd, OwnedFd};
 use tracing::{info, warn};
 
-use super::encoders::{Candidate, GPU_FORMAT, working};
+use super::encoders::{Candidate, GPU_FORMAT, try_working, working};
 
 /// The form a window's video takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,7 +141,7 @@ pub fn init() -> anyhow::Result<()> {
 }
 
 /// How frames come to an encoder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Input {
     /// As pixels in memory.
     Pixels,
@@ -148,12 +149,94 @@ pub(super) enum Input {
     Gpu { layout: u64 },
 }
 
+/// Identifies a warm pipeline's configuration so an idle one can be reused across windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct PipelineKey {
+    candidate: &'static str,
+    format: Format,
+    quality: Quality,
+    fps: u32,
+    size: (u32, u32),
+    input: Input,
+}
+
+/// How many idle pipelines are kept warm for quick tab switches, and for how long.
+const POOL_CAPACITY: usize = 4;
+const POOL_TTL: Duration = Duration::from_secs(60);
+
+struct Pooled {
+    key: PipelineKey,
+    pipeline: Pipeline,
+    parked_at: Instant,
+}
+
+/// Idle `Playing` pipelines kept ready so switching to another window of the same size
+/// and format does not pay GStreamer and hardware-encoder startup again.
+#[derive(Default)]
+pub(super) struct PipelinePool {
+    idle: Mutex<Vec<Pooled>>,
+}
+
+impl PipelinePool {
+    fn take(&self, key: PipelineKey) -> Option<Pipeline> {
+        let now = Instant::now();
+        let (found, expired) = {
+            let mut idle = self.idle.lock().expect("not poisoned");
+            let mut expired = Vec::new();
+            let mut kept = Vec::with_capacity(idle.len());
+            for entry in idle.drain(..) {
+                if now.duration_since(entry.parked_at) < POOL_TTL {
+                    kept.push(entry);
+                } else {
+                    expired.push(entry.pipeline);
+                }
+            }
+            let found = kept
+                .iter()
+                .rposition(|entry| entry.key == key)
+                .map(|at| kept.remove(at).pipeline);
+            *idle = kept;
+            (found, expired)
+        };
+        drop(expired);
+        found
+    }
+
+    fn put(&self, pipeline: Pipeline) {
+        let now = Instant::now();
+        let evicted = {
+            let mut idle = self.idle.lock().expect("not poisoned");
+            let mut evicted = Vec::new();
+            let mut kept = Vec::with_capacity(idle.len() + 1);
+            for entry in idle.drain(..) {
+                if now.duration_since(entry.parked_at) < POOL_TTL {
+                    kept.push(entry);
+                } else {
+                    evicted.push(entry.pipeline);
+                }
+            }
+            if kept.len() >= POOL_CAPACITY {
+                evicted.push(kept.remove(0).pipeline);
+            }
+            kept.push(Pooled {
+                key: pipeline.key,
+                pipeline,
+                parked_at: now,
+            });
+            *idle = kept;
+            evicted
+        };
+        drop(evicted);
+    }
+}
+
 pub(super) struct Pipeline {
     pipeline: gst::Pipeline,
     src: gst_app::AppSrc,
     sink: gst_app::AppSink,
-    size: (u32, u32),
-    input: Input,
+    key: PipelineKey,
+    /// Last PTS pushed into `src`, in nanoseconds, kept strictly monotonic across reuses.
+    last_pts: Option<u64>,
 }
 
 impl Pipeline {
@@ -183,12 +266,20 @@ impl Pipeline {
             .by_name("sink")
             .and_then(|element| element.downcast::<gst_app::AppSink>().ok())
             .context("no appsink")?;
+        let key = PipelineKey {
+            candidate: candidate.name,
+            format: candidate.format,
+            quality,
+            fps,
+            size,
+            input,
+        };
         let created = Self {
             pipeline,
             src,
             sink,
-            size,
-            input,
+            key,
+            last_pts: None,
         };
         // The most frames there are, which a bitrate is spread over; they only come when
         // a window changes.
@@ -227,10 +318,22 @@ impl Pipeline {
     /// Encodes one frame and waits for it to come out, as the format has frames; also
     /// whether it came out as a keyframe.
     pub(super) fn encode(
-        &self,
-        buffer: gst::Buffer,
+        &mut self,
+        mut buffer: gst::Buffer,
+        pts_ns: u64,
         keyframe: bool,
     ) -> anyhow::Result<(Vec<u8>, bool)> {
+        // Reused pipelines may see a window whose latest frame predates the last frame
+        // pushed for another window; keep GStreamer PTS strictly monotonic.
+        let pts = match self.last_pts {
+            Some(last) if pts_ns <= last => last.saturating_add(1_000_000),
+            _ => pts_ns,
+        };
+        self.last_pts = Some(pts);
+        buffer
+            .get_mut()
+            .expect("the buffer was just made")
+            .set_pts(gst::ClockTime::from_nseconds(pts));
         if keyframe {
             let event = gst_video::DownstreamForceKeyUnitEvent::builder()
                 .all_headers(true)
@@ -317,19 +420,24 @@ fn length_of(fd: &OwnedFd) -> anyhow::Result<usize> {
     Ok(end as usize)
 }
 
-pub struct VideoEncoder {
+pub(super) struct VideoEncoder {
     quality: Quality,
     fps: u32,
     /// The encoders that work, and how many of the best of them failed since.
     candidates: Arc<[&'static Candidate]>,
     failed: usize,
     pipeline: Option<Pipeline>,
+    pool: Arc<PipelinePool>,
 }
 
 impl VideoEncoder {
-    /// Finds this machine's encoders on first use, which takes a moment.
-    pub fn new(format: Format, quality: Quality, fps: u32) -> anyhow::Result<Self> {
-        let candidates = working(format, quality);
+    fn from_candidates(
+        format: Format,
+        quality: Quality,
+        fps: u32,
+        candidates: Arc<[&'static Candidate]>,
+        pool: Arc<PipelinePool>,
+    ) -> anyhow::Result<Self> {
         ensure!(!candidates.is_empty(), "no working encoder for {format:?}");
         Ok(Self {
             quality,
@@ -337,12 +445,44 @@ impl VideoEncoder {
             candidates,
             failed: 0,
             pipeline: None,
+            pool,
         })
+    }
+
+    /// Creates an encoder immediately when the format's working encoders are already known.
+    pub(super) fn try_new(
+        format: Format,
+        quality: Quality,
+        fps: u32,
+        pool: Arc<PipelinePool>,
+    ) -> Option<anyhow::Result<Self>> {
+        let candidates = try_working(format, quality)?;
+        Some(Self::from_candidates(
+            format, quality, fps, candidates, pool,
+        ))
+    }
+
+    /// Finds this machine's encoders on first use, which takes a moment.
+    pub(super) fn new(
+        format: Format,
+        quality: Quality,
+        fps: u32,
+        pool: Arc<PipelinePool>,
+    ) -> anyhow::Result<Self> {
+        let candidates = working(format, quality);
+        Self::from_candidates(format, quality, fps, candidates, pool)
+    }
+
+    /// Returns the warm pipeline to the pool when this stream has no active subscribers.
+    pub(super) fn park(&mut self) {
+        if let Some(pipeline) = self.pipeline.take() {
+            self.pool.put(pipeline);
+        }
     }
 
     /// Whether the encoder takes frames as pixels in memory rather than where the GPU drew
     /// them, see [`aperture_compositor::Pixels`].
-    pub fn wants_pixels(&self) -> bool {
+    pub(super) fn wants_pixels(&self) -> bool {
         let on_gpu = self
             .candidates
             .get(self.failed)
@@ -357,7 +497,7 @@ impl VideoEncoder {
     ///
     /// Nothing comes of a frame without pixels when the encoder [wants
     /// them](Self::wants_pixels).
-    pub fn encode(
+    pub(super) fn encode(
         &mut self,
         frame: &Arc<Frame>,
         keyframe: bool,
@@ -385,17 +525,42 @@ impl VideoEncoder {
                 },
                 None => Input::Pixels,
             };
-            let pipeline = match self.pipeline.take() {
-                Some(pipeline) if pipeline.size == (width, height) && pipeline.input == input => {
-                    Ok(pipeline)
-                }
-                _ => {
-                    info!(encoder = candidate.name, ?input, width, height, "encoding");
-                    Pipeline::new(candidate, self.quality, self.fps, (width, height), input)
+            let key = PipelineKey {
+                candidate: candidate.name,
+                format: candidate.format,
+                quality: self.quality,
+                fps: self.fps,
+                size: (width, height),
+                input,
+            };
+            let (pipeline, reused) = match self.pipeline.take() {
+                Some(pipeline) if pipeline.key == key => (Ok(pipeline), false),
+                other => {
+                    if let Some(old) = other {
+                        self.pool.put(old);
+                    }
+                    match self.pool.take(key) {
+                        Some(pipeline) => (Ok(pipeline), true),
+                        None => {
+                            info!(encoder = candidate.name, ?input, width, height, "encoding");
+                            (
+                                Pipeline::new(
+                                    candidate,
+                                    self.quality,
+                                    self.fps,
+                                    (width, height),
+                                    input,
+                                ),
+                                true,
+                            )
+                        }
+                    }
                 }
             };
-            let encoded = pipeline.and_then(|pipeline| {
-                let mut buffer = if let Some(buffer) = on_gpu {
+            let force = keyframe || reused;
+            let pts_ns = frame.time.as_nanos() as u64;
+            let encoded = pipeline.and_then(|mut pipeline| {
+                let buffer = if let Some(buffer) = on_gpu {
                     gpu_frame(buffer, (width, height))?
                 } else if width == frame.width {
                     gst::Buffer::from_slice(Pixels {
@@ -410,11 +575,7 @@ impl VideoEncoder {
                     }
                     gst::Buffer::from_slice(cropped)
                 };
-                buffer
-                    .get_mut()
-                    .expect("the buffer was just made")
-                    .set_pts(gst::ClockTime::from_nseconds(frame.time.as_nanos() as u64));
-                let data = pipeline.encode(buffer, keyframe)?;
+                let data = pipeline.encode(buffer, pts_ns, force)?;
                 Ok((pipeline, data))
             });
             match encoded {
@@ -439,5 +600,11 @@ impl VideoEncoder {
                 Err(err) => return Err(err),
             }
         }
+    }
+}
+
+impl Drop for VideoEncoder {
+    fn drop(&mut self) {
+        self.park();
     }
 }

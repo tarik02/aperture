@@ -48,8 +48,8 @@ async fn make(
                 frames = match now {
                     Some((watched, window)) => {
                         tab = watched;
-                        match (compositor.frames(window).await, compositor.pixels(window).await) {
-                            (Ok(mut frames), Ok(pixels)) => {
+                        match compositor.watch(window, true).await {
+                            Ok((mut frames, Some(pixels))) => {
                                 frames.mark_changed();
                                 Some((frames, pixels))
                             }

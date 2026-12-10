@@ -233,13 +233,26 @@ const BITRATE_FOR: f64 = 921_600.0;
 
 const PROBE_SIZE: (u32, u32) = (640, 480);
 
+type Found = Arc<OnceLock<Arc<[&'static Candidate]>>>;
+static WORKING: OnceLock<Mutex<HashMap<(Format, bool), Found>>> = OnceLock::new();
+
+/// The working encoders if they were already probed; none before the first probe.
+pub(super) fn try_working(format: Format, quality: Quality) -> Option<Arc<[&'static Candidate]>> {
+    let at_bitrate = quality.bitrate().is_some();
+    let found = WORKING
+        .get()?
+        .lock()
+        .expect("not poisoned")
+        .get(&(format, at_bitrate))?
+        .clone();
+    found.get().cloned()
+}
+
 /// The encoders that work on this machine for a format, best first; a quality at a bitrate
 /// is another setup of an encoder than the constant one, which a driver may not have.
 /// Found once, by encoding a frame with each: an element being installed says nothing
 /// about its device or driver.
 pub(super) fn working(format: Format, quality: Quality) -> Arc<[&'static Candidate]> {
-    type Found = Arc<OnceLock<Arc<[&'static Candidate]>>>;
-    static WORKING: OnceLock<Mutex<HashMap<(Format, bool), Found>>> = OnceLock::new();
     let at_bitrate = quality.bitrate().is_some();
     // Looked up apart from finding out, which takes a moment: one format's encoders are
     // not waited for by those who ask for another's.
@@ -287,8 +300,8 @@ pub fn encodes(format: Format) -> bool {
 
 fn probe(candidate: &Candidate, quality: Quality) -> anyhow::Result<()> {
     let (width, height) = PROBE_SIZE;
-    let pipeline = Pipeline::new(candidate, quality, quality.fps(), PROBE_SIZE, Input::Pixels)?;
+    let mut pipeline = Pipeline::new(candidate, quality, quality.fps(), PROBE_SIZE, Input::Pixels)?;
     let blank = vec![0; width as usize * height as usize * 4];
-    pipeline.encode(gst::Buffer::from_slice(blank), true)?;
+    pipeline.encode(gst::Buffer::from_slice(blank), 0, true)?;
     Ok(())
 }

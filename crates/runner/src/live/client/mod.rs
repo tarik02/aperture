@@ -384,9 +384,7 @@ impl Client {
                 if let Err(reason) = self.live.presence.follow(self.member.id, None) {
                     debug!(reason, "a client still follows");
                 }
-                if self.select(Some(select.tab)).await? {
-                    self.send_selected().await?;
-                }
+                self.select(Some(select.tab)).await?;
                 Ok(())
             }
             Message::Lease(lease) => {
@@ -427,9 +425,7 @@ impl Client {
                 };
                 self.answer(pb::Asked::ASKED_GO, gone).await?;
                 // A tab the client opened may be there already.
-                if self.select(None).await? {
-                    self.send_selected().await?;
-                }
+                self.select(None).await?;
                 Ok(())
             }
             Message::Close(close) => {
@@ -552,9 +548,10 @@ impl Client {
         // finds the client watching one.
         let first = hello.tab.filter(|_| self.selected.is_none());
         if !self.select(first).await? {
+            self.send_selected().await?;
             self.show().await?;
         }
-        self.send_selected().await
+        Ok(())
     }
 
     fn lease(&self, action: Option<pb::LeaseAction>) {
@@ -794,8 +791,8 @@ impl Client {
     async fn tell_targets(&mut self) -> Result<(), axum::Error> {
         self.send_targets().await?;
         // A client watches nothing before its hello says which tab it would.
-        if self.greeted && self.select(None).await? {
-            self.send_selected().await?;
+        if self.greeted {
+            self.select(None).await?;
         }
         Ok(())
     }
@@ -811,9 +808,7 @@ impl Client {
         let Some(tab) = ahead.filter(|tab| self.tab() != Some(*tab)) else {
             return Ok(());
         };
-        if self.select(Some(tab)).await? {
-            self.send_selected().await?;
-        }
+        self.select(Some(tab)).await?;
         Ok(())
     }
 
@@ -1062,6 +1057,9 @@ impl Client {
         if let Some(tab) = tab {
             self.live.tabs.watch(tab);
         }
+        // Tell the client the new tab before awaiting stream setup so its UI updates at
+        // once and frames of the new tab never arrive before `Selected`.
+        self.send_selected().await?;
         self.show().await?;
         Ok(true)
     }

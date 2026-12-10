@@ -175,6 +175,7 @@ pub async fn connect(
         feed: None,
         next: None,
         awaits_keyframe: false,
+        last_video_ticks: None,
         watched,
         events,
     };
@@ -214,6 +215,9 @@ struct Peer {
     /// The stream changed to one whose frames build on ones the client never got: none is
     /// sent before the next keyframe.
     awaits_keyframe: bool,
+    /// Last RTP timestamp written on the video track, kept strictly monotonic across window
+    /// switches.
+    last_video_ticks: Option<u64>,
     watched: mpsc::Receiver<Watched>,
     events: mpsc::Sender<FromPeer>,
 }
@@ -303,12 +307,19 @@ impl Peer {
                 },
                 watched = self.watched.recv() => match watched {
                     Some(watched) => {
+                        let changed = self.window != watched.window;
                         self.window = watched.window;
                         self.link.pin(watched.quality);
                         self.fps = watched.fps;
                         self.formats = watched.formats;
                         self.heard = watched.heard;
                         self.next = None;
+                        // Release the previous stream first so its encoder pipeline returns
+                        // to the pool before subscribing to the new window.
+                        self.feed = None;
+                        if changed {
+                            self.awaits_keyframe = true;
+                        }
                         self.feed = self.subscribe().await;
                         self.report();
                     }
@@ -485,14 +496,20 @@ impl Peer {
             return Ok(());
         };
         let rate = Frequency::NINETY_KHZ;
-        let ticks = packet.time.as_nanos() * u128::from(rate.get()) / 1_000_000_000;
+        let raw_ticks = (packet.time.as_nanos() * u128::from(rate.get()) / 1_000_000_000) as u64;
+        // Another tab's latest frame may have been drawn before the last one sent here.
+        let ticks = match self.last_video_ticks {
+            Some(last) if raw_ticks <= last => last.saturating_add(90),
+            _ => raw_ticks,
+        };
+        self.last_video_ticks = Some(ticks);
         // Frames are to be shown as they come: one a player holds to smooth the picture is
         // one seen late.
         let at_once = MediaTime::new(0, rate);
         writer.playout_delay(at_once, at_once).write(
             pt,
             Instant::now(),
-            MediaTime::new(ticks as u64, rate),
+            MediaTime::new(ticks, rate),
             packet.data.clone(),
         )
     }
@@ -503,7 +520,7 @@ pub(super) async fn next_packet(
     feed: &mut Option<Subscription>,
 ) -> Result<Arc<Packet>, broadcast::error::RecvError> {
     match feed {
-        Some(feed) => feed.packets.recv().await,
+        Some(feed) => feed.recv().await,
         None => std::future::pending().await,
     }
 }

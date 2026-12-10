@@ -18,13 +18,15 @@ use tokio::{
 };
 use tracing::warn;
 
-use super::encode::{Format, Quality, VideoEncoder};
+use super::encode::{Format, PipelinePool, Quality, VideoEncoder};
 
 /// Access units kept for a taker that falls behind; one that falls further misses some and
 /// asks for a keyframe.
 const BACKLOG: usize = 32;
-/// How often a stream at rest looks whether anyone still takes it.
-const IDLE_CHECK: Duration = Duration::from_secs(2);
+/// How often a stream at rest looks whether anyone still takes it. Its encoder pipeline is
+/// parked back in the pool as soon as the last taker leaves, so keeping the cached keyframe
+/// warm for a few seconds holds no encoder resources.
+const IDLE_CHECK: Duration = Duration::from_secs(5);
 /// The least time between two keyframes that takers ask for. They are large, and a taker
 /// that keeps losing frames must not make everyone else pay for one each time.
 const KEYFRAME_APART: Duration = Duration::from_millis(300);
@@ -73,13 +75,21 @@ impl Key {
 
 struct Shared {
     packets: broadcast::Sender<Arc<Packet>>,
+    /// Keyframe requested on packet loss or lag, rate-limited by [`KEYFRAME_APART`].
     keyframe: Notify,
+    /// Keyframe requested by a new taker joining an active stream, served without delay.
+    join_keyframe: Notify,
+    /// Woken when a taker drops, so an idle stream parks its encoder pipeline at once.
+    released: Notify,
+    /// The latest packet emitted, when it is a keyframe with no delta frame after it.
+    latest_keyframe: Mutex<Option<Arc<Packet>>>,
 }
 
 /// A stream, for one taker. The channel closes when the window does.
 pub struct Subscription {
     pub key: Key,
-    pub packets: broadcast::Receiver<Arc<Packet>>,
+    packets: Option<broadcast::Receiver<Arc<Packet>>>,
+    initial: Option<Arc<Packet>>,
     shared: Arc<Shared>,
 }
 
@@ -90,11 +100,34 @@ impl Subscription {
     pub fn keyframe(&self) {
         self.shared.keyframe.notify_one();
     }
+
+    /// The next packet on this stream, yielding any cached initial keyframe immediately.
+    pub async fn recv(&mut self) -> Result<Arc<Packet>, broadcast::error::RecvError> {
+        if let Some(packet) = self.initial.take() {
+            return Ok(packet);
+        }
+        self.packets
+            .as_mut()
+            .expect("packets exist until dropped")
+            .recv()
+            .await
+    }
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        // Drop the receiver before checking the count so the encoder sees zero takers.
+        self.packets = None;
+        if self.shared.packets.receiver_count() == 0 {
+            self.shared.released.notify_one();
+        }
+    }
 }
 
 pub struct Streams {
     compositor: Handle,
     streams: Mutex<HashMap<Key, Arc<Shared>>>,
+    pool: Arc<PipelinePool>,
 }
 
 impl Streams {
@@ -102,6 +135,7 @@ impl Streams {
         Arc::new(Self {
             compositor,
             streams: Mutex::default(),
+            pool: Arc::new(PipelinePool::default()),
         })
     }
 
@@ -114,23 +148,32 @@ impl Streams {
         if let Some(subscription) = self.join(key) {
             return Ok(subscription);
         }
-        let frames = self.compositor.frames(key.window).await?;
+        // Resolve the encoder first when already probed so we know whether pixels are needed
+        // in a single compositor watch call (which renders immediately).
+        let encoder = VideoEncoder::try_new(key.format, key.quality, key.fps(), self.pool.clone())
+            .and_then(Result::ok);
+        let wants_pixels = encoder.as_ref().is_some_and(VideoEncoder::wants_pixels);
+        let (frames, pixels) = self.compositor.watch(key.window, wants_pixels).await?;
         let mut streams = self.streams.lock().expect("not poisoned");
         // Someone else may have started it meanwhile.
         if let Some(shared) = streams.get(&key) {
-            return Ok(take(key, shared));
+            return Ok(self.take(key, shared));
         }
         let shared = Arc::new(Shared {
             packets: broadcast::Sender::new(BACKLOG),
             keyframe: Notify::new(),
+            join_keyframe: Notify::new(),
+            released: Notify::new(),
+            latest_keyframe: Mutex::new(None),
         });
         streams.insert(key, shared.clone());
         let subscription = Subscription {
             key,
-            packets: shared.packets.subscribe(),
+            packets: Some(shared.packets.subscribe()),
+            initial: None,
             shared: shared.clone(),
         };
-        tokio::spawn(self.clone().encode(key, frames, shared));
+        tokio::spawn(self.clone().encode(key, frames, pixels, encoder, shared));
         Ok(subscription)
     }
 
@@ -139,7 +182,36 @@ impl Streams {
             .lock()
             .expect("not poisoned")
             .get(&key)
-            .map(|shared| take(key, shared))
+            .map(|shared| self.take(key, shared))
+    }
+
+    fn take(&self, key: Key, shared: &Arc<Shared>) -> Subscription {
+        // Subscribe and inspect `latest_keyframe` under the same lock the encoder holds when
+        // publishing packets, so no delta frame can slip between the cached keyframe and
+        // the broadcast receiver.
+        let (packets, initial) = {
+            let latest = shared.latest_keyframe.lock().expect("not poisoned");
+            let packets = shared.packets.subscribe();
+            let initial = latest.as_ref().map(|packet| {
+                Arc::new(Packet {
+                    data: packet.data.clone(),
+                    time: self.compositor.elapsed(),
+                    keyframe: true,
+                    changed: 0,
+                    size: packet.size,
+                })
+            });
+            (packets, initial)
+        };
+        if initial.is_none() {
+            shared.join_keyframe.notify_one();
+        }
+        Subscription {
+            key,
+            packets: Some(packets),
+            initial,
+            shared: shared.clone(),
+        }
     }
 
     /// Forgets the stream when nobody takes it. Takers join under the same lock, so none
@@ -168,25 +240,37 @@ impl Streams {
         }
     }
 
-    async fn encode(self: Arc<Self>, key: Key, mut frames: Frames, shared: Arc<Shared>) {
-        let made = tokio::task::spawn_blocking(move || {
-            VideoEncoder::new(key.format, key.quality, key.fps())
-        });
-        let mut encoder = match made.await {
-            Ok(Ok(encoder)) => encoder,
-            failed => {
-                match failed {
-                    Ok(Err(err)) => warn!("no video: {err:#}"),
-                    Err(err) => warn!("no video: the encoder was not made: {err}"),
-                    Ok(Ok(_)) => unreachable!("taken above"),
+    async fn encode(
+        self: Arc<Self>,
+        key: Key,
+        mut frames: Frames,
+        mut pixels: Option<Pixels>,
+        encoder: Option<VideoEncoder>,
+        shared: Arc<Shared>,
+    ) {
+        let mut encoder = match encoder {
+            Some(encoder) => encoder,
+            None => {
+                let pool = self.pool.clone();
+                let made = tokio::task::spawn_blocking(move || {
+                    VideoEncoder::new(key.format, key.quality, key.fps(), pool)
+                });
+                match made.await {
+                    Ok(Ok(encoder)) => encoder,
+                    failed => {
+                        match failed {
+                            Ok(Err(err)) => warn!("no video: {err:#}"),
+                            Err(err) => warn!("no video: the encoder was not made: {err}"),
+                            Ok(Ok(_)) => unreachable!("taken above"),
+                        }
+                        self.streams.lock().expect("not poisoned").remove(&key);
+                        return;
+                    }
                 }
-                self.streams.lock().expect("not poisoned").remove(&key);
-                return;
             }
         };
         // Held while the encoder takes pixels rather than frames on the GPU.
-        let mut pixels = None;
-        if encoder.wants_pixels() {
+        if pixels.is_none() && encoder.wants_pixels() {
             pixels = self.pixels(key.window).await;
         }
         let apart = (Duration::from_secs(1) / key.fps()).saturating_sub(FRAME_SLACK);
@@ -212,6 +296,20 @@ impl Streams {
         let sized_by = Instant::now() + SIZED_WITHIN;
         loop {
             tokio::select! {
+                () = shared.released.notified() => {
+                    if shared.packets.receiver_count() == 0 {
+                        encoder.park();
+                        keyframe = true;
+                        refines = 0;
+                    }
+                }
+                () = shared.join_keyframe.notified() => {
+                    keyframe_due = None;
+                    due = Instant::now();
+                    keyframe = true;
+                    again = true;
+                    frames.mark_changed();
+                }
                 () = shared.keyframe.notified() => {
                     let earliest = last_keyframe.map_or_else(Instant::now, |last| last + KEYFRAME_APART);
                     keyframe_due.get_or_insert(earliest.max(Instant::now()));
@@ -282,9 +380,11 @@ impl Streams {
                                 last_keyframe = Some(Instant::now());
                             }
                             started = true;
+                            let packet = Arc::new(Packet { data, time, keyframe, changed, size });
+                            let mut latest = shared.latest_keyframe.lock().expect("not poisoned");
+                            *latest = keyframe.then(|| packet.clone());
                             // Nobody taking it right now is fine.
-                            let packet = Packet { data, time, keyframe, changed, size };
-                            let _ = shared.packets.send(Arc::new(packet));
+                            let _ = shared.packets.send(packet);
                         }
                         Err(err) => {
                             // Told once for a run of frames that fail the same way.
@@ -311,14 +411,4 @@ impl Streams {
         }
         self.streams.lock().expect("not poisoned").remove(&key);
     }
-}
-
-fn take(key: Key, shared: &Arc<Shared>) -> Subscription {
-    let subscription = Subscription {
-        key,
-        packets: shared.packets.subscribe(),
-        shared: shared.clone(),
-    };
-    subscription.keyframe();
-    subscription
 }

@@ -384,7 +384,20 @@ impl Handle {
 
     /// A window is drawn only while someone holds its frames.
     pub async fn frames(&self, window: WindowId) -> Result<Frames, Error> {
-        self.call(move |state| state.watch(window)).await?
+        let (frames, _) = self.watch(window, false).await?;
+        Ok(frames)
+    }
+
+    /// Watches a window's frames, optionally reading them back as pixels in memory from
+    /// the first frame without a second roundtrip. Renders immediately if the window
+    /// already has content.
+    pub async fn watch(
+        &self,
+        window: WindowId,
+        read_back: bool,
+    ) -> Result<(Frames, Option<Pixels>), Error> {
+        self.call(move |state| state.watch(window, read_back))
+            .await?
     }
 
     /// See [`Pixels`]. The window's next frame comes at once, with them.
