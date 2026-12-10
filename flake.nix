@@ -211,9 +211,9 @@
             lib.trim (builtins.readFile ./.commit)
           else
             self.rev or self.dirtyRev or "";
-        # What the console, the control plane and the migration are built of. The programs'
+        # What the console and the control plane are built of. The programs'
         # crates and the protocol are not: what is generated from the protocol is kept beside
-        # what uses it, and a change of a crate builds none of the three again.
+        # what uses it, and a change of a crate builds neither again.
         src = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [
@@ -279,7 +279,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-89bvJ4QaiD+3uybspPv2m9lFi5boweSdWMfK8o2w9m8=";
+          hash = "sha256-rN7GVJaH/auUxCuD175a/aL715oeq3Ewl+1nF+UWlwI=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the
@@ -384,45 +384,6 @@
               makeWrapper ${lib.getExe controlUnwrapped} $out/bin/aperture-control \
                 --set APERTURE_COMMIT ${lib.escapeShellArg commit}
             '';
-
-        # What moves a v1 installation into v2, packed as the control plane is: it writes
-        # with the control plane's own code, and is told what the control plane is told.
-        migrate = pkgs.stdenvNoCC.mkDerivation {
-          pname = "aperture-migrate";
-          inherit version src;
-          pnpmDeps = workspacePnpmDeps;
-          nativeBuildInputs = [
-            nodeRuntime
-            pnpmLatest
-            pkgs.pnpmConfigHook
-            pkgs.makeWrapper
-          ];
-          env.CI = "true";
-          buildPhase = ''
-            runHook preBuild
-            find . -path '*/node_modules/.bin/*' -type f -exec sed -i 's/command -p //g' {} +
-            pnpm --filter @aperture-browser/migrate build
-            # What only builds and checks it is not what runs it.
-            pnpm install --offline --frozen-lockfile --prod --filter @aperture-browser/migrate
-            runHook postBuild
-          '';
-          installPhase = ''
-            runHook preInstall
-            lib=$out/lib/aperture-migrate
-            mkdir -p $lib/apps/migrate
-            cp -r node_modules $lib/node_modules
-            cp -r apps/migrate/node_modules apps/migrate/dist apps/migrate/package.json $lib/apps/migrate/
-            # `cp` copies what overlayfs keeps in a session's profile, which is coreutils' to do.
-            makeWrapper ${lib.getExe nodeRuntime} $out/bin/aperture-migrate \
-              --prefix PATH : ${lib.makeBinPath [ pkgs.coreutils ]} \
-              --add-flags --enable-source-maps \
-              --add-flags $lib/apps/migrate/dist/main.mjs
-            runHook postInstall
-          '';
-          # The links pnpm makes to packages of the workspace that were left out lead nowhere.
-          dontCheckForBrokenSymlinks = true;
-          meta.mainProgram = "aperture-migrate";
-        };
 
         sessionLibraries = [
           pkgs.libxkbcommon
@@ -979,7 +940,6 @@
           aperture-keys = keys;
           node-image = nodeImage;
           control-image = controlImage;
-          aperture-migrate = migrate;
           aperture-chromium = runtimeChromium;
           aperture-ffmpeg = runtimeFfmpeg;
           runner-bundle = runnerBundle;
