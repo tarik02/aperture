@@ -261,6 +261,17 @@ impl Presence {
         self.tell(&state);
     }
 
+    /// The people who watch `tab` now, by name; automation is none of them.
+    pub fn people_watching(&self, tab: u32) -> Vec<String> {
+        let state = self.state.lock().expect("not poisoned");
+        state
+            .members
+            .iter()
+            .filter(|member| !member.agent && member.tab == Some(tab))
+            .map(|member| member.identity.name.clone())
+            .collect()
+    }
+
     /// The member follows `whom` from now on, or nobody.
     pub fn follow(&self, id: MemberId, whom: Option<MemberId>) -> Result<(), &'static str> {
         let mut state = self.state.lock().expect("not poisoned");

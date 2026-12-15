@@ -66,6 +66,7 @@ Rehearse the whole flow once with nothing recording: it shows where pages wait, 
 ### While recording
 
 - Navigate on camera by clicking the links and buttons a viewer can see. `navigate` shows no pointer: the page just changes.
+- Do every step with the input tools, never with `eval`: a field `eval` fills, a button it clicks or a page it scrolls changes on screen with no pointer or keys, and a viewer cannot tell what happened. `eval` reads; on a tab that is recorded or a person watches, its result names what it changed when it changed something.
 - One short caption per feature, sent just before the action it explains. Send the caption and the action back to back, with no thinking between them, so there is no dead air.
 - To show a result up close (a confirmation, an answer, a changed row), scroll it into view first, then `focus` on its `selector` and `reset_focus` once it was seen.
 - Wait in calls of 50 s at most (`wait_for` with `timeout: 50000`) and call again: a proxy between you and the session may cut off a call silent for a minute.

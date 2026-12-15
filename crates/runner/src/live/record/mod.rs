@@ -529,6 +529,17 @@ impl Recordings {
         }
     }
 
+    /// Whether a recording films `tab` now.
+    pub fn films(&self, tab: u32) -> bool {
+        if self.0.running.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        let recordings = self.0.recordings.lock().expect("not poisoned");
+        recordings
+            .values()
+            .any(|entry| entry.recording.state == State::Recording && entry.recording.tab == tab)
+    }
+
     /// Stops a recording and waits until its raw video is complete. The edit, where there
     /// is one, is made with `options` and goes on after. A recording that had stopped is
     /// told as it is: [`Self::edit`] makes another edit of it.
