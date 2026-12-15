@@ -39,7 +39,7 @@ Tools are named as the MCP server lists them. Each has the same call in the cont
 
 A session without a snapshot is signed in nowhere. The browser tools are in the tool list from the start. Where one you expect is missing, as on a node of another version, `sessions.tools` lists what the session has and `sessions.call` calls one by name.
 
-Secrets a page shows come back masked, as `«redacted xoxp…(79) sha:1a2b3c4d»`; equal digests mean equal values. Pass `reveal: true` to `snapshot`, `eval`, `execute`, `console` or `webmcp` only when the task needs to read the value itself.
+Secrets a page shows come back masked, as `«redacted slack-user-token xoxp-…(79) sha:1a2b3c4d»`; equal digests mean equal values. To use one, save it with `download` (`sha`, `name`) and fetch `downloads/<name>`; nothing returns it in a result.
 
 A session suspended with `sessions.suspend` stays suspended until `sessions.resume`.
 
@@ -74,6 +74,21 @@ Out:
 In:
 1. For large files (resumable over tus 1.0): `aperture upload <session_id> ./archive.zip`, with `APERTURE_URL` and `APERTURE_TOKEN` set. For smaller files without the CLI: `sessions.file_link` with `path: "uploads/<name>"` and `write: true`, then `curl -fsS -T ./report.pdf "<url>"`.
 2. Pass `uploads/<name>` to `file_chooser` (`action: "answer"`, works for any file size after clicking the page's upload control), or get `absolute` from `files` (`directory: "uploads"`) and pass it to `upload` (up to 50 MB).
+
+### Move a secret without reading it
+
+Never `snapshot`, `eval` or `screenshot` a token, key or password to read it: the value lands in the transcript. Move it as a file instead.
+
+Out of a page:
+1. `download` with the `tab`, a `name` (`token.txt`), and the field's `ref`/`selector`, or an `expression` for a computed value (`fetch(…).then(r => r.json()).then(j => j.token)`). It answers with only `path`, `size` and `sha256_prefix`. For a value a result already showed masked, pass its `sha` (from `«redacted … sha:1a2b3c4d»`) and the `name`, without a `tab`.
+2. `sessions.file_link` with that `path`, then `curl -fsSLo token.txt "<url>"`.
+3. `files` with `action: "delete"` and the `path`.
+
+Into a page:
+1. Upload the file as above, to `uploads/<name>`.
+2. `fill` with `value_file: "uploads/<name>"` in place of `value` (in `fields` too), or `eval` with `arg_file` in place of `arg`.
+
+After a value moves either way, later results show `[secret <path>]` where it would appear, if it has 8 or more characters. Do not rely on that mask: it lasts only until the session restarts.
 
 ### Hand a session to a person
 

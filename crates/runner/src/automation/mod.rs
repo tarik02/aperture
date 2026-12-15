@@ -13,6 +13,7 @@ mod amend;
 mod chooser;
 mod files;
 mod keys;
+mod redaction;
 mod secrets;
 mod tab;
 mod tools;
@@ -44,7 +45,8 @@ use tracing::warn;
 use self::{
     chooser::ChooserTool,
     files::FilesTool,
-    secrets::Secrets,
+    redaction::Redaction,
+    secrets::{DownloadTool, FromFile, Secrets},
     tab::TabSession,
     tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
@@ -89,10 +91,12 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     that `tab`. A tab is named by its number or by its DevTools target id. A tab shows its \
     pages as on a desktop or as on a phone, which `tabs` tells and sets. Read a page with \
     `snapshot`, which gives elements refs that `click`, `fill` and the other tools take, or \
-    look at it with `screenshot`. Secrets on a page, such as tokens, come back masked. `recording` films a tab into the session's files, which \
+    look at it with `screenshot`. `recording` films a tab into the session's files, which \
     `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
-    page opens is answered with `file_chooser`. People may be \
-    watching the session and using it too.";
+    page opens is answered with `file_chooser`. A secret, such as a token or a password, goes \
+    out of a page with `download` and into one with `fill`'s `value_file`, so no result \
+    shows it. Secrets a result would show come back masked, and `download` saves one by \
+    its `sha`. People may be watching the session and using it too.";
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
@@ -136,6 +140,19 @@ fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
 /// of this build has, for whoever lists them before one runs.
 pub fn specs() -> Vec<ToolSpec> {
     let theirs: Vec<Arc<dyn Tool>> = theirs().collect();
+    let amended: Vec<ToolSpec> = theirs
+        .iter()
+        .map(|tool| match tool.spec() {
+            spec if spec.name == "emulate" => EmulateTool::described(spec),
+            spec if matches!(spec.name.as_str(), "fill" | "eval") => FromFile::described(spec),
+            spec => spec,
+        })
+        .collect();
+    let eval = amended
+        .iter()
+        .find(|spec| spec.name == "eval")
+        .expect("browse has eval");
+    let download = DownloadTool::described(eval);
     [
         TabsTool::described(),
         RecordingTool::described(),
@@ -144,12 +161,10 @@ pub fn specs() -> Vec<ToolSpec> {
         ChooserTool::described(),
     ]
     .into_iter()
-    .chain(theirs.iter().map(|tool| match tool.spec() {
-        spec if spec.name == "emulate" => EmulateTool::described(spec),
-        spec => spec,
-    }))
+    .chain(amended.iter().cloned())
+    .chain([download])
     .chain(browse_script::tools(&theirs).iter().map(|tool| tool.spec()))
-    .map(secrets::described)
+    .map(redaction::described)
     .collect()
 }
 
@@ -166,7 +181,10 @@ pub struct Automation {
     files: PathBuf,
     recordings: Recordings,
     callers: Arc<Mutex<HashMap<String, Calling>>>,
+    /// What moved between a page and the session's files untold, and is left out of results.
     secrets: Secrets,
+    /// Secrets results showed, which are masked in them.
+    redaction: Redaction,
 }
 
 /// A caller as a member of the session.
@@ -209,7 +227,7 @@ impl Automation {
             Arc::new(PaceTool(pace)),
             Arc::new(FilesTool {
                 files: files.clone(),
-                downloads,
+                downloads: downloads.clone(),
             }),
             Arc::new(ChooserTool {
                 pages,
@@ -217,16 +235,34 @@ impl Automation {
                 files: files.clone(),
             }),
         ];
+        let secrets = Secrets::default();
+        let redaction = Redaction::new();
+        redaction::warm();
         tools.extend(theirs().map(|tool| -> Arc<dyn Tool> {
-            if tool.spec().name == "emulate" {
-                Arc::new(EmulateTool {
+            match tool.spec().name.as_str() {
+                "emulate" => Arc::new(EmulateTool {
                     inner: tool,
                     targets: targets.clone(),
                     shown: shown.clone(),
-                })
-            } else {
-                tool
+                }),
+                "fill" | "eval" => Arc::new(FromFile {
+                    tool,
+                    files: files.clone(),
+                    secrets: secrets.clone(),
+                }),
+                _ => tool,
             }
+        }));
+        let eval = tools
+            .iter()
+            .find(|tool| tool.spec().name == "eval")
+            .cloned()
+            .expect("browse has eval");
+        tools.push(Arc::new(DownloadTool {
+            eval,
+            downloads,
+            secrets: secrets.clone(),
+            redaction: redaction.clone(),
         }));
         tools.extend(browse_script::tools(&tools));
 
@@ -239,7 +275,8 @@ impl Automation {
             files,
             recordings,
             callers,
-            secrets: Secrets::new(),
+            secrets,
+            redaction,
         }
     }
 
@@ -281,7 +318,7 @@ impl Automation {
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.tools
             .iter()
-            .map(|tool| secrets::described(tool.spec()))
+            .map(|tool| redaction::described(tool.spec()))
             .collect()
     }
 
@@ -338,11 +375,6 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
-        let reveals = secrets::REVEALS.contains(&name);
-        let revealed = reveals && arguments["reveal"] == json!(true);
-        if reveals && let Some(arguments) = arguments.as_object_mut() {
-            arguments.remove("reveal");
-        }
         let annotation_moves_pointer = name == "recording"
             && (arguments["action"] == "attention"
                 || (arguments["action"] == "focus" && arguments["selector"].is_string()));
@@ -398,15 +430,12 @@ impl Automation {
                 warn!("a scroll to an edge goes there in one step: {err:#}");
             }
         }
-        let output = match tool.call(context, arguments).await {
+        let mut output = match tool.call(context, arguments).await {
             Ok(output) => output,
             Err(err) => ToolOutput::error(format!("{err:#}")),
         };
-        let output = if revealed {
-            output
-        } else {
-            self.secrets.masked(name, output)
-        };
+        self.secrets.mask(&mut output);
+        let output = self.redaction.masked(name, output);
         // A call that took long is no silence of its caller's.
         let (subject, _) = effective_identity(caller);
         if let Some(known) = self.callers.lock().expect("not poisoned").get_mut(subject) {

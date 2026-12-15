@@ -61,7 +61,7 @@ The pages below, with the packages and the REST API, are also a site: <https://a
 | [Configuration](docs/configuration.md) | Every setting an operator sets, with its type and default |
 | [Monitoring](docs/monitoring.md) | Prometheus metrics of the control plane and the nodes, and what became of v1's |
 | [Using](docs/using.md) | MCP for agents, the REST API, embedding a session, share links, the Companion extension |
-| [Secrets in what tools return](docs/redaction.md) | How browser tools mask secrets a page shows, how to reveal one, and what is still open |
+| [Secrets in what tools return](docs/redaction.md) | How browser tools mask secrets a page shows, how to save one to a file, and what is still open |
 | [Upgrading from v1](docs/upgrading-from-v1.md) | What changed, and the one-time migrator |
 | [`skills/aperture`](skills/aperture/SKILL.md) | The workflows an agent follows, written for agents |
 | [CONTEXT.md](CONTEXT.md) | What each word means here |
