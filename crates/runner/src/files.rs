@@ -2,6 +2,7 @@
 //! `downloads` of the session's files, and what is put there for it to take, in `uploads`.
 
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -55,6 +56,8 @@ pub struct Downloads {
     told: Arc<watch::Sender<Vec<Download>>>,
     /// The session's files.
     files: PathBuf,
+    /// Whether the session has downloads, which its callers fetch.
+    allowed: bool,
 }
 
 /// Why a download's file is not deleted.
@@ -88,16 +91,37 @@ impl Downloads {
         self.told.borrow()
     }
 
+    pub fn allowed(&self) -> bool {
+        self.allowed
+    }
+
+    /// Whether the browser is still saving a download as `name`.
+    fn running(&self, name: &str) -> bool {
+        self.told
+            .borrow()
+            .iter()
+            .any(|download| download.name == name && download.state == Progress::Running)
+    }
+
+    /// Saves `bytes` among the downloads as `name`, in place of a file of that name. One the
+    /// browser is still saving is left to it.
+    pub fn save(&self, name: &str, bytes: &[u8]) -> Result<(), Kept> {
+        named(&self.files.join(DOWNLOADS), name).ok_or(Kept::NoName)?;
+        if self.running(name) {
+            return Err(Kept::Running);
+        }
+        Beneath::open(&self.files)
+            .and_then(|files| files.directory(Path::new(DOWNLOADS)))
+            .and_then(|downloads| downloads.create(name))
+            .and_then(|mut file| file.write_all(bytes))
+            .map_err(Kept::Failed)
+    }
+
     /// Deletes the file `name` of the downloads, and what tells of the download it came of.
     /// One the browser is still saving is left to it.
     pub fn delete(&self, name: &str) -> Result<(), Kept> {
         named(&self.files.join(DOWNLOADS), name).ok_or(Kept::NoName)?;
-        let running = self
-            .told
-            .borrow()
-            .iter()
-            .any(|download| download.name == name && download.state == Progress::Running);
-        if running {
+        if self.running(name) {
             return Err(Kept::Running);
         }
         let removed = Beneath::open(&self.files)
@@ -139,6 +163,7 @@ pub async fn follow_downloads(
     let downloads = Downloads {
         told: told.clone(),
         files: files.to_owned(),
+        allowed,
     };
     tokio::spawn(async move {
         let mut last = Instant::now();
