@@ -13,6 +13,7 @@ mod amend;
 mod chooser;
 mod files;
 mod keys;
+mod secrets;
 mod tab;
 mod tools;
 
@@ -43,6 +44,7 @@ use tracing::warn;
 use self::{
     chooser::ChooserTool,
     files::FilesTool,
+    secrets::Secrets,
     tab::TabSession,
     tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
@@ -87,7 +89,7 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     that `tab`. A tab is named by its number or by its DevTools target id. A tab shows its \
     pages as on a desktop or as on a phone, which `tabs` tells and sets. Read a page with \
     `snapshot`, which gives elements refs that `click`, `fill` and the other tools take, or \
-    look at it with `screenshot`. `recording` films a tab into the session's files, which \
+    look at it with `screenshot`. Secrets on a page, such as tokens, come back masked. `recording` films a tab into the session's files, which \
     `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
     page opens is answered with `file_chooser`. People may be \
     watching the session and using it too.";
@@ -147,6 +149,7 @@ pub fn specs() -> Vec<ToolSpec> {
         spec => spec,
     }))
     .chain(browse_script::tools(&theirs).iter().map(|tool| tool.spec()))
+    .map(secrets::described)
     .collect()
 }
 
@@ -163,6 +166,7 @@ pub struct Automation {
     files: PathBuf,
     recordings: Recordings,
     callers: Arc<Mutex<HashMap<String, Calling>>>,
+    secrets: Secrets,
 }
 
 /// A caller as a member of the session.
@@ -235,6 +239,7 @@ impl Automation {
             files,
             recordings,
             callers,
+            secrets: Secrets::new(),
         }
     }
 
@@ -274,7 +279,10 @@ impl Automation {
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
-        self.tools.iter().map(|tool| tool.spec()).collect()
+        self.tools
+            .iter()
+            .map(|tool| secrets::described(tool.spec()))
+            .collect()
     }
 
     /// A scroll of the page to one of its edges, as a scroll by the distance there. To an
@@ -330,6 +338,11 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
+        let reveals = secrets::REVEALS.contains(&name);
+        let revealed = reveals && arguments["reveal"] == json!(true);
+        if reveals && let Some(arguments) = arguments.as_object_mut() {
+            arguments.remove("reveal");
+        }
         let annotation_moves_pointer = name == "recording"
             && (arguments["action"] == "attention"
                 || (arguments["action"] == "focus" && arguments["selector"].is_string()));
@@ -388,6 +401,11 @@ impl Automation {
         let output = match tool.call(context, arguments).await {
             Ok(output) => output,
             Err(err) => ToolOutput::error(format!("{err:#}")),
+        };
+        let output = if revealed {
+            output
+        } else {
+            self.secrets.masked(name, output)
         };
         // A call that took long is no silence of its caller's.
         let (subject, _) = effective_identity(caller);

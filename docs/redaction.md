@@ -1,0 +1,81 @@
+# Secrets in what tools return
+
+What a session's browser tools return goes into an agent's transcript, and from there to logs, model providers and whoever reads them. A page often shows secrets: a settings page has an API token in a read-only field, an app logs its bearer token to the console, `localStorage` holds a JWT. Aperture masks those secrets in what the tools return unless the caller asks for them. This page says how, and what is still open.
+
+It started with a compact `snapshot` of a chat app's settings page, which printed `textbox "Workspace token field" [readonly value="xoxp-…"]` in full. The token reached the transcript and had to be revoked.
+
+## Where values leave the browser
+
+Every tool call, over the session's `/mcp` and through the control plane's MCP and `sessions.call`, which pass calls on to it, ends in one place in the runner: `Automation::call`. Masking is done there, once, for every tool.
+
+| Path | What it returned before | Now |
+|---|---|---|
+| `snapshot`, compact | Names and text of elements; a read-only text field's value (up to 80 characters) unless it is a password or its `autocomplete` names a password, one-time code or card; a select's chosen option. Editable fields' values are never shown. | Read-only values labelled or shaped as secrets are masked; known tokens anywhere in the text are masked |
+| `snapshot`, `mode: aria` | Playwright's AI snapshot: editable values left out, text as it is | Known tokens masked |
+| `eval` | Whatever the script returns, "as-is, without secret redaction" | Known tokens masked; `reveal` |
+| `execute` | What the script returns; the tools it calls inside give it their results unmasked | Its result is masked; `reveal` |
+| `network` | Already masked by `browse`: authorization, API-key and CSRF headers, every cookie value, secret-named query, fragment, JSON and form fields, token-like path segments, and those values where they appear again. HTML, scripts and other bodies are never fetched. | Known tokens masked as well. No `reveal`: what `browse` masked is gone |
+| `console` | The page's messages as they are | Known tokens masked; `reveal` |
+| `webmcp` | What the page's own tools return | Known tokens masked; `reveal` |
+| `navigate`, `click`, `tabs`, `wait_for`, `dialog` and the rest | URLs, titles, dialog messages, error text | Known tokens masked. A secret in a URL query under a plain name (`?code=…`) is not |
+| `screenshot`, `screenshot_diff`, `recording` | Pixels | Not masked |
+| `files` | Names and sizes; no bytes | Unchanged. `sessions.file_link` hands out the bytes themselves |
+
+Outside the tools, the DevTools endpoint (`/cdp`), the workbench's DevTools, storage state and the picture people watch carry everything as it is. They are for whoever runs the session, not for a model, and stay as they are. Events never hold a secret.
+
+## What counts as a secret
+
+| Signal | Catches | Misses (false negatives) | Wrong (false positives) |
+|---|---|---|---|
+| **Known token prefixes**: `xox[abposr]-`, `xapp-`, `ghp_` and the other GitHub kinds, `github_pat_`, `glpat-`, `sk-` (OpenAI, Anthropic), `sk_live_`/`rk_live_` (Stripe), `AKIA`/`ASIA`, `AIza`, `npm_`, `hf_`, JWTs, PEM private keys | Most API tokens people copy around, wherever they show up: text, JSON, console, URLs | Tokens with no prefix (most session ids, AWS secret keys, many internal services), passwords, kinds not on the list | Few: each rule asks for a minimum length after the prefix. Sample tokens in documentation are masked too |
+| **Credential schemes**: `Bearer …`, `Basic …` | Authorization values echoed in text, logs or curl snippets | A credential without its scheme | The word "bearer" followed by 16 token characters in prose |
+| **Input semantics**: `type=password`, `autocomplete` password/one-time-code/card, readonly field labelled token/secret/key/password/credential, read-only value shaped as a token | The incident's field, whatever the token's kind | A secret in a field with a plain label and a short value; secrets that are text, not a field | A read-only field labelled "Primary key" (labels match whole words, so "Keyboard" is not one); a long order id in a read-only field |
+| **Header and field names**: `authorization`, `cookie`, `set-cookie`, `x-api-key`, `*token*`, `*secret*`, `password`… | Network exchanges, where names are reliable | Secrets under neutral names | In arbitrary JSON from `eval`, names such as `sessionCount` or `authorName` would mask ordinary data |
+| **High entropy** | Anything random-looking | Low-entropy passwords | Hashes, ids, cache keys, base64 images, build hashes: many on any page |
+
+So: known prefixes and schemes everywhere, input semantics in the snapshot, names in network exchanges, as `browse` already does. Entropy alone is used only together with a field's semantics (a read-only field's value shaped as a token: 24 characters or more, mixed classes, not a UUID or a word slug, the test `browse` uses for URL path segments).
+
+## How a masked value looks
+
+```
+«redacted xoxp…(79) sha:1a2b3c4d»
+«redacted (32) sha:9f00e1c2»
+Bearer «redacted (40) sha:77ab01de»
+```
+
+The kind's prefix where the rule knows one, the length, and the first 8 hex digits of a SHA-256 keyed with a random key the runner makes when it starts. The same value has the same digest wherever it shows up in the session, so an agent can tell that the token in a field is the one the console logged, or that a value changed after rotation, without seeing it. The key keeps a short password's digest from being looked up in a table. It changes when the runner restarts, as on suspend and resume, so digests are not compared across that.
+
+`«»` keep a masked value one token wide in JSON and in snapshot lines, and nobody types them by accident.
+
+## Getting a value the task needs
+
+- **`reveal: true`** on `snapshot`, `eval`, `execute`, `console` and `webmcp` returns their result as it is. It is a deliberate step: the incident was a value nobody asked for, and a call that asks names what it wants.
+- **Extracting to a session file** (a separate change): the value goes into a file of the session, which `fill`, `upload` or a download link take, and never into the transcript. This is the way for a value that is to be used and not read.
+
+Masking is on for every session, with no setting to turn it off.
+
+## Where it lives
+
+In the runner, in [`crates/runner/src/automation/secrets.rs`](../crates/runner/src/automation/secrets.rs), applied to every tool's text in `Automation::call`; pictures are left alone. MCP over the session's own route, the control plane's MCP and `sessions.call` all end there, so they agree. The tool specs say what is masked and take `reveal`, and the control plane's copy of them (`apps/control/src/mcp/gen/session-tools.json`) is generated from the runner.
+
+It reuses what `browse` has (`browse_capture::redaction`: the token-segment test and network masking) instead of a second copy. The read-only rule works on the snapshot's text after `browse` makes it; doing it inside `browse`'s capture script would be cleaner and is worth offering upstream.
+
+## Prior art
+
+- **Playwright MCP**: `--secrets` takes a dotenv file; those values are replaced by their names in what the tools return, and the model fills them in by name. Exact values, no detection.
+- **browser-use**: `sensitive_data` maps placeholders to values per domain; the model sees and writes `<secret>name</secret>` and the value is put in only when typing. Same idea: secrets the user names.
+- **gitleaks**: a rule is a regex with keywords that must appear first, an entropy floor and allowlists (stopwords, paths). The prefix rules here follow its rules for the same kinds.
+- **trufflehog**: detectors per provider and an optional check of each found key against its API. Checking is out of place in a tool result, but its detector list is a good source of further prefixes.
+- **`browse`'s network capture**: names of headers and fields, values remembered and masked where they reappear. Already in use.
+
+To borrow next: known values from the user (Playwright, browser-use), so a secret of no recognisable shape is masked by value; gitleaks' keyword pre-check if the rule list grows.
+
+## Open questions
+
+1. **Who may reveal.** Any caller with `mcp` access can pass `reveal` today. It could instead take a setting (allowed, or never, at the instance, workspace or session level), or an access area of its own.
+2. **Known values.** A session-level list of values to mask exactly (from the user, or from what `network` and the extraction tools already saw), which catches secrets of no shape. Needs a place to keep them that is itself not readable by the tools.
+3. **URLs.** Masking secret-named query and fragment fields (`?code=`, `#access_token=`) in every URL tools return, as `network` does. OAuth callbacks put real secrets there; the cost is masking harmless `?code=` parameters.
+4. **Names in `eval` results.** Masking JSON fields by name as `network` does. Catches `{"refresh_token": "…"}` from storage, but would mask a lot of ordinary data.
+5. **Pictures.** Screenshots and recordings show what the snapshot masks. Blurring password and secret-labelled fields before a capture would cover the common case; text in images is not found otherwise.
+6. **Inside `execute`.** The tools a script calls give it unmasked results, and only what the script returns is masked. A script that reshapes a token (splits or encodes it) gets it past the mask.
+7. **Upstream.** Whether to move the read-only rule into `browse`'s capture script and the prefix rules into `browse_capture::redaction`, so `browse` and Aperture mask the same way.

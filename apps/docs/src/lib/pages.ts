@@ -10,6 +10,7 @@ export const pages = [
   { file: "docs/configuration.md", slug: "configuration" },
   { file: "docs/monitoring.md", slug: "monitoring" },
   { file: "docs/using.md", slug: "using" },
+  { file: "docs/redaction.md", slug: "redaction" },
   { file: "docs/upgrading-from-v1.md", slug: "upgrading-from-v1" },
   { file: "packages/control-api/README.md", slug: "packages/control-api" },
   { file: "packages/session-react/README.md", slug: "packages/session-react" },

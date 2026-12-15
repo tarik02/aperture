@@ -39,6 +39,8 @@ Tools are named as the MCP server lists them. Each has the same call in the cont
 
 A session without a snapshot is signed in nowhere. The browser tools are in the tool list from the start. Where one you expect is missing, as on a node of another version, `sessions.tools` lists what the session has and `sessions.call` calls one by name.
 
+Secrets a page shows come back masked, as `«redacted xoxp…(79) sha:1a2b3c4d»`; equal digests mean equal values. Pass `reveal: true` to `snapshot`, `eval`, `execute`, `console` or `webmcp` only when the task needs to read the value itself.
+
 A session suspended with `sessions.suspend` stays suspended until `sessions.resume`.
 
 ### Keep a signed-in profile
