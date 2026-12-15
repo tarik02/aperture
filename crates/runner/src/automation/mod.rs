@@ -13,6 +13,7 @@ mod amend;
 mod chooser;
 mod files;
 mod keys;
+mod secrets;
 mod tab;
 mod tools;
 
@@ -43,6 +44,7 @@ use tracing::warn;
 use self::{
     chooser::ChooserTool,
     files::FilesTool,
+    secrets::{DownloadTool, FromFile, Secrets},
     tab::TabSession,
     tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
@@ -134,6 +136,19 @@ fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
 /// of this build has, for whoever lists them before one runs.
 pub fn specs() -> Vec<ToolSpec> {
     let theirs: Vec<Arc<dyn Tool>> = theirs().collect();
+    let amended: Vec<ToolSpec> = theirs
+        .iter()
+        .map(|tool| match tool.spec() {
+            spec if spec.name == "emulate" => EmulateTool::described(spec),
+            spec if matches!(spec.name.as_str(), "fill" | "eval") => FromFile::described(spec),
+            spec => spec,
+        })
+        .collect();
+    let eval = amended
+        .iter()
+        .find(|spec| spec.name == "eval")
+        .expect("browse has eval");
+    let download = DownloadTool::described(eval);
     [
         TabsTool::described(),
         RecordingTool::described(),
@@ -142,10 +157,8 @@ pub fn specs() -> Vec<ToolSpec> {
         ChooserTool::described(),
     ]
     .into_iter()
-    .chain(theirs.iter().map(|tool| match tool.spec() {
-        spec if spec.name == "emulate" => EmulateTool::described(spec),
-        spec => spec,
-    }))
+    .chain(amended.iter().cloned())
+    .chain([download])
     .chain(browse_script::tools(&theirs).iter().map(|tool| tool.spec()))
     .collect()
 }
@@ -163,6 +176,8 @@ pub struct Automation {
     files: PathBuf,
     recordings: Recordings,
     callers: Arc<Mutex<HashMap<String, Calling>>>,
+    /// What moved between a page and the session's files untold, and is left out of results.
+    secrets: Secrets,
 }
 
 /// A caller as a member of the session.
@@ -205,7 +220,7 @@ impl Automation {
             Arc::new(PaceTool(pace)),
             Arc::new(FilesTool {
                 files: files.clone(),
-                downloads,
+                downloads: downloads.clone(),
             }),
             Arc::new(ChooserTool {
                 pages,
@@ -213,16 +228,31 @@ impl Automation {
                 files: files.clone(),
             }),
         ];
+        let secrets = Secrets::default();
         tools.extend(theirs().map(|tool| -> Arc<dyn Tool> {
-            if tool.spec().name == "emulate" {
-                Arc::new(EmulateTool {
+            match tool.spec().name.as_str() {
+                "emulate" => Arc::new(EmulateTool {
                     inner: tool,
                     targets: targets.clone(),
                     shown: shown.clone(),
-                })
-            } else {
-                tool
+                }),
+                "fill" | "eval" => Arc::new(FromFile {
+                    tool,
+                    files: files.clone(),
+                    secrets: secrets.clone(),
+                }),
+                _ => tool,
             }
+        }));
+        let eval = tools
+            .iter()
+            .find(|tool| tool.spec().name == "eval")
+            .cloned()
+            .expect("browse has eval");
+        tools.push(Arc::new(DownloadTool {
+            eval,
+            downloads,
+            secrets: secrets.clone(),
         }));
         tools.extend(browse_script::tools(&tools));
 
@@ -235,6 +265,7 @@ impl Automation {
             files,
             recordings,
             callers,
+            secrets,
         }
     }
 
@@ -385,10 +416,11 @@ impl Automation {
                 warn!("a scroll to an edge goes there in one step: {err:#}");
             }
         }
-        let output = match tool.call(context, arguments).await {
+        let mut output = match tool.call(context, arguments).await {
             Ok(output) => output,
             Err(err) => ToolOutput::error(format!("{err:#}")),
         };
+        self.secrets.mask(&mut output);
         // A call that took long is no silence of its caller's.
         let (subject, _) = effective_identity(caller);
         if let Some(known) = self.callers.lock().expect("not poisoned").get_mut(subject) {
