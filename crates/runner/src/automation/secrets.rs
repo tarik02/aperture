@@ -13,7 +13,6 @@ use anyhow::{Context, bail, ensure};
 use async_trait::async_trait;
 use browse_core::{Content, Tool, ToolContext, ToolOutput, ToolSpec};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::{
     beneath::Beneath,
@@ -135,7 +134,7 @@ impl DownloadTool {
                 does: give ref/selector for a field's value or an element's text, or an \
                 expression for a value the page computes, such as what an in-page `fetch` \
                 answers. A string is saved as it is, anything else as JSON. Returns only the \
-                file's `path`, its `size` in bytes and the first 8 hex digits of its SHA-256; \
+                file's `path`, its `size` in bytes and its `sha`, as a mask of the same value shows it; \
                 fetch the file as any other of the session's (`sessions.file_link`, or \
                 `/files/<path>`) and delete it with `files` once you have it. The value is \
                 left out of every result that follows in the session, a snapshot's too, as \
@@ -232,13 +231,9 @@ impl Tool for DownloadTool {
             Err(kept) => bail!("{kept}"),
         }
         self.secrets.keep(&value, &path);
-        let digest = Sha256::digest(value.as_bytes());
-        let prefix: String = digest[..4]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha = self.redaction.sha(&value);
         Ok(ToolOutput::text(
-            json!({ "path": path, "size": value.len(), "sha256_prefix": prefix }).to_string(),
+            json!({ "path": path, "size": value.len(), "sha": sha }).to_string(),
         ))
     }
 }

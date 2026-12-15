@@ -17,14 +17,16 @@ use std::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use browse_capture::redaction::looks_like_token_segment;
 use browse_core::{Content, ToolOutput, ToolSpec};
-use regex::{Captures, Regex};
+use hmac::{Hmac, Mac};
+use regex::{Captures, Regex, RegexBuilder};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use serde_json::json;
+use sha2::Sha256;
 use tracing::debug;
 
-/// Tools whose spec says that what they return is masked: those that return what a page
-/// holds as it is.
-const SAYS_SO: &[&str] = &["snapshot", "eval", "execute", "console", "webmcp"];
+/// Tools that return what a page holds as it is: their spec says that it is masked, and
+/// their callers may have it unmasked with `reveal`.
+pub(super) const REVEALS: &[&str] = &["snapshot", "eval", "execute", "console", "webmcp"];
 
 /// What `browse` says of `eval`, which is no longer so.
 const AS_IS: &str = "Results are returned as-is, without secret redaction.";
@@ -33,8 +35,12 @@ const SAID: &str = " Secrets in what it returns come back masked, as \
     `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows \
     (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, \
     private keys, and bearer and basic credentials. The sha is the same for the same value \
-    throughout the session, to compare values by; `download` with `sha` saves the value to a \
-    file without returning it.";
+    throughout the session, to compare values by. To use a secret, `download` it with \
+    `sha`: that saves it to a file without returning it. `reveal: true` returns the result \
+    unmasked, for a value the task has to read here and now.";
+
+const SAID_BY_NAME: &str = " A value assigned to a secret-sounding name, as in \
+    `api_key = …` or `\"token\": \"…\"`, is masked too.";
 
 const SAID_OF_FIELDS: &str = " The value of a read-only field labelled or shaped as a \
     secret (a token, key, password, credential) is masked too.";
@@ -51,9 +57,20 @@ const CODE_END: &str = r#"(?:[\x60'"\s;]|\\[nr]|$)"#;
 const TEXT_END: &str = r"(?:[^0-9A-Za-z_-]|$)";
 
 /// What gitleaks writes between a name and a value in the rules that find a secret by the
-/// name it is assigned to (`api_key = …`). Those are left out: they find nothing in page
-/// text that the rules by shape do not, and take ten times as long.
+/// name it is assigned to (`api_key = …`). Those look only at what `eval` and `console`
+/// return, where `.env`-like text turns up: in page text they find nothing the rules by
+/// shape do not, and take ten times as long.
 const ASSIGNED: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
+
+/// What gitleaks' rules by name start with: what may stand before the name.
+const BEFORE_NAME: &str = r"[\w.-]{0,50}?";
+
+/// Tools whose results the rules by name look at too.
+const BY_NAME: &[&str] = &["eval", "console"];
+
+/// What a rule's pattern may take compiled. gitleaks' rule for any API key takes more than
+/// the 10 MB `regex` allows by default.
+const PATTERN_SIZE: usize = 64 << 20;
 
 /// A read-only field's value in a compact snapshot line, with the field's name where it
 /// has one: `- textbox "Token" [ref=e5 readonly value="…"]`.
@@ -122,6 +139,8 @@ struct Rule {
     allowed: Vec<Allowed>,
     /// What else a secret of the rule is, where its pattern says too little.
     holds: Holds,
+    /// Whether it finds a secret by the name it is assigned to.
+    by_name: bool,
 }
 
 type Holds = fn(&str) -> bool;
@@ -195,10 +214,17 @@ impl Rules {
             .into_iter()
             .filter_map(|rule| {
                 let regex = rule.regex?;
-                if regex.contains(ASSIGNED) {
-                    return None;
-                }
-                let pattern = match Regex::new(&regex.replace(CODE_END, TEXT_END)) {
+                let by_name = regex.contains(ASSIGNED);
+                // What comes before the name is not masked, and a pattern that starts with
+                // it is scanned ten times as slowly as one that starts with the name.
+                let regex = match by_name {
+                    true => regex.replacen(BEFORE_NAME, "", 1),
+                    false => regex,
+                };
+                let pattern = RegexBuilder::new(&regex.replace(CODE_END, TEXT_END))
+                    .size_limit(PATTERN_SIZE)
+                    .build();
+                let pattern = match pattern {
                     Ok(pattern) => pattern,
                     Err(err) => {
                         debug!("gitleaks' rule {} is left out: {err}", rule.id);
@@ -216,7 +242,13 @@ impl Rules {
                         .map(|word| word.to_lowercase())
                         .collect(),
                     allowed: rule.allowlists.iter().filter_map(Allowed::of).collect(),
-                    holds: |_| true,
+                    // A name such as `key` is given words and labels too, in any language;
+                    // a credential has a digit.
+                    holds: match by_name {
+                        true => |value| value.bytes().any(|byte| byte.is_ascii_digit()),
+                        false => |_| true,
+                    },
+                    by_name,
                 })
             })
             .collect();
@@ -249,19 +281,23 @@ impl Rules {
                 keywords: vec![kind.into()],
                 allowed: Vec::new(),
                 holds,
+                by_name: false,
             });
         }
+        // A secret both kinds of rule find is told by its shape.
+        rules.sort_by_key(|rule| rule.by_name);
         Self {
             rules,
             allowed: Allowed::of(&config.allowlist).into_iter().collect(),
         }
     }
 
-    /// Where secrets are in `text`, none overlapping another.
-    fn found(&self, text: &str) -> Vec<Found<'_>> {
+    /// Where secrets are in `text`, none overlapping another: by the rules by name too
+    /// where `by_name`.
+    fn found(&self, text: &str, by_name: bool) -> Vec<Found<'_>> {
         let lower = text.to_lowercase();
         let mut found = Vec::new();
-        for rule in &self.rules {
+        for rule in self.rules.iter().filter(|rule| by_name || !rule.by_name) {
             if !rule.keywords.is_empty() && !rule.keywords.iter().any(|word| lower.contains(word)) {
                 continue;
             }
@@ -370,14 +406,14 @@ impl Redaction {
                 } else {
                     text.clone()
                 };
-                *text = self.mask_text(&fields);
+                *text = self.mask_text(&fields, BY_NAME.contains(&tool));
             }
         }
         output
     }
 
-    fn mask_text(&self, text: &str) -> String {
-        let found = RULES.found(text);
+    fn mask_text(&self, text: &str, by_name: bool) -> String {
+        let found = RULES.found(text, by_name);
         if found.is_empty() {
             return text.to_owned();
         }
@@ -410,7 +446,7 @@ impl Redaction {
                 let secret = SECRET_LABEL.is_match(label) || looks_like_token_segment(whole);
                 // A token of a kind the rules know is masked with its kind by the pass
                 // over the text.
-                let value = if secret && RULES.found(value).is_empty() {
+                let value = if secret && RULES.found(value, false).is_empty() {
                     self.mask(value, "field", 0)
                 } else {
                     value.to_owned()
@@ -429,14 +465,7 @@ impl Redaction {
                 .unwrap_or_else(|_| secret.to_owned()),
             false => secret.to_owned(),
         };
-        let digest = Sha256::new()
-            .chain_update(self.key)
-            .chain_update(value.as_bytes())
-            .finalize();
-        let sha: String = digest[..4]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha = self.sha(&value);
         let length = value.chars().count();
         let prefix: String = value.chars().take(shown).collect();
         self.keep(&sha, value);
@@ -445,6 +474,18 @@ impl Redaction {
         } else {
             format!("«redacted {kind} {prefix}…({length}) sha:{sha}»")
         }
+    }
+
+    /// The first 8 hex digits of the value's HMAC-SHA256 with the session's key: what a
+    /// mask shows, and what `download` answers with, so the two are matched.
+    pub(super) fn sha(&self, value: &str) -> String {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("HMAC takes any key");
+        mac.update(value.as_bytes());
+        let digest = mac.finalize().into_bytes();
+        digest[..4]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 
     fn keep(&self, sha: &str, value: String) {
@@ -459,7 +500,7 @@ impl Redaction {
 
 /// A tool's spec as the session offers it, saying what it masks.
 pub(super) fn described(mut spec: ToolSpec) -> ToolSpec {
-    if !SAYS_SO.contains(&spec.name.as_str()) {
+    if !REVEALS.contains(&spec.name.as_str()) {
         return spec;
     }
     let fields = if spec.name == "snapshot" {
@@ -467,7 +508,21 @@ pub(super) fn described(mut spec: ToolSpec) -> ToolSpec {
     } else {
         ""
     };
+    let by_name = if BY_NAME.contains(&spec.name.as_str()) {
+        SAID_BY_NAME
+    } else {
+        ""
+    };
     let said = spec.description.replace(AS_IS, "");
-    spec.description = format!("{}{SAID}{fields}", said.trim_end());
+    spec.description = format!("{}{SAID}{fields}{by_name}", said.trim_end());
+    if let Some(properties) = spec.input_schema["properties"].as_object_mut() {
+        properties.insert(
+            "reveal".into(),
+            json!({
+                "type": "boolean",
+                "description": "Return the result unmasked (default false). Prefer `download` with the mask's `sha`, which keeps the value out of the transcript.",
+            }),
+        );
+    }
     spec
 }

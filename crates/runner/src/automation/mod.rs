@@ -95,8 +95,8 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
     page opens is answered with `file_chooser`. A secret, such as a token or a password, goes \
     out of a page with `download` and into one with `fill`'s `value_file`, so no result \
-    shows it. Secrets a result would show come back masked, and `download` saves one by \
-    its `sha`. People may be watching the session and using it too.";
+    shows it. Secrets a result would show come back masked: `download` saves one by its \
+    `sha`, and `reveal` unmasks a result. People may be watching the session and using it too.";
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
@@ -375,6 +375,11 @@ impl Automation {
         let Some(tool) = self.tools.iter().find(|tool| tool.spec().name == name) else {
             return ToolOutput::error(format!("no tool named {name}"));
         };
+        let reveals = redaction::REVEALS.contains(&name);
+        let revealed = reveals && arguments["reveal"] == json!(true);
+        if reveals && let Some(arguments) = arguments.as_object_mut() {
+            arguments.remove("reveal");
+        }
         let annotation_moves_pointer = name == "recording"
             && (arguments["action"] == "attention"
                 || (arguments["action"] == "focus" && arguments["selector"].is_string()));
@@ -435,7 +440,12 @@ impl Automation {
             Err(err) => ToolOutput::error(format!("{err:#}")),
         };
         self.secrets.mask(&mut output);
-        let output = self.redaction.masked(name, output);
+        // What moved through files stays out even of a result revealed.
+        let output = if revealed {
+            output
+        } else {
+            self.redaction.masked(name, output)
+        };
         // A call that took long is no silence of its caller's.
         let (subject, _) = effective_identity(caller);
         if let Some(known) = self.callers.lock().expect("not poisoned").get_mut(subject) {
