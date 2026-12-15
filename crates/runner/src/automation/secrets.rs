@@ -300,9 +300,10 @@ impl Tool for FromFile {
         }
         let mut output = self.tool.call(ctx, args).await?;
         // `fill` tells the start of what it typed: of a file's text, it tells how long it is.
-        if let Some(Content::Text { text }) = output.content.first_mut()
+        if name == "fill"
+            && let Some(Content::Text { text }) = output.content.first_mut()
             && let Ok(mut said) = serde_json::from_str::<Value>(text)
-            && let Some(filled) = said["filled"].as_array_mut()
+            && let Some(filled) = said.get_mut("filled").and_then(Value::as_array_mut)
         {
             for (index, path, value) in &given {
                 if let Some(field) = index.and_then(|index| filled.get_mut(index))
