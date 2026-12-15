@@ -91,8 +91,9 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     `snapshot`, which gives elements refs that `click`, `fill` and the other tools take, or \
     look at it with `screenshot`. `recording` films a tab into the session's files, which \
     `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
-    page opens is answered with `file_chooser`. People may be \
-    watching the session and using it too.";
+    page opens is answered with `file_chooser`. A secret, such as a token or a password, goes \
+    out of a page with `download` and into one with `fill`'s `value_file`, so no result \
+    shows it. People may be watching the session and using it too.";
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {

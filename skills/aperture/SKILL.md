@@ -73,6 +73,21 @@ In:
 1. For large files (resumable over tus 1.0): `aperture upload <session_id> ./archive.zip`, with `APERTURE_URL` and `APERTURE_TOKEN` set. For smaller files without the CLI: `sessions.file_link` with `path: "uploads/<name>"` and `write: true`, then `curl -fsS -T ./report.pdf "<url>"`.
 2. Pass `uploads/<name>` to `file_chooser` (`action: "answer"`, works for any file size after clicking the page's upload control), or get `absolute` from `files` (`directory: "uploads"`) and pass it to `upload` (up to 50 MB).
 
+### Move a secret without reading it
+
+Never `snapshot`, `eval` or `screenshot` a token, key or password to read it: the value lands in the transcript. Move it as a file instead.
+
+Out of a page:
+1. `download` with the `tab`, a `name` (`token.txt`), and the field's `ref`/`selector`, or an `expression` for a computed value (`fetch(…).then(r => r.json()).then(j => j.token)`). It answers with only `path`, `size` and `sha256_prefix`.
+2. `sessions.file_link` with that `path`, then `curl -fsSLo token.txt "<url>"`.
+3. `files` with `action: "delete"` and the `path`.
+
+Into a page:
+1. Upload the file as above, to `uploads/<name>`.
+2. `fill` with `value_file: "uploads/<name>"` in place of `value` (in `fields` too), or `eval` with `arg_file` in place of `arg`.
+
+After a value moves either way, later results show `[secret <path>]` where it would appear, if it has 8 or more characters. Do not rely on that mask: it lasts only until the session restarts.
+
 ### Hand a session to a person
 
 - **Someone with an account, now**: `sessions.ticket` returns a `url` that opens the session's workbench. Without `access` they watch; to let them act, pass `access: {"input":"rw","tabs":"rw","lease":"rw","clipboard":"rw"}`. The link lets them in for about ten minutes; a page that is open stays open.

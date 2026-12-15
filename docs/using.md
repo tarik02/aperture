@@ -128,6 +128,15 @@ A file is put among a session's uploads for a page to take: from the workbench's
 
 A file larger than [`uploadMaxSize`](configuration.md#settings), 1 GiB unless an admin says more, is refused before it is sent, and so is one the node's disk has no room for.
 
+## Secrets through files
+
+A token, a key or a password moves between a page and the caller as a session file, so the value never shows up in a tool's result:
+
+- **Out of a page**, the `download` tool evaluates what `eval` would and saves the result as `downloads/<name>` instead of returning it. Give it a field by `ref` or `selector`, or an `expression`, such as one that `fetch`es inside the page. It answers with the file's `path`, its `size` and the first 8 hex digits of its SHA-256. The caller fetches the file like any download (`sessions.file_link`, or `GET /files/downloads/<name>`). It needs the session's `downloads` feature.
+- **Into a page**, `fill` takes `value_file` in place of `value`, in `fields` too, and `eval` takes `arg_file` in place of `arg`. Each names a session file, such as an upload put there first. `fill` reports how many characters it typed, not which ones.
+
+Once a value moves this way, the tool results that follow show `[secret <path>]` in its place, a snapshot's and an `eval`'s too, if the value is 8 characters or longer. The runner keeps that list in memory, so a restarted or resumed session no longer masks values from before. A secret file stays until `files` deletes it (`action: "delete"`) or the session is deleted, so delete it once you have fetched it. Like every session file, it never goes into a snapshot, but it moves with the session when the session is suspended to a session store.
+
 ## Embedding a session
 
 A page of yours shows a session with a ticket. Your backend holds the API token and asks for the ticket; the page never sees the token.
