@@ -13,12 +13,13 @@ use anyhow::{Context, bail, ensure};
 use async_trait::async_trait;
 use browse_core::{Content, Tool, ToolContext, ToolOutput, ToolSpec};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::{
     beneath::Beneath,
     files::{self, DOWNLOADS, Downloads, Kept, UPLOADS},
 };
+
+use super::redaction::Redaction;
 
 /// How short a value may be and still be left out of results other than the one of the
 /// call that moved it: a short one is found in ordinary text too.
@@ -106,10 +107,11 @@ pub(super) struct DownloadTool {
     pub eval: Arc<dyn Tool>,
     pub downloads: Downloads,
     pub secrets: Secrets,
+    pub redaction: Redaction,
 }
 
 impl DownloadTool {
-    /// `eval`'s arguments, and the name of the file.
+    /// `eval`'s arguments, the name of the file, and the `sha` of a masked value.
     pub(super) fn described(eval: &ToolSpec) -> ToolSpec {
         let mut schema = eval.input_schema.clone();
         schema["properties"]["name"] = json!({
@@ -119,7 +121,11 @@ impl DownloadTool {
         schema["properties"]["expression"]["description"] = json!(
             "As for eval. Left out with ref/selector, the element's value is saved, or its text where it has none."
         );
-        schema["required"] = json!(["tab", "name"]);
+        schema["properties"]["sha"] = json!({
+            "type": "string",
+            "description": "In place of tab and ref/selector/expression: the sha of a value a result showed masked, as `1a2b3c4d` of `«redacted … sha:1a2b3c4d»`. The value is saved as it was before it was masked.",
+        });
+        schema["required"] = json!(["name"]);
         ToolSpec {
             name: "download".into(),
             description: "Save a value of the page into the session's files as \
@@ -128,43 +134,37 @@ impl DownloadTool {
                 does: give ref/selector for a field's value or an element's text, or an \
                 expression for a value the page computes, such as what an in-page `fetch` \
                 answers. A string is saved as it is, anything else as JSON. Returns only the \
-                file's `path`, its `size` in bytes and the first 8 hex digits of its SHA-256; \
+                file's `path`, its `size` in bytes and its `sha`, as a mask of the same value shows it; \
                 fetch the file as any other of the session's (`sessions.file_link`, or \
                 `/files/<path>`) and delete it with `files` once you have it. The value is \
                 left out of every result that follows in the session, a snapshot's too, as \
-                long as it is 8 characters or more. Up to 100 000 characters."
+                long as it is 8 characters or more. Up to 100 000 characters. With \
+                `sha`, saves a secret a result showed masked, as it was, in place of evaluating \
+                anything: of the last 256 secrets masked in the session."
                 .into(),
             input_schema: schema,
         }
     }
 }
 
-#[async_trait]
-impl Tool for DownloadTool {
-    fn spec(&self) -> ToolSpec {
-        Self::described(&self.eval.spec())
-    }
-
-    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+impl DownloadTool {
+    /// What `eval` gives for the arguments, or what it failed with.
+    async fn evaluated(
+        &self,
+        ctx: ToolContext,
+        mut args: Value,
+    ) -> anyhow::Result<Result<String, ToolOutput>> {
         let asked = args.as_object_mut().context("invalid arguments")?;
-        let name = match asked.remove("name") {
-            Some(Value::String(name)) => name,
-            _ => bail!("pass the file's `name`"),
-        };
-        ensure!(
-            self.downloads.allowed(),
-            "this session has no downloads: nothing could fetch the file"
-        );
         if !asked.contains_key("expression") {
             ensure!(
                 asked.contains_key("ref") || asked.contains_key("selector"),
-                "pass ref/selector for an element's value, or an expression"
+                "pass ref/selector for an element's value, an expression, or a sha"
             );
             asked.insert("expression".into(), json!(VALUE_OF_ELEMENT));
         }
         let output = self.eval.call(ctx, args).await?;
         if output.is_error {
-            return Ok(output);
+            return Ok(Err(output));
         }
         // What eval answers is the value as JSON, or something else that tells no value.
         let answered = match output.content.first() {
@@ -184,6 +184,46 @@ impl Tool for DownloadTool {
             Some(value) => value.to_string(),
             None => bail!("the value is longer than the 100 000 characters eval gives"),
         };
+        Ok(Ok(value))
+    }
+}
+#[async_trait]
+impl Tool for DownloadTool {
+    fn spec(&self) -> ToolSpec {
+        Self::described(&self.eval.spec())
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        let asked = args.as_object_mut().context("invalid arguments")?;
+        let name = match asked.remove("name") {
+            Some(Value::String(name)) => name,
+            _ => bail!("pass the file's `name`"),
+        };
+        ensure!(
+            self.downloads.allowed(),
+            "this session has no downloads: nothing could fetch the file"
+        );
+        let value = match asked.remove("sha") {
+            Some(sha) => {
+                let sha = sha
+                    .as_str()
+                    .context("sha is the digest a masked value shows")?;
+                let evaluated = ["tab", "ref", "selector", "expression"];
+                ensure!(
+                    !evaluated.iter().any(|key| asked.contains_key(*key)),
+                    "pass sha, or what to evaluate in a tab, not both"
+                );
+                self.redaction.value_of(sha).with_context(|| {
+                    format!(
+                        "no secret masked lately has the sha {sha}: mask it again by reading it"
+                    )
+                })?
+            }
+            None => match self.evaluated(ctx, args).await? {
+                Ok(value) => value,
+                Err(output) => return Ok(output),
+            },
+        };
         let path = format!("{DOWNLOADS}/{name}");
         match self.downloads.save(&name, value.as_bytes()) {
             Ok(()) => {}
@@ -191,13 +231,9 @@ impl Tool for DownloadTool {
             Err(kept) => bail!("{kept}"),
         }
         self.secrets.keep(&value, &path);
-        let digest = Sha256::digest(value.as_bytes());
-        let prefix: String = digest[..4]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha = self.redaction.sha(&value);
         Ok(ToolOutput::text(
-            json!({ "path": path, "size": value.len(), "sha256_prefix": prefix }).to_string(),
+            json!({ "path": path, "size": value.len(), "sha": sha }).to_string(),
         ))
     }
 }

@@ -52,6 +52,9 @@ rcgen = "0.14.10"
 # The TLS of the client aperture-release downloads the browser with.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 sha2 = "0.10"
+hmac = "0.12"
+regex = "1"
+toml = "1"
 
 [build-dependencies]
 connectrpc-build = "0.9"

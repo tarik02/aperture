@@ -39,6 +39,8 @@ Tools are named as the MCP server lists them. Each has the same call in the cont
 
 A session without a snapshot is signed in nowhere. The browser tools are in the tool list from the start. Where one you expect is missing, as on a node of another version, `sessions.tools` lists what the session has and `sessions.call` calls one by name.
 
+Secrets a page shows come back masked, as `«redacted slack-user-token xoxp-…(79) sha:1a2b3c4d»`; equal digests mean equal values. To use one, save it with `download` (`sha`, `name`) and fetch `downloads/<name>`. `reveal: true` on `snapshot`, `eval`, `execute`, `console` or `webmcp` returns a result unmasked: use it only when the task must read the value itself, as it lands in the transcript.
+
 A session suspended with `sessions.suspend` stays suspended until `sessions.resume`.
 
 ### Keep a signed-in profile
@@ -78,7 +80,7 @@ In:
 Never `snapshot`, `eval` or `screenshot` a token, key or password to read it: the value lands in the transcript. Move it as a file instead.
 
 Out of a page:
-1. `download` with the `tab`, a `name` (`token.txt`), and the field's `ref`/`selector`, or an `expression` for a computed value (`fetch(…).then(r => r.json()).then(j => j.token)`). It answers with only `path`, `size` and `sha256_prefix`.
+1. `download` with the `tab`, a `name` (`token.txt`), and the field's `ref`/`selector`, or an `expression` for a computed value (`fetch(…).then(r => r.json()).then(j => j.token)`). It answers with only `path`, `size` and `sha`, the digest a mask of the same value shows. For a value a result already showed masked, pass its `sha` (from `«redacted … sha:1a2b3c4d»`) and the `name`, without a `tab`.
 2. `sessions.file_link` with that `path`, then `curl -fsSLo token.txt "<url>"`.
 3. `files` with `action: "delete"` and the `path`.
 

@@ -36,6 +36,8 @@ Point the MCP client at `$APERTURE_URL/mcp`. It speaks MCP over HTTP.
 
 The server lists its tools with their arguments: `sessions.create`, `sessions.list`, `sessions.suspend`, `sessions.promote`, `sessions.ticket`, `shares.create` and the rest for sessions, snapshots and workspaces. The browser tools (`navigate`, `snapshot`, `click`, …) act in the session named by their `session_id`. They are listed from the start, before any session runs, as the sessions of the control plane's own version have them; a session on a node of another version may have others, which `sessions.tools` lists and `sessions.call` calls by name. They need the `mcp` [feature](configuration.md#session-features) on the node.
 
+Secrets a page shows, such as API tokens, come back masked from the browser tools, and `download` saves one to a session file by the `sha` its mask shows; `reveal: true` returns a result unmasked: see [Secrets in what tools return](redaction.md).
+
 ## The REST API
 
 ```sh
@@ -132,7 +134,7 @@ A file larger than [`uploadMaxSize`](configuration.md#settings), 1 GiB unless an
 
 A token, a key or a password moves between a page and the caller as a session file, so the value never shows up in a tool's result:
 
-- **Out of a page**, the `download` tool evaluates what `eval` would and saves the result as `downloads/<name>` instead of returning it. Give it a field by `ref` or `selector`, or an `expression`, such as one that `fetch`es inside the page. It answers with the file's `path`, its `size` and the first 8 hex digits of its SHA-256. The caller fetches the file like any download (`sessions.file_link`, or `GET /files/downloads/<name>`). It needs the session's `downloads` feature.
+- **Out of a page**, the `download` tool evaluates what `eval` would and saves the result as `downloads/<name>` instead of returning it. Give it a field by `ref` or `selector`, or an `expression`, such as one that `fetch`es inside the page. Or give it the `sha` of a value a result showed masked (see [Secrets in what tools return](redaction.md)), in place of a tab and what to evaluate. It answers with the file's `path`, its `size` and its `sha`, the digest a mask of the same value shows. The caller fetches the file like any download (`sessions.file_link`, or `GET /files/downloads/<name>`). It needs the session's `downloads` feature.
 - **Into a page**, `fill` takes `value_file` in place of `value`, in `fields` too, and `eval` takes `arg_file` in place of `arg`. Each names a session file, such as an upload put there first. `fill` reports how many characters it typed, not which ones.
 
 Once a value moves this way, the tool results that follow show `[secret <path>]` in its place, a snapshot's and an `eval`'s too, if the value is 8 characters or longer. The runner keeps that list in memory, so a restarted or resumed session no longer masks values from before. A secret file stays until `files` deletes it (`action: "delete"`) or the session is deleted, so delete it once you have fetched it. Like every session file, it never goes into a snapshot, but it moves with the session when the session is suspended to a session store.

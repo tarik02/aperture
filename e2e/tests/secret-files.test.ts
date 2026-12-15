@@ -30,7 +30,7 @@ suite(session)("a secret moved between a page and the session's files", (it) => 
       expect(JSON.parse(answer)).toEqual({
         path: "downloads/token.txt",
         size: 31,
-        sha256_prefix: "917ff184",
+        sha: expect.stringMatching(/^[0-9a-f]{8}$/u),
       });
       const fetched = yield* follow(
         `${runner.url}/files/downloads/token.txt?token=${runner.token}`,
