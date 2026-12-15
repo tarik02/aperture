@@ -15,6 +15,7 @@ mod files;
 mod keys;
 mod redaction;
 mod secrets;
+mod shown;
 mod tab;
 mod tools;
 
@@ -96,7 +97,9 @@ const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists 
     page opens is answered with `file_chooser`. A secret, such as a token or a password, goes \
     out of a page with `download` and into one with `fill`'s `value_file`, so no result \
     shows it. Secrets a result would show come back masked: `download` saves one by its \
-    `sha`, and `reveal` unmasks a result. People may be watching the session and using it too.";
+    `sha`, and `reveal` unmasks a result. People may be watching the session and using it too: \
+    while a tab is recorded or watched, act on it with the input tools, which they see, and \
+    keep `eval` for reading.";
 
 /// The tools of `browse` a session has, some with what the session does around them.
 fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
@@ -120,6 +123,7 @@ fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
                 "wait_for" => Arc::new(amend::WaitFor(tool)),
                 "scroll" => Arc::new(amend::Scroll(tool)),
                 "snapshot" => Arc::new(amend::Snapshot(tool)),
+                "eval" => Arc::new(shown::Eval(tool)),
                 "type" => Arc::new(amend::Type {
                     typed: tool,
                     press: press.clone(),
@@ -185,6 +189,8 @@ pub struct Automation {
     secrets: Secrets,
     /// Secrets results showed, which are masked in them.
     redaction: Redaction,
+    /// Where `eval` is watched for what it changes on a tab someone sees.
+    worlds: shown::Worlds,
 }
 
 /// A caller as a member of the session.
@@ -277,6 +283,7 @@ impl Automation {
             callers,
             secrets,
             redaction,
+            worlds: shown::Worlds::default(),
         }
     }
 
@@ -435,17 +442,40 @@ impl Automation {
                 warn!("a scroll to an edge goes there in one step: {err:#}");
             }
         }
+        let seen_tab = (name == "eval")
+            .then(|| tab.as_ref().and_then(Value::as_u64))
+            .flatten()
+            .and_then(|tab| u32::try_from(tab).ok())
+            .map(|tab| {
+                let seen = shown::Seen {
+                    recorded: self.recordings.films(tab),
+                    people: self.session.presence.people_watching(tab),
+                };
+                (tab, seen)
+            })
+            .filter(|(_, seen)| seen.by_anyone());
+        let watch = match &seen_tab {
+            Some((tab, _)) => self.worlds.watch(&context, TabId::from(*tab)).await,
+            None => None,
+        };
         let mut output = match tool.call(context, arguments).await {
             Ok(output) => output,
             Err(err) => ToolOutput::error(format!("{err:#}")),
         };
+        let changes = match watch {
+            Some(watch) => watch.changes().await,
+            None => Vec::new(),
+        };
         self.secrets.mask(&mut output);
         // What moved through files stays out even of a result revealed.
-        let output = if revealed {
+        let mut output = if revealed {
             output
         } else {
             self.redaction.masked(name, output)
         };
+        if let Some((tab, seen)) = &seen_tab {
+            shown::tell(&mut output, *tab, seen, &changes);
+        }
         // A call that took long is no silence of its caller's.
         let (subject, _) = effective_identity(caller);
         if let Some(known) = self.callers.lock().expect("not poisoned").get_mut(subject) {
