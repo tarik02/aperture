@@ -84,6 +84,7 @@ aperture sessions rm <session-id>
 **`aperture upload <session-id> <file>…`** puts one or more files into the session's uploads over [tus 1.0](https://tus.io/protocols/resumable-upload), in 64 MiB chunks (`--chunk-size` changes it), and prints `uploads/<name>` for each. Dropped requests are retried, and running the command again after an interruption resumes where it left off (`--no-resume` starts fresh; `--name` renames a single file). The session needs the `uploads` [feature](configuration.md#session-features).
 
 - `aperture upload --url http://… --token … <file>…` uploads straight to a session's own address, such as the workbench URL `aperture run` prints (`?token=` in `--url` is read when `--token` is omitted).
+- `aperture upload --url "<url>" <file>` takes the write link of `sessions.file_link` (`…/uploads/<name>?token=…`) as it is: the file goes to `uploads/<name>` in resumable chunks, with no login. The link keeps going on with the upload it started after it expires, for as long as chunks keep coming.
 
 **`aperture run`** runs one session on this machine, with no control plane, and opens its workbench in the browser; `--no-open` says its address alone. Ctrl-C stops it.
 
@@ -127,7 +128,7 @@ A tool call answers once it is done. Where a reverse proxy stands between the ca
 A file is put among a session's uploads for a page to take: from the workbench's files panel, by dropping it onto the session, or with `uploads:w` over HTTP.
 
 - **In the workbench** a file goes a piece of 64 MiB at a time, as [tus 1.0](https://tus.io/protocols/resumable-upload) has it. A piece that fails is sent again, and a file whose connection dropped, or that is picked again after the page was loaded again, goes on where it left off. The panel shows how far it is, and its cancel button gives it up.
-- **With the CLI**, `aperture upload <session-id> <file>` sends the same resumable chunks over tus 1.0 and prints `uploads/<name>`.
+- **With the CLI**, `aperture upload <session-id> <file>` sends the same resumable chunks over tus 1.0 and prints `uploads/<name>`. `aperture upload --url "<url>" <file>` does the same with the write link of `sessions.file_link`, with no login.
 - **Over HTTP**, `PUT /uploads/{name}` takes the body as the file, or `POST /uploads` and then `PATCH` send it in pieces with any tus client.
 
 A file larger than [`uploadMaxSize`](configuration.md#settings), 1 GiB unless an admin says more, is refused before it is sent, and so is one the node's disk has no room for.

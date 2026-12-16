@@ -143,6 +143,58 @@ suite(needs)("sessions behind a proxy that asks the control plane", (it) => {
     }),
   );
 
+  it.effect("a link to put a file goes on with its upload through the proxy after it ran out", () =>
+    Effect.gen(function* () {
+      const proxy = yield* Proxy.Proxy;
+      const client = yield* HttpClient.HttpClient;
+      const id = path.split("/").at(-1) ?? "";
+      const put = yield* request(
+        proxy.url,
+        ada.token,
+        "POST",
+        `/api/control/sessions/${id}/file-links`,
+        {
+          path: "uploads/lapsing.bin",
+          write: true,
+          expiresInSeconds: 2,
+        },
+      ).pipe(Effect.flatMap((answer) => read(answer, Schema.Struct({ url: Schema.String }))));
+      const link = new URL(put.url);
+      const token = link.searchParams.get("token") ?? "";
+      const uploads = `${proxy.url}${path}/uploads`;
+      const tus = (method: "POST" | "HEAD" | "PATCH", url: string, headers: object, body = "") =>
+        client.execute(
+          HttpClientRequest.make(method)(`${url}?token=${token}`).pipe(
+            HttpClientRequest.setHeaders({ "tus-resumable": "1.0.0", ...headers }),
+            method === "PATCH"
+              ? HttpClientRequest.bodyText(body, "application/offset+octet-stream")
+              : (bare) => bare,
+          ),
+        );
+      const making = {
+        "upload-length": "6",
+        "upload-metadata": `filename ${btoa("lapsing.bin")}`,
+      };
+      const made = yield* tus("POST", uploads, making);
+      expect(made.status).toBe(201);
+      // Where it is, as said relative to where it was asked for.
+      const own = new URL(made.headers["location"] ?? "", uploads).href;
+      expect((yield* tus("PATCH", own, { "upload-offset": "0" }, "abc")).status).toBe(204);
+
+      yield* until(
+        "the link running out",
+        follow(`${proxy.url}${path}/targets?token=${token}`).pipe(
+          Effect.map((answer) => answer.status === 401),
+        ),
+      );
+      expect((yield* tus("POST", uploads, making)).status).toBe(401);
+      expect((yield* tus("HEAD", own, {})).headers["upload-offset"]).toBe("3");
+      expect((yield* tus("PATCH", own, { "upload-offset": "3" }, "def")).status).toBe(200);
+      const got = yield* request(proxy.url, ada.token, "GET", `${path}/files/uploads/lapsing.bin`);
+      expect(got.body).toBe("abcdef");
+    }),
+  );
+
   it.effect("a browser that was given the cookie opens the session there, socket and all", () =>
     Effect.gen(function* () {
       const proxy = yield* Proxy.Proxy;

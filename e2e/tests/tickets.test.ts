@@ -1,9 +1,14 @@
 import { expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpMethod } from "effect/http/HttpMethod";
 import * as Schema from "effect/Schema";
 import * as Cdp from "../src/cdp.ts";
 import { request } from "../src/http.ts";
+import { run } from "../src/process.ts";
+import { program } from "../src/programs.ts";
 import * as Runner from "../src/runner.ts";
 import { suite } from "../src/suite.ts";
 import * as Tickets from "../src/tickets.ts";
@@ -25,6 +30,41 @@ const answers = (token: string, all: readonly Answered[]) =>
       expect(answer.status, `${method} ${path}`).toBe(status);
     }
   });
+
+/** Asks as tus does, with the ticket, and tells where an upload is and how far it came. */
+const tus = Effect.fn("tus")(function* (
+  token: string,
+  method: HttpMethod,
+  path: string,
+  headers: Record<string, string> = {},
+  body?: string,
+) {
+  const runner = yield* Runner.Runner;
+  const client = yield* HttpClient.HttpClient;
+  const asked = HttpClientRequest.make(method)(`${runner.url}${path}`).pipe(
+    HttpClientRequest.bearerToken(token),
+    HttpClientRequest.setHeaders({ "tus-resumable": "1.0.0", ...headers }),
+    body === undefined
+      ? (bare) => bare
+      : HttpClientRequest.bodyText(body, "application/offset+octet-stream"),
+  );
+  const answered = yield* client.execute(asked);
+  return {
+    status: answered.status,
+    text: yield* answered.text,
+    location: answered.headers["location"] ?? "",
+    offset: answered.headers["upload-offset"],
+  };
+});
+
+/** What makes an upload of `length` bytes of the file `name`. */
+const madeOf = (name: string, length: number) => ({
+  "upload-length": String(length),
+  "upload-metadata": `filename ${btoa(name)}`,
+});
+
+/** What goes with the piece of an upload at `offset`. */
+const piece = (offset: number) => ({ "upload-offset": String(offset) });
 
 /** Asks for a new tab, as the workbench's button does. */
 const newTab = { go: { url: "", newTab: true } };
@@ -115,6 +155,127 @@ suite(session)("tickets into a session served on its own", (it) => {
         ["GET", "/files/uploads/put.txt", 403],
       ]);
     }),
+  );
+
+  it.effect("a link to put one file sends that file a piece at a time, and nothing else", () =>
+    Effect.gen(function* () {
+      const tickets = yield* Tickets.Tickets;
+      const link = { path: "/uploads/big%20one.bin" };
+      const ada = yield* tickets.ticket({ uploads: "w" }, link);
+      const made = yield* tus(ada, "POST", "/uploads", madeOf("big one.bin", 6));
+      expect(made.status, made.text).toBe(201);
+      const own = made.location;
+      expect(own).toMatch(/^uploads\/resumable\/[0-9a-f]{32}$/u);
+      expect((yield* tus(ada, "PATCH", `/${own}`, piece(0), "abc")).status).toBe(204);
+      expect((yield* tus(ada, "HEAD", `/${own}`)).offset).toBe("3");
+      // Another upload of the same file is one of its own, and leaves this one as it was.
+      const other = (yield* tus(ada, "POST", "/uploads", madeOf("big one.bin", 6))).location;
+      expect(other).not.toBe(own);
+      expect((yield* tus(ada, "PATCH", `/${other}`, piece(0), "xyz")).status).toBe(204);
+      // A link made again for the same file goes on with the upload it names.
+      const again = yield* tickets.ticket({ uploads: "w" }, link);
+      expect((yield* tus(again, "HEAD", `/${own}`)).offset).toBe("3");
+      const done = yield* tus(again, "PATCH", `/${own}`, piece(3), "def");
+      expect(done.status, done.text).toBe(200);
+      const runner = yield* Runner.Runner;
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* fs.readFileString(`${runner.files}/uploads/big one.bin`)).toBe("abcdef");
+
+      // No other file, and none it does not name.
+      expect((yield* tus(ada, "POST", "/uploads", madeOf("other.bin", 3))).status).toBe(403);
+      expect((yield* tus(ada, "POST", "/uploads", { "upload-length": "3" })).status).toBe(403);
+      // No upload but its own: someone else's link to the same file makes one of theirs.
+      const bob = yield* tickets.ticket({ uploads: "w" }, { ...link, sub: "bob" });
+      const theirs = (yield* tus(bob, "POST", "/uploads", madeOf("big one.bin", 3))).location;
+      expect(theirs).not.toBe(own);
+      expect((yield* tus(ada, "HEAD", `/${theirs}`)).status).toBe(403);
+      expect((yield* tus(ada, "PATCH", `/${theirs}`, piece(0), "abc")).status).toBe(403);
+      // It reads nothing and gives nothing up, not even of its own upload.
+      yield* answers(ada, [
+        ["GET", `/${own}`, 403],
+        ["DELETE", `/${own}`, 403],
+        ["GET", "/uploads", 403],
+        ["OPTIONS", "/uploads", 403],
+        ["GET", "/files/uploads/big%20one.bin", 403],
+      ]);
+      // A link that reads the file sends nothing.
+      const reads = yield* tickets.ticket({ uploads: "r" }, link);
+      expect((yield* tus(reads, "POST", "/uploads", madeOf("big one.bin", 3))).status).toBe(403);
+    }),
+  );
+
+  it.effect("a link that ran out makes no upload, and goes on with one whose pieces come", () =>
+    Effect.gen(function* () {
+      const tickets = yield* Tickets.Tickets;
+      const runner = yield* Runner.Runner;
+      const fs = yield* FileSystem.FileSystem;
+      const link = { path: "/uploads/long.bin", sub: "lin" };
+      const good = yield* tickets.ticket({ uploads: "w" }, link);
+      const own = (yield* tus(good, "POST", "/uploads", madeOf("long.bin", 6))).location;
+      expect((yield* tus(good, "PATCH", `/${own}`, piece(0), "abc")).status).toBe(204);
+
+      const ranOut = yield* tickets.ticket(
+        { uploads: "w" },
+        { ...link, exp: yield* Tickets.fromNow(-600) },
+      );
+      expect((yield* tus(ranOut, "POST", "/uploads", madeOf("long.bin", 6))).status).toBe(401);
+      expect((yield* tus(ranOut, "PUT", "/uploads/long.bin")).status).toBe(401);
+      expect((yield* tus(ranOut, "HEAD", `/${own}`)).offset).toBe("3");
+      const done = yield* tus(ranOut, "PATCH", `/${own}`, piece(3), "def");
+      expect(done.status, done.text).toBe(200);
+      expect(yield* fs.readFileString(`${runner.files}/uploads/long.bin`)).toBe("abcdef");
+
+      // One left lying idle is the link's no more.
+      const left = (yield* tus(good, "POST", "/uploads", madeOf("long.bin", 6))).location;
+      expect((yield* tus(good, "PATCH", `/${left}`, piece(0), "abc")).status).toBe(204);
+      const id = left.split("/").at(-1) ?? "";
+      const longAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      for (const kept of [`.${id}.upload`, `.${id}.upload.json`]) {
+        yield* fs.utimes(`${runner.files}/uploads/${kept}`, longAgo, longAgo);
+      }
+      expect((yield* tus(ranOut, "HEAD", `/${left}`)).status).toBe(403);
+      expect((yield* tus(ranOut, "PATCH", `/${left}`, piece(3), "def")).status).toBe(403);
+      // While a link that is good goes on with it.
+      expect((yield* tus(good, "PATCH", `/${left}`, piece(3), "def")).status).toBe(200);
+    }),
+  );
+
+  it.effect("`aperture upload --url` puts a file at a link, a piece at a time", () =>
+    Effect.gen(function* () {
+      const tickets = yield* Tickets.Tickets;
+      const runner = yield* Runner.Runner;
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const local = `${dir}/local name.bin`;
+      const bytes = new Uint8Array(3 * 1024 * 1024 + 17).map((_, at) => (at * 7) % 251);
+      yield* fs.writeFile(local, bytes);
+      const ticket = yield* tickets.ticket(
+        { uploads: "w" },
+        { path: "/uploads/put%20by%20cli.bin" },
+      );
+      const cli = yield* run(
+        yield* program("aperture"),
+        [
+          "upload",
+          "--url",
+          `${runner.url}/uploads/put%20by%20cli.bin?token=${ticket}`,
+          "--chunk-size",
+          "1MiB",
+          local,
+        ],
+        // Nothing the CLI was logged in to, or told elsewhere, is what lets it in.
+        { XDG_CACHE_HOME: dir, XDG_CONFIG_HOME: dir, APERTURE_TOKEN: "" },
+      );
+      yield* until(
+        "the upload ending",
+        cli.running.pipe(Effect.map((running) => !running)),
+        "60 seconds",
+      );
+      expect(cli.said()).toContain("uploads/put by cli.bin\n");
+      const put = yield* fs.readFile(`${runner.files}/uploads/put by cli.bin`);
+      expect(put.length).toBe(bytes.length);
+      expect(put.every((byte, at) => byte === bytes[at])).toBe(true);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("what the browser keeps for its sites is whose its DevTools endpoint is", () =>

@@ -7,12 +7,18 @@ export interface TicketsShape {
   /** Signs a ticket for one person into one session, good for as long as tickets are. */
   readonly issue: (ticket: TicketRequest) => Effect.Effect<Issued>;
   /**
-   * Whom a ticket is for and the session it is into, where it was signed here and is still
-   * good; nothing for anything else. What it gives there is for the session's node to say.
+   * Whom a ticket is for, the session it is into, the one route it is for where it names
+   * one, and whether it ran out, where it was signed here; nothing for anything else. What
+   * it gives there is for the session's node to say.
    */
-  readonly read: (
-    ticket: string,
-  ) => Effect.Effect<Option.Option<{ readonly subject: string; readonly sessionId: string }>>;
+  readonly read: (ticket: string) => Effect.Effect<
+    Option.Option<{
+      readonly subject: string;
+      readonly sessionId: string;
+      readonly path: string | undefined;
+      readonly lapsed: boolean;
+    }>
+  >;
 }
 
 export class Tickets extends Context.Service<Tickets, TicketsShape>()(

@@ -32,10 +32,13 @@ export interface RoutingShape {
    * in its query: a link someone was given to a session or to one file of it, or what a
    * program was handed to reach one part of a session with. The ticket itself, where it was
    * signed here for an account that is in use, is still good and is into the session the
-   * request asks for on the node it asks at; what it gives there is the node's to say. Nothing, for any other request.
+   * request asks for on the node it asks at; what it gives there is the node's to say. One that
+   * ran out is let pass only to go on with an upload a piece at a time, with the `method` asked.
+   * Nothing, for any other request.
    */
   readonly admitTicket: (
     uri: string,
+    method: string,
     bearer: Option.Option<string>,
   ) => Effect.Effect<Option.Option<string>>;
   /** The routes to the nodes that are alive, and to this program, as Traefik reads them. */
