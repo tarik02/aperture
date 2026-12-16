@@ -14,7 +14,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import aperture from "skill:aperture";
 import { Accounts } from "../accounts/service.ts";
 import { Forbidden, SettingInvalid } from "../errors.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
@@ -53,6 +52,17 @@ const EXPOSED = ["www-authenticate", "mcp-session-id"];
 const SESSION_ID = "session_id";
 /** Where the skill that tells how to use this server is, beside its tools. */
 export const SKILL = "skill://aperture/SKILL.md";
+const SKILL_DIR = "../../../../skills/aperture/";
+/** Every file of the skill, as `skills/aperture` has it, built in. */
+const skillFiles = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>("../../../../skills/aperture/**", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  ).map(([path, text]) => [path.slice(SKILL_DIR.length), text]),
+);
 
 const INSTRUCTIONS = `Aperture runs isolated browser sessions that people and agents watch and control together.
 
@@ -534,7 +544,8 @@ export const layer = Layer.unwrap(
         Layer.mergeAll(
           McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)),
           forwarded,
-          McpServer.skill({ uri: SKILL, files: aperture }),
+          // A skill without its SKILL.md is refused when the server starts.
+          McpServer.skill({ uri: SKILL, files: { "SKILL.md": "", ...skillFiles } }),
         ),
       ),
       Layer.provide(
