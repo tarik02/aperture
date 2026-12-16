@@ -195,6 +195,7 @@ jobs:
           .#aperture
           .#aperture-control
           .#aperture-keys
+          .#aperture-container-drivers
           .#checks.x86_64-linux.aperture-ffmpeg-features
           --no-link --print-build-logs
 

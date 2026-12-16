@@ -942,6 +942,8 @@
           aperture-keys = keys;
           node-image = nodeImage;
           control-image = controlImage;
+          # Named so checks.yml puts it in the cache: its Mesa is compiled wherever it is not.
+          aperture-container-drivers = containerDrivers;
           aperture-chromium = runtimeChromium;
           aperture-ffmpeg = runtimeFfmpeg;
           runner-bundle = runnerBundle;
