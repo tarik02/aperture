@@ -168,7 +168,11 @@ suite(session)("tickets into a session served on its own", (it) => {
       expect(own).toMatch(/^uploads\/resumable\/[0-9a-f]{32}$/u);
       expect((yield* tus(ada, "PATCH", `/${own}`, piece(0), "abc")).status).toBe(204);
       expect((yield* tus(ada, "HEAD", `/${own}`)).offset).toBe("3");
-      // A link made again for the same file goes on with the same upload.
+      // Another upload of the same file is one of its own, and leaves this one as it was.
+      const other = (yield* tus(ada, "POST", "/uploads", madeOf("big one.bin", 6))).location;
+      expect(other).not.toBe(own);
+      expect((yield* tus(ada, "PATCH", `/${other}`, piece(0), "xyz")).status).toBe(204);
+      // A link made again for the same file goes on with the upload it names.
       const again = yield* tickets.ticket({ uploads: "w" }, link);
       expect((yield* tus(again, "HEAD", `/${own}`)).offset).toBe("3");
       const done = yield* tus(again, "PATCH", `/${own}`, piece(3), "def");

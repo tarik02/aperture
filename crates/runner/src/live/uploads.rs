@@ -16,8 +16,8 @@
 //! with for a day is removed.
 //!
 //! A caller let in with a link for one file sends it in the upload whoever let them in
-//! names, which starts again when they make it again. Once the link ran out they go on with
-//! it while it is not idle for an hour.
+//! names: a new one each time they make one, which any link of theirs for the file goes on
+//! with. Once the link ran out they go on with it while it is not idle for an hour.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -476,16 +476,11 @@ async fn create(State(live): State<Live>, headers: HeaderMap) -> Result<Response
         .ok_or_else(|| Refusal::bad_request("not a file name"))?;
     let uploads = Beneath::open(&live.files)?.directory_made(UPLOADS)?;
     room(&uploads, live.uploads.most(), length, length)?;
-    // Whoever let in a caller with a link for one file names the upload they send it in:
-    // that one is theirs, and starts again.
-    let (id, _held) = match headers.get(UPLOAD_HEADER) {
-        Some(id) => {
-            let id = id.to_str().map_err(Refusal::failed)?.to_owned();
-            let held = live.uploads.hold(&id)?;
-            forget(&uploads, &id)?;
-            (id, Some(held))
-        }
-        None => (uuid::Uuid::new_v4().simple().to_string(), None),
+    // Whoever let in a caller with a link for one file names the upload they send it in,
+    // which binds it to them and the file.
+    let id = match headers.get(UPLOAD_HEADER) {
+        Some(id) => id.to_str().map_err(Refusal::failed)?.to_owned(),
+        None => uuid::Uuid::new_v4().simple().to_string(),
     };
     let telling = Resumable {
         name: name.clone(),

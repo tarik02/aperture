@@ -451,30 +451,40 @@ fn piecewise(
         .strip_prefix("/uploads/")
         .filter(|name| !name.is_empty() && !name.contains('/'))?;
     let name = percent_decode_str(name).decode_utf8().ok()?;
-    let id = upload_id(sid, subject, &name);
     match (method, rest.strip_prefix("/uploads")?) {
         (&Method::POST, "") if filename(headers).as_deref() == Some(&*name) => {
-            Some(Granted::Making(id))
+            let fresh = uuid::Uuid::new_v4().simple().to_string();
+            Some(Granted::Making(upload_id(
+                sid,
+                subject,
+                &name,
+                &fresh[..16],
+            )))
         }
-        (&Method::HEAD | &Method::PATCH, at) if at.strip_prefix("/resumable/") == Some(&*id) => {
-            Some(Granted::Resuming(id))
+        (&Method::HEAD | &Method::PATCH, at) => {
+            let id = at.strip_prefix("/resumable/")?;
+            let fresh = id.get(..16)?;
+            (upload_id(sid, subject, &name, fresh) == id).then(|| Granted::Resuming(id.to_owned()))
         }
         _ => None,
     }
 }
 
-/// The id of the upload a ticket's holder sends the file `name` of the session `sid` in:
-/// one of theirs for that file, whichever ticket they come with, and nobody else's.
-fn upload_id(sid: &str, subject: &str, name: &str) -> String {
+/// The id of an upload a ticket's holder sends the file `name` of the session `sid` in: what
+/// is `fresh` of it, which each upload has of its own, and what binds that to them and the
+/// file. A ticket of theirs for the file, the one that made it or another, goes on with it;
+/// no ticket of anyone else's does, nor one for another file.
+fn upload_id(sid: &str, subject: &str, name: &str, fresh: &str) -> String {
     let mut hash = Sha256::new();
-    for part in [sid, subject, name] {
+    for part in [sid, subject, name, fresh] {
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part.as_bytes());
     }
-    hash.finalize()[..16]
+    let bound: String = hash.finalize()[..8]
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .collect();
+    format!("{fresh}{bound}")
 }
 
 /// The `filename` of what a tus upload says of itself in `Upload-Metadata`: pairs of a key
@@ -810,24 +820,35 @@ mod tests {
             headers
         };
         let none = HeaderMap::new();
-        let own = upload_id("abc", "ada", "big file.iso");
         let at = |id: &str| format!("/sessions/abc/uploads/resumable/{id}");
         let asked = |subject, access, method: Method, path: &str, headers: &HeaderMap| {
             allows(
                 &keys, "abc", subject, access, only, None, &method, path, headers,
             )
         };
+        let make = |subject| match asked(
+            subject,
+            writes,
+            Method::POST,
+            "/sessions/abc/uploads",
+            &named("big file.iso"),
+        ) {
+            Some(Granted::Making(id)) => id,
+            made => panic!("{subject}'s link made no upload: {made:?}"),
+        };
 
         // The file it is for is made, and the upload it made goes on.
+        let own = make("ada");
+        assert!(
+            own.len() == 32 && own.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{own}"
+        );
+        // Each upload made is one of its own: another one of the file does not take its place.
+        let again = make("ada");
+        assert_ne!(again, own);
         assert_eq!(
-            asked(
-                "ada",
-                writes,
-                Method::POST,
-                "/sessions/abc/uploads",
-                &named("big file.iso")
-            ),
-            Some(Granted::Making(own.clone()))
+            asked("ada", writes, Method::PATCH, &at(&again), &none),
+            Some(Granted::Resuming(again.clone()))
         );
         assert_eq!(
             asked("ada", writes, Method::HEAD, &at(&own), &none),
@@ -864,11 +885,16 @@ mod tests {
         }
         // No other upload: of the session, of someone else's link to the same file, or of
         // another file.
+        let fresh = &own[..16];
         let others = [
             "0123456789abcdef0123456789abcdef".to_owned(),
-            upload_id("abc", "bob", "big file.iso"),
-            upload_id("abc", "ada", "other.iso"),
-            upload_id("abd", "ada", "big file.iso"),
+            make("bob"),
+            upload_id("abc", "bob", "big file.iso", fresh),
+            upload_id("abc", "ada", "other.iso", fresh),
+            upload_id("abd", "ada", "big file.iso", fresh),
+            format!("{fresh}{}", &again[16..]),
+            own[..16].to_owned(),
+            format!("{own}00"),
         ];
         for other in &others {
             assert_ne!(other, &own);
