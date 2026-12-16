@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import aperture from "skill:aperture";
 import { Accounts } from "../accounts/service.ts";
 import { Forbidden, SettingInvalid } from "../errors.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
@@ -50,10 +51,14 @@ const UNAUTHORIZED = 401;
 /** What a page of another origin reads of an answer beside its body. */
 const EXPOSED = ["www-authenticate", "mcp-session-id"];
 const SESSION_ID = "session_id";
+/** Where the skill that tells how to use this server is, beside its tools. */
+export const SKILL = "skill://aperture/SKILL.md";
 
 const INSTRUCTIONS = `Aperture runs isolated browser sessions that people and agents watch and control together.
 
-Create a session with sessions.create, or find one with sessions.list. The browser, recording and file tools act in the session named by their session_id; sessions.tools lists what a session has, and sessions.call calls a tool of it by name. A session created from a snapshot starts with that snapshot's profile: signed in where it was. To let a person see a session or act in it, give them the url of sessions.ticket, or of shares.create for someone with no account. To get a recording, a screenshot or a download out of a session, list its files with the files tool and fetch one at the url of sessions.file_link. To move a secret such as a token or a password out of a page without reading it, save it with the download tool and fetch the file; to type one in, upload it and fill with value_file. Suspend a session you are done with for now, and delete one nobody needs. account.get tells what this token is for.`;
+Create a session with sessions.create, or find one with sessions.list. The browser, recording and file tools act in the session named by their session_id; sessions.tools lists what a session has, and sessions.call calls a tool of it by name. A session created from a snapshot starts with that snapshot's profile: signed in where it was. To let a person see a session or act in it, give them the url of sessions.ticket, or of shares.create for someone with no account. To get a recording, a screenshot or a download out of a session, list its files with the files tool and fetch one at the url of sessions.file_link. To move a secret such as a token or a password out of a page without reading it, save it with the download tool and fetch the file; to type one in, upload it and fill with value_file. Suspend a session you are done with for now, and delete one nobody needs. account.get tells what this token is for.
+
+How to use all of it, and the control API beside it, is the aperture skill at ${SKILL}: read it with resources/read, and the references it links beside it.`;
 
 /**
  * Who calls a tool, where their token covers the scope. Every request to the server is
@@ -526,7 +531,11 @@ export const layer = Layer.unwrap(
 
     return counted.pipe(
       Layer.provide(
-        Layer.mergeAll(McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)), forwarded),
+        Layer.mergeAll(
+          McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)),
+          forwarded,
+          McpServer.skill({ uri: SKILL, files: aperture }),
+        ),
       ),
       Layer.provide(
         McpServer.layerHttp({
@@ -535,6 +544,7 @@ export const layer = Layer.unwrap(
           instructions: INSTRUCTIONS,
           path: PATH,
           protocols: [
+            McpProtocol.v2026_07_28,
             McpProtocol.v2025_11_25,
             McpProtocol.v2025_06_18,
             McpProtocol.v2025_03_26,

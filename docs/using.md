@@ -36,6 +36,8 @@ Point the MCP client at `$APERTURE_URL/mcp`. It speaks MCP over HTTP.
 
 The server lists its tools with their arguments: `sessions.create`, `sessions.list`, `sessions.suspend`, `sessions.promote`, `sessions.ticket`, `shares.create` and the rest for sessions, snapshots and workspaces. The browser tools (`navigate`, `snapshot`, `click`, …) act in the session named by their `session_id`. They are listed from the start, before any session runs, as the sessions of the control plane's own version have them; a session on a node of another version may have others, which `sessions.tools` lists and `sessions.call` calls by name. They need the `mcp` [feature](configuration.md#session-features) on the node.
 
+The server also serves [`skills/aperture`](../skills/aperture/SKILL.md) itself, under the [Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) (`io.modelcontextprotocol/skills`): a client that supports it lists the skill with `skills/list` and reads `skill://aperture/SKILL.md` and its references with `resources/read`, so an agent that has only the MCP connection has the workflows too. The server's instructions point at the skill for a client that does not. Every token is served the same skill, whatever its scopes; the tools decide what a token may do.
+
 Secrets a page shows, such as API tokens, come back masked from the browser tools, and `download` saves one to a session file by the `sha` its mask shows; `reveal: true` returns a result unmasked: see [Secrets in what tools return](redaction.md).
 
 ## The REST API
