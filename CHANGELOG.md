@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.0-beta.18](https://github.com/tarik02/aperture/compare/v1.0.0-beta.17...v1.0.0-beta.18) (2026-12-15)
+
+
+### Features
+
+* **runner:** mask secrets a page shows, and save a masked one by its sha ([#334](https://github.com/tarik02/aperture/issues/334)) ([ef0de4c](https://github.com/tarik02/aperture/commit/ef0de4c2d91a63d4f35d0039d9446a2ed679ccf1))
+* **runner:** move secrets between a page and the session's files, untold ([#335](https://github.com/tarik02/aperture/issues/335)) ([8b5a68f](https://github.com/tarik02/aperture/commit/8b5a68f6ae70274c288e57ab9dffff660e793fdd))
+* **runner:** tell an eval what it changed on a tab someone sees ([#338](https://github.com/tarik02/aperture/issues/338)) ([f15657d](https://github.com/tarik02/aperture/commit/f15657d22fd90c54da45e4c8c47c5873cb26491f))
+
 ## [1.0.0-beta.17](https://github.com/tarik02/aperture/compare/v1.0.0-beta.16...v1.0.0-beta.17) (2026-12-10)
 
 
