@@ -296,7 +296,7 @@ const SessionsTicket = writes(
 const SessionsFileLink = writes(
   Tool.make("sessions.file_link", {
     description:
-      "Make a short-lived address for one file of a session: fetch it with a plain HTTP GET and no other credentials, as `curl -fLo out.mkv <url>`. The session's `files` tool lists the files there are and gives each `path`: recordings, screenshots, downloads and uploads. With `write`, the address takes a file instead: PUT its bytes there, as `curl -fT report.pdf <url>`, and it is an upload of the session, which the `upload` tool then gives to a page.",
+      'Make a short-lived address for one file of a session: fetch it with a plain HTTP GET and no other credentials, as `curl -fLo out.mkv <url>`. The session\'s `files` tool lists the files there are and gives each `path`: recordings, screenshots, downloads and uploads. With `write`, the address takes a file instead: PUT its bytes there, as `curl -fT report.pdf <url>`, and it is an upload of the session, which the `upload` tool then gives to a page. For a file over ~100 MB, pass the url to `aperture upload --url "<url>" <file>` instead: it sends the file in chunks and resumes after a drop.',
     parameters: Schema.Struct({
       session_id: sessionId,
       path: SessionFilePath.annotate(

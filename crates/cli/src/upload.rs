@@ -54,7 +54,9 @@ pub struct Upload {
     rest: Vec<PathBuf>,
     /// A session's own address (`http(s)://…`, optionally with `?token=…` or `/uploads`),
     /// such as that of `aperture run` or `aperture-runner serve`, in place of a session of
-    /// the control plane.
+    /// the control plane. Or a link to put one file, `…/uploads/<name>?token=…`, as
+    /// `sessions.file_link` with `write` makes: the one file goes to `uploads/<name>`, with
+    /// no login.
     #[arg(long)]
     url: Option<String>,
     /// The token for `--url`: the session's, a ticket with `uploads:w`, or an API token.
@@ -100,9 +102,25 @@ enum Attempt<T> {
 }
 
 pub async fn run(upload: Upload) -> anyhow::Result<ExitCode> {
+    let mut name = upload.name;
     let (uploads_url, token, files) = match upload.url {
         Some(raw) => {
-            let (uploads_url, url_token) = parse_uploads_url(&raw)?;
+            let Target {
+                uploads: uploads_url,
+                token: url_token,
+                file,
+            } = parse_uploads_url(&raw)?;
+            if let Some(file) = file {
+                anyhow::ensure!(
+                    upload.rest.is_empty(),
+                    "a link to put a file takes that one file: aperture upload --url <URL> <FILE>"
+                );
+                anyhow::ensure!(
+                    name.as_ref().is_none_or(|name| *name == file),
+                    "the link puts the file at uploads/{file}, and takes no other --name"
+                );
+                name = Some(file);
+            }
             let token = upload
                 .token
                 .or(url_token)
@@ -128,13 +146,13 @@ pub async fn run(upload: Upload) -> anyhow::Result<ExitCode> {
                 let state = session["observedState"].as_str().unwrap_or("unknown");
                 bail!("session {} is not running (state: {state})", upload.first);
             };
-            let (uploads_url, _) = parse_uploads_url(&format!("{}{path}", control.url()))?;
+            let uploads_url = parse_uploads_url(&format!("{}{path}", control.url()))?.uploads;
             let token = upload.token.unwrap_or_else(|| control.token().to_owned());
             (uploads_url, token, upload.rest)
         }
     };
 
-    if upload.name.is_some() && files.len() > 1 {
+    if name.is_some() && files.len() > 1 {
         bail!("--name takes a single file");
     }
 
@@ -144,7 +162,7 @@ pub async fn run(upload: Upload) -> anyhow::Result<ExitCode> {
         .build()?;
 
     for path in files {
-        let filename = match &upload.name {
+        let filename = match &name {
             Some(name) => name.clone(),
             None => path
                 .file_name()
@@ -170,9 +188,21 @@ pub async fn run(upload: Upload) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Normalizes a session or `/uploads` URL to `{base}/uploads` (no trailing slash or query),
-/// returning any `?token=` value it carried.
-fn parse_uploads_url(raw: &str) -> anyhow::Result<(Url, Option<String>)> {
+/// Where a session's uploads are, as `--url` says it.
+#[derive(Debug, PartialEq, Eq)]
+struct Target {
+    /// `{base}/uploads`, with no trailing slash or query.
+    uploads: Url,
+    /// What `?token=` carried.
+    token: Option<String>,
+    /// The one file a link to put a file names, as `{base}/uploads/<name>` of
+    /// `sessions.file_link`: its ticket takes that file alone.
+    file: Option<String>,
+}
+
+/// Reads a session's address, its `/uploads`, or a link to put one file at
+/// `/uploads/<name>`.
+fn parse_uploads_url(raw: &str) -> anyhow::Result<Target> {
     let mut url = Url::parse(raw.trim()).with_context(|| format!("invalid URL {raw:?}"))?;
     let token = url
         .query_pairs()
@@ -181,10 +211,29 @@ fn parse_uploads_url(raw: &str) -> anyhow::Result<(Url, Option<String>)> {
         .filter(|value| !value.is_empty());
     url.set_query(None);
     url.set_fragment(None);
-    let trimmed = url.path().trim_end_matches('/');
-    let base = trimmed.strip_suffix("/uploads").unwrap_or(trimmed);
+    let trimmed = url.path().trim_end_matches('/').to_owned();
+    let (base, file) = match trimmed.rsplit_once('/') {
+        Some((base, name)) if base.ends_with("/uploads") && !name.is_empty() => {
+            let name = percent_encoding::percent_decode_str(name)
+                .decode_utf8()
+                .with_context(|| format!("the file name in {raw:?} is not UTF-8"))?;
+            let base = base.strip_suffix("/uploads").unwrap_or(base);
+            (base.to_owned(), Some(name.into_owned()))
+        }
+        _ => (
+            trimmed
+                .strip_suffix("/uploads")
+                .unwrap_or(&trimmed)
+                .to_owned(),
+            None,
+        ),
+    };
     url.set_path(&format!("{base}/uploads"));
-    Ok((url, token))
+    Ok(Target {
+        uploads: url,
+        token,
+        file,
+    })
 }
 
 async fn upload_file(

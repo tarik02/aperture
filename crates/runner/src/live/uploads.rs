@@ -14,6 +14,10 @@
 //! Until a file is whole it is under a name no listing shows. Then it takes the place of
 //! the upload of its name, where there was one. What is left of uploads nobody went on
 //! with for a day is removed.
+//!
+//! A caller let in with a link for one file sends it in the upload whoever let them in
+//! names, which starts again when they make it again. Once the link ran out they go on with
+//! it while it is not idle for an hour.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -26,6 +30,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use aperture_runner::{LAPSED_HEADER, UPLOAD_HEADER};
 use axum::{
     Json, Router,
     body::Body,
@@ -65,6 +70,9 @@ const MARGIN: u64 = 256 * 1024 * 1024;
 /// How long what is left of an upload nobody goes on with is kept.
 const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const SWEPT_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// How long an upload lies idle before a caller whose link ran out may go on with it no more.
+const IDLE_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// The largest file the session takes, and the resumable uploads a request writes to.
 pub struct Uploads {
@@ -468,7 +476,17 @@ async fn create(State(live): State<Live>, headers: HeaderMap) -> Result<Response
         .ok_or_else(|| Refusal::bad_request("not a file name"))?;
     let uploads = Beneath::open(&live.files)?.directory_made(UPLOADS)?;
     room(&uploads, live.uploads.most(), length, length)?;
-    let id = uuid::Uuid::new_v4().simple().to_string();
+    // Whoever let in a caller with a link for one file names the upload they send it in:
+    // that one is theirs, and starts again.
+    let (id, _held) = match headers.get(UPLOAD_HEADER) {
+        Some(id) => {
+            let id = id.to_str().map_err(Refusal::failed)?.to_owned();
+            let held = live.uploads.hold(&id)?;
+            forget(&uploads, &id)?;
+            (id, Some(held))
+        }
+        None => (uuid::Uuid::new_v4().simple().to_string(), None),
+    };
     let telling = Resumable {
         name: name.clone(),
         length,
@@ -546,6 +564,7 @@ async fn offset(
 ) -> Result<Response, Refusal> {
     tus(&headers)?;
     let (uploads, telling, path) = resumed(&live, &id)?;
+    going_on(&headers, &uploads, &id)?;
     if telling.done {
         return Ok(offset_said(telling.length, telling.length));
     }
@@ -618,6 +637,7 @@ async fn append(
     let at = bytes(&headers, &UPLOAD_OFFSET)?
         .ok_or_else(|| Refusal::bad_request("what goes into an upload says its Upload-Offset"))?;
     let (uploads, telling, path) = resumed(&live, &id)?;
+    going_on(&headers, &uploads, &id)?;
     if telling.done {
         return Err(Refusal(
             StatusCode::CONFLICT,
@@ -698,12 +718,51 @@ async fn terminate(
     tus(&headers)?;
     let (uploads, _, _) = resumed(&live, &id)?;
     let _held = live.uploads.hold(&id)?;
-    for name in [partial(&id), told(&id), format!("{}.new", told(&id))] {
+    forget(&uploads, &id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What came of the upload and what tells of it, removed; nothing where there was none.
+fn forget(uploads: &Beneath, id: &str) -> std::io::Result<()> {
+    for name in [partial(id), told(id), format!("{}.new", told(id))] {
         match uploads.remove(&name) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
+            Err(err) => return Err(err),
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+/// Refuses a caller whose link ran out an upload that lay idle since: one whose pieces
+/// keep coming goes on for as long as they do, and one left is theirs no more.
+fn going_on(headers: &HeaderMap, uploads: &Beneath, id: &str) -> Result<(), Refusal> {
+    if !headers.contains_key(LAPSED_HEADER) {
+        return Ok(());
+    }
+    let latest = [partial(id), told(id)]
+        .iter()
+        .filter_map(|name| {
+            uploads
+                .file(Path::new(name))
+                .ok()?
+                .metadata()
+                .ok()?
+                .modified()
+                .ok()
+        })
+        .max();
+    let idle = latest
+        .and_then(|latest| SystemTime::now().duration_since(latest).ok())
+        .unwrap_or_default();
+    match latest.is_some() && idle < IDLE_AFTER {
+        true => Ok(()),
+        false => Err(Refusal(
+            StatusCode::FORBIDDEN,
+            format!(
+                "the link ran out, and its upload lay idle for over {} minutes: make another link",
+                IDLE_AFTER.as_secs() / 60
+            ),
+        )),
+    }
 }

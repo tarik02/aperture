@@ -8,8 +8,11 @@
 //! good: what was opened with it stays open after, but for a session socket whose ticket
 //! says `until` when, and one whose caller the operator dismisses. A ticket that says a
 //! `path` is good at that one route of its session and nowhere else: it is what a link to
-//! one file is made of. A ticket that says a `tab` lets its holder see that one tab of the
-//! session and no other: what tells of the others, or shows them, is not theirs.
+//! one file is made of. One for a file of the uploads sends that file a piece at a time as
+//! well, as tus has it: it makes an upload of that file and goes on with it, and with no
+//! other; and it goes on with it after it runs out, while its pieces keep coming. A ticket
+//! that says a `tab` lets its holder see that one tab of the session and no other: what
+//! tells of the others, or shows them, is not theirs.
 
 use std::{
     collections::HashMap,
@@ -25,16 +28,21 @@ use anyhow::Context;
 
 use axum::{
     extract::{Request, State},
-    http::{HeaderValue, Method, StatusCode, header, header::InvalidHeaderValue},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header, header::InvalidHeaderValue},
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use base64::Engine;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::{ACCESS_HEADER, Access, Area, NAME_HEADER, Refused, SUBJECT_HEADER, TAB_HEADER};
+use crate::{
+    ACCESS_HEADER, Access, Area, LAPSED_HEADER, NAME_HEADER, Refused, SUBJECT_HEADER, TAB_HEADER,
+    UPLOAD_HEADER,
+};
 
 /// What a ticket says.
 #[derive(Deserialize)]
@@ -57,6 +65,8 @@ struct Claims {
     path: Option<String>,
     /// The number of the one tab its holder sees; every tab, without.
     tab: Option<u32>,
+    /// When it runs out, in seconds since the epoch.
+    exp: u64,
 }
 
 /// Who a request comes from; with every request that got in.
@@ -69,6 +79,20 @@ pub struct Caller {
     pub until: Option<SystemTime>,
     /// The one tab the caller sees; every tab, without.
     pub tab: Option<u32>,
+    /// The one upload the request makes or goes on with, where the caller's ticket is for
+    /// one file of the uploads and the request sends it a piece at a time.
+    pub upload: Option<Piecewise>,
+}
+
+/// An upload a ticket for one file of the uploads sends that file in, a piece at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piecewise {
+    /// The upload's id: the same for every ticket its holder has for the file, so that a
+    /// link made again goes on with what an earlier one sent.
+    pub id: String,
+    /// Whether the ticket ran out since the upload was made: it goes on while its pieces
+    /// keep coming, which the session tells.
+    pub lapsed: bool,
 }
 
 impl Caller {
@@ -94,6 +118,14 @@ impl Caller {
             }
             None => {
                 headers.remove(TAB_HEADER);
+            }
+        }
+        headers.remove(UPLOAD_HEADER);
+        headers.remove(LAPSED_HEADER);
+        if let Some(upload) = &self.upload {
+            headers.insert(UPLOAD_HEADER, HeaderValue::from_str(&upload.id)?);
+            if upload.lapsed {
+                headers.insert(LAPSED_HEADER, HeaderValue::from_static("1"));
             }
         }
         Ok(())
@@ -208,6 +240,7 @@ fn caller(keys: &Keys, request: &Request) -> Result<Caller, Refused> {
             access: Access::ALL,
             until: None,
             tab: None,
+            upload: None,
         });
     }
     let key = keys
@@ -219,21 +252,37 @@ fn caller(keys: &Keys, request: &Request) -> Result<Caller, Refused> {
         let reason = format!("that is not the token, and no good ticket: {err}");
         refused(StatusCode::UNAUTHORIZED, &reason)
     })?;
+    let lapsed = claims.exp.saturating_add(LEEWAY) < jsonwebtoken::get_current_timestamp();
     let access = Access::of(&claims.access);
-    if !allows(
+    let granted = allows(
         keys,
         &claims.sid,
+        &claims.sub,
         access,
         claims.path.as_deref(),
         claims.tab,
         request.method(),
         request.uri().path(),
-    ) {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "the ticket does not give this",
-        ));
-    }
+        request.headers(),
+    );
+    // A ticket that ran out lets its holder go on with the upload it made, and nothing else.
+    let upload = match granted {
+        Some(Granted::Resuming(id)) => Some(Piecewise { id, lapsed }),
+        _ if lapsed => {
+            return Err(refused(
+                StatusCode::UNAUTHORIZED,
+                "that is not the token, and no good ticket: ExpiredSignature",
+            ));
+        }
+        Some(Granted::Route) => None,
+        Some(Granted::Making(id)) => Some(Piecewise { id, lapsed }),
+        None => {
+            return Err(refused(
+                StatusCode::FORBIDDEN,
+                "the ticket does not give this",
+            ));
+        }
+    };
     Ok(Caller {
         name: claims.name.unwrap_or_else(|| claims.sub.clone()),
         subject: claims.sub,
@@ -242,13 +291,19 @@ fn caller(keys: &Keys, request: &Request) -> Result<Caller, Refused> {
             .until
             .map(|seconds| UNIX_EPOCH + Duration::from_secs(seconds)),
         tab: claims.tab,
+        upload,
     })
 }
 
-/// What a ticket says, when it is signed with the key and still good.
+/// How long after it runs out a ticket is still taken, for clocks that are not the same.
+const LEEWAY: u64 = 60;
+
+/// What a ticket says, when it is signed with the key; whether it ran out is the caller's
+/// to see.
 fn ticket(key: &DecodingKey, given: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
     let mut validation = Validation::new(Algorithm::EdDSA);
     validation.set_required_spec_claims(&["exp", "sub"]);
+    validation.validate_exp = false;
     validation.validate_aud = false;
     Ok(jsonwebtoken::decode::<Claims>(given, key, &validation)?.claims)
 }
@@ -327,39 +382,113 @@ fn within_tab(rest: &str, tab: u32) -> bool {
     }
 }
 
-/// Whether a ticket for the session `sid` with this access lets its holder do this.
-/// Nothing outside the session is a ticket's, and of the session nothing but the route
-/// `only`, where the ticket names one, and nothing of any tab but `tab`, where it names one.
+/// What a ticket lets a request do.
+#[derive(Debug, PartialEq, Eq)]
+enum Granted {
+    /// What its route is: the ticket's access says it may.
+    Route,
+    /// Make the upload of that id, of the one file the ticket is for.
+    Making(String),
+    /// Go on with the upload of that id, which the ticket made.
+    Resuming(String),
+}
+
+/// What a ticket for the session `sid` with this access lets its holder do here, if
+/// anything. Nothing outside the session is a ticket's, and of the session nothing but the
+/// route `only`, where the ticket names one, and nothing of any tab but `tab`, where it
+/// names one. A ticket for one file of the uploads sends that file a piece at a time as
+/// well (see [`piecewise`]).
+#[allow(clippy::too_many_arguments)]
 fn allows(
     keys: &Keys,
     sid: &str,
+    subject: &str,
     access: Access,
     only: Option<&str>,
     tab: Option<u32>,
     method: &Method,
     path: &str,
-) -> bool {
-    let Some(session) = (keys.place)(sid) else {
-        return false;
-    };
-    let Some(rest) = path.strip_prefix(&session) else {
-        return false;
-    };
+    headers: &HeaderMap,
+) -> Option<Granted> {
+    let session = (keys.place)(sid)?;
+    let rest = path.strip_prefix(&session)?;
     if !rest.is_empty() && !rest.starts_with('/') {
-        return false;
+        return None;
     }
-    if only.is_some_and(|only| only != rest) {
-        return false;
+    if let Some(only) = only
+        && only != rest
+    {
+        return piecewise(sid, subject, access, only, method, rest, headers);
     }
     if tab.is_some_and(|tab| !within_tab(rest, tab)) {
-        return false;
+        return None;
     }
-    match needs(method, rest) {
+    let allowed = match needs(method, rest) {
         Needs::Watching => true,
         Needs::Reading(area) => access.reads(area),
         Needs::Writing(area) => access.writes(area),
         Needs::Operator => false,
+    };
+    allowed.then_some(Granted::Route)
+}
+
+/// What a ticket for the one file `only` of the uploads gives besides putting it whole:
+/// sending it a piece at a time, as tus has it. It makes an upload of that file and of no
+/// other, and goes on with the upload it made; it reads nothing, and gives up nothing.
+fn piecewise(
+    sid: &str,
+    subject: &str,
+    access: Access,
+    only: &str,
+    method: &Method,
+    rest: &str,
+    headers: &HeaderMap,
+) -> Option<Granted> {
+    if !access.writes(Area::Uploads) {
+        return None;
     }
+    let name = only
+        .strip_prefix("/uploads/")
+        .filter(|name| !name.is_empty() && !name.contains('/'))?;
+    let name = percent_decode_str(name).decode_utf8().ok()?;
+    let id = upload_id(sid, subject, &name);
+    match (method, rest.strip_prefix("/uploads")?) {
+        (&Method::POST, "") if filename(headers).as_deref() == Some(&*name) => {
+            Some(Granted::Making(id))
+        }
+        (&Method::HEAD | &Method::PATCH, at) if at.strip_prefix("/resumable/") == Some(&*id) => {
+            Some(Granted::Resuming(id))
+        }
+        _ => None,
+    }
+}
+
+/// The id of the upload a ticket's holder sends the file `name` of the session `sid` in:
+/// one of theirs for that file, whichever ticket they come with, and nobody else's.
+fn upload_id(sid: &str, subject: &str, name: &str) -> String {
+    let mut hash = Sha256::new();
+    for part in [sid, subject, name] {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.finalize()[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The `filename` of what a tus upload says of itself in `Upload-Metadata`: pairs of a key
+/// and its value in base64, apart by commas.
+fn filename(headers: &HeaderMap) -> Option<String> {
+    let said = headers.get("upload-metadata")?.to_str().ok()?;
+    let value = said.split(',').find_map(|pair| {
+        let (key, value) = pair.trim().split_once(' ').unwrap_or((pair.trim(), ""));
+        (key == "filename").then_some(value)
+    })?;
+    let value = base64::engine::general_purpose::STANDARD
+        .decode(value.trim())
+        .ok()?;
+    String::from_utf8(value).ok()
 }
 
 #[cfg(test)]
@@ -643,9 +772,161 @@ mod tests {
         ];
         for (sid, access, only, method, path, allowed) in table {
             assert_eq!(
-                allows(&keys, sid, access, only, None, method, path),
+                allows(
+                    &keys,
+                    sid,
+                    "ada",
+                    access,
+                    only,
+                    None,
+                    method,
+                    path,
+                    &HeaderMap::new()
+                ) == Some(Granted::Route),
                 allowed,
                 "{sid} {access} {only:?} {method} {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ticket_for_one_upload_sends_that_file_a_piece_at_a_time_and_nothing_else() {
+        let keys = Keys {
+            token: Arc::from("operator"),
+            tickets: None,
+            place: Box::new(|sid| (sid == "abc").then(|| "/sessions/abc".to_owned())),
+            names: false,
+        };
+        let writes: Access = "uploads:w".parse().unwrap();
+        let reads: Access = "uploads:r".parse().unwrap();
+        let only = Some("/uploads/big%20file.iso");
+        let named = |name: &str| {
+            let mut headers = HeaderMap::new();
+            let name = base64::engine::general_purpose::STANDARD.encode(name);
+            headers.insert(
+                "upload-metadata",
+                HeaderValue::from_str(&format!("filetype YQ==,filename {name}")).unwrap(),
+            );
+            headers
+        };
+        let none = HeaderMap::new();
+        let own = upload_id("abc", "ada", "big file.iso");
+        let at = |id: &str| format!("/sessions/abc/uploads/resumable/{id}");
+        let asked = |subject, access, method: Method, path: &str, headers: &HeaderMap| {
+            allows(
+                &keys, "abc", subject, access, only, None, &method, path, headers,
+            )
+        };
+
+        // The file it is for is made, and the upload it made goes on.
+        assert_eq!(
+            asked(
+                "ada",
+                writes,
+                Method::POST,
+                "/sessions/abc/uploads",
+                &named("big file.iso")
+            ),
+            Some(Granted::Making(own.clone()))
+        );
+        assert_eq!(
+            asked("ada", writes, Method::HEAD, &at(&own), &none),
+            Some(Granted::Resuming(own.clone()))
+        );
+        assert_eq!(
+            asked("ada", writes, Method::PATCH, &at(&own), &none),
+            Some(Granted::Resuming(own.clone()))
+        );
+        // As it is put whole.
+        assert_eq!(
+            asked(
+                "ada",
+                writes,
+                Method::PUT,
+                "/sessions/abc/uploads/big%20file.iso",
+                &none
+            ),
+            Some(Granted::Route)
+        );
+
+        // No other file, and none it does not name.
+        for headers in [named("other.iso"), named("big file.iso.sh"), none.clone()] {
+            assert_eq!(
+                asked(
+                    "ada",
+                    writes,
+                    Method::POST,
+                    "/sessions/abc/uploads",
+                    &headers
+                ),
+                None
+            );
+        }
+        // No other upload: of the session, of someone else's link to the same file, or of
+        // another file.
+        let others = [
+            "0123456789abcdef0123456789abcdef".to_owned(),
+            upload_id("abc", "bob", "big file.iso"),
+            upload_id("abc", "ada", "other.iso"),
+            upload_id("abd", "ada", "big file.iso"),
+        ];
+        for other in &others {
+            assert_ne!(other, &own);
+            assert_eq!(asked("ada", writes, Method::HEAD, &at(other), &none), None);
+            assert_eq!(asked("ada", writes, Method::PATCH, &at(other), &none), None);
+        }
+        assert_eq!(
+            asked("bob", writes, Method::PATCH, &at(&own), &none),
+            None,
+            "someone else's ticket for the file goes on with an upload of their own"
+        );
+        // Nothing read, given up or listed, not even of its own upload.
+        for (method, path) in [
+            (Method::GET, at(&own)),
+            (Method::DELETE, at(&own)),
+            (Method::GET, "/sessions/abc/uploads".to_owned()),
+            (Method::OPTIONS, "/sessions/abc/uploads".to_owned()),
+            (
+                Method::GET,
+                "/sessions/abc/files/uploads/big%20file.iso".to_owned(),
+            ),
+            (Method::PUT, "/sessions/abc/uploads/other.iso".to_owned()),
+            (Method::PATCH, format!("{}/more", at(&own))),
+        ] {
+            assert_eq!(
+                asked("ada", writes, method.clone(), &path, &none),
+                None,
+                "{method} {path}"
+            );
+        }
+        // A ticket that does not write the uploads sends nothing.
+        assert_eq!(
+            asked(
+                "ada",
+                reads,
+                Method::POST,
+                "/sessions/abc/uploads",
+                &named("big file.iso")
+            ),
+            None
+        );
+        assert_eq!(asked("ada", reads, Method::PATCH, &at(&own), &none), None);
+        // Nor does one for a file of another area, or no file.
+        for only in ["/files/uploads/big%20file.iso", "/uploads/"] {
+            assert_eq!(
+                allows(
+                    &keys,
+                    "abc",
+                    "ada",
+                    writes,
+                    Some(only),
+                    None,
+                    &Method::POST,
+                    "/sessions/abc/uploads",
+                    &named("big file.iso"),
+                ),
+                None,
+                "{only}"
             );
         }
     }

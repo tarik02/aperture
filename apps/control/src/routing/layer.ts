@@ -39,6 +39,11 @@ const WHOLE = "aperture-whole";
 /** How much of what is asked of a session's automation the proxy keeps in memory. */
 const WHOLE_IN_MEMORY = 1024 * 1024;
 
+/** A request that goes on with an upload a piece at a time: how far it came, or what comes next. */
+const RESUMING = /^\/n\/[^/?#]+\/sessions\/[^/?#]+\/uploads\/resumable\/[0-9a-f]{32}(?:\?|$)/u;
+const resuming = (uri: string, method: string) =>
+  (method === "HEAD" || method === "PATCH") && RESUMING.test(uri);
+
 export const makeRouting = Effect.fn("Routing.make")(function* () {
   const nodes = yield* Nodes;
   const sessions = yield* Sessions;
@@ -49,6 +54,7 @@ export const makeRouting = Effect.fn("Routing.make")(function* () {
 
   const admitTicket = Effect.fn("Routing.admitTicket")(function* (
     uri: string,
+    method: string,
     bearer: Option.Option<string>,
   ) {
     const at = sessionAt(uri);
@@ -61,6 +67,11 @@ export const makeRouting = Effect.fn("Routing.make")(function* () {
     }
     const into = yield* tickets.read(given);
     if (Option.isNone(into) || into.value.sessionId !== at.sessionId) {
+      return Option.none<string>();
+    }
+    // A link to put one file goes on with the upload it made after it ran out, while the
+    // file's pieces keep coming: which upload that is, and whether they do, the node says.
+    if (into.value.lapsed && !(into.value.path?.startsWith("/uploads/") && resuming(uri, method))) {
       return Option.none<string>();
     }
     // A ticket is its account's way in for as long as the account is in use: one that

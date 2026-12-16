@@ -25,7 +25,8 @@ use tokio::{
 use tracing::debug;
 
 use crate::{
-    ACCESS_HEADER, NAME_HEADER, SUBJECT_HEADER, Sessions, TAB_HEADER, Which, auth::Caller,
+    ACCESS_HEADER, LAPSED_HEADER, NAME_HEADER, SUBJECT_HEADER, Sessions, TAB_HEADER, UPLOAD_HEADER,
+    Which, auth::Caller,
 };
 
 /// A caller the operator dismissed from a session: the session's id, and the subject.
@@ -158,7 +159,14 @@ async fn forward(
 }
 
 fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
-    for name in [SUBJECT_HEADER, NAME_HEADER, ACCESS_HEADER, TAB_HEADER] {
+    for name in [
+        SUBJECT_HEADER,
+        NAME_HEADER,
+        ACCESS_HEADER,
+        TAB_HEADER,
+        UPLOAD_HEADER,
+        LAPSED_HEADER,
+    ] {
         headers.remove(name);
     }
 }

@@ -11,7 +11,7 @@ SESSION_URL="$APERTURE_URL$(curl -fsS -H "Authorization: Bearer $APERTURE_TOKEN"
 
 - An API token with `sessions:write` reaches every route; with `sessions:read` it watches (`/targets`, previews, the session socket) and nothing else.
 - A ticket reaches what its `access` says, area by area, each `r`, `w` or `rw`: `input`, `tabs`, `lease`, `sound`, `clipboard`, `uploads`, `downloads`, `recordings`, `proxy`, `mcp`, `cdp`, `tunnel`. Watching takes none.
-- A link from `sessions.file_link` is a ticket good at that one file and nowhere else.
+- A link from `sessions.file_link` is a ticket good at that one file and nowhere else. A write link also sends that file over tus: `POST /uploads` naming it in `Upload-Metadata`, then `HEAD`/`PATCH` on the upload that made. After the link expires it can still continue that upload, until the upload has been idle for an hour; it cannot start a new one.
 - A share link's guest gets the workbench alone: never files, routing, automation or DevTools.
 
 Refusals here are plain text with a status: `401` no good credential, `403` the credential does not give this, `404` no such thing.

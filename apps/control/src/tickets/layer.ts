@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { exportJWK, importJWK, importPKCS8, jwtVerify, SignJWT } from "jose";
+import { errors, exportJWK, importJWK, importPKCS8, jwtVerify, SignJWT } from "jose";
 import { TicketKeyUnusable } from "../errors.ts";
 import { heldAccess } from "../policy/data.ts";
 import { Policy } from "../policy/service.ts";
@@ -44,7 +44,12 @@ const readKey = Effect.fn("Tickets.readKey")(function* () {
 });
 
 /** What of a ticket's claims this program reads again. */
-const Claims = Schema.Struct({ sub: Schema.String, sid: Schema.String, exp: Schema.Number });
+const Claims = Schema.Struct({
+  sub: Schema.String,
+  sid: Schema.String,
+  exp: Schema.Number,
+  path: Schema.optional(Schema.String),
+});
 const decodeClaims = Schema.decodeUnknownOption(Claims);
 
 export const makeTickets = Effect.fn("Tickets.make")(function* () {
@@ -101,13 +106,27 @@ export const makeTickets = Effect.fn("Tickets.make")(function* () {
 
   const read = Effect.fn("Tickets.read")(function* (ticket: string) {
     const now = yield* Clock.currentTimeMillis;
-    // One that is not signed with the key, or as the key signs, or has run out, is none.
-    const said = yield* Effect.tryPromise(() =>
-      jwtVerify(ticket, keys.checking, { algorithms: [ALGORITHM], currentDate: new Date(now) }),
-    ).pipe(Effect.option);
-    return Option.map(
-      Option.flatMap(said, (verified) => decodeClaims(verified.payload)),
-      (claims) => ({ subject: claims.sub, sessionId: claims.sid }),
+    // One that is not signed with the key, or as the key signs, is none. One that ran out
+    // is told as such: its claims are read only once what signed it is.
+    const said = yield* Effect.promise(() =>
+      jwtVerify(ticket, keys.checking, {
+        algorithms: [ALGORITHM],
+        currentDate: new Date(now),
+      }).then(
+        (verified) => Option.some({ payload: verified.payload as unknown, lapsed: false }),
+        (error: unknown) =>
+          error instanceof errors.JWTExpired
+            ? Option.some({ payload: error.payload as unknown, lapsed: true })
+            : Option.none(),
+      ),
+    );
+    return Option.flatMap(said, ({ payload, lapsed }) =>
+      Option.map(decodeClaims(payload), (claims) => ({
+        subject: claims.sub,
+        sessionId: claims.sid,
+        path: claims.path,
+        lapsed,
+      })),
     );
   });
 

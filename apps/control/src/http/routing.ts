@@ -67,6 +67,7 @@ export const layer = HttpRouter.use(
         /^\/n\/[^/]+\/sessions\/[^/]+\/devtools\/frontend\//u.test(uri);
       const carried = yield* routing.admitTicket(
         uri,
+        request.headers["x-forwarded-method"] ?? "GET",
         bearerOf(request).pipe(
           Option.orElse(() =>
             frontend ? Option.fromUndefinedOr(request.cookies["aperture_devtools"]) : Option.none(),

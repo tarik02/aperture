@@ -45,6 +45,12 @@ pub const NAME_HEADER: &str = "x-aperture-name";
 pub const ACCESS_HEADER: &str = "x-aperture-access";
 /// The one tab a caller is let see, by its number, where they are let see one alone.
 pub const TAB_HEADER: &str = "x-aperture-tab";
+/// The one upload a caller sends a piece at a time, by its id, where what let them in is
+/// for one file of the uploads: they make that upload, and go on with it alone.
+pub const UPLOAD_HEADER: &str = "x-aperture-upload";
+/// Told with it where the ticket that let them in ran out since: the upload is still
+/// theirs while its pieces keep coming.
+pub const LAPSED_HEADER: &str = "x-aperture-lapsed";
 
 /// What the browser calls its DevTools endpoint: where it listens inside its sandbox. The
 /// URLs it lists name it.

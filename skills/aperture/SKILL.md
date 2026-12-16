@@ -72,8 +72,11 @@ Out:
 3. `curl -fsSLo out.mp4 "<url>"`. The URL needs no other credentials.
 
 In:
-1. For large files (resumable over tus 1.0): `aperture upload <session_id> ./archive.zip`, with `APERTURE_URL` and `APERTURE_TOKEN` set. For smaller files without the CLI: `sessions.file_link` with `path: "uploads/<name>"` and `write: true`, then `curl -fsS -T ./report.pdf "<url>"`.
-2. Pass `uploads/<name>` to `file_chooser` (`action: "answer"`, works for any file size after clicking the page's upload control), or get `absolute` from `files` (`directory: "uploads"`) and pass it to `upload` (up to 50 MB).
+1. `sessions.file_link` with `path: "uploads/<name>"` and `write: true` returns a `url` that takes that one file.
+2. Over ~100 MB: `aperture upload --url "<url>" ./archive.zip`. It sends the file in chunks and resumes after a drop; run the same command again to go on. It needs no login and no API token: the name and the ticket come from the URL. Once the upload has started, the link keeps working past its expiry while chunks keep coming.
+   Smaller files: `curl -fsS -T ./report.pdf "<url>"`.
+   Without the MCP: `aperture upload <session_id> ./archive.zip`, with `APERTURE_URL` and `APERTURE_TOKEN` set.
+3. Pass `uploads/<name>` to `file_chooser` with `action: "answer"` after clicking the page's upload control: it hands the page an uploaded file of any size. Or get `absolute` from `files` (`directory: "uploads"`) and pass it to `upload` (up to 50 MB).
 
 ### Move a secret without reading it
 
