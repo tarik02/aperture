@@ -225,6 +225,8 @@
             ./tools/package.json
             # Another: the extension for a browser of someone's own, which no program has in it.
             ./extensions/aperture-companion/package.json
+            # The skill the control plane serves over MCP is built into it.
+            ./skills
             ./package.json
             ./pnpm-lock.yaml
             ./pnpm-workspace.yaml
