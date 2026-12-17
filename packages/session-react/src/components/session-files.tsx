@@ -37,6 +37,68 @@ import { formatBytes } from "./menu-parts.tsx";
 
 const uploadKey = (name: string) => `uploads/${name}`;
 const downloadKey = (name: string) => `downloads/${name}`;
+const fileNameOf = (path: string) => {
+  const slash = path.indexOf("/");
+  return slash >= 0 ? path.slice(slash + 1) : path;
+};
+
+/**
+ * Builds an offscreen themed drag-preview card for `dataTransfer.setDragImage`,
+ * showing a clean file pill (plus a stacked backing and count badge for multi-file drags)
+ * instead of the raw row with checkboxes and action buttons.
+ */
+function createFileDragPreview(paths: readonly string[], host: Element): HTMLDivElement {
+  const wrapper = document.createElement("div");
+  wrapper.className =
+    "aperture:pointer-events-none aperture:fixed aperture:-top-[1000px] aperture:-left-[1000px] aperture:z-50 aperture:p-2";
+
+  const stack = document.createElement("div");
+  stack.className = "aperture:relative aperture:inline-flex";
+
+  if (paths.length > 1) {
+    const back = document.createElement("div");
+    back.className =
+      "aperture:absolute aperture:inset-0 aperture:translate-x-1 aperture:translate-y-1 aperture:rounded-lg aperture:border aperture:border-border aperture:bg-muted/90";
+    stack.append(back);
+  }
+
+  const card = document.createElement("div");
+  card.className =
+    "aperture:relative aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-lg aperture:border aperture:border-border aperture:bg-popover aperture:px-2.5 aperture:py-1.5 aperture:text-xs aperture:font-medium aperture:text-popover-foreground aperture:shadow-md";
+
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(ns, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("fill", "none");
+  icon.setAttribute("stroke", "currentColor");
+  icon.setAttribute("stroke-width", "2");
+  icon.setAttribute("stroke-linecap", "round");
+  icon.setAttribute("stroke-linejoin", "round");
+  icon.setAttribute("class", "aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground");
+  const outline = document.createElementNS(ns, "path");
+  outline.setAttribute("d", "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z");
+  const fold = document.createElementNS(ns, "path");
+  fold.setAttribute("d", "M14 2v4a2 2 0 0 0 2 2h4");
+  icon.append(outline, fold);
+
+  const label = document.createElement("span");
+  label.className = "aperture:max-w-52 aperture:truncate";
+  label.textContent = fileNameOf(paths[0] ?? "");
+  card.append(icon, label);
+
+  if (paths.length > 1) {
+    const badge = document.createElement("span");
+    badge.className =
+      "aperture:inline-flex aperture:h-4 aperture:min-w-4 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-full aperture:bg-primary aperture:px-1 aperture:text-[0.625rem] aperture:leading-none aperture:font-semibold aperture:text-primary-foreground aperture:tabular-nums";
+    badge.textContent = String(paths.length);
+    card.append(badge);
+  }
+
+  stack.append(card);
+  wrapper.append(stack);
+  host.append(wrapper);
+  return wrapper;
+}
 
 /**
  * The session's files, from a button of the toolbar: what was uploaded for its browser to
@@ -455,6 +517,10 @@ function SessionFiles({
     event.dataTransfer.clearData();
     event.dataTransfer.setData(SESSION_FILES_MIME, JSON.stringify(paths));
     event.dataTransfer.effectAllowed = "copy";
+    const host = event.currentTarget.closest(".aperture-root") ?? document.body;
+    const preview = createFileDragPreview(paths, host);
+    event.dataTransfer.setDragImage(preview, 24, 24);
+    requestAnimationFrame(() => preview.remove());
     onDraggingOutChange(true);
   };
 
@@ -950,6 +1016,7 @@ function DownloadRow({
         <a
           href={href}
           download={download.name}
+          draggable={false}
           className="aperture:min-w-0 aperture:flex-1 aperture:truncate aperture:underline aperture:decoration-muted-foreground/50 aperture:underline-offset-2 aperture:hover:decoration-foreground"
         >
           {download.name}

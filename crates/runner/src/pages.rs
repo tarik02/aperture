@@ -417,6 +417,37 @@ impl Pages {
         Ok(true)
     }
 
+    /// Drops `files` directly into an active drag on `target` at `(x, y)` (CSS pixels),
+    /// completing a preview drag with the real uploaded files without closing and reopening
+    /// the page's drop overlay.
+    pub async fn drop_files(
+        &self,
+        target: &str,
+        x: f64,
+        y: f64,
+        files: Vec<PathBuf>,
+    ) -> anyhow::Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        self.call(
+            target,
+            "Input.dispatchDragEvent",
+            json!({
+                "type": "drop",
+                "x": x,
+                "y": y,
+                "data": {
+                    "items": [],
+                    "files": files,
+                    "dragOperationsMask": 1,
+                },
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn call(&self, target: &str, method: &str, params: Value) -> anyhow::Result<Value> {
         // A page is told of as a target a moment before it is attached here: what is
         // asked of it right then waits that moment.

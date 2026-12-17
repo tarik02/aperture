@@ -522,7 +522,11 @@ impl Client {
                     _ => false,
                 };
                 if lets_go || self.restored().is_ok() {
-                    self.input(message);
+                    if let Message::Drag(drag) = message {
+                        self.handle_drag(*drag).await;
+                    } else {
+                        self.input(message);
+                    }
                 }
                 Ok(())
             }
@@ -884,6 +888,57 @@ impl Client {
                 y: draw.y,
             },
         });
+    }
+
+    /// Handles live drag phases, using CDP `Input.dispatchDragEvent("drop")` when completing
+    /// a host-OS preview drag with newly uploaded files so the page's drop overlay does not
+    /// close and reopen.
+    async fn handle_drag(&mut self, drag: pb::Drag) {
+        if drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_DROP) && drag.content.is_set() {
+            let content = drag.content.into_option().and_then(|c| self.content(c));
+            let had_preview = self.drag_preview.is_some();
+            if let Some(content) = content {
+                let paths = uri_list_paths(&content);
+                if had_preview
+                    && !paths.is_empty()
+                    && self.holds()
+                    && let Some((target, _)) = self.selected.clone()
+                {
+                    let dropped = self
+                        .live
+                        .pages
+                        .drop_files(&target, drag.x, drag.y, paths)
+                        .await;
+                    self.clear_drag_preview();
+                    self.live.presence.cancel_drag(self.member.id);
+                    if dropped.is_ok() {
+                        return;
+                    }
+                    debug!(err = ?dropped.err(), "CDP preview drag drop failed; falling back to Wayland drop");
+                } else {
+                    self.clear_drag_preview();
+                    self.live.presence.cancel_drag(self.member.id);
+                }
+                if let (Some((_, window)), Some(tab)) = (self.selected.as_ref(), self.tab()) {
+                    let zoom = self.target().map_or(1.0, |target| target.zoom);
+                    self.live.presence.input(
+                        self.member.id,
+                        tab,
+                        Input::Drop {
+                            window: *window,
+                            x: drag.x * zoom,
+                            y: drag.y * zoom,
+                            content,
+                        },
+                    );
+                }
+                return;
+            }
+            self.clear_drag_preview();
+            self.live.presence.cancel_drag(self.member.id);
+            return;
+        }
+        self.input(client_message::Message::Drag(Box::new(drag)));
     }
 
     /// Gives the watched tab what the client's pointer and keys do, if the tab takes it of
@@ -1303,6 +1358,25 @@ impl Client {
         };
         self.socket.send(frame).await
     }
+}
+
+fn uri_list_paths(forms: &Forms) -> Vec<PathBuf> {
+    let Some(list) = forms
+        .iter()
+        .find(|form| form.kind == "text/uri-list")
+        .and_then(|form| std::str::from_utf8(&form.data).ok())
+    else {
+        return Vec::new();
+    };
+    list.lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| {
+            url::Url::parse(line)
+                .ok()
+                .filter(|uri| uri.scheme() == "file")
+                .and_then(|uri| uri.to_file_path().ok())
+        })
+        .collect()
 }
 
 fn preview_extension(mime: &str) -> &'static str {

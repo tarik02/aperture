@@ -554,7 +554,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     });
     surface.addEventListener(
       "pointerdown",
-      (event) => (byFinger(event) ? finger().down(event) : pressed(event)),
+      (event) => {
+        cancelPendingPreviewDrop();
+        if (byFinger(event)) {
+          finger().down(event);
+        } else {
+          pressed(event);
+        }
+      },
       { signal },
     );
     surface.addEventListener(
@@ -595,6 +602,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       }
     | undefined;
 
+  let pendingPreviewDrop:
+    | {
+        cancelled: boolean;
+        readonly cancel: () => void;
+      }
+    | undefined;
+
+  const cancelPendingPreviewDrop = () => {
+    pendingPreviewDrop?.cancel();
+  };
+
   const endLiveDrag = () => {
     if (liveDrag === undefined) {
       return;
@@ -604,6 +622,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   };
 
   const enterLiveDrag = (event: DragEvent) => {
+    cancelPendingPreviewDrop();
     const carried = event.dataTransfer;
     const at = position(event, { clamp: true });
     if (carried === null || at === undefined) {
@@ -683,7 +702,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     }
   };
 
-  signal.addEventListener("abort", endLiveDrag);
+  signal.addEventListener("abort", () => {
+    cancelPendingPreviewDrop();
+    endLiveDrag();
+  });
   stage.addEventListener(
     "dragenter",
     (event) => {
@@ -744,10 +766,80 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         return;
       }
       activeSessionFiles = undefined;
+      const files = existing.length === 0 ? filesOf(carried) : [];
+      if (active?.kind === "os" && files.length > 0) {
+        // Hold the live preview drag open while uploading so the page's drop overlay stays
+        // up and receives the real files in a single gesture without closing and reopening.
+        cancelPendingPreviewDrop();
+        let settleTimer: ReturnType<typeof setTimeout> | undefined;
+        let resolveSettle: (() => void) | undefined;
+        const pending = {
+          cancelled: false,
+          cancel: () => {
+            if (pending.cancelled) {
+              return;
+            }
+            pending.cancelled = true;
+            clearTimeout(settleTimer);
+            resolveSettle?.();
+            if (pendingPreviewDrop === pending) {
+              pendingPreviewDrop = undefined;
+            }
+            send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+          },
+        };
+        pendingPreviewDrop = pending;
+        const remaining = Math.max(0, DRAG_SETTLE_MOVES - active.moves);
+        const settled =
+          remaining === 0
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                resolveSettle = resolve;
+                let step = 0;
+                const width = wiring.watched()?.width ?? 0;
+                const pulse = () => {
+                  if (pending.cancelled) {
+                    resolve();
+                    return;
+                  }
+                  step += 1;
+                  const nudge = step % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
+                  send({
+                    case: "drag",
+                    value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
+                  });
+                  if (step >= remaining) {
+                    settleTimer = setTimeout(resolve, DRAG_SETTLE_INTERVAL_MS);
+                  } else {
+                    settleTimer = setTimeout(pulse, DRAG_SETTLE_INTERVAL_MS);
+                  }
+                };
+                settleTimer = setTimeout(pulse, DRAG_SETTLE_INTERVAL_MS);
+              });
+        Promise.all([wiring.listed(files), settled]).then(
+          ([uploadedForm]) => {
+            if (pending.cancelled) {
+              return;
+            }
+            if (pendingPreviewDrop === pending) {
+              pendingPreviewDrop = undefined;
+            }
+            send({
+              case: "drag",
+              value: { phase: DragPhase.DROP, ...at, content: { forms: [uploadedForm] } },
+            });
+          },
+          (cause: unknown) => {
+            pending.cancel();
+            wiring.failed("a drop", cause);
+          },
+        );
+        return;
+      }
       if (active !== undefined) {
         send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
       }
-      dropped(at, existing, filesOf(carried), texts(carried)).catch((cause: unknown) =>
+      dropped(at, existing, files, texts(carried)).catch((cause: unknown) =>
         wiring.failed("a drop", cause),
       );
     },
@@ -772,6 +864,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     (event) => {
       keyboard.settle(event);
       if (event.key === "Escape") {
+        cancelPendingPreviewDrop();
         wiring.dismissMenu();
       }
       // Composing, or a key of a phone's keyboard, which tells no key but 229: the text
