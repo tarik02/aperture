@@ -15,12 +15,16 @@ const PROJECT = "aperture-smoke";
 const VERSION = "smoke";
 const PARTS = ["keys", "postgres", "control", "node", "proxy"];
 
-const Nodes = Schema.fromJsonString(
+/** What the control plane's API answers: the thing asked for, in `data`. */
+const answered = <S extends Schema.Top>(schema: S) =>
+  Schema.fromJsonString(Schema.Struct({ data: schema }));
+
+const Nodes = answered(
   Schema.Array(Schema.Struct({ alive: Schema.Boolean, offers: Schema.optional(Schema.Unknown) })),
 );
-const Account = Schema.fromJsonString(Schema.Struct({ id: Schema.String }));
-const Token = Schema.fromJsonString(Schema.Struct({ token: Schema.String }));
-const Session = Schema.fromJsonString(Schema.Struct({ path: Schema.String }));
+const Account = answered(Schema.Struct({ id: Schema.String }));
+const Token = answered(Schema.Struct({ token: Schema.String }));
+const Session = answered(Schema.Struct({ path: Schema.String }));
 
 /**
  * Brings deploy/compose.yaml up with Docker as docs/install.md tells its users to, on the
@@ -110,18 +114,22 @@ export const compose = Effect.fn("smoke.compose")(function* (
       120,
       answer(`${api}/nodes`, bootstrap, 5).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Nodes)),
-        Effect.map(([first]) => first !== undefined && first.alive && first.offers != null),
+        Effect.map(
+          ({ data: [first] }) => first !== undefined && first.alive && first.offers != null,
+        ),
       ),
     );
 
-    const account = yield* call(bootstrap, "POST", "/accounts", { name: "ops" }).pipe(
+    const { data: account } = yield* call(bootstrap, "POST", "/accounts", { name: "ops" }).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Account)),
     );
-    const { token } = yield* call(bootstrap, "POST", UrlPath.make`/accounts/${account.id}/tokens`, {
+    const {
+      data: { token },
+    } = yield* call(bootstrap, "POST", UrlPath.make`/accounts/${account.id}/tokens`, {
       name: "check",
       scopes: ["sessions:write"],
     }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Token)));
-    const session = yield* call(token, "POST", "/sessions", {}).pipe(
+    const { data: session } = yield* call(token, "POST", "/sessions", {}).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Session)),
     );
     yield* until(
