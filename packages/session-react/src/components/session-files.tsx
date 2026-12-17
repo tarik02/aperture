@@ -107,7 +107,7 @@ function createFileDragPreview(paths: readonly string[], host: Element): HTMLDiv
  */
 export function SessionFilesButton() {
   const { features } = useWorkbench();
-  const { open, setOpen, draggingOut, request, busy, label, panel } = useSessionFiles();
+  const { open, setOpen, draggingOut, request, busy, arrived, label, panel } = useSessionFiles();
 
   if (!features.files) {
     return null;
@@ -126,7 +126,12 @@ export function SessionFilesButton() {
                   size="icon-sm"
                   aria-label={label}
                   data-session-files-button=""
-                  className="aperture:relative"
+                  className={cn(
+                    "aperture:relative aperture:transition-shadow",
+                    arrived > 0 &&
+                      !open &&
+                      "aperture:ring-2 aperture:ring-emerald-500/60 aperture:ring-offset-1 aperture:ring-offset-background",
+                  )}
                 />
               }
             />
@@ -139,6 +144,14 @@ export function SessionFilesButton() {
           {request === undefined && busy > 0 ? (
             <span className="aperture:absolute aperture:-top-0.5 aperture:-right-0.5 aperture:flex aperture:h-3.5 aperture:min-w-3.5 aperture:items-center aperture:justify-center aperture:rounded-full aperture:bg-primary aperture:px-0.5 aperture:text-[0.5625rem] aperture:leading-none aperture:font-medium aperture:text-primary-foreground">
               {busy}
+            </span>
+          ) : null}
+          {request === undefined && busy === 0 && arrived > 0 && !open ? (
+            <span
+              data-session-files-arrived=""
+              className="aperture:pointer-events-none aperture:absolute aperture:-top-0.5 aperture:-right-0.5 aperture:flex aperture:h-3.5 aperture:min-w-3.5 aperture:items-center aperture:justify-center aperture:rounded-full aperture:bg-emerald-500 aperture:px-1 aperture:text-[0.5625rem] aperture:leading-none aperture:font-semibold aperture:text-white aperture:shadow-xs"
+            >
+              +{arrived}
             </span>
           ) : null}
         </TooltipTrigger>
@@ -166,16 +179,41 @@ export function SessionFilesButton() {
  * the sheet is what scrolls.
  */
 export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
+  const session = useSession();
   const snapshot = useSessionSnapshot();
   const { features } = useWorkbench();
   const uploads = useUploads(features.uploads);
   const [open, setOpen] = useState(false);
   const [draggingOut, setDraggingOut] = useState(false);
+  const [arrivedFiles, setArrivedFiles] = useState<readonly string[]>([]);
+  const arrivedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fadeFrame = useRef<number | undefined>(undefined);
   const request = snapshot.fileRequests.find((one) => one.tab === snapshot.selected);
   const running = snapshot.downloads.filter((download) => download.state === "running").length;
   const done = snapshot.downloads.filter((download) => download.state === "done").length;
   const busy = running + uploads.inProgress.length;
+
+  useEffect(() => {
+    const clearTimer = () => {
+      clearTimeout(arrivedTimer.current);
+      arrivedTimer.current = undefined;
+    };
+    const unsubscribe = session.onDropUpload((event) => {
+      if (event.state !== "done" || event.files.length === 0) {
+        return;
+      }
+      setArrivedFiles((current) => Array.from(new Set([...current, ...event.files])));
+      clearTimer();
+      arrivedTimer.current = setTimeout(() => {
+        arrivedTimer.current = undefined;
+        setArrivedFiles([]);
+      }, 4500);
+    });
+    return () => {
+      unsubscribe();
+      clearTimer();
+    };
+  }, [session]);
 
   const { refresh } = uploads;
   const [seen, setSeen] = useState({ request: request?.id, done });
@@ -236,10 +274,12 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
     draggingOut,
     request,
     busy,
+    arrived: arrivedFiles.length,
     label: request === undefined ? "Files" : "Files: a page asks for one",
     panel: (
       <SessionFiles
         uploads={uploads}
+        arrivedFiles={arrivedFiles}
         request={request}
         downloads={snapshot.downloads}
         offers={features}
@@ -256,6 +296,7 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
 
 function SessionFiles({
   uploads,
+  arrivedFiles,
   request,
   downloads,
   offers,
@@ -267,6 +308,7 @@ function SessionFiles({
   onDroppedOut,
 }: {
   uploads: UploadsControl;
+  arrivedFiles: readonly string[];
   request: FileRequest | undefined;
   downloads: readonly Download[];
   /** Which of the two the session has. */
@@ -720,6 +762,7 @@ function SessionFiles({
               const key = uploadKey(file.name);
               const picked = chosen.includes(file.name);
               const checked = activeSelectedSet.has(key);
+              const arrived = arrivedFiles.includes(file.name);
               const showCheckbox = request === undefined && (puts || canDrop);
               const draggable = canDrop;
               return (
@@ -737,6 +780,7 @@ function SessionFiles({
                       "aperture:cursor-grab aperture:hover:bg-muted/60 aperture:active:cursor-grabbing",
                     picked && "aperture:bg-accent aperture:text-accent-foreground",
                     checked && !picked && "aperture:bg-primary/8",
+                    arrived && !checked && !picked && "aperture:bg-emerald-500/12",
                   )}
                   role={request === undefined ? undefined : "option"}
                   aria-selected={request === undefined ? undefined : picked}

@@ -53,6 +53,13 @@ pub struct Typing {
     pub editable: bool,
 }
 
+/// Whether the page accepted what is currently dragged over it (`dragover` prevented default).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DragTarget {
+    pub target: String,
+    pub accepted: bool,
+}
+
 /// Where to take a page along its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Along {
@@ -71,6 +78,8 @@ const NEW_TAB: &str = "chrome://newtab/";
 const CALL: &str = "apertureMenu";
 /// The name pages tell by that a field to write into got the focus or lost it.
 const TYPING: &str = "apertureTyping";
+/// The name pages tell by whether they accepted a live drag (`dragover` prevented default).
+const DRAG_TARGET: &str = "apertureDragTarget";
 const WORLD: &str = "aperture";
 
 /// Tells of a right click the page made nothing of: pages with a menu of their own keep
@@ -116,6 +125,28 @@ const SCRIPT: &str = r#"(() => {
       if (event.defaultPrevented && !kept) return;
       apertureMenu(JSON.stringify({ link: link?.href, image: image?.currentSrc || image?.src, text: text || undefined, editable }));
     });
+  }, true);
+  let dragAccepted = undefined;
+  let dragReset = 0;
+  const resetDrag = () => {
+    clearTimeout(dragReset);
+    dragReset = 0;
+    dragAccepted = undefined;
+  };
+  addEventListener("dragover", (event) => {
+    clearTimeout(dragReset);
+    setTimeout(() => {
+      const accepted = event.defaultPrevented;
+      if (accepted !== dragAccepted) {
+        dragAccepted = accepted;
+        apertureDragTarget(accepted ? "1" : "0");
+      }
+    });
+    dragReset = setTimeout(resetDrag, 500);
+  }, true);
+  addEventListener("drop", resetDrag, true);
+  addEventListener("dragleave", (event) => {
+    if (event.relatedTarget === null) resetDrag();
   }, true);
 })()"#;
 
@@ -280,6 +311,7 @@ pub struct Pages {
     open: watch::Sender<Vec<Open>>,
     menus: broadcast::Sender<Menu>,
     typing: broadcast::Sender<Typing>,
+    drag_target: broadcast::Sender<DragTarget>,
     /// The targets' pages by the DevTools session each is attached as.
     attached: Arc<watch::Sender<Vec<(String, String)>>>,
     /// Which ways the history of each target's page goes.
@@ -316,6 +348,7 @@ impl Pages {
             open: watch::Sender::new(Vec::new()),
             menus: broadcast::Sender::new(16),
             typing: broadcast::Sender::new(16),
+            drag_target: broadcast::Sender::new(16),
             attached: Arc::new(watch::Sender::new(Vec::new())),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
@@ -390,6 +423,11 @@ impl Pages {
     /// Whether a field to write into has the focus in a page, each time that changes.
     pub fn typing(&self) -> broadcast::Receiver<Typing> {
         self.typing.subscribe()
+    }
+
+    /// Whether the page accepts what is currently dragged over it, each time that changes.
+    pub fn drag_target(&self) -> broadcast::Receiver<DragTarget> {
+        self.drag_target.subscribe()
     }
 
     /// Answers a request with files, or with none, which leaves the page without. False
@@ -1008,6 +1046,10 @@ impl Follower {
                 let editable = event.params["payload"] == "1";
                 drop(self.pages.typing.send(Typing { target, editable }));
             }
+            "Runtime.bindingCalled" if event.params["name"] == DRAG_TARGET => {
+                let accepted = event.params["payload"] == "1";
+                drop(self.pages.drag_target.send(DragTarget { target, accepted }));
+            }
             _ => {}
         }
     }
@@ -1043,7 +1085,7 @@ async fn attach(browser: &cdp::Client, page: &str) -> anyhow::Result<String> {
 /// them.
 async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
     let call = |method: &'static str, params: Value| browser.call_in(Some(session), method, params);
-    for name in [CALL, TYPING] {
+    for name in [CALL, TYPING, DRAG_TARGET] {
         call(
             "Runtime.addBinding",
             json!({ "name": name, "executionContextName": WORLD }),

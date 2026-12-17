@@ -63,6 +63,26 @@ impl Client {
             .await
     }
 
+    /// Tells whoever drives the page's tab whether the page accepted the live drag over it.
+    pub(super) async fn send_drag_target(
+        &mut self,
+        drag_target: pages::DragTarget,
+    ) -> Result<(), axum::Error> {
+        let own = self.watches(&drag_target.target)
+            && self
+                .tab()
+                .is_some_and(|tab| self.live.presence.hold(self.member.id, tab, false));
+        if !own {
+            return Ok(());
+        }
+        let drag_target = pb::DragTarget {
+            accepted: drag_target.accepted,
+            ..Default::default()
+        };
+        self.send(server_message::Message::DragTarget(Box::new(drag_target)))
+            .await
+    }
+
     /// What is copied is whoever's copied it: who gave input last.
     pub(super) async fn send_copied(&mut self) -> Result<(), axum::Error> {
         let copied = self.clipboard.borrow_and_update().clone();

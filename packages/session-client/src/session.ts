@@ -21,7 +21,7 @@ import {
 import * as Clipboard from "./clipboard.ts";
 import { CODECS, decodable, waysHere } from "./codecs.ts";
 import type { SessionError } from "./errors.ts";
-import type { Tile, VideoFrame } from "./gen/aperture/live/v1/live_pb.ts";
+import { DragPhase, type Tile, type VideoFrame } from "./gen/aperture/live/v1/live_pb.ts";
 import * as Http from "./http.ts";
 import * as Input from "./input.ts";
 import { KEY, makeKeyboard } from "./keys.ts";
@@ -344,6 +344,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     muted: [],
     menu: undefined,
     typing: false,
+    dragTargetAccepted: undefined,
     fit: false,
     phone: onPhone(),
   };
@@ -440,6 +441,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   // Whatever brings the picture now lives below this, and ends before the sound does.
   const pictureScope = yield* Scope.fork(scope);
   const runFork = yield* FiberSet.makeRuntime<never, void, never>();
+  const runPromise = yield* FiberSet.makeRuntimePromise<never>();
 
   interface Peer {
     readonly connection: RTCPeerConnection;
@@ -455,6 +457,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   let turns = 0;
 
   const send = (message: Socket.Outgoing) => {
+    if (message.case === "drag" && message.value.phase !== DragPhase.MOVE) {
+      update({ dragTargetAccepted: undefined });
+    }
     const pointer = peer?.pointer;
     if (message.case === "pointerMotion" && pointer?.readyState === "open") {
       pointer.send(new Uint8Array(Socket.encode(message)));
@@ -802,6 +807,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         update({ typing: message.value.editable });
         break;
       }
+      case "dragTarget": {
+        update({ dragTargetAccepted: message.value.accepted });
+        break;
+      }
       case "clipboard": {
         copied(message.value.forms.map(({ type, data }) => ({ type, data })));
         break;
@@ -836,7 +845,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       case "selected": {
         pendingSelect = undefined;
-        update({ selected: message.value.tab, typing: false });
+        update({ selected: message.value.tab, typing: false, dragTargetAccepted: undefined });
         break;
       }
       case "cursor": {
@@ -1028,37 +1037,32 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     const loadedByFile = named.map(() => 0);
     const cancel = options?.cancel;
     const uploadSignal = options?.signal;
-    const batchAbort = new AbortController();
-    const forwardAbort = () => batchAbort.abort();
-    if (uploadSignal?.aborted === true) {
-      batchAbort.abort();
-    } else {
-      uploadSignal?.addEventListener("abort", forwardAbort, { once: true });
-    }
     let settled = false;
     dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total, cancel });
+    const batch = Effect.all(
+      named.map((file, index) =>
+        Http.upload(address, file, ({ loaded }) => {
+          if (settled || uploadSignal?.aborted === true) {
+            return;
+          }
+          loadedByFile[index] = loaded;
+          const sum = loadedByFile.reduce((acc, value) => acc + value, 0);
+          dropUploads.emit({
+            state: "uploading",
+            id,
+            files: names,
+            loaded: sum,
+            total,
+            cancel,
+          });
+        }),
+      ),
+      { concurrency: "unbounded" },
+    );
     try {
-      const put = await Promise.all(
-        named.map((file, index) =>
-          Effect.runPromise(
-            Http.upload(address, file, ({ loaded }) => {
-              if (settled || batchAbort.signal.aborted) {
-                return;
-              }
-              loadedByFile[index] = loaded;
-              const sum = loadedByFile.reduce((acc, value) => acc + value, 0);
-              dropUploads.emit({
-                state: "uploading",
-                id,
-                files: names,
-                loaded: sum,
-                total,
-                cancel,
-              });
-            }),
-            { signal: batchAbort.signal },
-          ),
-        ),
+      const put = await runPromise(
+        batch,
+        uploadSignal === undefined ? undefined : { signal: uploadSignal },
       );
       settled = true;
       dropUploads.emit({ state: "done", id, files: names });
@@ -1068,15 +1072,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       return Clipboard.textForm("text/uri-list", uris.join(""));
     } catch (cause) {
       settled = true;
-      batchAbort.abort();
       if (uploadSignal?.aborted === true) {
         dropUploads.emit({ state: "cancelled", id, files: names });
       } else {
         dropUploads.emit({ state: "failed", id, files: names, cause });
       }
       throw cause;
-    } finally {
-      uploadSignal?.removeEventListener("abort", forwardAbort);
     }
   };
 

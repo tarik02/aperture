@@ -364,6 +364,11 @@ export interface Snapshot {
    * client, which it does while the client drives the tab.
    */
   readonly typing: boolean;
+  /**
+   * Whether the watched page accepted what is currently dragged over it (`preventDefault()`
+   * on `dragover`); `undefined` outside a live drag or before the page reports.
+   */
+  readonly dragTargetAccepted: boolean | undefined;
   /** The watched target's viewport follows the attached stage's size. */
   readonly fit: boolean;
   /**

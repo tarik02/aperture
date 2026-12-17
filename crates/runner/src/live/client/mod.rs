@@ -85,6 +85,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         file_requests: live.pages.requests(),
         menus: live.pages.menus(),
         typing: live.pages.typing(),
+        drag_target: live.pages.drag_target(),
         present: live.presence.present(),
         marks: live.presence.marks(),
         pointed: Instant::now(),
@@ -137,6 +138,7 @@ struct Client {
     file_requests: watch::Receiver<Vec<pages::Request>>,
     menus: broadcast::Receiver<pages::Menu>,
     typing: broadcast::Receiver<pages::Typing>,
+    drag_target: broadcast::Receiver<pages::DragTarget>,
     present: watch::Receiver<Present>,
     /// What the members show each other.
     marks: broadcast::Receiver<Mark>,
@@ -276,6 +278,11 @@ impl Client {
                 typing = self.typing.recv() => match typing {
                     Ok(typing) => self.send_typing(typing).await?,
                     // What was missed is told again at the next change of the focus.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                },
+                drag_target = self.drag_target.recv() => match drag_target {
+                    Ok(drag_target) => self.send_drag_target(drag_target).await?,
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },
@@ -1381,34 +1388,7 @@ fn uri_list_paths(forms: &Forms) -> Vec<PathBuf> {
 
 fn preview_extension(mime: &str) -> &'static str {
     let base = mime.split(';').next().unwrap_or("").trim();
-    match base {
-        "video/mp4" => "mp4",
-        "video/webm" => "webm",
-        "video/quicktime" => "mov",
-        "video/x-matroska" => "mkv",
-        "video/ogg" => "ogv",
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/svg+xml" => "svg",
-        "image/avif" => "avif",
-        "image/bmp" => "bmp",
-        "audio/mpeg" => "mp3",
-        "audio/ogg" => "ogg",
-        "audio/wav" | "audio/x-wav" => "wav",
-        "audio/webm" => "weba",
-        "audio/flac" => "flac",
-        "application/pdf" => "pdf",
-        "application/json" => "json",
-        "application/zip" => "zip",
-        "application/gzip" => "gz",
-        "text/plain" => "txt",
-        "text/html" => "html",
-        "text/css" => "css",
-        "text/csv" => "csv",
-        "text/markdown" => "md",
-        "text/javascript" | "application/javascript" => "js",
-        _ => "bin",
-    }
+    mime_guess::get_mime_extensions_str(base)
+        .and_then(|exts| exts.first().copied())
+        .unwrap_or("bin")
 }

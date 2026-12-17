@@ -83,6 +83,7 @@ message ServerMessage {
     Paced paced = 19;
     Restoring restoring = 20;
     Typing typing = 21;
+    DragTarget drag_target = 22;
   }
 }
 
@@ -682,6 +683,12 @@ enum DragPhase {
   DRAG_PHASE_MOVE = 2;
   DRAG_PHASE_LEAVE = 3;
   DRAG_PHASE_DROP = 4;
+}
+
+// Whether the watched page accepted what is currently dragged over it (`preventDefault()`
+// on `dragover`). Sent while a live drag moves across the page.
+message DragTarget {
+  bool accepted = 1;
 }
 
 // Content that is copied or dragged: the same content in each form it is had in, at most
