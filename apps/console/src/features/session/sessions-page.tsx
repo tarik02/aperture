@@ -7,7 +7,6 @@ import { cn } from "@aperture-browser/ui/utils";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import {
   AppWindow,
-  ChevronDown,
   Layers,
   LayoutGrid,
   Pause,
@@ -26,6 +25,7 @@ import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { useAccess } from "#/features/auth/access.ts";
 import { SessionCreateDialog } from "#/features/session/session-create-dialog.tsx";
+import { SessionCreateMenu } from "#/features/session/session-create-menu.tsx";
 import { SessionCard, TabCard } from "#/features/session/session-card.tsx";
 import {
   SessionActionsMenu,
@@ -257,6 +257,8 @@ export function SessionsPage() {
   const [confirming, setConfirming] = useState<number>();
   const deleted = useLast(confirming);
   const [creating, setCreating] = useState(false);
+  /** The snapshot a session asked for with its options starts from: none, an empty profile. */
+  const [creatingFrom, setCreatingFrom] = useState<string>();
   /** Whether the field to search by is open, where it is not always there. */
   const [searching, setSearching] = useState(q !== "");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -460,15 +462,12 @@ export function SessionsPage() {
               <Plus />
               <span className="aperture:max-sm:hidden">New session</span>
             </Button>
-            <Button
-              data-console-create-custom
-              size="icon-sm"
-              aria-label="New session with options"
-              className="aperture:border-l-primary-foreground/20!"
-              onClick={() => setCreating(true)}
-            >
-              <ChevronDown />
-            </Button>
+            <SessionCreateMenu
+              onCustomize={(from) => {
+                setCreatingFrom(from);
+                setCreating(true);
+              }}
+            />
           </ButtonGroup>
         ) : null}
       </PageHeaderActions>
@@ -677,7 +676,7 @@ export function SessionsPage() {
           </div>
         </div>
       ) : null}
-      <SessionCreateDialog open={creating} onOpenChange={setCreating} />
+      <SessionCreateDialog open={creating} onOpenChange={setCreating} from={creatingFrom} />
       <ConfirmDialog
         open={confirming !== undefined}
         title={deleted === 1 ? "Delete this session?" : `Delete ${deleted ?? 0} sessions?`}

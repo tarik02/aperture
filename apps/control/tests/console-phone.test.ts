@@ -75,6 +75,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
         // A dialog is a sheet at the foot of the screen, with all of its buttons on it.
         yield* page.until(`!!document.querySelector("[data-console-create-custom]")`);
         yield* page.click("[data-console-create-custom]");
+        yield* page.click(`[data-console-create-options="empty"]`);
         yield* page.until(`!!document.querySelector('${BUTTONS} button')`);
         yield* placed(page);
         yield* shot(page, fs, "console-phone-dialog");
@@ -100,6 +101,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
           });
           yield* short.until(`!!document.querySelector("[data-console-create-custom]")`);
           yield* short.click("[data-console-create-custom]");
+          yield* short.click(`[data-console-create-options="empty"]`);
           yield* short.until(
             `document.activeElement === document.querySelector("[data-console-session-create] input")`,
           );

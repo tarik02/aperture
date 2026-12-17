@@ -184,9 +184,14 @@
   display: none;
 }
 
-/* A dialog at the window's side begins below the bar the window's buttons are in. */
+/* A dialog at the window's side is as tall as the window, and what is in it begins below the bar
+   the window's buttons are in. */
 @media (min-width: 640px) {
   .wco [data-slot="dialog-content"][data-side="right"] {
-    top: var(--app-titlebar-height);
+    padding-top: calc(var(--app-titlebar-height) + 1rem);
+  }
+
+  .wco [data-slot="dialog-content"][data-side="right"] > [data-slot="dialog-close"] {
+    top: calc(var(--app-titlebar-height) + 0.5rem);
   }
 }
