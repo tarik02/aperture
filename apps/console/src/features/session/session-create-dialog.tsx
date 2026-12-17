@@ -38,10 +38,12 @@ const EMPTY = "empty";
 type SessionCreateDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** What it starts from until another is chosen: a snapshot, or none for an empty profile. */
+  from: string | undefined;
 };
 
 /** A session made as it is asked for: named, from a snapshot, routed, tagged. */
-export function SessionCreateDialog({ open, onOpenChange }: SessionCreateDialogProps) {
+export function SessionCreateDialog({ open, onOpenChange, from }: SessionCreateDialogProps) {
   return (
     <FreshDialog
       open={open}
@@ -49,12 +51,12 @@ export function SessionCreateDialog({ open, onOpenChange }: SessionCreateDialogP
       side="right"
       className="aperture:sm:max-w-xl"
     >
-      <CreateForm onDone={() => onOpenChange(false)} />
+      <CreateForm from={from} onDone={() => onOpenChange(false)} />
     </FreshDialog>
   );
 }
 
-function CreateForm({ onDone }: { onDone: () => void }) {
+function CreateForm({ from: initial, onDone }: { from: string | undefined; onDone: () => void }) {
   const snapshots = useSnapshotsQuery();
   const workspace = useSelectedWorkspace();
   const open = useOpenNewSession();
@@ -63,7 +65,7 @@ function CreateForm({ onDone }: { onDone: () => void }) {
   const form = useForm({
     defaultValues: {
       label: "",
-      snapshotId: EMPTY,
+      snapshotId: initial ?? EMPTY,
       proxy: emptyDraft,
       tags: [] as TagEntry[],
     },

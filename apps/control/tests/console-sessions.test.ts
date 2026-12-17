@@ -426,6 +426,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
 
         // A session is made as it is asked for in the dialog, and opened at once.
         yield* page.click("[data-console-create-custom]");
+        yield* page.click(`[data-console-create-options="empty"]`);
         yield* page.until(`!!document.querySelector("[data-console-session-create] input")`);
         yield* page.click("[data-console-session-create] input");
         yield* page.type("Made in a dialog");
@@ -653,6 +654,7 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         // A new session is asked for in a dialog that is as tall, with its buttons where they
         // were, whatever tab and proxy it shows.
         yield* page.click("[data-console-create-custom]");
+        yield* page.click(`[data-console-create-options="empty"]`);
         const create = "[data-console-session-create]";
         yield* page.until(`!!document.querySelector("${create} input")`);
         yield* page.click(`${create} input`);
