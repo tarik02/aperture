@@ -259,6 +259,27 @@ export interface ClipboardEvent {
   readonly written: boolean;
 }
 
+/** Progress or outcome of files uploaded as part of a drop or paste onto the page. */
+export type DropUpload =
+  | {
+      readonly state: "uploading";
+      readonly id: number;
+      readonly files: readonly string[];
+      readonly loaded: number;
+      readonly total: number;
+    }
+  | {
+      readonly state: "done";
+      readonly id: number;
+      readonly files: readonly string[];
+    }
+  | {
+      readonly state: "failed";
+      readonly id: number;
+      readonly files: readonly string[];
+      readonly cause: unknown;
+    };
+
 /** Something this client asked for over the session socket was not done. */
 export interface Failure {
   readonly asked:

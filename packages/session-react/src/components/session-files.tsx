@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -6,12 +13,19 @@ import {
   CircleAlert,
   FileIcon,
   FolderOpen,
+  GripVertical,
   Loader2,
   Trash2,
   X,
 } from "lucide-react";
-import type { Download, FileRequest, Uploaded } from "@aperture-browser/session-client";
+import {
+  SESSION_FILES_MIME,
+  type Download,
+  type FileRequest,
+  type Uploaded,
+} from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
+import { Checkbox } from "@aperture-browser/ui/components/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@aperture-browser/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
 import { cn } from "@aperture-browser/ui/utils";
@@ -21,6 +35,9 @@ import { failureText, showNotice } from "../notices.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { formatBytes } from "./menu-parts.tsx";
 
+const uploadKey = (name: string) => `uploads/${name}`;
+const downloadKey = (name: string) => `downloads/${name}`;
+
 /**
  * The session's files, from a button of the toolbar: what was uploaded for its browser to
  * take, what it downloaded, and the files a page of the watched tab asks for. The panel
@@ -28,7 +45,7 @@ import { formatBytes } from "./menu-parts.tsx";
  */
 export function SessionFilesButton() {
   const { features } = useWorkbench();
-  const { open, setOpen, request, busy, label, panel } = useSessionFiles();
+  const { open, setOpen, draggingOut, request, busy, label, panel } = useSessionFiles();
 
   if (!features.files) {
     return null;
@@ -67,7 +84,10 @@ export function SessionFilesButton() {
       </Tooltip>
       <PopoverContent
         align="end"
-        className="aperture:w-88 aperture:max-w-[calc(100vw-1rem)] aperture:gap-0 aperture:p-0"
+        className={cn(
+          "aperture:w-88 aperture:max-w-[calc(100vw-1rem)] aperture:gap-0 aperture:p-0 aperture:transition-opacity",
+          draggingOut && "aperture:pointer-events-none aperture:opacity-25",
+        )}
         aria-label="Files"
         data-session-files=""
       >
@@ -88,6 +108,8 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
   const { features } = useWorkbench();
   const uploads = useUploads(features.uploads);
   const [open, setOpen] = useState(false);
+  const [draggingOut, setDraggingOut] = useState(false);
+  const fadeFrame = useRef<number | undefined>(undefined);
   const request = snapshot.fileRequests.find((one) => one.tab === snapshot.selected);
   const running = snapshot.downloads.filter((download) => download.state === "running").length;
   const done = snapshot.downloads.filter((download) => download.state === "done").length;
@@ -117,9 +139,39 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
     [refresh],
   );
 
+  // Defer fading the popover by one frame so the browser captures the drag preview at full opacity.
+  const handleDraggingOut = useCallback((active: boolean) => {
+    if (fadeFrame.current !== undefined) {
+      cancelAnimationFrame(fadeFrame.current);
+      fadeFrame.current = undefined;
+    }
+    if (active) {
+      fadeFrame.current = requestAnimationFrame(() => {
+        fadeFrame.current = undefined;
+        setDraggingOut(true);
+      });
+    } else {
+      setDraggingOut(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (fadeFrame.current !== undefined) {
+        cancelAnimationFrame(fadeFrame.current);
+      }
+    };
+  }, []);
+
+  const handleDroppedOut = useCallback(() => {
+    handleDraggingOut(false);
+    setOpen(false);
+  }, [handleDraggingOut]);
+
   return {
     open,
     setOpen: changeOpen,
+    draggingOut,
     request,
     busy,
     label: request === undefined ? "Files" : "Files: a page asks for one",
@@ -130,7 +182,11 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
         downloads={snapshot.downloads}
         offers={features}
         puts={features.access.uploads.write}
+        removesDownloads={features.access.downloads.write}
+        canDrop={features.access.input.write}
         sheet={sheet}
+        onDraggingOutChange={handleDraggingOut}
+        onDroppedOut={handleDroppedOut}
       />
     ),
   };
@@ -142,28 +198,149 @@ function SessionFiles({
   downloads,
   offers,
   puts,
+  removesDownloads,
+  canDrop,
   sheet,
+  onDraggingOutChange,
+  onDroppedOut,
 }: {
   uploads: UploadsControl;
   request: FileRequest | undefined;
   downloads: readonly Download[];
   /** Which of the two the session has. */
   offers: { readonly uploads: boolean; readonly downloads: boolean };
-  /** This member may put files into the session, and answer pages with them. */
+  /** This member may put and remove uploaded files, and answer pages with them. */
   puts: boolean;
+  /** This member may delete downloaded files. */
+  removesDownloads: boolean;
+  /** This member may drop files onto the session's browser view. */
+  canDrop: boolean;
   sheet: boolean;
+  onDraggingOutChange: (dragging: boolean) => void;
+  onDroppedOut: () => void;
 }) {
   const session = useSession();
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  // The upload whose removal waits to be confirmed.
+  // The upload or download whose single-row removal waits to be confirmed.
   const [removing, setRemoving] = useState<string>();
+  // Selected file keys (`uploads/<name>` or `downloads/<name>`) for bulk delete or multi-drag.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [swiping, setSwiping] = useState(false);
+  const swipeRef = useRef<{ readonly checked: boolean } | null>(null);
+  const suppressClickRef = useRef<string | null>(null);
+  const lastToggledRef = useRef<string | null>(null);
+
   // A choice made for one request is not one for the next.
   const requestId = request?.id;
   const [picked, setPicked] = useState<{ requestId: number | undefined; names: readonly string[] }>(
     { requestId, names: [] },
   );
   const chosen = picked.requestId === requestId ? picked.names : [];
+
+  const listed = downloads.toReversed();
+  const uploadKeys =
+    offers.uploads && request === undefined && (puts || canDrop)
+      ? uploads.uploads.map((file) => uploadKey(file.name))
+      : [];
+  const downloadKeys =
+    offers.downloads && request === undefined && (removesDownloads || canDrop)
+      ? listed
+          .filter((download) => download.state === "done")
+          .map((download) => downloadKey(download.name))
+      : [];
+  const selectableKeys = [...uploadKeys, ...downloadKeys];
+  const selectableSet = new Set(selectableKeys);
+  const activeSelected = selectableKeys.filter((key) => selected.has(key));
+  const activeSelectedSet = new Set(activeSelected);
+
+  const deletableSelected = activeSelected.filter((key) =>
+    key.startsWith("uploads/") ? puts : removesDownloads,
+  );
+
+  useEffect(() => {
+    const finish = () => {
+      if (swipeRef.current !== null) {
+        swipeRef.current = null;
+        setSwiping(false);
+      }
+      if (suppressClickRef.current !== null) {
+        const key = suppressClickRef.current;
+        setTimeout(() => {
+          if (suppressClickRef.current === key) {
+            suppressClickRef.current = null;
+          }
+        }, 0);
+      }
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, []);
+
+  const setKeys = useCallback((keys: readonly string[], checked: boolean) => {
+    setSelected((current) => {
+      let changed = false;
+      const next = new Set(current);
+      for (const key of keys) {
+        if (checked) {
+          if (!next.has(key)) {
+            next.add(key);
+            changed = true;
+          }
+        } else if (next.delete(key)) {
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, []);
+
+  const handleCheckboxPointerDown = (key: string) => (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.pointerType === "touch") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const nextChecked = !activeSelectedSet.has(key);
+    if (event.shiftKey && lastToggledRef.current !== null) {
+      const from = selectableKeys.indexOf(lastToggledRef.current);
+      const to = selectableKeys.indexOf(key);
+      if (from >= 0 && to >= 0) {
+        const [start, end] = from <= to ? [from, to] : [to, from];
+        setKeys(selectableKeys.slice(start, end + 1), nextChecked);
+      } else {
+        setKeys([key], nextChecked);
+      }
+    } else {
+      setKeys([key], nextChecked);
+      swipeRef.current = { checked: nextChecked };
+      setSwiping(true);
+    }
+    lastToggledRef.current = key;
+    suppressClickRef.current = key;
+  };
+
+  const handleCheckboxPointerEnter = (key: string) => () => {
+    if (swipeRef.current === null || !selectableSet.has(key)) {
+      return;
+    }
+    setKeys([key], swipeRef.current.checked);
+    lastToggledRef.current = key;
+  };
+
+  const handleCheckboxChange = (key: string) => (checked: boolean) => {
+    if (suppressClickRef.current === key) {
+      suppressClickRef.current = null;
+      return;
+    }
+    setKeys([key], checked);
+    lastToggledRef.current = key;
+  };
 
   const failed = (file: File, cause: unknown) =>
     showNotice({
@@ -195,8 +372,9 @@ function SessionFiles({
     });
   };
 
-  const remove = (file: Uploaded) => {
+  const removeUpload = (file: Uploaded) => {
     setRemoving(undefined);
+    setKeys([uploadKey(file.name)], false);
     uploads.remove(file.name).catch((cause: unknown) => {
       showNotice({
         level: "error",
@@ -206,7 +384,96 @@ function SessionFiles({
     });
   };
 
+  const removeDownload = (download: Download) => {
+    setRemoving(undefined);
+    setKeys([downloadKey(download.name)], false);
+    session.removeDownload(download.name).catch((cause: unknown) => {
+      showNotice({
+        level: "error",
+        message: `${download.name} was not removed`,
+        description: failureText(cause),
+      });
+    });
+  };
+
+  const removeSelected = async () => {
+    if (deletableSelected.length === 0 || deleting) {
+      return;
+    }
+    setDeleting(true);
+    const targets = [...deletableSelected];
+    const results = await Promise.allSettled(
+      targets.map(async (key) => {
+        if (key.startsWith("uploads/")) {
+          const name = key.slice("uploads/".length);
+          await uploads.remove(name);
+        } else {
+          const name = key.slice("downloads/".length);
+          await session.removeDownload(name);
+        }
+        return key;
+      }),
+    );
+    const removed: string[] = [];
+    let firstFailure: unknown;
+    let failedCount = 0;
+    results.forEach((result) => {
+      if (result.status === "fulfilled") {
+        removed.push(result.value);
+      } else {
+        failedCount += 1;
+        firstFailure ??= result.reason;
+      }
+    });
+    if (removed.length > 0) {
+      setKeys(removed, false);
+    }
+    if (failedCount > 0) {
+      showNotice({
+        level: "error",
+        message:
+          failedCount === 1 ? "1 file was not removed" : `${failedCount} files were not removed`,
+        description: failureText(firstFailure),
+      });
+    }
+    setDeleting(false);
+  };
+
+  const startFileDrag = (key: string) => (event: DragEvent<HTMLDivElement>) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, [data-session-file-check]") !== null
+    ) {
+      event.preventDefault();
+      return;
+    }
+    const paths = activeSelectedSet.has(key) ? activeSelected : [key];
+    event.dataTransfer.clearData();
+    event.dataTransfer.setData(SESSION_FILES_MIME, JSON.stringify(paths));
+    event.dataTransfer.effectAllowed = "copy";
+    onDraggingOutChange(true);
+  };
+
+  const endFileDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (event.dataTransfer.dropEffect !== "none") {
+      onDroppedOut();
+    } else {
+      onDraggingOutChange(false);
+    }
+  };
+
+  const acceptUploadDrag = (event: DragEvent<HTMLDivElement>) => {
+    if (offers.uploads && puts && event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setDragging(true);
+    }
+  };
+
   const drop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) {
+      return;
+    }
     event.preventDefault();
     setDragging(false);
     if (!offers.uploads || !puts) {
@@ -219,21 +486,18 @@ function SessionFiles({
   };
 
   const existing = chosen.filter((name) => uploads.uploads.some((file) => file.name === name));
-  const listed = downloads.toReversed();
+  const selectedUploadsCount = uploadKeys.filter((key) => activeSelectedSet.has(key)).length;
+  const selectedDownloadsCount = downloadKeys.filter((key) => activeSelectedSet.has(key)).length;
 
   return (
     <div
       className={cn(
         "aperture:relative aperture:flex aperture:flex-col",
         sheet ? "aperture:min-h-full" : "aperture:max-h-[min(32rem,calc(100dvh-6rem))]",
+        swiping && "aperture:select-none",
       )}
-      onDragOver={(event) => {
-        if (offers.uploads && puts && event.dataTransfer.types.includes("Files")) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-          setDragging(true);
-        }
-      }}
+      onDragEnter={acceptUploadDrag}
+      onDragOver={acceptUploadDrag}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setDragging(false);
@@ -311,7 +575,20 @@ function SessionFiles({
         {offers.uploads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5">
             <header className="aperture:flex aperture:h-6 aperture:items-center aperture:justify-between aperture:gap-2">
-              <h3 className="aperture:text-xs aperture:text-muted-foreground">Uploads</h3>
+              <div className="aperture:flex aperture:items-center aperture:gap-2">
+                {uploadKeys.length > 0 ? (
+                  <Checkbox
+                    aria-label="Select all uploads"
+                    data-session-select-all="uploads"
+                    checked={selectedUploadsCount === uploadKeys.length}
+                    indeterminate={
+                      selectedUploadsCount > 0 && selectedUploadsCount < uploadKeys.length
+                    }
+                    onCheckedChange={(checked) => setKeys(uploadKeys, checked === true)}
+                  />
+                ) : null}
+                <h3 className="aperture:text-xs aperture:text-muted-foreground">Uploads</h3>
+              </div>
               {request === undefined ? (
                 <Button
                   type="button"
@@ -362,35 +639,62 @@ function SessionFiles({
               </div>
             ))}
             {uploads.uploads.map((file) => {
+              const key = uploadKey(file.name);
               const picked = chosen.includes(file.name);
+              const checked = activeSelectedSet.has(key);
+              const showCheckbox = request === undefined && (puts || canDrop);
+              const draggable = canDrop;
               return (
                 <div
                   key={file.name}
                   data-session-upload={file.name}
+                  draggable={draggable}
+                  onDragStart={draggable ? startFileDrag(key) : undefined}
+                  onDragEnd={draggable ? endFileDrag : undefined}
                   className={cn(
                     "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm",
                     request !== undefined && "aperture:cursor-default aperture:hover:bg-muted",
-                    picked && "aperture:bg-accent aperture:text-accent-foreground",
+                    request === undefined &&
+                      draggable &&
+                      "aperture:cursor-grab aperture:hover:bg-muted/60 aperture:active:cursor-grabbing",
+                    (picked || checked) && "aperture:bg-accent aperture:text-accent-foreground",
                   )}
                   role={request === undefined ? undefined : "option"}
                   aria-selected={request === undefined ? undefined : picked}
                   onClick={() => toggle(file.name)}
                 >
-                  {picked ? (
+                  {showCheckbox ? (
+                    <span
+                      data-session-file-check={key}
+                      className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pr-0.5 aperture:pl-1.5"
+                      onPointerDown={handleCheckboxPointerDown(key)}
+                      onPointerEnter={handleCheckboxPointerEnter(key)}
+                    >
+                      <Checkbox
+                        aria-label={`Select ${file.name}`}
+                        checked={checked}
+                        onClick={(event) => event.stopPropagation()}
+                        onCheckedChange={handleCheckboxChange(key)}
+                      />
+                    </span>
+                  ) : null}
+                  {request !== undefined && picked ? (
                     <Check className="aperture:size-4 aperture:shrink-0" />
+                  ) : draggable && !showCheckbox ? (
+                    <GripVertical className="aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground/70" />
                   ) : (
                     <FileIcon className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
                   )}
                   <span
                     className="aperture:min-w-0 aperture:flex-1 aperture:truncate"
-                    title={file.path}
+                    title={draggable ? `${file.path} · Drag onto the page to drop` : file.path}
                   >
                     {file.name}
                   </span>
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
                     {formatBytes(file.size)}
                   </span>
-                  {removing === file.name ? (
+                  {removing === key ? (
                     <>
                       <Button
                         type="button"
@@ -401,7 +705,7 @@ function SessionFiles({
                         disabled={!puts}
                         onClick={(event) => {
                           event.stopPropagation();
-                          remove(file);
+                          removeUpload(file);
                         }}
                       >
                         <Check />
@@ -430,7 +734,7 @@ function SessionFiles({
                       disabled={!puts}
                       onClick={(event) => {
                         event.stopPropagation();
-                        setRemoving(file.name);
+                        setRemoving(key);
                       }}
                     >
                       <Trash2 />
@@ -451,18 +755,49 @@ function SessionFiles({
         ) : null}
         {offers.downloads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5 aperture:not-first:border-t">
-            <header className="aperture:flex aperture:h-6 aperture:items-center">
+            <header className="aperture:flex aperture:h-6 aperture:items-center aperture:gap-2">
+              {downloadKeys.length > 0 ? (
+                <Checkbox
+                  aria-label="Select all downloads"
+                  data-session-select-all="downloads"
+                  checked={selectedDownloadsCount === downloadKeys.length}
+                  indeterminate={
+                    selectedDownloadsCount > 0 && selectedDownloadsCount < downloadKeys.length
+                  }
+                  onCheckedChange={(checked) => setKeys(downloadKeys, checked === true)}
+                />
+              ) : null}
               <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground">
                 Downloads
               </span>
             </header>
-            {listed.map((download) => (
-              <DownloadRow
-                key={download.id}
-                download={download}
-                href={session.fileUrl(`downloads/${download.name}`)}
-              />
-            ))}
+            {listed.map((download) => {
+              const key = downloadKey(download.name);
+              const done = download.state === "done";
+              const showCheckbox = done && request === undefined && (removesDownloads || canDrop);
+              const draggable = done && canDrop;
+              return (
+                <DownloadRow
+                  key={download.id}
+                  download={download}
+                  href={session.fileUrl(`downloads/${download.name}`)}
+                  fileKey={key}
+                  showCheckbox={showCheckbox}
+                  checked={activeSelectedSet.has(key)}
+                  draggable={draggable}
+                  canRemove={done && removesDownloads}
+                  confirmingRemove={removing === key}
+                  onCheckboxPointerDown={handleCheckboxPointerDown(key)}
+                  onCheckboxPointerEnter={handleCheckboxPointerEnter(key)}
+                  onCheckboxChange={handleCheckboxChange(key)}
+                  onDragStart={draggable ? startFileDrag(key) : undefined}
+                  onDragEnd={draggable ? endFileDrag : undefined}
+                  onStartRemove={() => setRemoving(key)}
+                  onCancelRemove={() => setRemoving(undefined)}
+                  onConfirmRemove={() => removeDownload(download)}
+                />
+              );
+            })}
             {listed.length === 0 ? (
               <p className="aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:text-muted-foreground">
                 No downloads
@@ -471,6 +806,39 @@ function SessionFiles({
           </section>
         ) : null}
       </div>
+      {request === undefined && activeSelected.length > 0 ? (
+        <div
+          data-session-files-selection=""
+          className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:border-t aperture:bg-muted/40 aperture:px-2.5 aperture:py-2"
+        >
+          <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground aperture:tabular-nums">
+            {activeSelected.length} selected
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="aperture:ml-auto"
+            disabled={deleting}
+            onClick={() => setSelected(new Set())}
+          >
+            Clear
+          </Button>
+          {deletableSelected.length > 0 ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              data-session-files-delete-selected=""
+              disabled={deleting}
+              onClick={() => void removeSelected()}
+            >
+              {deleting ? <Loader2 className="aperture:animate-spin" /> : <Trash2 />}
+              Delete ({deletableSelected.length})
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {dragging ? (
         <div className="aperture:pointer-events-none aperture:absolute aperture:inset-1 aperture:flex aperture:items-center aperture:justify-center aperture:rounded-md aperture:border-2 aperture:border-dashed aperture:border-primary/60 aperture:bg-background/90 aperture:text-sm aperture:font-medium">
           Drop to upload
@@ -480,7 +848,41 @@ function SessionFiles({
   );
 }
 
-function DownloadRow({ download, href }: { download: Download; href: string }) {
+function DownloadRow({
+  download,
+  href,
+  fileKey,
+  showCheckbox,
+  checked,
+  draggable,
+  canRemove,
+  confirmingRemove,
+  onCheckboxPointerDown,
+  onCheckboxPointerEnter,
+  onCheckboxChange,
+  onDragStart,
+  onDragEnd,
+  onStartRemove,
+  onCancelRemove,
+  onConfirmRemove,
+}: {
+  download: Download;
+  href: string;
+  fileKey: string;
+  showCheckbox: boolean;
+  checked: boolean;
+  draggable: boolean;
+  canRemove: boolean;
+  confirmingRemove: boolean;
+  onCheckboxPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+  onCheckboxPointerEnter: () => void;
+  onCheckboxChange: (checked: boolean) => void;
+  onDragStart: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
+  onDragEnd: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
+  onStartRemove: () => void;
+  onCancelRemove: () => void;
+  onConfirmRemove: () => void;
+}) {
   const { state } = download;
   const received = formatBytes(download.receivedBytes);
   const progress =
@@ -492,9 +894,32 @@ function DownloadRow({ download, href }: { download: Download; href: string }) {
     <div
       data-session-download={download.name}
       data-state={state}
-      className="aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm"
-      title={download.url}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className={cn(
+        "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm",
+        draggable &&
+          "aperture:cursor-grab aperture:hover:bg-muted/60 aperture:active:cursor-grabbing",
+        checked && "aperture:bg-accent aperture:text-accent-foreground",
+      )}
+      title={draggable ? `${download.url} · Drag onto the page to drop` : download.url}
     >
+      {showCheckbox ? (
+        <span
+          data-session-file-check={fileKey}
+          className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pr-0.5 aperture:pl-1.5"
+          onPointerDown={onCheckboxPointerDown}
+          onPointerEnter={onCheckboxPointerEnter}
+        >
+          <Checkbox
+            aria-label={`Select ${download.name}`}
+            checked={checked}
+            onClick={(event) => event.stopPropagation()}
+            onCheckedChange={(next) => onCheckboxChange(next === true)}
+          />
+        </span>
+      ) : null}
       {state === "done" ? (
         <ArrowDownToLine className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
       ) : null}
@@ -525,6 +950,52 @@ function DownloadRow({ download, href }: { download: Download; href: string }) {
         {state === "failed" ? "Failed" : null}
         {state !== "done" && state !== "failed" ? progress : null}
       </span>
+      {canRemove ? (
+        confirmingRemove ? (
+          <>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Confirm removing ${download.name}`}
+              className="aperture:shrink-0 aperture:text-destructive aperture:hover:bg-destructive/10 aperture:hover:text-destructive"
+              onClick={(event) => {
+                event.stopPropagation();
+                onConfirmRemove();
+              }}
+            >
+              <Check />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Keep ${download.name}`}
+              className="aperture:shrink-0"
+              onClick={(event) => {
+                event.stopPropagation();
+                onCancelRemove();
+              }}
+            >
+              <X />
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={`Remove ${download.name}`}
+            className="aperture:shrink-0 aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100"
+            onClick={(event) => {
+              event.stopPropagation();
+              onStartRemove();
+            }}
+          >
+            <Trash2 />
+          </Button>
+        )
+      ) : null}
     </div>
   );
 }

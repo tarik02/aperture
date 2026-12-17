@@ -36,9 +36,11 @@ const EVDEV_XKB_OFFSET: u32 = 8;
 /// drop zone on `dragenter` and accept on `dragover` receive both.
 const DROP_MOTION_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// How long after moving over a window the drag moves again and then drops, giving the
-/// browser time to process `dragover` before `drop`.
+/// Interval between synthetic drag motions while waiting for the window to accept the drop.
 const DROP_STEP: std::time::Duration = std::time::Duration::from_millis(60);
+
+/// Maximum number of `DROP_STEP` pulses (~1.5 s) before releasing a drop the window never accepted.
+const DROP_MAX_STEPS: u32 = 25;
 
 fn button_code(button: Button) -> u32 {
     match button {
@@ -55,6 +57,9 @@ impl State {
     pub fn input(&mut self, input: Input) {
         match input {
             Input::PointerMotion { window, x, y } => {
+                if self.drop_held {
+                    return;
+                }
                 if let Ok(window) = self.window(window) {
                     self.pointer_motion(&window, (x, y).into());
                 }
@@ -66,6 +71,9 @@ impl State {
                 button,
                 pressed,
             } => {
+                if self.drop_held {
+                    return;
+                }
                 let Ok(window) = self.window(window) else {
                     return;
                 };
@@ -99,6 +107,9 @@ impl State {
                 dx,
                 dy,
             } => {
+                if self.drop_held {
+                    return;
+                }
                 let Ok(window) = self.window(window) else {
                     return;
                 };
@@ -141,57 +152,71 @@ impl State {
                 };
                 self.dropping = Some(content);
                 self.drop_held = true;
+                self.drop_accepted = true;
+                self.drop_action = DndAction::empty();
                 self.drop_seq = self.drop_seq.wrapping_add(1);
                 let seq = self.drop_seq;
                 let target = window_id(&window);
                 let at: Point<f64, Logical> = (x, y).into();
+                // Distinct coordinate for follow-up motions so Chromium does not coalesce them
+                // before overlays mounted on `dragenter` receive `dragover`.
+                let nudged: Point<f64, Logical> = {
+                    let width = f64::from(self.viewport_of(&window).width);
+                    let dx = if at.x + 1.0 < width { 1.0 } else { -1.0 };
+                    ((at.x + dx).max(0.0), at.y).into()
+                };
                 let display = self.display_handle.clone();
                 let seat = self.seat.clone();
                 let serial = SERIAL_COUNTER.next_serial();
                 start_dnd(&display, &seat, self, serial, Some(start), None, source);
-                // First motion enters the window (`dragenter`); subsequent motions over
-                // the same spot deliver `dragover` (including to overlays mounted on
-                // `dragenter`) before releasing the button drops the item.
                 self.pointer_motion(&window, at);
-                let move_then_drop = Timer::from_duration(DROP_MOTION_AFTER);
-                let _ = self
-                    .idle
-                    .insert_source(move_then_drop, move |_, (), state| {
-                        if state.drop_seq != seq || !state.drop_held {
-                            return TimeoutAction::Drop;
-                        }
-                        let Some(window) = target.and_then(|id| state.window(id).ok()) else {
-                            state.drop_dragged();
-                            let _ = state.display_handle.flush_clients();
-                            return TimeoutAction::Drop;
-                        };
+                let mut step: u32 = 0;
+                let mut at_nudged = false;
+                let pulse = Timer::from_duration(DROP_MOTION_AFTER);
+                let _ = self.idle.insert_source(pulse, move |_, (), state| {
+                    if state.drop_seq != seq || !state.drop_held {
+                        return TimeoutAction::Drop;
+                    }
+                    let Some(window) = target.and_then(|id| state.window(id).ok()) else {
+                        state.drop_dragged();
+                        let _ = state.display_handle.flush_clients();
+                        return TimeoutAction::Drop;
+                    };
+                    if step == 0 {
+                        step = 1;
+                        at_nudged = true;
+                        state.pointer_motion(&window, nudged);
+                        let _ = state.display_handle.flush_clients();
+                        return TimeoutAction::ToDuration(DROP_STEP);
+                    }
+                    if step == 1 {
+                        step = 2;
+                        at_nudged = false;
                         state.pointer_motion(&window, at);
                         let _ = state.display_handle.flush_clients();
-                        let second_motion = Timer::from_duration(DROP_STEP);
-                        let _ = state
-                            .idle
-                            .insert_source(second_motion, move |_, (), state| {
-                                if state.drop_seq != seq || !state.drop_held {
-                                    return TimeoutAction::Drop;
-                                }
-                                if let Some(window) = target.and_then(|id| state.window(id).ok()) {
-                                    state.pointer_motion(&window, at);
-                                    let _ = state.display_handle.flush_clients();
-                                }
-                                let release = Timer::from_duration(DROP_STEP);
-                                let _ = state.idle.insert_source(release, move |_, (), state| {
-                                    if state.drop_seq == seq {
-                                        state.drop_dragged();
-                                        let _ = state.display_handle.flush_clients();
-                                    }
-                                    TimeoutAction::Drop
-                                });
-                                TimeoutAction::Drop
-                            });
-                        TimeoutAction::Drop
-                    });
+                        return TimeoutAction::ToDuration(DROP_STEP);
+                    }
+                    let accepted = state.drop_accepted && !state.drop_action.is_empty();
+                    if accepted || step >= DROP_MAX_STEPS {
+                        if at_nudged {
+                            state.pointer_motion(&window, at);
+                        }
+                        state.drop_dragged();
+                        let _ = state.display_handle.flush_clients();
+                        return TimeoutAction::Drop;
+                    }
+                    step += 1;
+                    let next = if at_nudged { at } else { nudged };
+                    at_nudged = !at_nudged;
+                    state.pointer_motion(&window, next);
+                    let _ = state.display_handle.flush_clients();
+                    TimeoutAction::ToDuration(DROP_STEP)
+                });
             }
             Input::PointerLeave => {
+                if self.drop_held {
+                    return;
+                }
                 self.pointer_window = None;
                 let pointer = self.pointer();
                 let location = pointer.current_location();

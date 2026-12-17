@@ -17,6 +17,7 @@ import type { Surfaces } from "./input.ts";
 import type {
   ClipboardEvent,
   ClipboardForm,
+  DropUpload,
   Failure,
   LeaseAction,
   Pace,
@@ -38,6 +39,7 @@ import {
 } from "./session.ts";
 
 export { SessionError } from "./errors.ts";
+export { SESSION_FILES_MIME } from "./input.ts";
 export type {
   EditRecording,
   Recording,
@@ -62,6 +64,7 @@ export type {
   Connection,
   Download,
   DownloadState,
+  DropUpload,
   Failure,
   Features,
   Pace,
@@ -155,6 +158,8 @@ export interface Session {
    * listener hears of it, and `written` tells whether it took it.
    */
   readonly onClipboard: (listener: (event: ClipboardEvent) => void) => () => void;
+  /** Progress and outcome of files uploaded as part of a drop or paste onto the page. */
+  readonly onDropUpload: (listener: (event: DropUpload) => void) => () => void;
   /**
    * What this client asked for with `go`, `closeTab`, `copyPicture` or `chooseFiles` and
    * the session did not do, with the reason.
@@ -209,6 +214,7 @@ export interface Session {
   ) => Promise<Uploaded>;
   readonly uploads: () => Promise<Uploaded[]>;
   readonly removeUpload: (name: string) => Promise<void>;
+  readonly removeDownload: (name: string) => Promise<void>;
   /** Answers a page's request for files with uploads, by name; with none it is dismissed. */
   readonly chooseFiles: (request: number, names: readonly string[]) => void;
   /** The browser's DevTools frontend for a target. */
@@ -292,6 +298,7 @@ export const connect = (options: ConnectOptions): Session => {
     copyPicture: (url) => Effect.runSync(session.copyPicture(url)),
     writeClipboard: (forms) => Effect.runSync(session.writeClipboard(forms)),
     onClipboard: session.onClipboard,
+    onDropUpload: session.onDropUpload,
     onFailure: session.onFailure,
     onDragged: session.onDragged,
     onPointer: session.onPointer,
@@ -307,6 +314,7 @@ export const connect = (options: ConnectOptions): Session => {
       Effect.runPromise(session.upload(file, onProgress), { signal }),
     uploads: () => promised(session.uploads),
     removeUpload: (name) => promised(session.removeUpload(name)),
+    removeDownload: (name) => promised(session.removeDownload(name)),
     chooseFiles: (request, names) => Effect.runSync(session.chooseFiles(request, names)),
     devtoolsUrl: session.devtoolsUrl,
     fileUrl: session.fileUrl,

@@ -31,6 +31,7 @@ import {
   type ClipboardEvent,
   type ClipboardForm,
   downloadOf,
+  type DropUpload,
   type Failure,
   failureOf,
   fileRequestOf,
@@ -120,6 +121,9 @@ export interface SessionService {
   /** What is copied in the session, after this browser's clipboard was offered it. */
   readonly clipboard: Stream.Stream<ClipboardEvent>;
   readonly onClipboard: (listener: (event: ClipboardEvent) => void) => () => void;
+  /** Progress and outcome of files uploaded by dropping or pasting onto the page. */
+  readonly dropUploads: Stream.Stream<DropUpload>;
+  readonly onDropUpload: (listener: (event: DropUpload) => void) => () => void;
   /** What this client asked for and the session did not do. */
   readonly failures: Stream.Stream<Failure>;
   readonly onFailure: (listener: (failure: Failure) => void) => () => void;
@@ -214,6 +218,7 @@ export interface SessionService {
   ) => Effect.Effect<Http.Uploaded, SessionError>;
   readonly uploads: Effect.Effect<Http.Uploaded[], SessionError>;
   readonly removeUpload: (name: string) => Effect.Effect<void, SessionError>;
+  readonly removeDownload: (name: string) => Effect.Effect<void, SessionError>;
   /** Answers a page's request for files with uploads, by name; with none it is dismissed. */
   readonly chooseFiles: (request: number, names: readonly string[]) => Effect.Effect<void>;
   /** The browser's DevTools frontend for a target. */
@@ -385,6 +390,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return { listen, emit, stream };
   };
   const clipboard = makeTopic<ClipboardEvent>();
+  const dropUploads = makeTopic<DropUpload>();
   const dragged = makeTopic<{ readonly x: number; readonly y: number }>();
   const failures = makeTopic<Failure>();
   const pointer = makeTopic<PointerMark>();
@@ -1002,19 +1008,46 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return new File([file], name, { type: file.type, lastModified: file.lastModified });
   };
 
+  let dropUploadSeq = 0;
+
   const listed = async (files: readonly File[]) => {
-    const put = await Promise.all(
-      files.map((raw) => {
-        const file = namedFile(raw);
-        const refused = Http.tooLarge(file, snapshot.features.uploadMost);
-        return Effect.runPromise(
-          refused === undefined ? Http.upload(address, file) : Effect.fail(refused),
-        );
-      }),
+    const named = files.map(namedFile);
+    const id = ++dropUploadSeq;
+    const names = named.map((file) => file.name);
+    const total = named.reduce((sum, file) => sum + file.size, 0);
+    const loadedByFile = named.map(() => 0);
+    dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total });
+    try {
+      const put = await Promise.all(
+        named.map((file, index) => {
+          const refused = Http.tooLarge(file, snapshot.features.uploadMost);
+          if (refused !== undefined) {
+            return Promise.reject(refused);
+          }
+          return Effect.runPromise(
+            Http.upload(address, file, ({ loaded }) => {
+              loadedByFile[index] = loaded;
+              const sum = loadedByFile.reduce((acc, value) => acc + value, 0);
+              dropUploads.emit({ state: "uploading", id, files: names, loaded: sum, total });
+            }),
+          );
+        }),
+      );
+      dropUploads.emit({ state: "done", id, files: names });
+      const uris = put.map((file) => {
+        return `${UrlPath.make`file://${UrlPath.segments(file.path)}`}\r\n`;
+      });
+      return Clipboard.textForm("text/uri-list", uris.join(""));
+    } catch (cause) {
+      dropUploads.emit({ state: "failed", id, files: names, cause });
+      throw cause;
+    }
+  };
+
+  const sessionFiles = (paths: readonly string[]) => {
+    const uris = paths.map(
+      (path) => `${UrlPath.make`file:///files/${UrlPath.segments(path.replace(/^\/+/u, ""))}`}\r\n`,
     );
-    const uris = put.map((file) => {
-      return `${UrlPath.make`file://${UrlPath.segments(file.path)}`}\r\n`;
-    });
     return Clipboard.textForm("text/uri-list", uris.join(""));
   };
 
@@ -1024,6 +1057,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     way: () => way,
     watched,
     listed,
+    sessionFiles,
     menuAt: (at) => {
       menuAt = at;
     },
@@ -1170,6 +1204,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     ),
     clipboard: clipboard.stream,
     onClipboard: clipboard.listen,
+    dropUploads: dropUploads.stream,
+    onDropUpload: dropUploads.listen,
     failures: failures.stream,
     onFailure: failures.listen,
     dragged: dragged.stream,
@@ -1322,6 +1358,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     uploads: Http.uploads(address),
     removeUpload: (name) => Http.removeUpload(address, name),
+    removeDownload: (name) => Http.removeDownload(address, name),
     chooseFiles: (request, names) =>
       Effect.sync(() =>
         send({ case: "filesChosen", value: { id: BigInt(request), files: [...names] } }),

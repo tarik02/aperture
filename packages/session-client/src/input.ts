@@ -27,6 +27,43 @@ interface Point {
   readonly y: number;
 }
 
+/** Custom MIME type for dragging already-present session files (`uploads/...`, `downloads/...`). */
+export const SESSION_FILES_MIME = "application/x-aperture-session-files";
+
+/** Parses session-relative file paths carried by a drag from the Files panel. */
+export const sessionFilesOf = (carried: DataTransfer): string[] => {
+  const raw = carried.getData(SESSION_FILES_MIME);
+  if (raw === "") {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+/** Sets a dropEffect compatible with the source's effectAllowed so browsers accept the drop. */
+const acceptDrop = (event: DragEvent) => {
+  event.preventDefault();
+  const carried = event.dataTransfer;
+  if (carried === null) {
+    return;
+  }
+  const allowed = carried.effectAllowed;
+  if (allowed === "move") {
+    carried.dropEffect = "move";
+  } else if (allowed === "link") {
+    carried.dropEffect = "link";
+  } else if (allowed !== "none") {
+    carried.dropEffect = "copy";
+  }
+};
+
 /** What the wiring needs of the session it wires. */
 export interface Wiring {
   readonly send: (message: Outgoing) => void;
@@ -36,6 +73,8 @@ export interface Wiring {
   readonly watched: () => Size | undefined;
   /** Puts files into the session and gives the form that names them there. */
   readonly listed: (files: readonly File[]) => Promise<ClipboardForm>;
+  /** Builds a `text/uri-list` form for files already in the session (`uploads/...`, `downloads/...`). */
+  readonly sessionFiles: (paths: readonly string[]) => ClipboardForm;
   /** The right button went down at a place, where a menu the session reports is shown. */
   readonly menuAt: (at: Point) => void;
   readonly dismissMenu: () => void;
@@ -113,7 +152,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   const { signal } = wired;
 
   // Positions are in the target's own pixels, whatever size the picture is shown at.
-  const position = (event: { readonly clientX: number; readonly clientY: number }) => {
+  const position = (
+    event: { readonly clientX: number; readonly clientY: number },
+    options?: { readonly clamp?: boolean },
+  ) => {
     const shows = wiring.way() === "video";
     const picture = shows
       ? { width: video.videoWidth, height: video.videoHeight }
@@ -121,14 +163,18 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     const box = covered(shows ? video : canvas, picture);
     // The picture may have more pixels than the target has logical ones.
     const { width, height } = wiring.watched() ?? picture;
-    if (box.width === 0 || box.height === 0) {
+    if (box.width === 0 || box.height === 0 || width === 0 || height === 0) {
       return undefined;
     }
-    const at: Point = {
-      x: (event.clientX - box.left) * (width / box.width),
-      y: (event.clientY - box.top) * (height / box.height),
-    };
-    return at;
+    const rawX = (event.clientX - box.left) * (width / box.width);
+    const rawY = (event.clientY - box.top) * (height / box.height);
+    if (options?.clamp === true) {
+      return {
+        x: Math.min(Math.max(rawX, 0), width - 1),
+        y: Math.min(Math.max(rawY, 0), height - 1),
+      };
+    }
+    return { x: rawX, y: rawY };
   };
 
   const focus = () => keys.focus({ preventScroll: true });
@@ -436,8 +482,18 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     return { down, move, up, cancel };
   };
 
-  const dropped = async (at: Point, files: readonly File[], carried: readonly ClipboardForm[]) => {
-    const forms = files.length > 0 ? [await wiring.listed(files)] : carried;
+  const dropped = async (
+    at: Point,
+    existing: readonly string[],
+    files: readonly File[],
+    carried: readonly ClipboardForm[],
+  ) => {
+    const forms =
+      existing.length > 0
+        ? [wiring.sessionFiles(existing)]
+        : files.length > 0
+          ? [await wiring.listed(files)]
+          : carried;
     if (forms.length > 0) {
       send({ case: "drop", value: { ...at, content: { forms: [...forms] } } });
     }
@@ -498,50 +554,24 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       },
       { passive: false, signal },
     );
-    // What is dropped on the picture is dropped on the page, there.
-    surface.addEventListener(
-      "dragover",
-      (event) => {
-        event.preventDefault();
-        if (event.dataTransfer !== null) {
-          event.dataTransfer.dropEffect = "copy";
-        }
-      },
-      { signal },
-    );
-    surface.addEventListener(
-      "drop",
-      (event) => {
-        event.preventDefault();
-        const at = position(event);
-        // What a drag carries is there to read only while its event is handled.
-        const carried = event.dataTransfer;
-        if (at === undefined || carried === null) {
-          return;
-        }
-        dropped(at, filesOf(carried), texts(carried)).catch((cause: unknown) =>
-          wiring.failed("a drop", cause),
-        );
-      },
-      { signal },
-    );
   }
-  // A file dropped on the letterbox around the picture should not navigate this page away.
-  stage.addEventListener(
-    "dragover",
-    (event) => {
-      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
-        event.preventDefault();
-      }
-    },
-    { signal },
-  );
+  // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it).
+  // Both `dragenter` and `dragover` must call `preventDefault()` for browsers to allow drops.
+  stage.addEventListener("dragenter", acceptDrop, { signal });
+  stage.addEventListener("dragover", acceptDrop, { signal });
   stage.addEventListener(
     "drop",
     (event) => {
-      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
-        event.preventDefault();
+      event.preventDefault();
+      const at = position(event, { clamp: true });
+      // What a drag carries is there to read only while its event is handled.
+      const carried = event.dataTransfer;
+      if (at === undefined || carried === null) {
+        return;
       }
+      dropped(at, sessionFilesOf(carried), filesOf(carried), texts(carried)).catch(
+        (cause: unknown) => wiring.failed("a drop", cause),
+      );
     },
     { signal },
   );

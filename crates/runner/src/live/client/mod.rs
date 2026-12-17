@@ -1093,33 +1093,76 @@ impl Client {
             .into_iter()
             .filter(|form| data::KINDS.contains(&form.r#type.as_str()))
             // Files are the session's own or none: the browser reads what it is named.
-            .filter(|form| form.r#type != "text/uri-list" || self.names_own_files(&form.data))
-            .map(|form| Form {
-                kind: form.r#type,
-                data: form.data,
+            .filter_map(|form| {
+                let data = if form.r#type == "text/uri-list" {
+                    self.resolve_own_files(&form.data)?
+                } else {
+                    form.data
+                };
+                Some(Form {
+                    kind: form.r#type,
+                    data,
+                })
             })
             .collect();
         let size: usize = forms.iter().map(|form| form.data.len()).sum();
         (!forms.is_empty() && size <= data::MOST).then(|| forms.into())
     }
 
-    /// Whether every line of a list of URIs is a file of the session's files.
-    fn names_own_files(&self, list: &[u8]) -> bool {
-        let Ok(list) = std::str::from_utf8(list) else {
-            return false;
-        };
-        list.lines().filter(|line| !line.is_empty()).all(|line| {
+    /// Validates a `text/uri-list` payload so every URI points to a file of this session.
+    /// Accepts either absolute paths under `self.live.files` or sandbox paths under
+    /// `/files/{uploads,downloads}/<name>`, resolving the latter to `self.live.files`.
+    fn resolve_own_files(&self, list: &[u8]) -> Option<Vec<u8>> {
+        let list = std::str::from_utf8(list).ok()?;
+        let mut resolved = String::new();
+        for line in list.lines().filter(|line| !line.is_empty()) {
             let path = url::Url::parse(line)
                 .ok()
                 .filter(|uri| uri.scheme() == "file")
-                .and_then(|uri| uri.to_file_path().ok());
-            path.is_some_and(|path| {
-                let plain = path
-                    .components()
-                    .all(|part| !matches!(part, std::path::Component::ParentDir));
-                plain && path.starts_with(&self.live.files)
-            })
-        })
+                .and_then(|uri| uri.to_file_path().ok())?;
+            let plain = path
+                .components()
+                .all(|part| !matches!(part, std::path::Component::ParentDir));
+            if !plain {
+                return None;
+            }
+            if path.starts_with(&self.live.files) {
+                resolved.push_str(line);
+                resolved.push_str("\r\n");
+                continue;
+            }
+            let rel = path.strip_prefix("/files").ok()?;
+            let mut parts = rel.components();
+            let area = match parts.next() {
+                Some(std::path::Component::Normal(dir)) if dir == files::UPLOADS => Area::Uploads,
+                Some(std::path::Component::Normal(dir)) if dir == files::DOWNLOADS => {
+                    Area::Downloads
+                }
+                _ => return None,
+            };
+            let grant = self.grant(area);
+            if !grant.read && !grant.write {
+                return None;
+            }
+            let mut has_name = false;
+            for part in parts {
+                if !matches!(part, std::path::Component::Normal(_)) {
+                    return None;
+                }
+                has_name = true;
+            }
+            if !has_name {
+                return None;
+            }
+            let full = self.live.files.join(rel);
+            if !full.starts_with(&self.live.files) {
+                return None;
+            }
+            let uri = url::Url::from_file_path(&full).ok()?;
+            resolved.push_str(uri.as_str());
+            resolved.push_str("\r\n");
+        }
+        (!resolved.is_empty()).then(|| resolved.into_bytes())
     }
 
     /// Nothing is sent before the client's hello, which tells the encoding it reads; what

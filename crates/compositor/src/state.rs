@@ -31,7 +31,7 @@ use smithay::{
         wayland_server::{
             Display, DisplayHandle, ListeningSocket,
             backend::{self, ClientData, DisconnectReason},
-            protocol::wl_surface::WlSurface,
+            protocol::{wl_data_device_manager::DndAction, wl_surface::WlSurface},
         },
     },
     utils::{Clock, Monotonic, Transform},
@@ -184,6 +184,10 @@ pub struct State {
     pub dropping: Option<Forms>,
     /// It is still held: not dropped yet.
     pub drop_held: bool,
+    /// Whether the target window accepted an offered MIME type for the active drop.
+    pub drop_accepted: bool,
+    /// The action the target window negotiated for the active drop.
+    pub drop_action: DndAction,
     /// Counts each `Input::Drop`, so a timer from an earlier drag never acts on a later one.
     pub drop_seq: u64,
     next_window_id: u32,
@@ -359,6 +363,8 @@ impl State {
             idle: handle.clone(),
             dropping: None,
             drop_held: false,
+            drop_accepted: false,
+            drop_action: DndAction::empty(),
             drop_seq: 0,
             next_window_id: 1,
             presented: 0,
