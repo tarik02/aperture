@@ -1017,21 +1017,32 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     const named = files.map(namedFile);
     const id = ++dropUploadSeq;
     const names = named.map((file) => file.name);
+    for (const file of named) {
+      const refused = Http.tooLarge(file, snapshot.features.uploadMost);
+      if (refused !== undefined) {
+        dropUploads.emit({ state: "failed", id, files: names, cause: refused });
+        throw refused;
+      }
+    }
     const total = named.reduce((sum, file) => sum + file.size, 0);
     const loadedByFile = named.map(() => 0);
     const cancel = options?.cancel;
     const uploadSignal = options?.signal;
+    const batchAbort = new AbortController();
+    const forwardAbort = () => batchAbort.abort();
+    if (uploadSignal?.aborted === true) {
+      batchAbort.abort();
+    } else {
+      uploadSignal?.addEventListener("abort", forwardAbort, { once: true });
+    }
+    let settled = false;
     dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total, cancel });
     try {
       const put = await Promise.all(
-        named.map((file, index) => {
-          const refused = Http.tooLarge(file, snapshot.features.uploadMost);
-          if (refused !== undefined) {
-            return Promise.reject(refused);
-          }
-          return Effect.runPromise(
+        named.map((file, index) =>
+          Effect.runPromise(
             Http.upload(address, file, ({ loaded }) => {
-              if (uploadSignal?.aborted === true) {
+              if (settled || batchAbort.signal.aborted) {
                 return;
               }
               loadedByFile[index] = loaded;
@@ -1045,22 +1056,27 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
                 cancel,
               });
             }),
-            uploadSignal === undefined ? undefined : { signal: uploadSignal },
-          );
-        }),
+            { signal: batchAbort.signal },
+          ),
+        ),
       );
+      settled = true;
       dropUploads.emit({ state: "done", id, files: names });
       const uris = put.map((file) => {
         return `${UrlPath.make`file://${UrlPath.segments(file.path)}`}\r\n`;
       });
       return Clipboard.textForm("text/uri-list", uris.join(""));
     } catch (cause) {
+      settled = true;
+      batchAbort.abort();
       if (uploadSignal?.aborted === true) {
         dropUploads.emit({ state: "cancelled", id, files: names });
       } else {
         dropUploads.emit({ state: "failed", id, files: names, cause });
       }
       throw cause;
+    } finally {
+      uploadSignal?.removeEventListener("abort", forwardAbort);
     }
   };
 

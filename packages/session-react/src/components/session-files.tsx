@@ -777,6 +777,19 @@ function SessionFiles({
                         type="button"
                         size="icon-xs"
                         variant="ghost"
+                        aria-label={`Keep ${file.name}`}
+                        className="aperture:shrink-0"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setRemoving(undefined);
+                        }}
+                      >
+                        <X />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
                         aria-label={`Confirm removing ${file.name}`}
                         className="aperture:shrink-0 aperture:text-destructive aperture:hover:bg-destructive/10 aperture:hover:text-destructive"
                         disabled={!puts}
@@ -786,19 +799,6 @@ function SessionFiles({
                         }}
                       >
                         <Check />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={`Keep ${file.name}`}
-                        className="aperture:shrink-0"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setRemoving(undefined);
-                        }}
-                      >
-                        <X />
                       </Button>
                     </>
                   ) : (
@@ -1106,19 +1106,6 @@ function DownloadRow({
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label={`Confirm removing ${download.name}`}
-              className="aperture:shrink-0 aperture:text-destructive aperture:hover:bg-destructive/10 aperture:hover:text-destructive"
-              onClick={(event) => {
-                event.stopPropagation();
-                onConfirmRemove();
-              }}
-            >
-              <Check />
-            </Button>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
               aria-label={`Keep ${download.name}`}
               className="aperture:shrink-0"
               onClick={(event) => {
@@ -1127,6 +1114,19 @@ function DownloadRow({
               }}
             >
               <X />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Confirm removing ${download.name}`}
+              className="aperture:shrink-0 aperture:text-destructive aperture:hover:bg-destructive/10 aperture:hover:text-destructive"
+              onClick={(event) => {
+                event.stopPropagation();
+                onConfirmRemove();
+              }}
+            >
+              <Check />
             </Button>
           </>
         ) : (
