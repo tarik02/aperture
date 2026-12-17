@@ -102,7 +102,10 @@ export interface Wiring {
   /** The size of the watched target in logical pixels, which positions are in. */
   readonly watched: () => Size | undefined;
   /** Puts files into the session and gives the form that names them there. */
-  readonly listed: (files: readonly File[]) => Promise<ClipboardForm>;
+  readonly listed: (
+    files: readonly File[],
+    options?: { readonly signal?: AbortSignal; readonly cancel?: () => void },
+  ) => Promise<ClipboardForm>;
   /** Builds a `text/uri-list` form for files already in the session (`uploads/...`, `downloads/...`). */
   readonly sessionFiles: (paths: readonly string[]) => ClipboardForm;
   /** The right button went down at a place, where a menu the session reports is shown. */
@@ -540,6 +543,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     surface.addEventListener(
       "pointermove",
       (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          return;
+        }
         if (byFinger(event)) {
           finger().move(event);
           return;
@@ -551,13 +557,23 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       },
       { signal },
     );
-    surface.addEventListener("pointerleave", () => send({ case: "pointerLeave", value: {} }), {
-      signal,
-    });
+    surface.addEventListener(
+      "pointerleave",
+      () => {
+        if (pendingPreviewDrop !== undefined) {
+          return;
+        }
+        send({ case: "pointerLeave", value: {} });
+      },
+      { signal },
+    );
     surface.addEventListener(
       "pointerdown",
       (event) => {
-        cancelPendingPreviewDrop();
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
         if (byFinger(event)) {
           finger().down(event);
         } else {
@@ -568,7 +584,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     );
     surface.addEventListener(
       "pointerup",
-      (event) => (byFinger(event) ? finger().up(event) : released(event)),
+      (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
+        if (byFinger(event)) {
+          finger().up(event);
+        } else {
+          released(event);
+        }
+      },
       { signal },
     );
     surface.addEventListener(
@@ -580,6 +606,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     surface.addEventListener(
       "wheel",
       (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
         keyboard.settle(event);
         const at = position(event);
         const notch = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? NOTCH.pixels : NOTCH.lines;
@@ -748,6 +778,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     },
     { signal },
   );
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelPendingPreviewDrop();
+      }
+    },
+    { capture: true, signal },
+  );
   stage.addEventListener(
     "drop",
     (event) => {
@@ -778,6 +819,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         // Keep pulsing nudged `MOVE` heartbeats during the upload so dragover inactivity
         // timers (like Discord's 1 s timeout) and the tab lease stay alive until drop.
         cancelPendingPreviewDrop();
+        const abort = new AbortController();
         let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
         let resolveSettle: (() => void) | undefined;
         const pending = {
@@ -794,6 +836,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
             }
             pending.cancelled = true;
             pending.stopHeartbeat();
+            abort.abort();
             if (pendingPreviewDrop === pending) {
               pendingPreviewDrop = undefined;
             }
@@ -832,7 +875,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
           }, delay);
         };
         scheduleHeartbeat(remaining > 0 ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS);
-        Promise.all([wiring.listed(files), settled]).then(
+        Promise.all([
+          wiring.listed(files, { signal: abort.signal, cancel: pending.cancel }),
+          settled,
+        ]).then(
           ([uploadedForm]) => {
             if (pending.cancelled) {
               return;
@@ -847,6 +893,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
             });
           },
           (cause: unknown) => {
+            if (pending.cancelled) {
+              return;
+            }
             pending.cancel();
             wiring.failed("a drop", cause);
           },
@@ -879,9 +928,12 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keydown",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       keyboard.settle(event);
       if (event.key === "Escape") {
-        cancelPendingPreviewDrop();
         wiring.dismissMenu();
       }
       // Composing, or a key of a phone's keyboard, which tells no key but 229: the text
@@ -919,6 +971,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keyup",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       keyboard.settle(event);
       const code = KEYS[event.code];
       if (code !== undefined) {
@@ -960,6 +1016,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "beforeinput",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       if (event.isComposing || /Composition/u.test(event.inputType)) {
         return;
       }

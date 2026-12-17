@@ -1010,13 +1010,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   let dropUploadSeq = 0;
 
-  const listed = async (files: readonly File[]) => {
+  const listed = async (
+    files: readonly File[],
+    options?: { readonly signal?: AbortSignal; readonly cancel?: () => void },
+  ) => {
     const named = files.map(namedFile);
     const id = ++dropUploadSeq;
     const names = named.map((file) => file.name);
     const total = named.reduce((sum, file) => sum + file.size, 0);
     const loadedByFile = named.map(() => 0);
-    dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total });
+    const cancel = options?.cancel;
+    const uploadSignal = options?.signal;
+    dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total, cancel });
     try {
       const put = await Promise.all(
         named.map((file, index) => {
@@ -1026,10 +1031,21 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
           }
           return Effect.runPromise(
             Http.upload(address, file, ({ loaded }) => {
+              if (uploadSignal?.aborted === true) {
+                return;
+              }
               loadedByFile[index] = loaded;
               const sum = loadedByFile.reduce((acc, value) => acc + value, 0);
-              dropUploads.emit({ state: "uploading", id, files: names, loaded: sum, total });
+              dropUploads.emit({
+                state: "uploading",
+                id,
+                files: names,
+                loaded: sum,
+                total,
+                cancel,
+              });
             }),
+            uploadSignal === undefined ? undefined : { signal: uploadSignal },
           );
         }),
       );
@@ -1039,7 +1055,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       });
       return Clipboard.textForm("text/uri-list", uris.join(""));
     } catch (cause) {
-      dropUploads.emit({ state: "failed", id, files: names, cause });
+      if (uploadSignal?.aborted === true) {
+        dropUploads.emit({ state: "cancelled", id, files: names });
+      } else {
+        dropUploads.emit({ state: "failed", id, files: names, cause });
+      }
       throw cause;
     }
   };

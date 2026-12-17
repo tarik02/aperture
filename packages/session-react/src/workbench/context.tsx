@@ -254,12 +254,22 @@ function useDropUploadNotices() {
           event.total > 0
             ? `${Math.min(100, Math.round((100 * event.loaded) / event.total))}%`
             : "";
-        toast.loading(pct === "" ? `Uploading ${label}…` : `Uploading ${label}… ${pct}`, {
+        const labelText = pct === "" ? `Uploading ${label}…` : `Uploading ${label}… ${pct}`;
+        toast.loading(labelText, {
           id: toastId,
+          ...(event.cancel === undefined
+            ? {}
+            : {
+                description: "Press Esc to cancel",
+                action: {
+                  label: "Cancel",
+                  onClick: () => event.cancel?.(),
+                },
+              }),
         });
         return;
       }
-      if (event.state === "done") {
+      if (event.state === "done" || event.state === "cancelled") {
         toast.dismiss(toastId);
         return;
       }
