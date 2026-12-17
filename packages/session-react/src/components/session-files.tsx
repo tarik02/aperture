@@ -282,6 +282,9 @@ function SessionFiles({
   }, []);
 
   const setKeys = useCallback((keys: readonly string[], checked: boolean) => {
+    if (checked && keys.length > 0) {
+      setRemoving(undefined);
+    }
     setSelected((current) => {
       let changed = false;
       const next = new Set(current);
@@ -580,7 +583,7 @@ function SessionFiles({
                   <Checkbox
                     aria-label="Select all uploads"
                     data-session-select-all="uploads"
-                    className="aperture:size-3.5 aperture:border-muted-foreground/45"
+                    className="aperture:after:-inset-1.5"
                     checked={selectedUploadsCount === uploadKeys.length}
                     indeterminate={
                       selectedUploadsCount > 0 && selectedUploadsCount < uploadKeys.length
@@ -676,7 +679,7 @@ function SessionFiles({
                     >
                       <Checkbox
                         aria-label={`Select ${file.name}`}
-                        className="aperture:size-3.5 aperture:border-muted-foreground/45"
+                        className="aperture:after:inset-0"
                         checked={checked}
                         onClick={(event) => event.stopPropagation()}
                         onCheckedChange={handleCheckboxChange(key)}
@@ -696,7 +699,7 @@ function SessionFiles({
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
                     {formatBytes(file.size)}
                   </span>
-                  {selecting ? null : removing === key ? (
+                  {!selecting && removing === key ? (
                     <>
                       <Button
                         type="button"
@@ -732,8 +735,15 @@ function SessionFiles({
                       size="icon-xs"
                       variant="ghost"
                       aria-label={`Remove ${file.name}`}
-                      className="aperture:shrink-0 aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100"
-                      disabled={!puts}
+                      aria-hidden={selecting || undefined}
+                      tabIndex={selecting ? -1 : undefined}
+                      className={cn(
+                        "aperture:shrink-0",
+                        selecting
+                          ? "aperture:pointer-events-none aperture:invisible"
+                          : "aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100",
+                      )}
+                      disabled={!puts || selecting}
                       onClick={(event) => {
                         event.stopPropagation();
                         setRemoving(key);
@@ -762,7 +772,7 @@ function SessionFiles({
                 <Checkbox
                   aria-label="Select all downloads"
                   data-session-select-all="downloads"
-                  className="aperture:size-3.5 aperture:border-muted-foreground/45"
+                  className="aperture:after:-inset-1.5"
                   checked={selectedDownloadsCount === downloadKeys.length}
                   indeterminate={
                     selectedDownloadsCount > 0 && selectedDownloadsCount < downloadKeys.length
@@ -788,7 +798,8 @@ function SessionFiles({
                   showCheckbox={showCheckbox}
                   checked={activeSelectedSet.has(key)}
                   draggable={draggable}
-                  canRemove={done && removesDownloads && !selecting}
+                  canRemove={done && removesDownloads}
+                  hideRemove={selecting}
                   confirmingRemove={removing === key}
                   onCheckboxPointerDown={handleCheckboxPointerDown(key)}
                   onCheckboxPointerEnter={handleCheckboxPointerEnter(key)}
@@ -859,6 +870,7 @@ function DownloadRow({
   checked,
   draggable,
   canRemove,
+  hideRemove,
   confirmingRemove,
   onCheckboxPointerDown,
   onCheckboxPointerEnter,
@@ -876,6 +888,7 @@ function DownloadRow({
   checked: boolean;
   draggable: boolean;
   canRemove: boolean;
+  hideRemove: boolean;
   confirmingRemove: boolean;
   onCheckboxPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onCheckboxPointerEnter: () => void;
@@ -917,7 +930,7 @@ function DownloadRow({
         >
           <Checkbox
             aria-label={`Select ${download.name}`}
-            className="aperture:size-3.5 aperture:border-muted-foreground/45"
+            className="aperture:after:inset-0"
             checked={checked}
             onClick={(event) => event.stopPropagation()}
             onCheckedChange={(next) => onCheckboxChange(next === true)}
@@ -952,7 +965,7 @@ function DownloadRow({
         {state !== "done" && state !== "failed" ? progress : null}
       </span>
       {canRemove ? (
-        confirmingRemove ? (
+        !hideRemove && confirmingRemove ? (
           <>
             <Button
               type="button"
@@ -987,7 +1000,15 @@ function DownloadRow({
             size="icon-xs"
             variant="ghost"
             aria-label={`Remove ${download.name}`}
-            className="aperture:shrink-0 aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100"
+            aria-hidden={hideRemove || undefined}
+            tabIndex={hideRemove ? -1 : undefined}
+            disabled={hideRemove}
+            className={cn(
+              "aperture:shrink-0",
+              hideRemove
+                ? "aperture:pointer-events-none aperture:invisible"
+                : "aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100",
+            )}
             onClick={(event) => {
               event.stopPropagation();
               onStartRemove();
