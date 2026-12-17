@@ -31,7 +31,8 @@ const accountOf = Effect.fn(function* (cookie: string) {
       HttpClientRequest.setHeader("cookie", cookie),
     ),
   );
-  return { status: answer.status, body: Control.dataOf(yield* answer.json) };
+  const body = yield* answer.json;
+  return { status: answer.status, body: answer.status === 200 ? Control.dataOf(body) : body };
 });
 
 const withPassword = Effect.fn(function* (email: string, password: string) {

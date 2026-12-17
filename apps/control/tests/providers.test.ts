@@ -62,7 +62,8 @@ const asAdmin = (method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body
   ).pipe(
     Effect.map((answer) => ({
       status: answer.status,
-      body: answer.status < 300 ? Control.dataOf(answer.body) : answer.body,
+      body:
+        answer.status === 200 || answer.status === 201 ? Control.dataOf(answer.body) : answer.body,
     })),
   );
 
