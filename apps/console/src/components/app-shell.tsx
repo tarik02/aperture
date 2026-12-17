@@ -30,7 +30,8 @@ type AppShellProps = {
 
 /** As tall as the window and no taller: what is inside scrolls, and fills what it does not. */
 // Less what the on-screen keyboard covers, where the browser does not take that off itself.
-const FILLS = "aperture:h-[calc(100dvh-var(--keyboard-inset,0px))]";
+// No taller for `100svh` either: iOS keeps that the whole screen's height under its keyboard.
+const FILLS = "aperture:h-[calc(100dvh-var(--keyboard-inset,0px))] aperture:min-h-0";
 
 /**
  * Clear of what a phone's screen has at its edges, where the page is laid out under them.
