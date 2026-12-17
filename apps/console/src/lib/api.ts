@@ -1,26 +1,12 @@
-import { Api } from "@aperture-browser/control-api";
+import { ControlClient } from "@aperture-browser/control-api/client";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { refusedHere, signChanged } from "#/lib/sign.ts";
 import { keepToken, token } from "#/lib/token.ts";
 import { sentence } from "#/lib/words.ts";
-
-/** With no token, the browser's cookies say who asks: those of someone who signed in. */
-const client = (bearer: string | undefined) =>
-  HttpApiClient.make(
-    Api,
-    bearer === undefined
-      ? {}
-      : { transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(bearer)) },
-  );
-
-/** The control plane's API as whoever holds a token has it. */
-export type Client = Effect.Success<ReturnType<typeof client>>;
 
 /** What a call fails with, as the API tells it. */
 export interface Failure {
@@ -52,10 +38,11 @@ consoleRuntime.runSync(Effect.void);
  */
 export const callAs = <A, E>(
   bearer: string | undefined,
-  use: (client: Client) => Effect.Effect<A, E>,
+  asked: Effect.Effect<A, E, ControlClient>,
 ) =>
-  client(bearer).pipe(
-    Effect.flatMap(use),
+  asked.pipe(
+    // With no token, the browser's cookies say who asks: those of someone who signed in.
+    Effect.provide(ControlClient.layer({ token: bearer })),
     Effect.tapError((error) =>
       Effect.sync(() => {
         if (!isFailure(error) || error._tag !== "Unauthorized" || bearer !== token()) {
@@ -76,7 +63,7 @@ export const callAs = <A, E>(
   );
 
 /** One call with the token that is signed in with. */
-export const call = <A, E>(use: (client: Client) => Effect.Effect<A, E>) => callAs(token(), use);
+export const call = <A, E>(asked: Effect.Effect<A, E, ControlClient>) => callAs(token(), asked);
 
 const COOKIE = "/api/control/route/cookie";
 
@@ -120,6 +107,7 @@ const SAID: Readonly<Record<string, string>> = {
   SettingInvalid: "The setting does not take that.",
   SettingOutOfBounds: "A level above does not let the setting be that.",
   QuotaExceeded: "There are as many as there may be already.",
+  RequestInvalid: "What was sent is not what the control plane takes.",
   // What the client itself fails with, before or after the API answered.
   HttpClientError: "The control plane was not reached. Check the connection and try again.",
   RequestError: "The control plane was not reached. Check the connection and try again.",

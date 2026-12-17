@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Accounts } from "@aperture-browser/control-api/client";
 
 /**
  * Makes a person's account, who signs in with the address, or a service's with a name
@@ -12,8 +13,8 @@ export function useCreateAccountMutation({ quiet = false }: { quiet?: boolean } 
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (account: { name: string; email?: string }) =>
-      call((api) =>
-        api.accounts.create({
+      call(
+        Accounts.create({
           payload: { ...account, kind: account.email === undefined ? "service" : "person" },
         }),
       ),
@@ -26,9 +27,7 @@ export function useCreateAccountMutation({ quiet = false }: { quiet?: boolean } 
 export function useSetupLinkMutation() {
   return useMutation({
     mutationFn: async (account: { readonly id: string; readonly email: string | null }) => {
-      const { token } = await call((api) =>
-        api.accounts.createSetupToken({ params: { id: account.id } }),
-      );
+      const { token } = await call(Accounts.createSetupToken({ params: { id: account.id } }));
       // After the `#`, so the token is sent nowhere when the link is opened. The address
       // goes with it: whoever sets the password is shown whose it is, and signed in with it.
       const said = new URLSearchParams({
@@ -46,7 +45,7 @@ export function useResetSecondFactorMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (accountId: string) =>
-      call((api) => api.accounts.resetSecondFactor({ params: { id: accountId } })),
+      call(Accounts.resetSecondFactor({ params: { id: accountId } })),
     onSuccess: () => toast.success("Two-factor sign-in is off for this account"),
     onError: (error) => toastMutationError(error, "The second factor was not reset"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.accounts }),
@@ -57,8 +56,7 @@ export function useResetSecondFactorMutation() {
 export function useRemovePasskeysMutation() {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (accountId: string) =>
-      call((api) => api.accounts.removePasskeys({ params: { id: accountId } })),
+    mutationFn: (accountId: string) => call(Accounts.removePasskeys({ params: { id: accountId } })),
     onSuccess: () => toast.success("Their passkeys were removed"),
     onError: (error) => toastMutationError(error, "The passkeys were not removed"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.accounts }),
@@ -70,10 +68,10 @@ export function useDisableAccountMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (account: { id: string; disabled: boolean }) =>
-      call((api) =>
+      call(
         account.disabled
-          ? api.accounts.disable({ params: { id: account.id } })
-          : api.accounts.enable({ params: { id: account.id } }),
+          ? Accounts.disable({ params: { id: account.id } })
+          : Accounts.enable({ params: { id: account.id } }),
       ),
     onSuccess: (account) =>
       toast.success(
@@ -92,8 +90,7 @@ export function useDisableAccountMutation() {
 export function useRemoveAccountMutation() {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (accountId: string) =>
-      call((api) => api.accounts.remove({ params: { id: accountId } })),
+    mutationFn: (accountId: string) => call(Accounts.remove({ params: { id: accountId } })),
     onSuccess: () => toast.success("The account was deleted"),
     onError: (error) => toastMutationError(error, "The account was not deleted"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.accounts }),

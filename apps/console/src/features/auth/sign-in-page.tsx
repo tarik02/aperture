@@ -31,6 +31,7 @@ import { queryKeys } from "#/lib/query-keys.ts";
 import { tellSigned } from "#/lib/sign.ts";
 import { keepToken } from "#/lib/token.ts";
 import { all, email, required } from "#/lib/validation.ts";
+import { Accounts } from "@aperture-browser/control-api/client";
 
 type Way = "password" | "token" | "code" | "backup-code";
 
@@ -265,7 +266,7 @@ function WithPassword({
 function WithToken({ onWay }: { onWay: (way: Way) => void }) {
   const signing = useMutation({
     mutationFn: async (bearer: string) => {
-      await callAs(bearer, (api) => api.accounts.current());
+      await callAs(bearer, Accounts.current());
       await carry(bearer);
       return bearer;
     },

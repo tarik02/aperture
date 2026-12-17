@@ -11,6 +11,7 @@ import {
 import { queryKeys } from "#/lib/query-keys.ts";
 import { noteSignedIn } from "#/lib/sign.ts";
 import { useToken } from "#/lib/token.ts";
+import { Accounts } from "@aperture-browser/control-api/client";
 
 /**
  * The account that is signed in: the one of the token this browser keeps, or the one its
@@ -22,7 +23,7 @@ export function useAccountQuery() {
   return useQuery({
     queryKey: [...queryKeys.account, token ?? null],
     queryFn: async () => {
-      const account = await call((api) => api.accounts.current());
+      const account = await call(Accounts.current());
       noteSignedIn();
       return account;
     },

@@ -6,15 +6,17 @@
 api() { curl -fsS -H "Authorization: Bearer $APERTURE_TOKEN" -H 'Content-Type: application/json' "$@"; }
 ```
 
-`GET /api/control/health` answers `{"status":"ok"}` to anyone once the control plane serves. `GET /api/control/about` answers the version it runs, `{"version":"1.0.0"}`, to any caller.
+Every answer is a JSON object. What was asked for is in `data`; a list has `meta` beside it, whose `next` is the `cursor` that asks for the page after it, or `null` on the last page.
+
+`GET /api/control/health` answers `{"data":{"status":"ok"}}` to anyone once the control plane serves. `GET /api/control/about` answers the version it runs, `{"data":{"version":"1.0.0"}}`, to any caller.
 
 ## Errors
 
-A refusal is a JSON object with a `_tag` and that tag's own fields, with the HTTP status the document names:
+A refusal is in `error`: its `code`, a `message`, and the code's own fields in `details`, with the HTTP status the document names. A request the route does not take is `RequestInvalid`, whose `details.issues` say where:
 
 ```json
-{"_tag": "SessionNotFound", "id": "…"}
-{"_tag": "Forbidden", "message": "this token is not for sessions:write"}
+{"error": {"code": "SessionNotFound", "message": "Session not found", "details": {"id": "…"}}}
+{"error": {"code": "Forbidden", "message": "this token is not for sessions:write", "details": {}}}
 ```
 
 Something that is another account's is told as not found, never as forbidden.
@@ -23,8 +25,8 @@ Something that is another account's is told as not found, never as forbidden.
 
 - `desiredState` is what was asked (`running`, `suspended`); `observedState` is what the node says (`starting`, `running`, `suspending`, `suspended`, `failed`, `gone`). `failure` says why a session failed.
 - Deleting is final: the profile and files go with the session. Snapshots taken of it stay.
-- `path` is where the session's own routes are, below `$APERTURE_URL`. It changes when the session moves to another node; read it again after a `409` with `_tag: "SessionElsewhere"`.
-- Lists are whole arrays. Narrow them: `GET /sessions?tag=task=demo&state=running&label=shop&workspaceId=none`; `GET /snapshots?name=…&tag=…&workspaceId=…`. `tag=name` matches any value.
+- `path` is where the session's own routes are, below `$APERTURE_URL`. It changes when the session moves to another node; read it again after a `409` with `code: "SessionElsewhere"`.
+- A list is `{"data": [...], "meta": {"next": …}}`; ask for the next page with `?cursor=<next>` until `next` is `null`. Narrow them: `GET /sessions?tag=task=demo&state=running&label=shop&workspaceId=none`; `GET /snapshots?name=…&tag=…&workspaceId=…`. `tag=name` matches any value.
 - `PATCH /sessions/{id}` sets `label` and `tags`; the tags given take the place of the tags there were.
 
 ## Accounts and tokens
@@ -34,9 +36,9 @@ An account is a person, who signs in, or a service, which has API tokens alone. 
 A service account with a token, let into a workspace:
 
 ```bash
-BOT=$(api -X POST "$APERTURE_URL/api/control/accounts" -d '{"name":"Crawler","kind":"service"}' | jq -r .id)
+BOT=$(api -X POST "$APERTURE_URL/api/control/accounts" -d '{"name":"Crawler","kind":"service"}' | jq -r .data.id)
 api -X POST "$APERTURE_URL/api/control/accounts/$BOT/tokens" \
-  -d '{"name":"ci","scopes":["sessions:write","snapshots:read"],"expiresInDays":30}' | jq -r .token
+  -d '{"name":"ci","scopes":["sessions:write","snapshots:read"],"expiresInDays":30}' | jq -r .data.token
 api -X PUT "$APERTURE_URL/api/control/workspaces/$WORKSPACE/members/$BOT" -d '{"role":"member"}'
 ```
 
@@ -58,7 +60,7 @@ api -X PUT "$APERTURE_URL/api/control/workspaces/$WORKSPACE/members/$BOT" -d '{"
 Settings are said at the instance, a workspace, an account, an account as a member of a workspace, and a session, the nearest winning; each level may also set `min`/`max` (or `allowed` for a choice) that it and the levels below cannot cross. Times are in seconds, `null` is never or no limit.
 
 ```bash
-api "$APERTURE_URL/api/control/sessions/$SESSION/settings" | jq '.settings[] | {key, effective}'
+api "$APERTURE_URL/api/control/sessions/$SESSION/settings" | jq '.data.settings[] | {key, effective}'
 api -X PUT "$APERTURE_URL/api/control/workspaces/$WORKSPACE/settings/deleteSuspendedAfter" -d '{"value":604800,"max":2592000}'
 api -X PUT "$APERTURE_URL/api/control/sessions/$SESSION/pin" -d '{"pinned":true}'
 ```

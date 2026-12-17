@@ -8,10 +8,11 @@ import { every } from "#/lib/answering.ts";
 import { call, consoleRuntime } from "#/lib/api.ts";
 import { STARRING } from "#/features/session/session.mutations.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Sessions } from "@aperture-browser/control-api/client";
 
 export type Session = Awaited<ReturnType<typeof listSessions>>[number];
 
-const listSessions = () => call((api) => api.sessions.list({ query: {} }));
+const listSessions = () => call(Sessions.list.all({ query: {} }));
 
 // Node state is not pushed here yet; transitions need a quicker answer than settled records.
 const ASKED_EVERY = 2000;
@@ -45,7 +46,7 @@ export function useSessionsQuery(enabled = true) {
 export function useSessionQuery(id: string) {
   return useQuery({
     queryKey: queryKeys.session(id),
-    queryFn: () => call((api) => api.sessions.get({ params: { id } })),
+    queryFn: () => call(Sessions.get({ params: { id } })),
     staleTime: ASKED_EVERY,
     refetchInterval: (query) =>
       every(

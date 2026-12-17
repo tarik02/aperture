@@ -97,7 +97,9 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
       ...granted,
     });
     expect(answer.status).toBe(201);
-    const back = new URL((yield* Schema.decodeUnknownEffect(Approved)(answer.body)).redirectTo);
+    const back = new URL(
+      (yield* Schema.decodeUnknownEffect(Approved)(Control.dataOf(answer.body))).redirectTo,
+    );
     expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
     expect(back.searchParams.get("state")).toBe("the app's own");
     return back.searchParams.get("code") ?? "";
@@ -218,7 +220,7 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
         "GET",
         `/oauth/request?clientId=${client}&redirectUri=${encodeURIComponent(REDIRECT)}`,
       );
-      expect(asking).toMatchObject({ status: 200, body: { clientName: "Checks" } });
+      expect(asking).toMatchObject({ status: 200, body: { data: { clientName: "Checks" } } });
       // Nobody gives a grant who is not signed in.
       const unsigned = yield* request(control.url, "", "POST", "/api/control/oauth/grants", {
         clientId: client,
@@ -287,7 +289,7 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
         "GET",
         "/api/control/account",
       );
-      expect(account).toMatchObject({ status: 200, body: { id: ada.account.id } });
+      expect(account).toMatchObject({ status: 200, body: { data: { id: ada.account.id } } });
       // A grant gives none itself: it is not for that.
       const further = yield* request(
         control.url,
@@ -336,7 +338,7 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
       ).toBe("invalid_grant");
       // The app's own second try, right after the first, takes nothing from the first:
       // the grant is there, and the tokens it got are good.
-      expect((yield* asPerson("GET", "/oauth/grants")).body).toHaveLength(1);
+      expect(Control.dataOf((yield* asPerson("GET", "/oauth/grants")).body)).toHaveLength(1);
       tokens = fresh;
       const account = yield* request(
         control.url,
@@ -467,10 +469,10 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
         "/api/control/sessions",
         {},
       );
-      expect(made).toMatchObject({ status: 403, body: { _tag: "Forbidden" } });
+      expect(made).toMatchObject({ status: 403, body: { error: { code: "Forbidden" } } });
 
       const listed = yield* asPerson("GET", "/oauth/grants");
-      const grants = yield* Schema.decodeUnknownEffect(Grants)(listed.body);
+      const grants = yield* Schema.decodeUnknownEffect(Grants)(Control.dataOf(listed.body));
       expect(grants).toMatchObject([
         {
           clientName: "Checks",
@@ -481,13 +483,16 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
 
       // Another person neither sees the grant nor takes it back.
       const eve = yield* Control.account("Eve");
-      expect(yield* eve.api.grants.list()).toEqual([]);
+      expect(yield* eve.api.grants.list().pipe(Effect.map((page) => page.data))).toEqual([]);
       expect(
         (yield* Effect.flip(eve.api.grants.revoke({ params: { id: grants[0]?.id ?? "" } })))._tag,
       ).toBe("GrantNotFound");
 
       expect((yield* asPerson("DELETE", `/oauth/grants/${grants[0]?.id}`)).status).toBe(204);
-      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual([]);
+      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual({
+        data: [],
+        meta: { next: null },
+      });
       expect(
         (yield* request(control.url, held.access_token, "GET", "/api/control/account")).status,
       ).toBe(401);
@@ -546,12 +551,18 @@ suite(Control.layer())("OAuth for MCP clients", (it) => {
           client_id: client,
         }),
       ).toMatchObject({ status: 400, body: { error: "invalid_grant" } });
-      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual([]);
+      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual({
+        data: [],
+        meta: { next: null },
+      });
 
       const second = yield* granted;
       expect(yield* giveBack({ token: second.refresh_token })).toBe(200);
       expect(yield* good(second.access_token)).toBe(false);
-      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual([]);
+      expect((yield* asPerson("GET", "/oauth/grants")).body).toEqual({
+        data: [],
+        meta: { next: null },
+      });
     }),
   );
 });

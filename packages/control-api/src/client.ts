@@ -1,26 +1,26 @@
-import type * as Effect from "effect/Effect";
-import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import { Api } from "./api.ts";
-
-export interface ClientOptions {
-  /** Where the control plane is reached, as `https://aperture.example.com`. */
-  readonly baseUrl: string;
-  /** An account's API token, or the access token an app was given over OAuth. */
-  readonly token: string;
-}
-
 /**
- * The control plane's API for whoever holds a token: a call for every route, each with
- * what it takes, what it answers and the errors it fails with. The requests are made by
- * the `HttpClient` it is given.
+ * The control plane's API as operations, one for each route, grouped as its routes are:
+ * `Sessions.create`, `Snapshots.list`, … Each is an `Effect` that asks for a `ControlClient`,
+ * which `ControlClient.layer({ baseUrl, token })` makes of the `HttpClient` there is. A list's
+ * operation has `pages` and `items` beside it, streams that ask for each page in turn.
  */
-export const make = (options: ClientOptions) =>
-  HttpApiClient.make(Api, {
-    baseUrl: options.baseUrl,
-    transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(options.token)),
-  });
-
-/** The API as `make` gives it. */
-export type Client = Effect.Success<ReturnType<typeof make>>;
+export {
+  ControlClient,
+  type ControlClientOptions,
+  type Operation,
+  type Paginated,
+} from "./client/operation.ts";
+export * as About from "./client/about.ts";
+export * as Accounts from "./client/accounts.ts";
+export * as Events from "./client/events.ts";
+export * as FirstAdmin from "./client/first-admin.ts";
+export * as Grants from "./client/grants.ts";
+export * as Health from "./client/health.ts";
+export * as Nodes from "./client/nodes.ts";
+export * as Providers from "./client/providers.ts";
+export * as Sessions from "./client/sessions.ts";
+export * as Settings from "./client/settings.ts";
+export * as Shares from "./client/shares.ts";
+export * as SignIn from "./client/sign-in.ts";
+export * as Snapshots from "./client/snapshots.ts";
+export * as Workspaces from "./client/workspaces.ts";

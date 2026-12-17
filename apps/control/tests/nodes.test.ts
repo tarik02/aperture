@@ -33,7 +33,7 @@ const node = (name: string) =>
   Effect.gen(function* () {
     const control = yield* Control.Control;
     const bootstrap = yield* control.as(control.bootstrapToken);
-    const nodes = yield* bootstrap.nodes.list();
+    const nodes = yield* bootstrap.nodes.list().pipe(Effect.map((page) => page.data));
     return nodes.find((listed) => listed.name === name);
   });
 
@@ -76,7 +76,9 @@ suite(Control.layer({ nodeSilentAfter: `${SILENT_AFTER_SECONDS} seconds` }))(
           ada.api.nodes.createRegistrationToken({ payload: { name: "mine" } }),
         );
         expect(refused._tag).toBe("Forbidden");
-        expect((yield* Effect.flip(ada.api.nodes.list()))._tag).toBe("Forbidden");
+        expect(
+          (yield* Effect.flip(ada.api.nodes.list().pipe(Effect.map((page) => page.data))))._tag,
+        ).toBe("Forbidden");
       }),
     );
 
@@ -154,6 +156,7 @@ suite(Control.layer({ nodeSilentAfter: `${SILENT_AFTER_SECONDS} seconds` }))(
           const listed = () =>
             bootstrap.nodes
               .registrationTokens()
+              .pipe(Effect.map((page) => page.data))
               .pipe(Effect.map((all) => all.find((token) => token.id === made.id)));
           const revoked = yield* listed();
           expect(revoked?.revokedAt).not.toBeNull();
@@ -162,10 +165,10 @@ suite(Control.layer({ nodeSilentAfter: `${SILENT_AFTER_SECONDS} seconds` }))(
           const noted = yield* bootstrap.events.list({
             query: { kind: "registration_token.revoked", resourceId: made.id },
           });
-          expect(noted.events.map((event) => event.resource)).toEqual([
+          expect(noted.data.map((event) => event.resource)).toEqual([
             { kind: "registration_token", id: made.id, label: "leaked" },
           ]);
-          expect(JSON.stringify(noted.events)).not.toContain(made.token);
+          expect(JSON.stringify(noted.data)).not.toContain(made.token);
 
           // No new node registers with it.
           const fresh = yield* control.keepalive({ ...said, name: "node-new" });
@@ -239,10 +242,10 @@ suite(Control.layer({ nodeSilentAfter: `${SILENT_AFTER_SECONDS} seconds` }))(
         const refused = yield* bootstrap.events.list({
           query: { kind: "node.refused", resourceId: held?.id ?? "" },
         });
-        expect(refused.events.map((event) => event.detail)).toEqual([
+        expect(refused.data.map((event) => event.detail)).toEqual([
           { internalUrl: "http://127.0.0.1:10" },
         ]);
-        expect(JSON.stringify(refused.events)).not.toContain("intruder's");
+        expect(JSON.stringify(refused.data)).not.toContain("intruder's");
 
         // The node itself says where it is now, with any token that is good.
         const moved = { ...said, registrationToken: another, internalUrl: "http://127.0.0.1:11" };
@@ -268,7 +271,7 @@ suite(Control.layer({ nodeSilentAfter: `${SILENT_AFTER_SECONDS} seconds` }))(
         const released = yield* bootstrap.events.list({
           query: { kind: "node.released", resourceId: held?.id ?? "" },
         });
-        expect(released.events).toHaveLength(1);
+        expect(released.data).toHaveLength(1);
       }),
     );
 

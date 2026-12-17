@@ -9,8 +9,9 @@ import {
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Workspaces } from "@aperture-browser/control-api/client";
 
-const listWorkspaces = () => call((api) => api.workspaces.list());
+const listWorkspaces = () => call(Workspaces.list.all());
 
 export type Workspace = Awaited<ReturnType<typeof listWorkspaces>>[number];
 
@@ -67,8 +68,8 @@ export function useJoinWorkspaceMutation() {
   const account = useAccountQuery().data;
   return useMutation({
     mutationFn: (id: string) =>
-      call((api) =>
-        api.workspaces.admit({
+      call(
+        Workspaces.admit({
           params: { id, accountId: account?.id ?? "" },
           payload: { role: "member" },
         }),
@@ -85,7 +86,7 @@ export function useJoinWorkspaceMutation() {
 export function useWorkspaceMembersQuery(id: string, enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.workspaceMembers(id),
-    queryFn: () => call((api) => api.workspaces.members({ params: { id } })),
+    queryFn: () => call(Workspaces.members.all({ params: { id } })),
     enabled,
   });
 }
@@ -93,7 +94,7 @@ export function useWorkspaceMembersQuery(id: string, enabled: boolean) {
 export function useCreateWorkspaceMutation() {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => call((api) => api.workspaces.create({ payload: { name } })),
+    mutationFn: (name: string) => call(Workspaces.create({ payload: { name } })),
     onSuccess: (made) => selectWorkspace(made.id),
     onError: (error) => toastMutationError(error, "The workspace was not made"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.workspaces }),
@@ -104,9 +105,7 @@ export function useRenameWorkspaceMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (workspace: { id: string; name: string }) =>
-      call((api) =>
-        api.workspaces.rename({ params: { id: workspace.id }, payload: { name: workspace.name } }),
-      ),
+      call(Workspaces.rename({ params: { id: workspace.id }, payload: { name: workspace.name } })),
     onError: (error) => toastMutationError(error, "The workspace was not renamed"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.workspaces }),
   });
@@ -115,7 +114,7 @@ export function useRenameWorkspaceMutation() {
 export function useDeleteWorkspaceMutation() {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => call((api) => api.workspaces.delete({ params: { id } })),
+    mutationFn: (id: string) => call(Workspaces.delete({ params: { id } })),
     onError: (error) =>
       toastMutationError(
         error,
@@ -129,8 +128,8 @@ export function useAdmitMemberMutation(id: string) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (member: { accountId: string; role: "member" | "admin" }) =>
-      call((api) =>
-        api.workspaces.admit({
+      call(
+        Workspaces.admit({
           params: { id, accountId: member.accountId },
           payload: { role: member.role },
         }),
@@ -143,8 +142,7 @@ export function useAdmitMemberMutation(id: string) {
 export function useDismissMemberMutation(id: string) {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (accountId: string) =>
-      call((api) => api.workspaces.dismiss({ params: { id, accountId } })),
+    mutationFn: (accountId: string) => call(Workspaces.dismiss({ params: { id, accountId } })),
     onError: (error) => toastMutationError(error, "The member was not removed"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.workspaceMembers(id) }),
   });

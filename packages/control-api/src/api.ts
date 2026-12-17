@@ -9,38 +9,9 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import manifest from "../package.json" with { type: "json" };
 import type { Caller } from "./caller.ts";
-import {
-  AccountInUse,
-  AccountInvalid,
-  AccountNotFound,
-  ApiTokenNotFound,
-  EmailTaken,
-  FileLinkInvalid,
-  PersonNotFound,
-  Forbidden,
-  ProviderConfigured,
-  ProviderInvalid,
-  ProviderNotFound,
-  ProviderTaken,
-  QuotaExceeded,
-  GrantNotFound,
-  NodeNotFound,
-  NodeRefused,
-  NodeUnreachable,
-  NoNode,
-  OAuthClientNotFound,
-  RedirectRefused,
-  RegistrationTokenNotFound,
-  SessionHasNoNode,
-  SessionNotFound,
-  SettingInvalid,
-  SettingOutOfBounds,
-  ShareNotFound,
-  SnapshotNotFound,
-  Unauthorized,
-  WorkspaceInUse,
-  WorkspaceNotFound,
-} from "./errors.ts";
+import * as Errors from "./errors.ts";
+import { data, failure, Page } from "./envelope.ts";
+
 import {
   Access,
   DesiredState,
@@ -56,6 +27,39 @@ import {
   TokenResources,
 } from "./schemas.ts";
 import { SettingEntry, SettingKey, SettingView, SettingViews } from "./policy.ts";
+
+// Errors as they are answered: in `error`, as `envelope.ts` has it.
+const AccountInUse = failure(Errors.AccountInUse);
+const AccountInvalid = failure(Errors.AccountInvalid);
+const AccountNotFound = failure(Errors.AccountNotFound);
+const ApiTokenNotFound = failure(Errors.ApiTokenNotFound);
+const EmailTaken = failure(Errors.EmailTaken);
+const FileLinkInvalid = failure(Errors.FileLinkInvalid);
+const PersonNotFound = failure(Errors.PersonNotFound);
+const Forbidden = failure(Errors.Forbidden);
+const ProviderConfigured = failure(Errors.ProviderConfigured);
+const ProviderInvalid = failure(Errors.ProviderInvalid);
+const ProviderNotFound = failure(Errors.ProviderNotFound);
+const ProviderTaken = failure(Errors.ProviderTaken);
+const QuotaExceeded = failure(Errors.QuotaExceeded);
+const GrantNotFound = failure(Errors.GrantNotFound);
+const NodeNotFound = failure(Errors.NodeNotFound);
+const NodeRefused = failure(Errors.NodeRefused);
+const NodeUnreachable = failure(Errors.NodeUnreachable);
+const NoNode = failure(Errors.NoNode);
+const OAuthClientNotFound = failure(Errors.OAuthClientNotFound);
+const RedirectRefused = failure(Errors.RedirectRefused);
+const RegistrationTokenNotFound = failure(Errors.RegistrationTokenNotFound);
+const SessionHasNoNode = failure(Errors.SessionHasNoNode);
+const SessionNotFound = failure(Errors.SessionNotFound);
+const SettingInvalid = failure(Errors.SettingInvalid);
+const SettingOutOfBounds = failure(Errors.SettingOutOfBounds);
+const ShareNotFound = failure(Errors.ShareNotFound);
+const SnapshotNotFound = failure(Errors.SnapshotNotFound);
+const Unauthorized = failure(Errors.Unauthorized);
+const WorkspaceInUse = failure(Errors.WorkspaceInUse);
+const WorkspaceNotFound = failure(Errors.WorkspaceNotFound);
+const RequestInvalid = failure(Errors.RequestInvalid);
 
 /** Where the control plane's API is, apart from the routes of sessions and of nodes. */
 export const PREFIX = "/api/control";
@@ -473,6 +477,12 @@ export class CurrentCaller extends Context.Service<CurrentCaller, Caller>()(
 ) {}
 
 /** Lets in whoever comes with an account's API token, or with the bootstrap token. */
+/** Answers a request that is not what its endpoint takes with what is wrong with it. */
+export class RequestErrors extends HttpApiMiddleware.Service<RequestErrors>()(
+  "@aperture-browser/control/RequestErrors",
+  { error: RequestInvalid },
+) {}
+
 export class Authorization extends HttpApiMiddleware.Service<
   Authorization,
   { provides: CurrentCaller }
@@ -506,14 +516,14 @@ const ofNode = [
 
 export class AccountsGroup extends HttpApiGroup.make("accounts")
   .add(
-    HttpApiEndpoint.get("current", "/account", { success: CurrentAccount, error: Forbidden }),
+    HttpApiEndpoint.get("current", "/account", { success: data(CurrentAccount), error: Forbidden }),
     HttpApiEndpoint.get("tokens", "/account/tokens", {
-      success: Schema.Array(ApiToken),
+      success: Page(ApiToken),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("createOwnToken", "/account/tokens", {
       payload: NewApiToken,
-      success: ApiTokenCreated.pipe(HttpApiSchema.status(201)),
+      success: data(ApiTokenCreated).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, SettingOutOfBounds],
     }),
     HttpApiEndpoint.delete("revokeToken", "/account/tokens/:id", {
@@ -521,13 +531,13 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
       error: [Forbidden, ApiTokenNotFound],
     }),
     HttpApiEndpoint.get("list", "/accounts", {
-      success: Schema.Array(ListedAccount),
+      success: Page(ListedAccount),
       error: Forbidden,
     }),
     HttpApiEndpoint.get("lookup", "/accounts/lookup", {
       /** The whole address: a part of one finds nobody. */
       query: { email: Schema.NonEmptyString },
-      success: AccountLookup,
+      success: data(AccountLookup),
       error: [Forbidden, PersonNotFound],
     }),
     HttpApiEndpoint.post("create", "/accounts", {
@@ -538,12 +548,12 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
         /** For a person: the address they sign in with, once they set a password. */
         email: Schema.optional(Schema.NonEmptyString),
       }),
-      success: Account.pipe(HttpApiSchema.status(201)),
+      success: data(Account).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, EmailTaken, AccountInvalid],
     }),
     HttpApiEndpoint.get("get", "/accounts/:id", {
       params: { id: Id },
-      success: ListedAccount,
+      success: data(ListedAccount),
       error: [Forbidden, AccountNotFound],
     }),
     HttpApiEndpoint.patch("change", "/accounts/:id", {
@@ -553,7 +563,7 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
         name: Schema.optional(Schema.NonEmptyString),
         admin: Schema.optional(Schema.Boolean),
       }),
-      success: Account,
+      success: data(Account),
       error: [Forbidden, AccountNotFound, AccountInUse],
     }),
     HttpApiEndpoint.post("resetSecondFactor", "/accounts/:id/second-factor/reset", {
@@ -562,12 +572,12 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
     }),
     HttpApiEndpoint.post("disable", "/accounts/:id/disable", {
       params: { id: Id },
-      success: Account,
+      success: data(Account),
       error: [Forbidden, AccountNotFound, AccountInUse],
     }),
     HttpApiEndpoint.post("enable", "/accounts/:id/enable", {
       params: { id: Id },
-      success: Account,
+      success: data(Account),
       error: [Forbidden, AccountNotFound],
     }),
     HttpApiEndpoint.delete("remove", "/accounts/:id", {
@@ -580,18 +590,18 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
     }),
     HttpApiEndpoint.post("createSetupToken", "/accounts/:id/setup-token", {
       params: { id: Id },
-      success: Schema.Struct({ token: Schema.String }).pipe(HttpApiSchema.status(201)),
+      success: data(Schema.Struct({ token: Schema.String })).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, AccountNotFound, PersonNotFound],
     }),
     HttpApiEndpoint.post("createToken", "/accounts/:id/tokens", {
       params: { id: Id },
       payload: NewApiToken,
-      success: ApiTokenCreated.pipe(HttpApiSchema.status(201)),
+      success: data(ApiTokenCreated).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, AccountNotFound, SettingOutOfBounds],
     }),
     HttpApiEndpoint.get("tokensOf", "/accounts/:id/tokens", {
       params: { id: Id },
-      success: Schema.Array(ApiToken),
+      success: Page(ApiToken),
       error: [Forbidden, AccountNotFound],
     }),
     HttpApiEndpoint.delete("revokeTokenOf", "/accounts/:id/tokens/:tokenId", {
@@ -609,18 +619,18 @@ export class AccountsGroup extends HttpApiGroup.make("accounts")
 
 export class NodesGroup extends HttpApiGroup.make("nodes")
   .add(
-    HttpApiEndpoint.get("list", "/nodes", { success: Schema.Array(Node), error: Forbidden }),
+    HttpApiEndpoint.get("list", "/nodes", { success: Page(Node), error: Forbidden }),
     HttpApiEndpoint.post("release", "/nodes/:id/release", {
       params: { id: Id },
       error: [Forbidden, NodeNotFound],
     }),
     HttpApiEndpoint.get("registrationTokens", "/registration-tokens", {
-      success: Schema.Array(RegistrationToken),
+      success: Page(RegistrationToken),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("createRegistrationToken", "/registration-tokens", {
       payload: Schema.Struct({ name: Schema.NonEmptyString }),
-      success: RegistrationTokenCreated.pipe(HttpApiSchema.status(201)),
+      success: data(RegistrationTokenCreated).pipe(HttpApiSchema.status(201)),
       error: Forbidden,
     }),
     HttpApiEndpoint.delete("revokeRegistrationToken", "/registration-tokens/:id", {
@@ -656,7 +666,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         label: Schema.optional(Schema.NonEmptyString),
         tag: Schema.optional(TagFilter),
       },
-      success: Schema.Array(Session),
+      success: Page(Session),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("create", "/sessions", {
@@ -678,12 +688,12 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
          */
         storageState: Schema.optional(StorageState),
       }),
-      success: Session.pipe(HttpApiSchema.status(201)),
+      success: data(Session).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, WorkspaceNotFound, SnapshotNotFound, NoNode, NodeRefused, QuotaExceeded],
     }),
     HttpApiEndpoint.get("get", "/sessions/:id", {
       params: session,
-      success: Session,
+      success: data(Session),
       error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.patch("describe", "/sessions/:id", {
@@ -692,34 +702,34 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         label: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
         tags: Schema.optional(Tags),
       }),
-      success: Session,
+      success: data(Session),
       error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.get("proxy", "/sessions/:id/proxy", {
       params: session,
-      success: SessionProxy,
+      success: data(SessionProxy),
       error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.put("setProxy", "/sessions/:id/proxy", {
       params: session,
       payload: SessionProxy,
-      success: SessionProxy,
+      success: data(SessionProxy),
       error: ofNode,
     }),
     HttpApiEndpoint.post("suspend", "/sessions/:id/suspend", {
       params: session,
-      success: Session,
+      success: data(Session),
       error: ofNode,
     }),
     HttpApiEndpoint.post("resume", "/sessions/:id/resume", {
       params: session,
-      success: Session,
+      success: data(Session),
       error: [...ofNode, QuotaExceeded],
     }),
     HttpApiEndpoint.put("pin", "/sessions/:id/pin", {
       params: session,
       payload: Schema.Struct({ pinned: Schema.Boolean }),
-      success: Session,
+      success: data(Session),
       error: [Forbidden, SessionNotFound, QuotaExceeded],
     }),
     HttpApiEndpoint.put("star", "/sessions/:id/star", {
@@ -733,7 +743,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
          */
         before: Schema.optional(Schema.NullOr(Schema.String)),
       }),
-      success: Session,
+      success: data(Session),
       error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.delete("delete", "/sessions/:id", { params: session, error: ofNode }),
@@ -743,7 +753,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         name: Schema.optional(Schema.NonEmptyString),
         access: Schema.optional(Access),
       }),
-      success: Admission.pipe(HttpApiSchema.status(201)),
+      success: data(Admission).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, SessionNotFound, SessionHasNoNode],
     }),
     HttpApiEndpoint.post("createFileLink", "/sessions/:id/file-links", {
@@ -757,7 +767,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
           Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: FILE_LINK_MOST })),
         ),
       }),
-      success: FileLink.pipe(HttpApiSchema.status(201)),
+      success: data(FileLink).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, SessionNotFound, SessionHasNoNode, FileLinkInvalid],
     }),
   )
@@ -773,7 +783,7 @@ export class SharesGroup extends HttpApiGroup.make("shares")
   .add(
     HttpApiEndpoint.get("list", "/sessions/:id/shares", {
       params: session,
-      success: Schema.Array(Share),
+      success: Page(Share),
       error: [Forbidden, SessionNotFound],
     }),
     HttpApiEndpoint.post("create", "/sessions/:id/shares", {
@@ -792,7 +802,7 @@ export class SharesGroup extends HttpApiGroup.make("shares")
           Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 87_600 })),
         ),
       }),
-      success: ShareCreated.pipe(HttpApiSchema.status(201)),
+      success: data(ShareCreated).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, SessionNotFound, SettingOutOfBounds],
     }),
     HttpApiEndpoint.delete("revoke", "/sessions/:id/shares/:shareId", {
@@ -817,7 +827,7 @@ export class SnapshotsGroup extends HttpApiGroup.make("snapshots")
         name: Schema.optional(Schema.NonEmptyString),
         tag: Schema.optional(TagFilter),
       },
-      success: Schema.Array(Snapshot),
+      success: Page(Snapshot),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("take", "/sessions/:id/snapshots", {
@@ -832,12 +842,12 @@ export class SnapshotsGroup extends HttpApiGroup.make("snapshots")
          */
         replaces: Schema.optional(Schema.NonEmptyString),
       }),
-      success: Snapshot.pipe(HttpApiSchema.status(201)),
+      success: data(Snapshot).pipe(HttpApiSchema.status(201)),
       error: [...ofNode, SnapshotNotFound],
     }),
     HttpApiEndpoint.get("get", "/snapshots/:id", {
       params: { id: Schema.String },
-      success: Snapshot,
+      success: data(Snapshot),
       error: [Forbidden, SnapshotNotFound],
     }),
     HttpApiEndpoint.patch("describe", "/snapshots/:id", {
@@ -847,7 +857,7 @@ export class SnapshotsGroup extends HttpApiGroup.make("snapshots")
         description: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
         tags: Schema.optional(Tags),
       }),
-      success: Snapshot,
+      success: data(Snapshot),
       error: [Forbidden, SnapshotNotFound],
     }),
     HttpApiEndpoint.delete("delete", "/snapshots/:id", {
@@ -866,16 +876,16 @@ const workspace = { id: Id };
 
 export class WorkspacesGroup extends HttpApiGroup.make("workspaces")
   .add(
-    HttpApiEndpoint.get("list", "/workspaces", { success: Schema.Array(Workspace) }),
+    HttpApiEndpoint.get("list", "/workspaces", { success: Page(Workspace) }),
     HttpApiEndpoint.post("create", "/workspaces", {
       payload: Schema.Struct({ name: Schema.NonEmptyString }),
-      success: Workspace.pipe(HttpApiSchema.status(201)),
+      success: data(Workspace).pipe(HttpApiSchema.status(201)),
       error: Forbidden,
     }),
     HttpApiEndpoint.patch("rename", "/workspaces/:id", {
       params: workspace,
       payload: Schema.Struct({ name: Schema.NonEmptyString }),
-      success: Workspace,
+      success: data(Workspace),
       error: [WorkspaceNotFound, Forbidden],
     }),
     HttpApiEndpoint.delete("delete", "/workspaces/:id", {
@@ -884,7 +894,7 @@ export class WorkspacesGroup extends HttpApiGroup.make("workspaces")
     }),
     HttpApiEndpoint.get("members", "/workspaces/:id/members", {
       params: workspace,
-      success: Schema.Array(WorkspaceMember),
+      success: Page(WorkspaceMember),
       error: [WorkspaceNotFound, Forbidden],
     }),
     HttpApiEndpoint.put("admit", "/workspaces/:id/members/:accountId", {
@@ -898,7 +908,7 @@ export class WorkspacesGroup extends HttpApiGroup.make("workspaces")
     }),
     HttpApiEndpoint.get("ofAccount", "/accounts/:accountId/workspaces", {
       params: { accountId: Id },
-      success: Schema.Array(AccountWorkspace),
+      success: Page(AccountWorkspace),
       error: [Forbidden, AccountNotFound],
     }),
   )
@@ -941,7 +951,7 @@ export class EventsGroup extends HttpApiGroup.make("events")
           ),
         ),
       },
-      success: EventPage,
+      success: Page(Event),
       error: Forbidden,
     }),
   )
@@ -960,11 +970,11 @@ export class GrantsGroup extends HttpApiGroup.make("grants")
   .add(
     HttpApiEndpoint.get("asking", "/oauth/request", {
       query: asked,
-      success: Schema.Struct({ clientId: Schema.String, clientName: Schema.String }),
+      success: data(Schema.Struct({ clientId: Schema.String, clientName: Schema.String })),
       error: [OAuthClientNotFound, RedirectRefused],
     }),
     HttpApiEndpoint.get("list", "/oauth/grants", {
-      success: Schema.Array(Grant),
+      success: Page(Grant),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("approve", "/oauth/grants", {
@@ -979,7 +989,7 @@ export class GrantsGroup extends HttpApiGroup.make("grants")
         resources: Schema.optional(TokenResources),
       }),
       /** Where the person's browser goes with the answer: back to the app. */
-      success: Schema.Struct({ redirectTo: Schema.String }).pipe(HttpApiSchema.status(201)),
+      success: data(Schema.Struct({ redirectTo: Schema.String })).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, OAuthClientNotFound, RedirectRefused],
     }),
     HttpApiEndpoint.delete("revoke", "/oauth/grants/:id", {
@@ -998,12 +1008,12 @@ export class GrantsGroup extends HttpApiGroup.make("grants")
 export class ProvidersGroup extends HttpApiGroup.make("providers")
   .add(
     HttpApiEndpoint.get("list", "/sign-in-providers", {
-      success: SignInProviders,
+      success: data(SignInProviders),
       error: Forbidden,
     }),
     HttpApiEndpoint.post("create", "/sign-in-providers", {
       payload: NewSignInProvider,
-      success: SignInProvider.pipe(HttpApiSchema.status(201)),
+      success: data(SignInProvider).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, ProviderTaken, ProviderInvalid],
     }),
     HttpApiEndpoint.post("check", "/sign-in-providers/check", {
@@ -1012,13 +1022,13 @@ export class ProvidersGroup extends HttpApiGroup.make("providers")
         issuer: Schema.optional(Schema.String),
         endpoints: Schema.optional(GivenProviderEndpoints),
       }),
-      success: ProviderChecked,
+      success: data(ProviderChecked),
       error: Forbidden,
     }),
     HttpApiEndpoint.patch("change", "/sign-in-providers/:id", {
       params: { id: Schema.String },
       payload: ChangedSignInProvider,
-      success: SignInProvider,
+      success: data(SignInProvider),
       error: [Forbidden, ProviderNotFound, ProviderConfigured, ProviderInvalid],
     }),
     HttpApiEndpoint.delete("remove", "/sign-in-providers/:id", {
@@ -1035,7 +1045,7 @@ export class ProvidersGroup extends HttpApiGroup.make("providers")
   ) {}
 
 export class SignInGroup extends HttpApiGroup.make("signIn")
-  .add(HttpApiEndpoint.get("providers", "/sign-in/providers", { success: Schema.Array(Provider) }))
+  .add(HttpApiEndpoint.get("providers", "/sign-in/providers", { success: Page(Provider) }))
   .annotateMerge(
     OpenApi.annotations({
       title: "Signing in",
@@ -1049,7 +1059,7 @@ export const FirstAdminAwaited = Schema.Struct({ awaited: Schema.Boolean });
 
 export class FirstAdminGroup extends HttpApiGroup.make("firstAdmin")
   .add(
-    HttpApiEndpoint.get("awaited", "/first-admin", { success: FirstAdminAwaited }),
+    HttpApiEndpoint.get("awaited", "/first-admin", { success: data(FirstAdminAwaited) }),
     HttpApiEndpoint.post("create", "/first-admin", {
       payload: Schema.Struct({
         /** What the link the control plane logged carries. */
@@ -1058,7 +1068,7 @@ export class FirstAdminGroup extends HttpApiGroup.make("firstAdmin")
         email: Schema.NonEmptyString,
         password: Schema.NonEmptyString,
       }),
-      success: Account.pipe(HttpApiSchema.status(201)),
+      success: data(Account).pipe(HttpApiSchema.status(201)),
       error: [Forbidden, EmailTaken, AccountInvalid],
     }),
   )
@@ -1074,7 +1084,7 @@ export class FirstAdminGroup extends HttpApiGroup.make("firstAdmin")
 export const Health = Schema.Struct({ status: Schema.Literal("ok") });
 
 export class HealthGroup extends HttpApiGroup.make("health")
-  .add(HttpApiEndpoint.get("check", "/health", { success: Health }))
+  .add(HttpApiEndpoint.get("check", "/health", { success: data(Health) }))
   .annotateMerge(
     OpenApi.annotations({
       title: "Health",
@@ -1105,98 +1115,101 @@ const member = { id: Id, accountId: Id };
 
 export class SettingsGroup extends HttpApiGroup.make("settings")
   .add(
-    HttpApiEndpoint.get("instance", "/settings", { success: SettingViews, error: refusedSetting }),
+    HttpApiEndpoint.get("instance", "/settings", {
+      success: data(SettingViews),
+      error: refusedSetting,
+    }),
     HttpApiEndpoint.put("setInstance", "/settings/:key", {
       params: setting,
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearInstance", "/settings/:key", {
       params: setting,
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
     HttpApiEndpoint.get("workspace", "/workspaces/:id/settings", {
       params: { id: Id },
-      success: SettingViews,
+      success: data(SettingViews),
       error: refusedSetting,
     }),
     HttpApiEndpoint.put("setWorkspace", "/workspaces/:id/settings/:key", {
       params: { id: Id, ...setting },
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearWorkspace", "/workspaces/:id/settings/:key", {
       params: { id: Id, ...setting },
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
     HttpApiEndpoint.get("account", "/account/settings", {
       query: inWorkspace,
-      success: SettingViews,
+      success: data(SettingViews),
       error: refusedSetting,
     }),
     HttpApiEndpoint.put("setAccount", "/account/settings/:key", {
       params: setting,
       query: inWorkspace,
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearAccount", "/account/settings/:key", {
       params: setting,
       query: inWorkspace,
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
     HttpApiEndpoint.get("person", "/accounts/:accountId/settings", {
       params: person,
-      success: SettingViews,
+      success: data(SettingViews),
       error: refusedSetting,
     }),
     HttpApiEndpoint.put("setPerson", "/accounts/:accountId/settings/:key", {
       params: { ...person, ...setting },
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearPerson", "/accounts/:accountId/settings/:key", {
       params: { ...person, ...setting },
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
     HttpApiEndpoint.get("member", "/workspaces/:id/members/:accountId/settings", {
       params: member,
-      success: SettingViews,
+      success: data(SettingViews),
       error: refusedSetting,
     }),
     HttpApiEndpoint.put("setMember", "/workspaces/:id/members/:accountId/settings/:key", {
       params: { ...member, ...setting },
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearMember", "/workspaces/:id/members/:accountId/settings/:key", {
       params: { ...member, ...setting },
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
     HttpApiEndpoint.get("session", "/sessions/:id/settings", {
       params: session,
-      success: SettingViews,
+      success: data(SettingViews),
       error: refusedSetting,
     }),
     HttpApiEndpoint.put("setSession", "/sessions/:id/settings/:key", {
       params: { ...session, ...setting },
       payload: SettingEntry,
-      success: SettingView,
+      success: data(SettingView),
       error: changedSetting,
     }),
     HttpApiEndpoint.delete("clearSession", "/sessions/:id/settings/:key", {
       params: { ...session, ...setting },
-      success: SettingView,
+      success: data(SettingView),
       error: refusedSetting,
     }),
   )
@@ -1209,7 +1222,7 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
   ) {}
 
 export class AboutGroup extends HttpApiGroup.make("about")
-  .add(HttpApiEndpoint.get("get", "/about", { success: About }))
+  .add(HttpApiEndpoint.get("get", "/about", { success: data(About) }))
   .annotateMerge(
     OpenApi.annotations({
       title: "About",
@@ -1235,6 +1248,7 @@ export class Api extends HttpApi.make("control")
   .middleware(Authorization)
   // After the middleware, so that it has none: it is asked before anyone is signed in.
   .add(SignInGroup, FirstAdminGroup, HealthGroup)
+  .middleware(RequestErrors)
   .prefix(PREFIX)
   .annotateMerge(
     OpenApi.annotations({

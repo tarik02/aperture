@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { identity } from "#/lib/identity.ts";
+import { SignIn } from "@aperture-browser/control-api/client";
 
 /** A provider people sign in through. */
 export type SignInProvider = NonNullable<ReturnType<typeof useProvidersQuery>["data"]>[number];
@@ -9,7 +10,7 @@ export type SignInProvider = NonNullable<ReturnType<typeof useProvidersQuery>["d
 export function useProvidersQuery() {
   return useQuery({
     queryKey: ["sign-in", "providers"],
-    queryFn: () => call((api) => api.signIn.providers()),
+    queryFn: () => call(SignIn.providers.all()),
     staleTime: Infinity,
   });
 }

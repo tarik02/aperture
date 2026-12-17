@@ -107,8 +107,8 @@ Nothing works unchanged. In the order a script meets it:
 | Token | `apt_…` | `apc_…`. A migrated `apt_…` token works [for a while](#v1s-credentials-kept-for-a-while) |
 | Scopes | `sessions:read/write`, `snapshots:read/write`, `tenant:write`, `tenants:write`, `system:admin` | `sessions:read/write`, `snapshots:read/write`, `workspaces:read/write`, `tokens:write`, `events:read`, `admin` |
 | Base path | `/api` | `/api/control` |
-| Errors | `{"error": {"code", "message"}}` | `{"_tag": "SessionNotFound", …}`, with fields of the tag's own |
-| Lists | `{data, meta}` with cursors | A whole array. Events alone page, as `{events, next}` |
+| Errors | `{"error": {"code", "message"}}` | `{"error": {"code", "message", "details"}}`, with the code's own fields in `details` |
+| Lists | `{data, meta}` with cursors | `{"data": [...], "meta": {"next"}}`: the page after is `?cursor=<next>`. A single thing is `{"data": …}` too |
 | Create a session | `browser.channel` required; answers `{session, cdpUrl, sessionToken}` | Every field optional; answers the session. Its `path` is where it is reached, and a ticket is a second call |
 | Session state | `status` | `desiredState` and `observedState` |
 | Tags | `PUT /sessions/{id}/tags` | `PATCH /sessions/{id}` with `tags` |

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Accounts } from "@aperture-browser/control-api/client";
 
-const listAccounts = () => call((api) => api.accounts.list());
+const listAccounts = () => call(Accounts.list.all());
 
 export type Account = Awaited<ReturnType<typeof listAccounts>>[number];
 

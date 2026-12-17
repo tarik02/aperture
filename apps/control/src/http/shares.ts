@@ -1,4 +1,4 @@
-import { PREFIX, ShareRole } from "@aperture-browser/control-api";
+import { failureBody, PREFIX, ShareRole } from "@aperture-browser/control-api";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -27,7 +27,7 @@ const STATUS = { ShareRefused: 401, TooManyTries: 429 } as const;
 
 const refused = (error: { readonly _tag: keyof typeof STATUS }) =>
   Effect.succeed(
-    HttpServerResponse.jsonUnsafe(error, {
+    HttpServerResponse.jsonUnsafe(failureBody(error), {
       status: STATUS[error._tag],
       headers: { "cache-control": "no-store" },
     }),
@@ -112,15 +112,17 @@ export const layer = HttpRouter.use(
         ),
       } as const;
       const answer = HttpServerResponse.jsonUnsafe(
-        told({
-          sessionId: entered.share.sessionId,
-          path: entered.path,
-          running: entered.running,
-          role: entered.share.role,
-          tab: entered.share.tab,
-          name,
-          expiresAt: entered.expiresAt,
-        }),
+        {
+          data: told({
+            sessionId: entered.share.sessionId,
+            path: entered.path,
+            running: entered.running,
+            role: entered.share.role,
+            tab: entered.share.tab,
+            name,
+            expiresAt: entered.expiresAt,
+          }),
+        },
         { headers: { "cache-control": "no-store" } },
       ).pipe(HttpServerResponse.setCookie(LINK_COOKIE, guest, { ...cookie, path: sharePath(id) }));
       return yield* (

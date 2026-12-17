@@ -3,9 +3,10 @@ import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 import type { WorkspaceRole } from "#/lib/words.ts";
+import { Workspaces } from "@aperture-browser/control-api/client";
 
 const workspacesOf = (accountId: string) =>
-  call((api) => api.workspaces.ofAccount({ params: { accountId } }));
+  call(Workspaces.ofAccount.all({ params: { accountId } }));
 
 /** A workspace an account is in, with what the account does there. */
 export type AccountWorkspace = Awaited<ReturnType<typeof workspacesOf>>[number];
@@ -31,8 +32,8 @@ export function usePlaceAccountMutation(accountId: string) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (place: { workspaceId: string; role: WorkspaceRole }) =>
-      call((api) =>
-        api.workspaces.admit({
+      call(
+        Workspaces.admit({
           params: { id: place.workspaceId, accountId },
           payload: { role: place.role },
         }),
@@ -47,7 +48,7 @@ export function useUnplaceAccountMutation(accountId: string) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (workspaceId: string) =>
-      call((api) => api.workspaces.dismiss({ params: { id: workspaceId, accountId } })),
+      call(Workspaces.dismiss({ params: { id: workspaceId, accountId } })),
     onError: (error) => toastMutationError(error, "The account was not removed from the workspace"),
     onSettled: () => changed(queries, accountId),
   });

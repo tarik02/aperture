@@ -1,3 +1,4 @@
+import { data } from "@aperture-browser/control-api";
 import * as Executor from "@aperture-browser/e2e/src/executor.ts";
 import { follow, read, request } from "@aperture-browser/e2e/src/http.ts";
 import * as Mcp from "@aperture-browser/e2e/src/mcp.ts";
@@ -72,7 +73,7 @@ suite(needs)("sessions behind a proxy that asks the control plane", (it) => {
       const Linked = Schema.Struct({ url: Schema.String });
       const linked = (at: string, body: object) =>
         request(proxy.url, ada.token, "POST", `${api}${at}`, body).pipe(
-          Effect.flatMap((answer) => read(answer, Linked)),
+          Effect.flatMap((answer) => read(answer, data(Linked))),
         );
       // The node has no address of its own here: what is told is below the proxy's.
       const put = yield* linked("/file-links", { path: "uploads/linked.txt", write: true });
@@ -158,7 +159,7 @@ suite(needs)("sessions behind a proxy that asks the control plane", (it) => {
           write: true,
           expiresInSeconds: 2,
         },
-      ).pipe(Effect.flatMap((answer) => read(answer, Schema.Struct({ url: Schema.String }))));
+      ).pipe(Effect.flatMap((answer) => read(answer, data(Schema.Struct({ url: Schema.String })))));
       const link = new URL(put.url);
       const token = link.searchParams.get("token") ?? "";
       const uploads = `${proxy.url}${path}/uploads`;
@@ -279,7 +280,9 @@ suite(needs)("sessions behind a proxy that asks the control plane", (it) => {
           )
           .pipe(
             Effect.flatMap((answer) => answer.json),
-            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ path: Schema.String }))),
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(data(Schema.Struct({ path: Schema.String }))),
+            ),
           ),
         "30 seconds",
       );

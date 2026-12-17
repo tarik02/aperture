@@ -1,4 +1,4 @@
-import { PREFIX } from "@aperture-browser/control-api";
+import { failureBody, PREFIX } from "@aperture-browser/control-api";
 import type { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -36,7 +36,7 @@ const STATUS = {
 const SOCKET = /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?|devtools\/page\/[^/]+)$/u;
 
 const refused = (error: { readonly _tag: keyof typeof STATUS }) =>
-  Effect.succeed(HttpServerResponse.jsonUnsafe(error, { status: STATUS[error._tag] }));
+  Effect.succeed(HttpServerResponse.jsonUnsafe(failureBody(error), { status: STATUS[error._tag] }));
 
 /** What a proxy before the nodes asks of the control plane, and what a browser needs for it. */
 export const layer = HttpRouter.use(

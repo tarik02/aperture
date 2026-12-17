@@ -271,3 +271,6 @@ export const account = Effect.fn("Control.account")(function* (name: string, adm
   });
   return { account: made, token: token.token, api: yield* control.as(token.token) };
 });
+
+/** What an answer of the control plane's API holds: its `data`. */
+export const dataOf = (body: unknown) => (body as { readonly data?: unknown } | null)?.data;
