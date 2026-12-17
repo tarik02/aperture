@@ -57,6 +57,8 @@ const TEXT_ENCODER = new TextEncoder();
 const DRAG_MOVE_INTERVAL_MS = 25;
 const DRAG_SETTLE_MOVES = 4;
 const DRAG_SETTLE_INTERVAL_MS = 50;
+// Sites like Discord clear their drag overlay if no `dragover` arrives for ~1 s.
+const DRAG_KEEPALIVE_INTERVAL_MS = 250;
 
 /** Parses session-relative file paths carried by a drag from the Files panel. */
 export const sessionFilesOf = (carried: DataTransfer): string[] => {
@@ -688,9 +690,12 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       send({ case: "drag", value: { phase: DragPhase.MOVE, ...at } });
       return;
     }
-    // Even when the pointer pauses right after entering, pulse a few nudged motions so
-    // overlays revealed on `dragover` receive `dragover` immediately.
-    if (liveDrag.moves < DRAG_SETTLE_MOVES && now - liveDrag.lastSent >= DRAG_SETTLE_INTERVAL_MS) {
+    // Even when the pointer pauses, pulse a nudged motion rapidly while settling and then
+    // periodically as a keepalive so sites with dragover inactivity timers (e.g. Discord's
+    // 1 s `dragOverTimeout`) keep their drop overlay open.
+    const interval =
+      liveDrag.moves < DRAG_SETTLE_MOVES ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS;
+    if (now - liveDrag.lastSent >= interval) {
       liveDrag.moves += 1;
       liveDrag.lastSent = now;
       const width = wiring.watched()?.width ?? 0;
@@ -770,18 +775,25 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       if (active?.kind === "os" && files.length > 0) {
         // Hold the live preview drag open while uploading so the page's drop overlay stays
         // up and receives the real files in a single gesture without closing and reopening.
+        // Keep pulsing nudged `MOVE` heartbeats during the upload so dragover inactivity
+        // timers (like Discord's 1 s timeout) and the tab lease stay alive until drop.
         cancelPendingPreviewDrop();
-        let settleTimer: ReturnType<typeof setTimeout> | undefined;
+        let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
         let resolveSettle: (() => void) | undefined;
         const pending = {
           cancelled: false,
+          stopHeartbeat: () => {
+            clearTimeout(heartbeatTimer);
+            heartbeatTimer = undefined;
+            resolveSettle?.();
+            resolveSettle = undefined;
+          },
           cancel: () => {
             if (pending.cancelled) {
               return;
             }
             pending.cancelled = true;
-            clearTimeout(settleTimer);
-            resolveSettle?.();
+            pending.stopHeartbeat();
             if (pendingPreviewDrop === pending) {
               pendingPreviewDrop = undefined;
             }
@@ -790,37 +802,42 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         };
         pendingPreviewDrop = pending;
         const remaining = Math.max(0, DRAG_SETTLE_MOVES - active.moves);
+        let step = 0;
+        const width = wiring.watched()?.width ?? 0;
         const settled =
           remaining === 0
             ? Promise.resolve()
             : new Promise<void>((resolve) => {
                 resolveSettle = resolve;
-                let step = 0;
-                const width = wiring.watched()?.width ?? 0;
-                const pulse = () => {
-                  if (pending.cancelled) {
-                    resolve();
-                    return;
-                  }
-                  step += 1;
-                  const nudge = step % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
-                  send({
-                    case: "drag",
-                    value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
-                  });
-                  if (step >= remaining) {
-                    settleTimer = setTimeout(resolve, DRAG_SETTLE_INTERVAL_MS);
-                  } else {
-                    settleTimer = setTimeout(pulse, DRAG_SETTLE_INTERVAL_MS);
-                  }
-                };
-                settleTimer = setTimeout(pulse, DRAG_SETTLE_INTERVAL_MS);
               });
+        const scheduleHeartbeat = (delay: number) => {
+          heartbeatTimer = setTimeout(() => {
+            if (pending.cancelled) {
+              return;
+            }
+            step += 1;
+            const nudge = step % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
+            send({
+              case: "drag",
+              value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
+            });
+            if (step === remaining && resolveSettle !== undefined) {
+              const finish = resolveSettle;
+              resolveSettle = undefined;
+              setTimeout(finish, DRAG_SETTLE_INTERVAL_MS);
+            }
+            scheduleHeartbeat(
+              step < remaining ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS,
+            );
+          }, delay);
+        };
+        scheduleHeartbeat(remaining > 0 ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS);
         Promise.all([wiring.listed(files), settled]).then(
           ([uploadedForm]) => {
             if (pending.cancelled) {
               return;
             }
+            pending.stopHeartbeat();
             if (pendingPreviewDrop === pending) {
               pendingPreviewDrop = undefined;
             }
