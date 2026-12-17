@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as Effect from "effect/Effect";
-import { SESSION_FILES_MIME } from "@aperture-browser/session-client";
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
@@ -40,18 +39,11 @@ export function SessionViewport({ className, style, children }: SessionViewportP
   const keysRef = useRef<HTMLTextAreaElement>(null);
   /** Whether the room for the picture is being changed, as by dragging the window's edge. */
   const [resizing, setResizing] = useState(false);
-  const [dropActive, setDropActive] = useState(false);
   const finishResize = useDebouncedCallback(() => setResizing(false), RESIZED_AFTER_MS);
   const stage = useElementSize(stageRef, () => {
     setResizing(true);
     finishResize();
   });
-
-  useEffect(() => {
-    const clear = () => setDropActive(false);
-    window.addEventListener("dragend", clear);
-    return () => window.removeEventListener("dragend", clear);
-  }, []);
   const drawn = snapshot.drawn ?? ZERO_SIZE;
   const way = snapshot.picture.way;
 
@@ -110,9 +102,6 @@ export function SessionViewport({ className, style, children }: SessionViewportP
     transition: `filter ${SETTLING_FADE_MS}ms ease-out`,
   });
 
-  const carriesFiles = (types: readonly string[]) =>
-    types.includes("Files") || types.includes(SESSION_FILES_MIME);
-
   return (
     <div
       ref={stageRef}
@@ -120,23 +109,6 @@ export function SessionViewport({ className, style, children }: SessionViewportP
       data-aperture-stage=""
       // For whatever stands in for the picture until there is one.
       data-aperture-drawn={drawn.width > 0 ? "" : undefined}
-      data-aperture-dropping={dropActive ? "" : undefined}
-      onDragEnter={(event) => {
-        if (carriesFiles(event.dataTransfer.types)) {
-          setDropActive(true);
-        }
-      }}
-      onDragOver={(event) => {
-        if (carriesFiles(event.dataTransfer.types)) {
-          setDropActive(true);
-        }
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDropActive(false);
-        }
-      }}
-      onDrop={() => setDropActive(false)}
       style={{
         position: "relative",
         display: "flex",
@@ -197,16 +169,6 @@ export function SessionViewport({ className, style, children }: SessionViewportP
         }}
       />
       {children}
-      {dropActive ? (
-        <div
-          data-aperture-drop-overlay=""
-          className="aperture:pointer-events-none aperture:absolute aperture:inset-2 aperture:z-30 aperture:flex aperture:items-start aperture:justify-center aperture:rounded-lg aperture:border-2 aperture:border-dashed aperture:border-primary/70 aperture:bg-primary/5 aperture:pt-4"
-        >
-          <span className="aperture:rounded-full aperture:border aperture:bg-popover/95 aperture:px-3 aperture:py-1 aperture:text-xs aperture:font-medium aperture:text-popover-foreground aperture:shadow-md aperture:backdrop-blur">
-            Drop onto page
-          </span>
-        </div>
-      ) : null}
     </div>
   );
 }

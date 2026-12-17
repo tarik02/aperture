@@ -39,7 +39,7 @@ import {
 } from "./session.ts";
 
 export { SessionError } from "./errors.ts";
-export { SESSION_FILES_MIME } from "./input.ts";
+export { SESSION_FILES_MIME, setDraggedSessionFiles } from "./input.ts";
 export type {
   EditRecording,
   Recording,

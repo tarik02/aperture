@@ -6,6 +6,7 @@ mod tell;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -115,6 +116,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         awaits_keyframe: false,
         tiles_watch,
         from_peer,
+        drag_preview: None,
     };
     if let Err(err) = client.run(tiles, peer_events).await {
         debug!(%err, "a client's session socket failed");
@@ -193,6 +195,14 @@ struct Client {
     awaits_keyframe: bool,
     tiles_watch: watch::Sender<tiles::Watched>,
     from_peer: mpsc::Sender<FromPeer>,
+    /// Temporary hidden directory holding 0-byte preview files during a host-OS file drag.
+    drag_preview: Option<PathBuf>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.clear_drag_preview();
+    }
 }
 
 impl Client {
@@ -481,10 +491,20 @@ impl Client {
             | Message::PointerLeave(_)
             | Message::Key(_)
             | Message::Text(_)
-            | Message::Drop(_) => {
+            | Message::Drop(_)
+            | Message::Drag(_) => {
                 match &message {
                     Message::PointerMotion(motion) => self.point(Some((motion.x, motion.y))),
                     Message::PointerLeave(_) => self.point(None),
+                    Message::Drag(drag) => match drag.phase.as_known() {
+                        Some(pb::DragPhase::DRAG_PHASE_LEAVE) => self.point(None),
+                        Some(
+                            pb::DragPhase::DRAG_PHASE_ENTER
+                            | pb::DragPhase::DRAG_PHASE_MOVE
+                            | pb::DragPhase::DRAG_PHASE_DROP,
+                        ) => self.point(Some((drag.x, drag.y))),
+                        Some(pb::DragPhase::DRAG_PHASE_UNSPECIFIED) | None => {}
+                    },
                     _ => {}
                 }
                 // A click on a page that is not yet what it is to be is a wrong click. What
@@ -496,6 +516,9 @@ impl Client {
                         touch.phase.as_known(),
                         Some(pb::TouchPhase::TOUCH_PHASE_DOWN | pb::TouchPhase::TOUCH_PHASE_MOVE)
                     ),
+                    Message::Drag(drag) => {
+                        drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+                    }
                     _ => false,
                 };
                 if lets_go || self.restored().is_ok() {
@@ -865,8 +888,15 @@ impl Client {
 
     /// Gives the watched tab what the client's pointer and keys do, if the tab takes it of
     /// this client.
-    fn input(&self, message: client_message::Message) {
+    fn input(&mut self, message: client_message::Message) {
         use client_message::Message;
+        if let Message::Drag(drag) = &message
+            && drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+        {
+            self.clear_drag_preview();
+            self.live.presence.cancel_drag(self.member.id);
+            return;
+        }
         // A key that comes up does so though the tab it went down in is gone.
         let lifted = match &message {
             Message::Key(m) if !m.pressed => Some(m.code),
@@ -942,6 +972,7 @@ impl Client {
                 composing: m.composing,
             },
             Message::Drop(m) => {
+                self.clear_drag_preview();
                 let Some(content) = m.content.into_option().and_then(|m| self.content(m)) else {
                     return;
                 };
@@ -952,6 +983,43 @@ impl Client {
                     content,
                 }
             }
+            Message::Drag(m) => match m.phase.as_known() {
+                Some(pb::DragPhase::DRAG_PHASE_ENTER) => {
+                    let content = if let Some(content) = m.content.into_option() {
+                        self.clear_drag_preview();
+                        self.content(content)
+                    } else if !m.preview_file_types.is_empty() {
+                        self.preview_files(&m.preview_file_types)
+                    } else {
+                        None
+                    };
+                    let Some(content) = content else {
+                        return;
+                    };
+                    Input::DragEnter {
+                        window,
+                        x: m.x * zoom,
+                        y: m.y * zoom,
+                        content,
+                    }
+                }
+                Some(pb::DragPhase::DRAG_PHASE_MOVE) => Input::DragMove {
+                    window,
+                    x: m.x * zoom,
+                    y: m.y * zoom,
+                },
+                Some(pb::DragPhase::DRAG_PHASE_DROP) => {
+                    self.clear_drag_preview();
+                    Input::DragDrop {
+                        window,
+                        x: m.x * zoom,
+                        y: m.y * zoom,
+                    }
+                }
+                Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+                | Some(pb::DragPhase::DRAG_PHASE_UNSPECIFIED)
+                | None => return,
+            },
             Message::Hello(_)
             | Message::Select(_)
             | Message::Viewport(_)
@@ -1051,6 +1119,8 @@ impl Client {
         if selected == self.selected {
             return Ok(false);
         }
+        self.clear_drag_preview();
+        self.live.presence.cancel_drag(self.member.id);
         self.selected = selected;
         let tab = self.tab();
         self.live.presence.watch(self.member.id, tab);
@@ -1165,6 +1235,51 @@ impl Client {
         (!resolved.is_empty()).then(|| resolved.into_bytes())
     }
 
+    /// Creates hidden 0-byte placeholder files under `.drag-preview/<member>` matching the
+    /// dragged OS file MIME types so Chromium dispatches live `dragenter`/`dragover` events
+    /// with `Files` and matching MIME types before the real files are uploaded on drop.
+    fn preview_files(&mut self, types: &[String]) -> Option<Forms> {
+        if !self.grant(Area::Uploads).write || types.is_empty() {
+            return None;
+        }
+        self.clear_drag_preview();
+        let dir = self
+            .live
+            .files
+            .join(".drag-preview")
+            .join(self.member.id.to_string());
+        std::fs::create_dir_all(&dir).ok()?;
+        let mut uris = String::new();
+        for (index, mime) in types.iter().take(64).enumerate() {
+            let ext = preview_extension(mime);
+            let path = dir.join(format!("file-{index}.{ext}"));
+            if std::fs::File::create(&path).is_err() {
+                let _ = std::fs::remove_dir_all(&dir);
+                return None;
+            }
+            let Ok(uri) = url::Url::from_file_path(&path) else {
+                let _ = std::fs::remove_dir_all(&dir);
+                return None;
+            };
+            uris.push_str(uri.as_str());
+            uris.push_str("\r\n");
+        }
+        self.drag_preview = Some(dir);
+        Some(
+            vec![Form {
+                kind: "text/uri-list".to_owned(),
+                data: uris.into_bytes(),
+            }]
+            .into(),
+        )
+    }
+
+    fn clear_drag_preview(&mut self) {
+        if let Some(dir) = self.drag_preview.take() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// Nothing is sent before the client's hello, which tells the encoding it reads; what
     /// it needs to know by then is sent in answer to it.
     async fn send(&mut self, message: server_message::Message) -> Result<(), axum::Error> {
@@ -1187,5 +1302,39 @@ impl Client {
             Frame::Binary(envelope.encode_to_vec().into())
         };
         self.socket.send(frame).await
+    }
+}
+
+fn preview_extension(mime: &str) -> &'static str {
+    let base = mime.split(';').next().unwrap_or("").trim();
+    match base {
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "video/quicktime" => "mov",
+        "video/x-matroska" => "mkv",
+        "video/ogg" => "ogv",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        "image/avif" => "avif",
+        "image/bmp" => "bmp",
+        "audio/mpeg" => "mp3",
+        "audio/ogg" => "ogg",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/webm" => "weba",
+        "audio/flac" => "flac",
+        "application/pdf" => "pdf",
+        "application/json" => "json",
+        "application/zip" => "zip",
+        "application/gzip" => "gz",
+        "text/plain" => "txt",
+        "text/html" => "html",
+        "text/css" => "css",
+        "text/csv" => "csv",
+        "text/markdown" => "md",
+        "text/javascript" | "application/javascript" => "js",
+        _ => "bin",
     }
 }

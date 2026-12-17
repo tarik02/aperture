@@ -402,6 +402,8 @@ impl ServerDndGrabHandler for State {
     fn cancelled(&mut self, _seat: Seat<Self>) {
         self.dropping = None;
         self.drop_held = false;
+        self.live_drag = false;
+        self.drag_motions = 0;
         self.drop_accepted = false;
         self.drop_action = DndAction::empty();
     }

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { CLIPBOARD_MOST, filesOf, form, png, texts } from "./clipboard.ts";
-import { MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
+import { DragPhase, MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
 import { KEY, KEYS, type Keyboard, US } from "./keys.ts";
 import type { ClipboardForm, PictureWay } from "./model.ts";
 import type { Outgoing } from "./socket.ts";
@@ -29,6 +29,34 @@ interface Point {
 
 /** Custom MIME type for dragging already-present session files (`uploads/...`, `downloads/...`). */
 export const SESSION_FILES_MIME = "application/x-aperture-session-files";
+
+let activeSessionFiles: readonly string[] | undefined;
+
+/**
+ * Records the session file paths being dragged out of the Files panel so `dragenter`
+ * can start a live compositor drag before `dataTransfer.getData` is readable on `drop`.
+ */
+export const setDraggedSessionFiles = (paths: readonly string[] | undefined) => {
+  activeSessionFiles = paths === undefined || paths.length === 0 ? undefined : [...paths];
+};
+
+const previewFileTypesOf = (carried: DataTransfer): string[] => {
+  const types: string[] = [];
+  for (const item of Array.from(carried.items)) {
+    if (item.kind === "file") {
+      types.push(item.type);
+    }
+  }
+  if (types.length === 0 && carried.types.includes("Files")) {
+    types.push("");
+  }
+  return types;
+};
+
+const TEXT_ENCODER = new TextEncoder();
+const DRAG_MOVE_INTERVAL_MS = 25;
+const DRAG_SETTLE_MOVES = 4;
+const DRAG_SETTLE_INTERVAL_MS = 50;
 
 /** Parses session-relative file paths carried by a drag from the Files panel. */
 export const sessionFilesOf = (carried: DataTransfer): string[] => {
@@ -555,10 +583,144 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       { passive: false, signal },
     );
   }
-  // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it).
-  // Both `dragenter` and `dragover` must call `preventDefault()` for browsers to allow drops.
-  stage.addEventListener("dragenter", acceptDrop, { signal });
-  stage.addEventListener("dragover", acceptDrop, { signal });
+  // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it) and
+  // stream live drag hover into the compositor so remote pages show their own drop previews.
+  let liveDrag:
+    | {
+        readonly kind: "session" | "os" | "text";
+        moves: number;
+        lastSent: number;
+        lastX: number;
+        lastY: number;
+      }
+    | undefined;
+
+  const endLiveDrag = () => {
+    if (liveDrag === undefined) {
+      return;
+    }
+    liveDrag = undefined;
+    send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+  };
+
+  const enterLiveDrag = (event: DragEvent) => {
+    const carried = event.dataTransfer;
+    const at = position(event, { clamp: true });
+    if (carried === null || at === undefined) {
+      return;
+    }
+    const now = performance.now();
+    if (carried.types.includes(SESSION_FILES_MIME) && activeSessionFiles !== undefined) {
+      liveDrag = { kind: "session", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: {
+          phase: DragPhase.ENTER,
+          ...at,
+          content: { forms: [wiring.sessionFiles(activeSessionFiles)] },
+        },
+      });
+      return;
+    }
+    if (carried.types.includes("Files")) {
+      const previewFileTypes = previewFileTypesOf(carried);
+      if (previewFileTypes.length === 0) {
+        return;
+      }
+      liveDrag = { kind: "os", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: { phase: DragPhase.ENTER, ...at, previewFileTypes },
+      });
+      return;
+    }
+    if (carried.types.includes("text/plain") || carried.types.includes("text/uri-list")) {
+      liveDrag = { kind: "text", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: {
+          phase: DragPhase.ENTER,
+          ...at,
+          content: { forms: [{ type: "text/plain", data: TEXT_ENCODER.encode(" ") }] },
+        },
+      });
+    }
+  };
+
+  const moveLiveDrag = (event: DragEvent) => {
+    if (liveDrag === undefined) {
+      enterLiveDrag(event);
+      return;
+    }
+    const at = position(event, { clamp: true });
+    if (at === undefined) {
+      return;
+    }
+    const now = performance.now();
+    const moved = Math.abs(at.x - liveDrag.lastX) >= 0.5 || Math.abs(at.y - liveDrag.lastY) >= 0.5;
+    if (moved) {
+      if (now - liveDrag.lastSent < DRAG_MOVE_INTERVAL_MS) {
+        return;
+      }
+      liveDrag.moves += 1;
+      liveDrag.lastSent = now;
+      liveDrag.lastX = at.x;
+      liveDrag.lastY = at.y;
+      send({ case: "drag", value: { phase: DragPhase.MOVE, ...at } });
+      return;
+    }
+    // Even when the pointer pauses right after entering, pulse a few nudged motions so
+    // overlays revealed on `dragover` receive `dragover` immediately.
+    if (liveDrag.moves < DRAG_SETTLE_MOVES && now - liveDrag.lastSent >= DRAG_SETTLE_INTERVAL_MS) {
+      liveDrag.moves += 1;
+      liveDrag.lastSent = now;
+      const width = wiring.watched()?.width ?? 0;
+      const nudge = liveDrag.moves % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
+      send({
+        case: "drag",
+        value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
+      });
+    }
+  };
+
+  signal.addEventListener("abort", endLiveDrag);
+  stage.addEventListener(
+    "dragenter",
+    (event) => {
+      acceptDrop(event);
+      if (liveDrag === undefined) {
+        enterLiveDrag(event);
+      } else {
+        moveLiveDrag(event);
+      }
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "dragover",
+    (event) => {
+      acceptDrop(event);
+      moveLiveDrag(event);
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "dragleave",
+    (event) => {
+      if (!stage.contains(event.relatedTarget as Node | null)) {
+        endLiveDrag();
+      }
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "dragend",
+    () => {
+      activeSessionFiles = undefined;
+      endLiveDrag();
+    },
+    { signal },
+  );
   stage.addEventListener(
     "drop",
     (event) => {
@@ -566,11 +728,27 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       const at = position(event, { clamp: true });
       // What a drag carries is there to read only while its event is handled.
       const carried = event.dataTransfer;
+      const active = liveDrag;
+      liveDrag = undefined;
       if (at === undefined || carried === null) {
+        activeSessionFiles = undefined;
+        if (active !== undefined) {
+          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+        }
         return;
       }
-      dropped(at, sessionFilesOf(carried), filesOf(carried), texts(carried)).catch(
-        (cause: unknown) => wiring.failed("a drop", cause),
+      const existing = sessionFilesOf(carried);
+      if (active?.kind === "session" && existing.length > 0) {
+        activeSessionFiles = undefined;
+        send({ case: "drag", value: { phase: DragPhase.DROP, ...at } });
+        return;
+      }
+      activeSessionFiles = undefined;
+      if (active !== undefined) {
+        send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+      }
+      dropped(at, existing, filesOf(carried), texts(carried)).catch((cause: unknown) =>
+        wiring.failed("a drop", cause),
       );
     },
     { signal },
@@ -643,7 +821,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   // A key let go where this page is not focused comes up nowhere here. The field loses
   // the focus with the window, but no blur tells that it was taken out of the page.
   keys.addEventListener("blur", () => keyboard.releaseAll(), { signal });
-  window.addEventListener("blur", () => keyboard.releaseAll(), { signal });
+  window.addEventListener(
+    "blur",
+    () => {
+      keyboard.releaseAll();
+      endLiveDrag();
+    },
+    { signal },
+  );
   document.addEventListener(
     "visibilitychange",
     () => {

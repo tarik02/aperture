@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   SESSION_FILES_MIME,
+  setDraggedSessionFiles,
   type Download,
   type FileRequest,
   type Uploaded,
@@ -450,6 +451,7 @@ function SessionFiles({
       return;
     }
     const paths = activeSelectedSet.has(key) ? activeSelected : [key];
+    setDraggedSessionFiles(paths);
     event.dataTransfer.clearData();
     event.dataTransfer.setData(SESSION_FILES_MIME, JSON.stringify(paths));
     event.dataTransfer.effectAllowed = "copy";
@@ -457,6 +459,7 @@ function SessionFiles({
   };
 
   const endFileDrag = (event: DragEvent<HTMLDivElement>) => {
+    setDraggedSessionFiles(undefined);
     if (event.dataTransfer.dropEffect !== "none") {
       onDroppedOut();
     } else {

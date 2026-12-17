@@ -55,6 +55,7 @@ message ClientMessage {
     // Only where `features.touch` says the session takes it.
     Touch touch = 24;
     MoveTab move_tab = 25;
+    Drag drag = 26;
   }
 }
 
@@ -657,6 +658,30 @@ message Drop {
   double x = 1;
   double y = 2;
   Clipboard content = 3;
+}
+
+// Live drag-and-drop over the watched target while the pointer moves, so pages can render
+// their own drop previews and highlight drop zones before release.
+message Drag {
+  DragPhase phase = 1;
+  // In the target's logical pixels. Ignored when `phase` is `DRAG_PHASE_LEAVE`.
+  double x = 2;
+  double y = 3;
+  // Set on `DRAG_PHASE_ENTER` when the dragged content is already available (session files,
+  // text, etc.).
+  optional Clipboard content = 4;
+  // Set on `DRAG_PHASE_ENTER` when dragging files from the host OS before upload: MIME types
+  // (empty when unknown) for each dragged file so the session can synthesize temporary
+  // `file://` preview entries for live hover.
+  repeated string preview_file_types = 5;
+}
+
+enum DragPhase {
+  DRAG_PHASE_UNSPECIFIED = 0;
+  DRAG_PHASE_ENTER = 1;
+  DRAG_PHASE_MOVE = 2;
+  DRAG_PHASE_LEAVE = 3;
+  DRAG_PHASE_DROP = 4;
 }
 
 // Content that is copied or dragged: the same content in each form it is had in, at most

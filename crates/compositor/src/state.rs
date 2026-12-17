@@ -184,6 +184,10 @@ pub struct State {
     pub dropping: Option<Forms>,
     /// It is still held: not dropped yet.
     pub drop_held: bool,
+    /// Whether the active drag is driven live by `Input::Drag*` rather than a one-shot `Input::Drop`.
+    pub live_drag: bool,
+    /// How many motion events were delivered during the active live drag.
+    pub drag_motions: u32,
     /// Whether the target window accepted an offered MIME type for the active drop.
     pub drop_accepted: bool,
     /// The action the target window negotiated for the active drop.
@@ -363,6 +367,8 @@ impl State {
             idle: handle.clone(),
             dropping: None,
             drop_held: false,
+            live_drag: false,
+            drag_motions: 0,
             drop_accepted: false,
             drop_action: DndAction::empty(),
             drop_seq: 0,

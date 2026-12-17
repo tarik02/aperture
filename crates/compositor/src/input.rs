@@ -140,77 +140,66 @@ impl State {
                 let Ok(window) = self.window(window) else {
                     return;
                 };
-                // One thing is dragged at a time.
-                if self.drop_held {
+                if self.live_drag {
+                    self.cancel_drag();
+                } else if self.drop_held {
+                    // One one-shot drop is already in flight.
                     return;
                 }
-                self.focus_window(&window);
-                let pointer = self.pointer();
-                let start = PointerGrabStartData {
-                    focus: None,
-                    button: button_code(Button::Left),
-                    location: pointer.current_location(),
-                };
-                let source = SourceMetadata {
-                    mime_types: data::offered(&content),
-                    dnd_action: DndAction::Copy | DndAction::Move,
-                };
-                self.dropping = Some(content);
-                self.drop_held = true;
-                self.drop_accepted = true;
-                self.drop_action = DndAction::empty();
-                self.drop_seq = self.drop_seq.wrapping_add(1);
-                let seq = self.drop_seq;
-                let target = window_id(&window);
                 let at: Point<f64, Logical> = (x, y).into();
-                // Distinct coordinate for follow-up motions so Chromium does not coalesce them
-                // before overlays mounted on `dragenter` receive `dragover`.
-                let nudged: Point<f64, Logical> = {
-                    let width = f64::from(self.viewport_of(&window).width);
-                    let dx = if at.x + 1.0 < width { 1.0 } else { -1.0 };
-                    ((at.x + dx).max(0.0), at.y).into()
+                self.start_drag(&window, at, content, false);
+                self.schedule_drop(&window, at, 0);
+            }
+            Input::DragEnter {
+                window,
+                x,
+                y,
+                content,
+            } => {
+                let Ok(window) = self.window(window) else {
+                    return;
                 };
-                let display = self.display_handle.clone();
-                let seat = self.seat.clone();
-                let serial = SERIAL_COUNTER.next_serial();
-                start_dnd(&display, &seat, self, serial, Some(start), None, source);
+                if self.drop_held {
+                    self.cancel_drag();
+                }
+                self.start_drag(&window, (x, y).into(), content, true);
+            }
+            Input::DragMove { window, x, y } => {
+                if !self.live_drag || !self.drop_held {
+                    return;
+                }
+                let Ok(window) = self.window(window) else {
+                    return;
+                };
+                self.drag_motions = self.drag_motions.saturating_add(1);
+                self.pointer_motion(&window, (x, y).into());
+            }
+            Input::DragLeave => {
+                if self.live_drag {
+                    self.cancel_drag();
+                }
+            }
+            Input::DragDrop { window, x, y } => {
+                if !self.live_drag || !self.drop_held {
+                    return;
+                }
+                self.live_drag = false;
+                let Ok(window) = self.window(window) else {
+                    self.cancel_drag();
+                    return;
+                };
+                let at: Point<f64, Logical> = (x, y).into();
                 self.pointer_motion(&window, at);
-                let mut step: u32 = 0;
-                let mut at_nudged = false;
-                let pulse = Timer::from_duration(DROP_MOTION_AFTER);
-                let _ = self.idle.insert_source(pulse, move |_, (), state| {
-                    if state.drop_seq != seq || !state.drop_held {
-                        return TimeoutAction::Drop;
-                    }
-                    let Some(window) = target.and_then(|id| state.window(id).ok()) else {
-                        state.drop_dragged();
-                        let _ = state.display_handle.flush_clients();
-                        return TimeoutAction::Drop;
-                    };
-                    if step < DROP_MIN_MOTIONS {
-                        step += 1;
-                        let next = if at_nudged { at } else { nudged };
-                        at_nudged = !at_nudged;
-                        state.pointer_motion(&window, next);
-                        let _ = state.display_handle.flush_clients();
-                        return TimeoutAction::ToDuration(DROP_STEP);
-                    }
-                    let accepted = state.drop_accepted && !state.drop_action.is_empty();
-                    if accepted || step >= DROP_MAX_STEPS {
-                        if at_nudged {
-                            state.pointer_motion(&window, at);
-                        }
-                        state.drop_dragged();
-                        let _ = state.display_handle.flush_clients();
-                        return TimeoutAction::Drop;
-                    }
-                    step += 1;
-                    let next = if at_nudged { at } else { nudged };
-                    at_nudged = !at_nudged;
-                    state.pointer_motion(&window, next);
-                    let _ = state.display_handle.flush_clients();
-                    TimeoutAction::ToDuration(DROP_STEP)
-                });
+                self.drag_motions = self.drag_motions.saturating_add(1);
+                if self.drag_motions >= DROP_MIN_MOTIONS
+                    && self.drop_accepted
+                    && !self.drop_action.is_empty()
+                {
+                    self.drop_dragged();
+                } else {
+                    let initial = self.drag_motions.min(DROP_MIN_MOTIONS.saturating_sub(1));
+                    self.schedule_drop(&window, at, initial);
+                }
             }
             Input::PointerLeave => {
                 if self.drop_held {
@@ -298,11 +287,122 @@ impl State {
         }
     }
 
-    /// Lets go of what is dragged with [`Input::Drop`], if it still is.
+    fn start_drag(
+        &mut self,
+        window: &Window,
+        at: Point<f64, Logical>,
+        content: crate::Forms,
+        live: bool,
+    ) {
+        self.focus_window(window);
+        let pointer = self.pointer();
+        let start = PointerGrabStartData {
+            focus: None,
+            button: button_code(Button::Left),
+            location: pointer.current_location(),
+        };
+        let source = SourceMetadata {
+            mime_types: data::offered(&content),
+            dnd_action: DndAction::Copy | DndAction::Move,
+        };
+        self.dropping = Some(content);
+        self.drop_held = true;
+        self.live_drag = live;
+        self.drag_motions = 0;
+        self.drop_accepted = true;
+        self.drop_action = DndAction::empty();
+        self.drop_seq = self.drop_seq.wrapping_add(1);
+        let display = self.display_handle.clone();
+        let seat = self.seat.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        start_dnd(&display, &seat, self, serial, Some(start), None, source);
+        self.pointer_motion(window, at);
+    }
+
+    fn schedule_drop(&mut self, window: &Window, at: Point<f64, Logical>, initial_steps: u32) {
+        let seq = self.drop_seq;
+        let target = window_id(window);
+        // Distinct coordinate for follow-up motions so Chromium does not coalesce them
+        // before overlays mounted on `dragenter` receive `dragover`.
+        let nudged: Point<f64, Logical> = {
+            let width = f64::from(self.viewport_of(window).width);
+            let dx = if at.x + 1.0 < width { 1.0 } else { -1.0 };
+            ((at.x + dx).max(0.0), at.y).into()
+        };
+        let mut step = initial_steps;
+        let mut at_nudged = false;
+        let pulse = Timer::from_duration(DROP_MOTION_AFTER);
+        let _ = self.idle.insert_source(pulse, move |_, (), state| {
+            if state.drop_seq != seq || !state.drop_held {
+                return TimeoutAction::Drop;
+            }
+            let Some(window) = target.and_then(|id| state.window(id).ok()) else {
+                state.drop_dragged();
+                let _ = state.display_handle.flush_clients();
+                return TimeoutAction::Drop;
+            };
+            if step < DROP_MIN_MOTIONS {
+                step += 1;
+                let next = if at_nudged { at } else { nudged };
+                at_nudged = !at_nudged;
+                state.pointer_motion(&window, next);
+                let _ = state.display_handle.flush_clients();
+                return TimeoutAction::ToDuration(DROP_STEP);
+            }
+            let accepted = state.drop_accepted && !state.drop_action.is_empty();
+            if accepted || step >= DROP_MAX_STEPS {
+                if at_nudged {
+                    state.pointer_motion(&window, at);
+                }
+                state.drop_dragged();
+                let _ = state.display_handle.flush_clients();
+                return TimeoutAction::Drop;
+            }
+            step += 1;
+            let next = if at_nudged { at } else { nudged };
+            at_nudged = !at_nudged;
+            state.pointer_motion(&window, next);
+            let _ = state.display_handle.flush_clients();
+            TimeoutAction::ToDuration(DROP_STEP)
+        });
+    }
+
+    /// Cancels an active drag grab without sending `wl_data_device.drop`.
+    pub fn cancel_drag(&mut self) {
+        if !self.drop_held {
+            return;
+        }
+        self.drop_seq = self.drop_seq.wrapping_add(1);
+        self.live_drag = false;
+        self.drag_motions = 0;
+        // Moving focus to `None` tells `ServerDnDGrab` to send `wl_data_device.leave` and
+        // deactivate the offer so releasing the button cancels instead of dropping.
+        self.pointer_window = None;
+        let pointer = self.pointer();
+        let location = pointer.current_location();
+        pointer.motion(
+            self,
+            None,
+            &MotionEvent {
+                location,
+                serial: SERIAL_COUNTER.next_serial(),
+                time: self.time_msec(),
+            },
+        );
+        pointer.frame(self);
+        self.drop_dragged();
+        self.dropping = None;
+        self.drop_accepted = false;
+        self.drop_action = DndAction::empty();
+    }
+
+    /// Lets go of what is dragged with [`Input::Drop`] or [`Input::DragEnter`], if it still is.
     pub fn drop_dragged(&mut self) {
         if !std::mem::take(&mut self.drop_held) {
             return;
         }
+        self.live_drag = false;
+        self.drag_motions = 0;
         let pointer = self.pointer();
         pointer.button(
             self,
