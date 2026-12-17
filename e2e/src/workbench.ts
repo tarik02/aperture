@@ -233,11 +233,14 @@ export const openByAutomation = (mcp: Mcp.Mcp, url: string) =>
     Effect.map((opened) => opened.tab),
   );
 
-/** What an expression is in a tab's page, as automation evaluates it. */
+/**
+ * What an expression is in a tab's page, as automation evaluates it: its first text. An eval
+ * that changed a tab someone watches is told so after it, in a note of its own.
+ */
 export const inTab = (mcp: Mcp.Mcp, tab: number, expression: string) =>
   mcp
-    .call("eval", { tab, expression, world: "main" })
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Evaluated)));
+    .content("eval", { tab, expression, world: "main" })
+    .pipe(Effect.flatMap(([value]) => Schema.decodeUnknownEffect(Evaluated)(value?.text)));
 
 /** The session's tabs as automation lists them. */
 export const tabsOfAutomation = (mcp: Mcp.Mcp) =>
