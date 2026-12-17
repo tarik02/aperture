@@ -3,6 +3,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import * as React from "react";
 import { useIsMobile } from "../use-mobile.ts";
+import { cn } from "../utils.ts";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
@@ -93,12 +94,10 @@ export function SidebarProvider({
       <div
         data-slot="sidebar-wrapper"
         style={sidebarStyle}
-        className={[
+        className={cn(
           "aperture:group/sidebar-wrapper aperture:flex aperture:min-h-svh aperture:w-full aperture:has-data-[variant=inset]:bg-sidebar",
           className,
-        ]
-          .filter(Boolean)
-          .join(" ")}
+        )}
         {...props}
       >
         {children}
