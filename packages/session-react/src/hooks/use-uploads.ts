@@ -60,6 +60,18 @@ export function useUploads(enabled = true): UploadsControl {
   }, [session, open, asked]);
 
   const refresh = useCallback(() => setAsked((current) => current + 1), []);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    return session.onDropUpload((event) => {
+      if (event.state === "done") {
+        refresh();
+      }
+    });
+  }, [session, open, refresh]);
+
   const sending = useRef(new Map<string, AbortController>());
 
   useEffect(() => {

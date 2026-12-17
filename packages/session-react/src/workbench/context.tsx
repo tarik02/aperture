@@ -25,7 +25,7 @@ import {
   useRecordings,
   type RecordingsControl,
 } from "../hooks/use-recordings.ts";
-import { showNotice } from "../notices.ts";
+import { failureText, showNotice } from "../notices.ts";
 import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import type { ApertureTheme } from "../ui-root.tsx";
 import type { WorkbenchContribution } from "./contributions.ts";
@@ -99,6 +99,7 @@ export function WorkbenchProvider({
   const features = useMemo(() => resolveSessionFeatures(given, offered), [given, offered]);
   const recordings = useRecordings(features.recordings);
   useClipboardNotices();
+  useDropUploadNotices();
   useFailureNotices();
   useRecordingNotices(recordings);
   usePageModeNotices();
@@ -238,6 +239,48 @@ const NOT_DONE = {
   follow: "That member is not followed",
   setMode: "The tab is shown as it was",
 } as const;
+
+function useDropUploadNotices() {
+  const session = useSession();
+
+  useStream(
+    () => session.effect.dropUploads,
+    (event) => {
+      const toastId = `aperture-drop-upload-${event.id}`;
+      const label =
+        event.files.length === 1 ? (event.files[0] ?? "File") : `${event.files.length} files`;
+      if (event.state === "uploading") {
+        const pct =
+          event.total > 0
+            ? `${Math.min(100, Math.round((100 * event.loaded) / event.total))}%`
+            : "";
+        const labelText = pct === "" ? `Uploading ${label}…` : `Uploading ${label}… ${pct}`;
+        toast.loading(labelText, {
+          id: toastId,
+          ...(event.escToCancel === true ? { description: "Press Esc to cancel" } : {}),
+          ...(event.cancel === undefined
+            ? {}
+            : {
+                action: {
+                  label: "Cancel",
+                  onClick: () => event.cancel?.(),
+                },
+              }),
+        });
+        return;
+      }
+      if (event.state === "done" || event.state === "cancelled") {
+        toast.dismiss(toastId);
+        return;
+      }
+      toast.error(`${label} could not be dropped`, {
+        id: toastId,
+        description: failureText(event.cause),
+      });
+    },
+    [session],
+  );
+}
 
 function useFailureNotices() {
   const session = useSession();

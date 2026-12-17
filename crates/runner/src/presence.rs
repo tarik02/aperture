@@ -160,6 +160,8 @@ struct Hands {
     at: Option<(WindowId, f64, f64)>,
     /// The fingers that are down, and the window they went down in.
     touches: Option<(WindowId, BTreeSet<u32>)>,
+    /// Whether this member has an active live drag grab in the compositor.
+    dragging: bool,
 }
 
 #[derive(Default)]
@@ -437,12 +439,16 @@ impl Presence {
                     | Input::PointerButton { .. }
                     | Input::PointerScroll { .. }
                     | Input::Drop { .. }
+                    | Input::DragEnter { .. }
+                    | Input::DragMove { .. }
+                    | Input::DragDrop { .. }
                     | Input::Touch { .. }
             );
             // Another's drag goes on until they let go: the pointer is theirs meanwhile,
             // and so is the touchscreen while their fingers are on it.
             let dragging = state.hands.iter().any(|(other, hands)| {
-                *other != id && (!hands.buttons.is_empty() || hands.touches.is_some())
+                *other != id
+                    && (!hands.buttons.is_empty() || hands.touches.is_some() || hands.dragging)
             });
             if pointer && dragging {
                 return false;
@@ -497,6 +503,12 @@ impl Presence {
                 }
                 TouchPhase::Cancel => hands.touches = None,
             },
+            Input::DragEnter { .. } => {
+                hands.dragging = true;
+            }
+            Input::DragLeave | Input::DragDrop { .. } => {
+                hands.dragging = false;
+            }
             _ => {}
         }
         self.compositor.input(input);
@@ -521,6 +533,18 @@ impl Presence {
         });
     }
 
+    /// Cancels an active live drag held by `id`, even if they no longer watch the tab.
+    pub fn cancel_drag(&self, id: MemberId) {
+        let mut state = self.state.lock().expect("not poisoned");
+        let turn = state.turn == Some(id);
+        let Some(hands) = state.hands.get_mut(&id) else {
+            return;
+        };
+        if std::mem::take(&mut hands.dragging) && turn {
+            self.compositor.input(Input::DragLeave);
+        }
+    }
+
     /// Lets go of every key and button the member still holds down. Out of their turn
     /// nothing is down, but what they held would go down again with their next input.
     pub fn let_go_of_all(&self, id: MemberId) {
@@ -530,6 +554,7 @@ impl Presence {
             hands.keys.clear();
             hands.buttons.clear();
             hands.touches = None;
+            hands.dragging = false;
         }
     }
 
@@ -584,6 +609,9 @@ impl Presence {
                 x: 0.0,
                 y: 0.0,
             });
+        }
+        if std::mem::take(&mut hands.dragging) {
+            self.compositor.input(Input::DragLeave);
         }
         hands.keys.clear();
     }
@@ -705,8 +733,11 @@ fn window_of(input: &Input) -> Option<WindowId> {
         | Input::PointerScroll { window, .. }
         | Input::Key { window, .. }
         | Input::Drop { window, .. }
+        | Input::DragEnter { window, .. }
+        | Input::DragMove { window, .. }
+        | Input::DragDrop { window, .. }
         | Input::Touch { window, .. }
         | Input::Text { window, .. } => Some(*window),
-        Input::PointerLeave => None,
+        Input::PointerLeave | Input::DragLeave => None,
     }
 }

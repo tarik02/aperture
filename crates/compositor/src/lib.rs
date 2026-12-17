@@ -275,6 +275,27 @@ pub enum Input {
         y: f64,
         content: Forms,
     },
+    /// Starts a live drag-and-drop over a window at `(x, y)`.
+    DragEnter {
+        window: WindowId,
+        x: f64,
+        y: f64,
+        content: Forms,
+    },
+    /// Moves an active live drag to `(x, y)`.
+    DragMove {
+        window: WindowId,
+        x: f64,
+        y: f64,
+    },
+    /// Cancels an active live drag without dropping.
+    DragLeave,
+    /// Drops an active live drag at `(x, y)`.
+    DragDrop {
+        window: WindowId,
+        x: f64,
+        y: f64,
+    },
     /// Text as it is. A field that takes text input gets it whole; anything else gets it
     /// typed through the keymap, without the characters no key produces.
     Text {

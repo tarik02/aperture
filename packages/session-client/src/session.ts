@@ -21,7 +21,7 @@ import {
 import * as Clipboard from "./clipboard.ts";
 import { CODECS, decodable, waysHere } from "./codecs.ts";
 import type { SessionError } from "./errors.ts";
-import type { Tile, VideoFrame } from "./gen/aperture/live/v1/live_pb.ts";
+import { DragPhase, type Tile, type VideoFrame } from "./gen/aperture/live/v1/live_pb.ts";
 import * as Http from "./http.ts";
 import * as Input from "./input.ts";
 import { KEY, makeKeyboard } from "./keys.ts";
@@ -31,6 +31,7 @@ import {
   type ClipboardEvent,
   type ClipboardForm,
   downloadOf,
+  type DropUpload,
   type Failure,
   failureOf,
   fileRequestOf,
@@ -120,6 +121,9 @@ export interface SessionService {
   /** What is copied in the session, after this browser's clipboard was offered it. */
   readonly clipboard: Stream.Stream<ClipboardEvent>;
   readonly onClipboard: (listener: (event: ClipboardEvent) => void) => () => void;
+  /** Progress and outcome of files uploaded by dropping or pasting onto the page. */
+  readonly dropUploads: Stream.Stream<DropUpload>;
+  readonly onDropUpload: (listener: (event: DropUpload) => void) => () => void;
   /** What this client asked for and the session did not do. */
   readonly failures: Stream.Stream<Failure>;
   readonly onFailure: (listener: (failure: Failure) => void) => () => void;
@@ -214,6 +218,7 @@ export interface SessionService {
   ) => Effect.Effect<Http.Uploaded, SessionError>;
   readonly uploads: Effect.Effect<Http.Uploaded[], SessionError>;
   readonly removeUpload: (name: string) => Effect.Effect<void, SessionError>;
+  readonly removeDownload: (name: string) => Effect.Effect<void, SessionError>;
   /** Answers a page's request for files with uploads, by name; with none it is dismissed. */
   readonly chooseFiles: (request: number, names: readonly string[]) => Effect.Effect<void>;
   /** The browser's DevTools frontend for a target. */
@@ -339,6 +344,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     muted: [],
     menu: undefined,
     typing: false,
+    dragTargetAccepted: undefined,
     fit: false,
     phone: onPhone(),
   };
@@ -385,6 +391,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return { listen, emit, stream };
   };
   const clipboard = makeTopic<ClipboardEvent>();
+  const dropUploads = makeTopic<DropUpload>();
   const dragged = makeTopic<{ readonly x: number; readonly y: number }>();
   const failures = makeTopic<Failure>();
   const pointer = makeTopic<PointerMark>();
@@ -434,6 +441,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   // Whatever brings the picture now lives below this, and ends before the sound does.
   const pictureScope = yield* Scope.fork(scope);
   const runFork = yield* FiberSet.makeRuntime<never, void, never>();
+  const runPromise = yield* FiberSet.makeRuntimePromise<never>();
 
   interface Peer {
     readonly connection: RTCPeerConnection;
@@ -448,7 +456,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   // Counts the times the picture was started, for what was awaited to tell it is stale.
   let turns = 0;
 
+  const nonDroppablePage = () => {
+    const url = watched()?.url ?? "";
+    return url === "" || url.startsWith("chrome://") || url.startsWith("about:");
+  };
+
   const send = (message: Socket.Outgoing) => {
+    if (message.case === "drag" && message.value.phase !== DragPhase.MOVE) {
+      update({
+        dragTargetAccepted:
+          message.value.phase === DragPhase.ENTER && nonDroppablePage() ? false : undefined,
+      });
+    }
     const pointer = peer?.pointer;
     if (message.case === "pointerMotion" && pointer?.readyState === "open") {
       pointer.send(new Uint8Array(Socket.encode(message)));
@@ -796,6 +815,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         update({ typing: message.value.editable });
         break;
       }
+      case "dragTarget": {
+        update({ dragTargetAccepted: message.value.accepted });
+        break;
+      }
       case "clipboard": {
         copied(message.value.forms.map(({ type, data }) => ({ type, data })));
         break;
@@ -830,7 +853,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       case "selected": {
         pendingSelect = undefined;
-        update({ selected: message.value.tab, typing: false });
+        update({ selected: message.value.tab, typing: false, dragTargetAccepted: undefined });
         break;
       }
       case "cursor": {
@@ -1002,19 +1025,88 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return new File([file], name, { type: file.type, lastModified: file.lastModified });
   };
 
-  const listed = async (files: readonly File[]) => {
-    const put = await Promise.all(
-      files.map((raw) => {
-        const file = namedFile(raw);
-        const refused = Http.tooLarge(file, snapshot.features.uploadMost);
-        return Effect.runPromise(
-          refused === undefined ? Http.upload(address, file) : Effect.fail(refused),
-        );
-      }),
-    );
-    const uris = put.map((file) => {
-      return `${UrlPath.make`file://${UrlPath.segments(file.path)}`}\r\n`;
+  let dropUploadSeq = 0;
+
+  const listed = async (
+    files: readonly File[],
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly cancel?: () => void;
+      readonly escToCancel?: boolean;
+    },
+  ) => {
+    const named = files.map(namedFile);
+    const id = ++dropUploadSeq;
+    const names = named.map((file) => file.name);
+    for (const file of named) {
+      const refused = Http.tooLarge(file, snapshot.features.uploadMost);
+      if (refused !== undefined) {
+        dropUploads.emit({ state: "failed", id, files: names, cause: refused });
+        throw refused;
+      }
+    }
+    const total = named.reduce((sum, file) => sum + file.size, 0);
+    const loadedByFile = named.map(() => 0);
+    const cancel = options?.cancel;
+    const escToCancel = options?.escToCancel;
+    const uploadSignal = options?.signal;
+    let settled = false;
+    dropUploads.emit({
+      state: "uploading",
+      id,
+      files: names,
+      loaded: 0,
+      total,
+      cancel,
+      escToCancel,
     });
+    const batch = Effect.all(
+      named.map((file, index) =>
+        Http.upload(address, file, ({ loaded }) => {
+          if (settled || uploadSignal?.aborted === true) {
+            return;
+          }
+          loadedByFile[index] = loaded;
+          const sum = loadedByFile.reduce((acc, value) => acc + value, 0);
+          dropUploads.emit({
+            state: "uploading",
+            id,
+            files: names,
+            loaded: sum,
+            total,
+            cancel,
+            escToCancel,
+          });
+        }),
+      ),
+      { concurrency: "unbounded" },
+    );
+    try {
+      const put = await runPromise(
+        batch,
+        uploadSignal === undefined ? undefined : { signal: uploadSignal },
+      );
+      settled = true;
+      dropUploads.emit({ state: "done", id, files: names });
+      const uris = put.map((file) => {
+        return `${UrlPath.make`file://${UrlPath.segments(file.path)}`}\r\n`;
+      });
+      return Clipboard.textForm("text/uri-list", uris.join(""));
+    } catch (cause) {
+      settled = true;
+      if (uploadSignal?.aborted === true) {
+        dropUploads.emit({ state: "cancelled", id, files: names });
+      } else {
+        dropUploads.emit({ state: "failed", id, files: names, cause });
+      }
+      throw cause;
+    }
+  };
+
+  const sessionFiles = (paths: readonly string[]) => {
+    const uris = paths.map(
+      (path) => `${UrlPath.make`file:///files/${UrlPath.segments(path.replace(/^\/+/u, ""))}`}\r\n`,
+    );
     return Clipboard.textForm("text/uri-list", uris.join(""));
   };
 
@@ -1024,6 +1116,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     way: () => way,
     watched,
     listed,
+    sessionFiles,
+    dragTargetAccepted: () => (nonDroppablePage() ? false : snapshot.dragTargetAccepted),
+    watchedTab: () => snapshot.selected,
     menuAt: (at) => {
       menuAt = at;
     },
@@ -1170,6 +1265,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     ),
     clipboard: clipboard.stream,
     onClipboard: clipboard.listen,
+    dropUploads: dropUploads.stream,
+    onDropUpload: dropUploads.listen,
     failures: failures.stream,
     onFailure: failures.listen,
     dragged: dragged.stream,
@@ -1322,6 +1419,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     uploads: Http.uploads(address),
     removeUpload: (name) => Http.removeUpload(address, name),
+    removeDownload: (name) => Http.removeDownload(address, name),
     chooseFiles: (request, names) =>
       Effect.sync(() =>
         send({ case: "filesChosen", value: { id: BigInt(request), files: [...names] } }),

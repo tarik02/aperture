@@ -15,7 +15,10 @@ use smithay::{
         wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode,
         wayland_server::{
             Client, Resource,
-            protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
+            protocol::{
+                wl_buffer, wl_data_device_manager::DndAction, wl_output::WlOutput, wl_seat,
+                wl_surface::WlSurface,
+            },
         },
     },
     utils::{Rectangle, Serial},
@@ -372,6 +375,14 @@ impl DataDeviceHandler for State {
 
 impl ClientDndGrabHandler for State {}
 impl ServerDndGrabHandler for State {
+    fn accept(&mut self, mime_type: Option<String>, _seat: Seat<Self>) {
+        self.drop_accepted = mime_type.is_some();
+    }
+
+    fn action(&mut self, action: DndAction, _seat: Seat<Self>) {
+        self.drop_action = action;
+    }
+
     fn send(&mut self, name: String, fd: OwnedFd, _seat: Seat<Self>) {
         let Some(content) = self.dropping.clone() else {
             return;
@@ -391,6 +402,10 @@ impl ServerDndGrabHandler for State {
     fn cancelled(&mut self, _seat: Seat<Self>) {
         self.dropping = None;
         self.drop_held = false;
+        self.live_drag = false;
+        self.drag_motions = 0;
+        self.drop_accepted = false;
+        self.drop_action = DndAction::empty();
     }
 }
 

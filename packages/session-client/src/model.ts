@@ -259,6 +259,36 @@ export interface ClipboardEvent {
   readonly written: boolean;
 }
 
+/** Progress or outcome of files uploaded as part of a drop or paste onto the page. */
+export type DropUpload =
+  | {
+      readonly state: "uploading";
+      readonly id: number;
+      readonly files: readonly string[];
+      readonly loaded: number;
+      readonly total: number;
+      /** Aborts the in-flight drop upload (and cancels the active page drop preview, if any). */
+      readonly cancel?: (() => void) | undefined;
+      /** True while the viewport input is held for an in-page drop so pressing Escape cancels it. */
+      readonly escToCancel?: boolean | undefined;
+    }
+  | {
+      readonly state: "done";
+      readonly id: number;
+      readonly files: readonly string[];
+    }
+  | {
+      readonly state: "cancelled";
+      readonly id: number;
+      readonly files: readonly string[];
+    }
+  | {
+      readonly state: "failed";
+      readonly id: number;
+      readonly files: readonly string[];
+      readonly cause: unknown;
+    };
+
 /** Something this client asked for over the session socket was not done. */
 export interface Failure {
   readonly asked:
@@ -336,6 +366,11 @@ export interface Snapshot {
    * client, which it does while the client drives the tab.
    */
   readonly typing: boolean;
+  /**
+   * Whether the watched page accepted what is currently dragged over it (`preventDefault()`
+   * on `dragover`); `undefined` outside a live drag or before the page reports.
+   */
+  readonly dragTargetAccepted: boolean | undefined;
   /** The watched target's viewport follows the attached stage's size. */
   readonly fit: boolean;
   /**

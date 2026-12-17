@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { CLIPBOARD_MOST, filesOf, form, png, texts } from "./clipboard.ts";
-import { MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
+import { DragPhase, MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
 import { KEY, KEYS, type Keyboard, US } from "./keys.ts";
 import type { ClipboardForm, PictureWay } from "./model.ts";
 import type { Outgoing } from "./socket.ts";
@@ -27,6 +27,73 @@ interface Point {
   readonly y: number;
 }
 
+/** Custom MIME type for dragging already-present session files (`uploads/...`, `downloads/...`). */
+export const SESSION_FILES_MIME = "application/x-aperture-session-files";
+
+let activeSessionFiles: readonly string[] | undefined;
+
+/**
+ * Records the session file paths being dragged out of the Files panel so `dragenter`
+ * can start a live compositor drag before `dataTransfer.getData` is readable on `drop`.
+ */
+export const setDraggedSessionFiles = (paths: readonly string[] | undefined) => {
+  activeSessionFiles = paths === undefined || paths.length === 0 ? undefined : [...paths];
+};
+
+const previewFileTypesOf = (carried: DataTransfer): string[] => {
+  const types: string[] = [];
+  for (const item of Array.from(carried.items)) {
+    if (item.kind === "file") {
+      types.push(item.type);
+    }
+  }
+  if (types.length === 0 && carried.types.includes("Files")) {
+    types.push("");
+  }
+  return types;
+};
+
+const TEXT_ENCODER = new TextEncoder();
+const DRAG_MOVE_INTERVAL_MS = 25;
+const DRAG_SETTLE_MOVES = 4;
+const DRAG_SETTLE_INTERVAL_MS = 50;
+// Sites like Discord clear their drag overlay if no `dragover` arrives for ~1 s.
+const DRAG_KEEPALIVE_INTERVAL_MS = 250;
+
+/** Parses session-relative file paths carried by a drag from the Files panel. */
+export const sessionFilesOf = (carried: DataTransfer): string[] => {
+  const raw = carried.getData(SESSION_FILES_MIME);
+  if (raw === "") {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+/** Sets a dropEffect compatible with the source's effectAllowed so browsers accept the drop. */
+const acceptDrop = (event: DragEvent) => {
+  event.preventDefault();
+  const carried = event.dataTransfer;
+  if (carried === null) {
+    return;
+  }
+  const allowed = carried.effectAllowed;
+  if (allowed === "move") {
+    carried.dropEffect = "move";
+  } else if (allowed === "link") {
+    carried.dropEffect = "link";
+  } else if (allowed !== "none") {
+    carried.dropEffect = "copy";
+  }
+};
+
 /** What the wiring needs of the session it wires. */
 export interface Wiring {
   readonly send: (message: Outgoing) => void;
@@ -35,7 +102,20 @@ export interface Wiring {
   /** The size of the watched target in logical pixels, which positions are in. */
   readonly watched: () => Size | undefined;
   /** Puts files into the session and gives the form that names them there. */
-  readonly listed: (files: readonly File[]) => Promise<ClipboardForm>;
+  readonly listed: (
+    files: readonly File[],
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly cancel?: () => void;
+      readonly escToCancel?: boolean;
+    },
+  ) => Promise<ClipboardForm>;
+  /** Builds a `text/uri-list` form for files already in the session (`uploads/...`, `downloads/...`). */
+  readonly sessionFiles: (paths: readonly string[]) => ClipboardForm;
+  /** Whether the watched page accepted the active drag (`undefined` when unknown). */
+  readonly dragTargetAccepted: () => boolean | undefined;
+  /** Currently watched tab number, so a held drop upload cancels if the user switches tabs. */
+  readonly watchedTab: () => number | undefined;
   /** The right button went down at a place, where a menu the session reports is shown. */
   readonly menuAt: (at: Point) => void;
   readonly dismissMenu: () => void;
@@ -113,7 +193,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   const { signal } = wired;
 
   // Positions are in the target's own pixels, whatever size the picture is shown at.
-  const position = (event: { readonly clientX: number; readonly clientY: number }) => {
+  const position = (
+    event: { readonly clientX: number; readonly clientY: number },
+    options?: { readonly clamp?: boolean },
+  ) => {
     const shows = wiring.way() === "video";
     const picture = shows
       ? { width: video.videoWidth, height: video.videoHeight }
@@ -121,14 +204,18 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     const box = covered(shows ? video : canvas, picture);
     // The picture may have more pixels than the target has logical ones.
     const { width, height } = wiring.watched() ?? picture;
-    if (box.width === 0 || box.height === 0) {
+    if (box.width === 0 || box.height === 0 || width === 0 || height === 0) {
       return undefined;
     }
-    const at: Point = {
-      x: (event.clientX - box.left) * (width / box.width),
-      y: (event.clientY - box.top) * (height / box.height),
-    };
-    return at;
+    const rawX = (event.clientX - box.left) * (width / box.width);
+    const rawY = (event.clientY - box.top) * (height / box.height);
+    if (options?.clamp === true) {
+      return {
+        x: Math.min(Math.max(rawX, 0), width - 1),
+        y: Math.min(Math.max(rawY, 0), height - 1),
+      };
+    }
+    return { x: rawX, y: rawY };
   };
 
   const focus = () => keys.focus({ preventScroll: true });
@@ -436,8 +523,18 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     return { down, move, up, cancel };
   };
 
-  const dropped = async (at: Point, files: readonly File[], carried: readonly ClipboardForm[]) => {
-    const forms = files.length > 0 ? [await wiring.listed(files)] : carried;
+  const dropped = async (
+    at: Point,
+    existing: readonly string[],
+    files: readonly File[],
+    carried: readonly ClipboardForm[],
+  ) => {
+    const forms =
+      existing.length > 0
+        ? [wiring.sessionFiles(existing)]
+        : files.length > 0
+          ? [await wiring.listed(files)]
+          : carried;
     if (forms.length > 0) {
       send({ case: "drop", value: { ...at, content: { forms: [...forms] } } });
     }
@@ -454,6 +551,9 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     surface.addEventListener(
       "pointermove",
       (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          return;
+        }
         if (byFinger(event)) {
           finger().move(event);
           return;
@@ -465,17 +565,44 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       },
       { signal },
     );
-    surface.addEventListener("pointerleave", () => send({ case: "pointerLeave", value: {} }), {
-      signal,
-    });
+    surface.addEventListener(
+      "pointerleave",
+      () => {
+        if (pendingPreviewDrop !== undefined) {
+          return;
+        }
+        send({ case: "pointerLeave", value: {} });
+      },
+      { signal },
+    );
     surface.addEventListener(
       "pointerdown",
-      (event) => (byFinger(event) ? finger().down(event) : pressed(event)),
+      (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
+        if (byFinger(event)) {
+          finger().down(event);
+        } else {
+          pressed(event);
+        }
+      },
       { signal },
     );
     surface.addEventListener(
       "pointerup",
-      (event) => (byFinger(event) ? finger().up(event) : released(event)),
+      (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
+        if (byFinger(event)) {
+          finger().up(event);
+        } else {
+          released(event);
+        }
+      },
       { signal },
     );
     surface.addEventListener(
@@ -487,6 +614,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     surface.addEventListener(
       "wheel",
       (event) => {
+        if (pendingPreviewDrop !== undefined) {
+          event.preventDefault();
+          return;
+        }
         keyboard.settle(event);
         const at = position(event);
         const notch = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? NOTCH.pixels : NOTCH.lines;
@@ -498,50 +629,324 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       },
       { passive: false, signal },
     );
-    // What is dropped on the picture is dropped on the page, there.
-    surface.addEventListener(
-      "dragover",
-      (event) => {
-        event.preventDefault();
-        if (event.dataTransfer !== null) {
-          event.dataTransfer.dropEffect = "copy";
-        }
-      },
-      { signal },
-    );
-    surface.addEventListener(
-      "drop",
-      (event) => {
-        event.preventDefault();
-        const at = position(event);
-        // What a drag carries is there to read only while its event is handled.
-        const carried = event.dataTransfer;
-        if (at === undefined || carried === null) {
-          return;
-        }
-        dropped(at, filesOf(carried), texts(carried)).catch((cause: unknown) =>
-          wiring.failed("a drop", cause),
-        );
-      },
-      { signal },
-    );
   }
-  // A file dropped on the letterbox around the picture should not navigate this page away.
+  // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it) and
+  // stream live drag hover into the compositor so remote pages show their own drop previews.
+  let liveDrag:
+    | {
+        readonly kind: "session" | "os" | "text";
+        moves: number;
+        lastSent: number;
+        lastX: number;
+        lastY: number;
+      }
+    | undefined;
+
+  let pendingPreviewDrop:
+    | {
+        cancelled: boolean;
+        readonly cancel: () => void;
+      }
+    | undefined;
+
+  const cancelPendingPreviewDrop = () => {
+    pendingPreviewDrop?.cancel();
+  };
+
+  const endLiveDrag = () => {
+    if (liveDrag === undefined) {
+      return;
+    }
+    liveDrag = undefined;
+    send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+  };
+
+  const enterLiveDrag = (event: DragEvent) => {
+    cancelPendingPreviewDrop();
+    const carried = event.dataTransfer;
+    const at = position(event, { clamp: true });
+    if (carried === null || at === undefined) {
+      return;
+    }
+    const now = performance.now();
+    if (carried.types.includes(SESSION_FILES_MIME) && activeSessionFiles !== undefined) {
+      liveDrag = { kind: "session", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: {
+          phase: DragPhase.ENTER,
+          ...at,
+          content: { forms: [wiring.sessionFiles(activeSessionFiles)] },
+        },
+      });
+      return;
+    }
+    if (carried.types.includes("Files")) {
+      const previewFileTypes = previewFileTypesOf(carried);
+      if (previewFileTypes.length === 0) {
+        return;
+      }
+      liveDrag = { kind: "os", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: { phase: DragPhase.ENTER, ...at, previewFileTypes },
+      });
+      return;
+    }
+    if (carried.types.includes("text/plain") || carried.types.includes("text/uri-list")) {
+      liveDrag = { kind: "text", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
+      send({
+        case: "drag",
+        value: {
+          phase: DragPhase.ENTER,
+          ...at,
+          content: { forms: [{ type: "text/plain", data: TEXT_ENCODER.encode(" ") }] },
+        },
+      });
+    }
+  };
+
+  const moveLiveDrag = (event: DragEvent) => {
+    if (liveDrag === undefined) {
+      enterLiveDrag(event);
+      return;
+    }
+    const at = position(event, { clamp: true });
+    if (at === undefined) {
+      return;
+    }
+    const now = performance.now();
+    const moved = Math.abs(at.x - liveDrag.lastX) >= 0.5 || Math.abs(at.y - liveDrag.lastY) >= 0.5;
+    if (moved) {
+      if (now - liveDrag.lastSent < DRAG_MOVE_INTERVAL_MS) {
+        return;
+      }
+      liveDrag.moves += 1;
+      liveDrag.lastSent = now;
+      liveDrag.lastX = at.x;
+      liveDrag.lastY = at.y;
+      send({ case: "drag", value: { phase: DragPhase.MOVE, ...at } });
+      return;
+    }
+    // Even when the pointer pauses, pulse a nudged motion rapidly while settling and then
+    // periodically as a keepalive so sites with dragover inactivity timers (e.g. Discord's
+    // 1 s `dragOverTimeout`) keep their drop overlay open.
+    const interval =
+      liveDrag.moves < DRAG_SETTLE_MOVES ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS;
+    if (now - liveDrag.lastSent >= interval) {
+      liveDrag.moves += 1;
+      liveDrag.lastSent = now;
+      const width = wiring.watched()?.width ?? 0;
+      const nudge = liveDrag.moves % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
+      send({
+        case: "drag",
+        value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
+      });
+    }
+  };
+
+  signal.addEventListener("abort", () => {
+    cancelPendingPreviewDrop();
+    endLiveDrag();
+  });
   stage.addEventListener(
-    "dragover",
+    "dragenter",
     (event) => {
-      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
-        event.preventDefault();
+      acceptDrop(event);
+      if (liveDrag === undefined) {
+        enterLiveDrag(event);
+      } else {
+        moveLiveDrag(event);
       }
     },
     { signal },
   );
   stage.addEventListener(
+    "dragover",
+    (event) => {
+      acceptDrop(event);
+      moveLiveDrag(event);
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "dragleave",
+    (event) => {
+      if (!stage.contains(event.relatedTarget as Node | null)) {
+        endLiveDrag();
+      }
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "dragend",
+    () => {
+      activeSessionFiles = undefined;
+      endLiveDrag();
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelPendingPreviewDrop();
+      }
+    },
+    { capture: true, signal },
+  );
+  stage.addEventListener(
     "drop",
     (event) => {
-      if (!event.defaultPrevented && event.dataTransfer?.types.includes("Files")) {
-        event.preventDefault();
+      event.preventDefault();
+      const at = position(event, { clamp: true });
+      // What a drag carries is there to read only while its event is handled.
+      const carried = event.dataTransfer;
+      const active = liveDrag;
+      liveDrag = undefined;
+      if (at === undefined || carried === null) {
+        activeSessionFiles = undefined;
+        if (active !== undefined) {
+          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+        }
+        return;
       }
+      const existing = sessionFilesOf(carried);
+      if (active?.kind === "session" && existing.length > 0) {
+        activeSessionFiles = undefined;
+        send({ case: "drag", value: { phase: DragPhase.DROP, ...at } });
+        return;
+      }
+      activeSessionFiles = undefined;
+      const files = existing.length === 0 ? filesOf(carried) : [];
+      if (active?.kind === "os" && files.length > 0) {
+        if (wiring.dragTargetAccepted() === false) {
+          // The page does not accept drops: release the preview grab immediately and upload
+          // straight to Uploads in the background without blocking page interaction.
+          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+          const abort = new AbortController();
+          wiring
+            .listed(files, {
+              signal: abort.signal,
+              cancel: () => abort.abort(),
+              escToCancel: false,
+            })
+            .catch((cause: unknown) => {
+              if (!abort.signal.aborted) {
+                wiring.failed("an upload", cause);
+              }
+            });
+          return;
+        }
+        // Hold the live preview drag open while uploading so the page's drop overlay stays
+        // up and receives the real files in a single gesture without closing and reopening.
+        // Keep pulsing nudged `MOVE` heartbeats during the upload so dragover inactivity
+        // timers (like Discord's 1 s timeout) and the tab lease stay alive until drop.
+        cancelPendingPreviewDrop();
+        const abort = new AbortController();
+        let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
+        let resolveSettle: (() => void) | undefined;
+        const pending = {
+          cancelled: false,
+          stopHeartbeat: () => {
+            clearTimeout(heartbeatTimer);
+            heartbeatTimer = undefined;
+            resolveSettle?.();
+            resolveSettle = undefined;
+          },
+          cancel: () => {
+            if (pending.cancelled) {
+              return;
+            }
+            pending.cancelled = true;
+            pending.stopHeartbeat();
+            abort.abort();
+            if (pendingPreviewDrop === pending) {
+              pendingPreviewDrop = undefined;
+            }
+            send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+          },
+        };
+        pendingPreviewDrop = pending;
+        const remaining = Math.max(0, DRAG_SETTLE_MOVES - active.moves);
+        let step = 0;
+        const width = wiring.watched()?.width ?? 0;
+        const settled =
+          remaining === 0
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                resolveSettle = resolve;
+              });
+        const startedTab = wiring.watchedTab();
+        const scheduleHeartbeat = (delay: number) => {
+          heartbeatTimer = setTimeout(() => {
+            if (pending.cancelled) {
+              return;
+            }
+            if (wiring.watchedTab() !== startedTab) {
+              pending.cancel();
+              return;
+            }
+            step += 1;
+            const nudge = step % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
+            send({
+              case: "drag",
+              value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
+            });
+            if (step === remaining && resolveSettle !== undefined) {
+              const finish = resolveSettle;
+              resolveSettle = undefined;
+              setTimeout(finish, DRAG_SETTLE_INTERVAL_MS);
+            }
+            scheduleHeartbeat(
+              step < remaining ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS,
+            );
+          }, delay);
+        };
+        scheduleHeartbeat(remaining > 0 ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS);
+        Promise.all([
+          wiring.listed(files, {
+            signal: abort.signal,
+            cancel: pending.cancel,
+            escToCancel: true,
+          }),
+          settled,
+        ]).then(
+          ([uploadedForm]) => {
+            if (pending.cancelled) {
+              return;
+            }
+            pending.stopHeartbeat();
+            if (pendingPreviewDrop === pending) {
+              pendingPreviewDrop = undefined;
+            }
+            if (wiring.watchedTab() !== startedTab) {
+              send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+              return;
+            }
+            send({
+              case: "drag",
+              value: { phase: DragPhase.DROP, ...at, content: { forms: [uploadedForm] } },
+            });
+          },
+          (cause: unknown) => {
+            if (pending.cancelled) {
+              return;
+            }
+            pending.cancel();
+            wiring.failed("a drop", cause);
+          },
+        );
+        return;
+      }
+      if (active !== undefined) {
+        send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+      }
+      dropped(at, existing, files, texts(carried)).catch((cause: unknown) =>
+        wiring.failed("a drop", cause),
+      );
     },
     { signal },
   );
@@ -562,6 +967,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keydown",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       keyboard.settle(event);
       if (event.key === "Escape") {
         wiring.dismissMenu();
@@ -601,6 +1010,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keyup",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       keyboard.settle(event);
       const code = KEYS[event.code];
       if (code !== undefined) {
@@ -613,7 +1026,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   // A key let go where this page is not focused comes up nowhere here. The field loses
   // the focus with the window, but no blur tells that it was taken out of the page.
   keys.addEventListener("blur", () => keyboard.releaseAll(), { signal });
-  window.addEventListener("blur", () => keyboard.releaseAll(), { signal });
+  window.addEventListener(
+    "blur",
+    () => {
+      keyboard.releaseAll();
+      endLiveDrag();
+    },
+    { signal },
+  );
   document.addEventListener(
     "visibilitychange",
     () => {
@@ -635,6 +1055,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "beforeinput",
     (event) => {
+      if (pendingPreviewDrop !== undefined) {
+        event.preventDefault();
+        return;
+      }
       if (event.isComposing || /Composition/u.test(event.inputType)) {
         return;
       }

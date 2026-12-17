@@ -339,6 +339,11 @@ export const removeUpload = Effect.fn("SessionHttp.removeUpload")(
     request(address, named(name), { method: "DELETE" }).pipe(Effect.asVoid),
 );
 
+export const removeDownload = Effect.fn("SessionHttp.removeDownload")(
+  (address: Address, name: string) =>
+    request(address, UrlPath.make`/downloads/${name}`, { method: "DELETE" }).pipe(Effect.asVoid),
+);
+
 export const listRecordings = Effect.fn("SessionHttp.listRecordings")((address: Address) =>
   json<Recording[]>(address, "/recordings"),
 );

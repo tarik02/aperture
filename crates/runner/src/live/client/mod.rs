@@ -6,6 +6,7 @@ mod tell;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -84,6 +85,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         file_requests: live.pages.requests(),
         menus: live.pages.menus(),
         typing: live.pages.typing(),
+        drag_target: live.pages.drag_target(),
         present: live.presence.present(),
         marks: live.presence.marks(),
         pointed: Instant::now(),
@@ -115,6 +117,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         awaits_keyframe: false,
         tiles_watch,
         from_peer,
+        drag_preview: None,
     };
     if let Err(err) = client.run(tiles, peer_events).await {
         debug!(%err, "a client's session socket failed");
@@ -135,6 +138,7 @@ struct Client {
     file_requests: watch::Receiver<Vec<pages::Request>>,
     menus: broadcast::Receiver<pages::Menu>,
     typing: broadcast::Receiver<pages::Typing>,
+    drag_target: broadcast::Receiver<pages::DragTarget>,
     present: watch::Receiver<Present>,
     /// What the members show each other.
     marks: broadcast::Receiver<Mark>,
@@ -193,6 +197,14 @@ struct Client {
     awaits_keyframe: bool,
     tiles_watch: watch::Sender<tiles::Watched>,
     from_peer: mpsc::Sender<FromPeer>,
+    /// Temporary hidden directory holding 0-byte preview files during a host-OS file drag.
+    drag_preview: Option<PathBuf>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.clear_drag_preview();
+    }
 }
 
 impl Client {
@@ -266,6 +278,11 @@ impl Client {
                 typing = self.typing.recv() => match typing {
                     Ok(typing) => self.send_typing(typing).await?,
                     // What was missed is told again at the next change of the focus.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                },
+                drag_target = self.drag_target.recv() => match drag_target {
+                    Ok(drag_target) => self.send_drag_target(drag_target).await?,
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },
@@ -481,10 +498,20 @@ impl Client {
             | Message::PointerLeave(_)
             | Message::Key(_)
             | Message::Text(_)
-            | Message::Drop(_) => {
+            | Message::Drop(_)
+            | Message::Drag(_) => {
                 match &message {
                     Message::PointerMotion(motion) => self.point(Some((motion.x, motion.y))),
                     Message::PointerLeave(_) => self.point(None),
+                    Message::Drag(drag) => match drag.phase.as_known() {
+                        Some(pb::DragPhase::DRAG_PHASE_LEAVE) => self.point(None),
+                        Some(
+                            pb::DragPhase::DRAG_PHASE_ENTER
+                            | pb::DragPhase::DRAG_PHASE_MOVE
+                            | pb::DragPhase::DRAG_PHASE_DROP,
+                        ) => self.point(Some((drag.x, drag.y))),
+                        Some(pb::DragPhase::DRAG_PHASE_UNSPECIFIED) | None => {}
+                    },
                     _ => {}
                 }
                 // A click on a page that is not yet what it is to be is a wrong click. What
@@ -496,10 +523,17 @@ impl Client {
                         touch.phase.as_known(),
                         Some(pb::TouchPhase::TOUCH_PHASE_DOWN | pb::TouchPhase::TOUCH_PHASE_MOVE)
                     ),
+                    Message::Drag(drag) => {
+                        drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+                    }
                     _ => false,
                 };
                 if lets_go || self.restored().is_ok() {
-                    self.input(message);
+                    if let Message::Drag(drag) = message {
+                        self.handle_drag(*drag).await;
+                    } else {
+                        self.input(message);
+                    }
                 }
                 Ok(())
             }
@@ -863,10 +897,49 @@ impl Client {
         });
     }
 
+    /// Handles live drag phases, using CDP `Input.dispatchDragEvent("drop")` when completing
+    /// a host-OS preview drag with newly uploaded files so the page's drop overlay does not
+    /// close and reopen.
+    async fn handle_drag(&mut self, drag: pb::Drag) {
+        if drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_DROP) && drag.content.is_set() {
+            let paths = drag
+                .content
+                .into_option()
+                .and_then(|c| self.content(c))
+                .map(|c| uri_list_paths(&c))
+                .unwrap_or_default();
+            if self.drag_preview.is_some()
+                && !paths.is_empty()
+                && self.holds()
+                && let Some((target, _)) = self.selected.clone()
+            {
+                let dropped = self
+                    .live
+                    .pages
+                    .drop_files(&target, drag.x, drag.y, paths)
+                    .await;
+                if let Err(err) = dropped {
+                    debug!(%err, "CDP preview drag drop failed");
+                }
+            }
+            self.clear_drag_preview();
+            self.live.presence.cancel_drag(self.member.id);
+            return;
+        }
+        self.input(client_message::Message::Drag(Box::new(drag)));
+    }
+
     /// Gives the watched tab what the client's pointer and keys do, if the tab takes it of
     /// this client.
-    fn input(&self, message: client_message::Message) {
+    fn input(&mut self, message: client_message::Message) {
         use client_message::Message;
+        if let Message::Drag(drag) = &message
+            && drag.phase.as_known() == Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+        {
+            self.clear_drag_preview();
+            self.live.presence.cancel_drag(self.member.id);
+            return;
+        }
         // A key that comes up does so though the tab it went down in is gone.
         let lifted = match &message {
             Message::Key(m) if !m.pressed => Some(m.code),
@@ -942,6 +1015,7 @@ impl Client {
                 composing: m.composing,
             },
             Message::Drop(m) => {
+                self.clear_drag_preview();
                 let Some(content) = m.content.into_option().and_then(|m| self.content(m)) else {
                     return;
                 };
@@ -952,6 +1026,43 @@ impl Client {
                     content,
                 }
             }
+            Message::Drag(m) => match m.phase.as_known() {
+                Some(pb::DragPhase::DRAG_PHASE_ENTER) => {
+                    let content = if let Some(content) = m.content.into_option() {
+                        self.clear_drag_preview();
+                        self.content(content)
+                    } else if !m.preview_file_types.is_empty() {
+                        self.preview_files(&m.preview_file_types)
+                    } else {
+                        None
+                    };
+                    let Some(content) = content else {
+                        return;
+                    };
+                    Input::DragEnter {
+                        window,
+                        x: m.x * zoom,
+                        y: m.y * zoom,
+                        content,
+                    }
+                }
+                Some(pb::DragPhase::DRAG_PHASE_MOVE) => Input::DragMove {
+                    window,
+                    x: m.x * zoom,
+                    y: m.y * zoom,
+                },
+                Some(pb::DragPhase::DRAG_PHASE_DROP) => {
+                    self.clear_drag_preview();
+                    Input::DragDrop {
+                        window,
+                        x: m.x * zoom,
+                        y: m.y * zoom,
+                    }
+                }
+                Some(pb::DragPhase::DRAG_PHASE_LEAVE)
+                | Some(pb::DragPhase::DRAG_PHASE_UNSPECIFIED)
+                | None => return,
+            },
             Message::Hello(_)
             | Message::Select(_)
             | Message::Viewport(_)
@@ -1051,6 +1162,8 @@ impl Client {
         if selected == self.selected {
             return Ok(false);
         }
+        self.clear_drag_preview();
+        self.live.presence.cancel_drag(self.member.id);
         self.selected = selected;
         let tab = self.tab();
         self.live.presence.watch(self.member.id, tab);
@@ -1093,33 +1206,121 @@ impl Client {
             .into_iter()
             .filter(|form| data::KINDS.contains(&form.r#type.as_str()))
             // Files are the session's own or none: the browser reads what it is named.
-            .filter(|form| form.r#type != "text/uri-list" || self.names_own_files(&form.data))
-            .map(|form| Form {
-                kind: form.r#type,
-                data: form.data,
+            .filter_map(|form| {
+                let data = if form.r#type == "text/uri-list" {
+                    self.resolve_own_files(&form.data)?
+                } else {
+                    form.data
+                };
+                Some(Form {
+                    kind: form.r#type,
+                    data,
+                })
             })
             .collect();
         let size: usize = forms.iter().map(|form| form.data.len()).sum();
         (!forms.is_empty() && size <= data::MOST).then(|| forms.into())
     }
 
-    /// Whether every line of a list of URIs is a file of the session's files.
-    fn names_own_files(&self, list: &[u8]) -> bool {
-        let Ok(list) = std::str::from_utf8(list) else {
-            return false;
-        };
-        list.lines().filter(|line| !line.is_empty()).all(|line| {
+    /// Validates a `text/uri-list` payload so every URI points to a file of this session.
+    /// Accepts either absolute paths under `self.live.files` or sandbox paths under
+    /// `/files/{uploads,downloads}/<name>`, resolving the latter to `self.live.files`.
+    fn resolve_own_files(&self, list: &[u8]) -> Option<Vec<u8>> {
+        let list = std::str::from_utf8(list).ok()?;
+        let mut resolved = String::new();
+        for line in list.lines().filter(|line| !line.is_empty()) {
             let path = url::Url::parse(line)
                 .ok()
                 .filter(|uri| uri.scheme() == "file")
-                .and_then(|uri| uri.to_file_path().ok());
-            path.is_some_and(|path| {
-                let plain = path
-                    .components()
-                    .all(|part| !matches!(part, std::path::Component::ParentDir));
-                plain && path.starts_with(&self.live.files)
-            })
-        })
+                .and_then(|uri| uri.to_file_path().ok())?;
+            let plain = path
+                .components()
+                .all(|part| !matches!(part, std::path::Component::ParentDir));
+            if !plain {
+                return None;
+            }
+            if path.starts_with(&self.live.files) {
+                resolved.push_str(line);
+                resolved.push_str("\r\n");
+                continue;
+            }
+            let rel = path.strip_prefix("/files").ok()?;
+            let mut parts = rel.components();
+            let area = match parts.next() {
+                Some(std::path::Component::Normal(dir)) if dir == files::UPLOADS => Area::Uploads,
+                Some(std::path::Component::Normal(dir)) if dir == files::DOWNLOADS => {
+                    Area::Downloads
+                }
+                _ => return None,
+            };
+            let grant = self.grant(area);
+            if !grant.read && !grant.write {
+                return None;
+            }
+            let mut has_name = false;
+            for part in parts {
+                if !matches!(part, std::path::Component::Normal(_)) {
+                    return None;
+                }
+                has_name = true;
+            }
+            if !has_name {
+                return None;
+            }
+            let full = self.live.files.join(rel);
+            if !full.starts_with(&self.live.files) {
+                return None;
+            }
+            let uri = url::Url::from_file_path(&full).ok()?;
+            resolved.push_str(uri.as_str());
+            resolved.push_str("\r\n");
+        }
+        (!resolved.is_empty()).then(|| resolved.into_bytes())
+    }
+
+    /// Creates hidden 0-byte placeholder files under `.drag-preview/<member>` matching the
+    /// dragged OS file MIME types so Chromium dispatches live `dragenter`/`dragover` events
+    /// with `Files` and matching MIME types before the real files are uploaded on drop.
+    fn preview_files(&mut self, types: &[String]) -> Option<Forms> {
+        if !self.grant(Area::Uploads).write || types.is_empty() {
+            return None;
+        }
+        self.clear_drag_preview();
+        let dir = self
+            .live
+            .files
+            .join(".drag-preview")
+            .join(self.member.id.to_string());
+        std::fs::create_dir_all(&dir).ok()?;
+        let mut uris = String::new();
+        for (index, mime) in types.iter().take(64).enumerate() {
+            let ext = preview_extension(mime);
+            let path = dir.join(format!("file-{index}.{ext}"));
+            if std::fs::File::create(&path).is_err() {
+                let _ = std::fs::remove_dir_all(&dir);
+                return None;
+            }
+            let Ok(uri) = url::Url::from_file_path(&path) else {
+                let _ = std::fs::remove_dir_all(&dir);
+                return None;
+            };
+            uris.push_str(uri.as_str());
+            uris.push_str("\r\n");
+        }
+        self.drag_preview = Some(dir);
+        Some(
+            vec![Form {
+                kind: "text/uri-list".to_owned(),
+                data: uris.into_bytes(),
+            }]
+            .into(),
+        )
+    }
+
+    fn clear_drag_preview(&mut self) {
+        if let Some(dir) = self.drag_preview.take() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// Nothing is sent before the client's hello, which tells the encoding it reads; what
@@ -1145,4 +1346,30 @@ impl Client {
         };
         self.socket.send(frame).await
     }
+}
+
+fn uri_list_paths(forms: &Forms) -> Vec<PathBuf> {
+    let Some(list) = forms
+        .iter()
+        .find(|form| form.kind == "text/uri-list")
+        .and_then(|form| std::str::from_utf8(&form.data).ok())
+    else {
+        return Vec::new();
+    };
+    list.lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| {
+            url::Url::parse(line)
+                .ok()
+                .filter(|uri| uri.scheme() == "file")
+                .and_then(|uri| uri.to_file_path().ok())
+        })
+        .collect()
+}
+
+fn preview_extension(mime: &str) -> &'static str {
+    let base = mime.split(';').next().unwrap_or("").trim();
+    mime_guess::get_mime_extensions_str(base)
+        .and_then(|exts| exts.first().copied())
+        .unwrap_or("bin")
 }
