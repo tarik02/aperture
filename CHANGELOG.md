@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.0.0-beta.19](https://github.com/tarik02/aperture/compare/v1.0.0-beta.18...v1.0.0-beta.19) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **control:** answer in data and error envelopes, and call the API by operation ([#344](https://github.com/tarik02/aperture/issues/344))
+
+### Features
+
+* **console:** pick a snapshot to start a session from a menu, and let side sheets fill the window ([#343](https://github.com/tarik02/aperture/issues/343)) ([76e0e5c](https://github.com/tarik02/aperture/commit/76e0e5cfe6a06cc8dc93dca54c2b0a19b8c0d471))
+* **control:** answer in data and error envelopes, and call the API by operation ([#344](https://github.com/tarik02/aperture/issues/344)) ([43fab10](https://github.com/tarik02/aperture/commit/43fab108eaf5dacd068544283c3b0aaef193d42f))
+* **control:** serve the aperture skill over MCP's Skills extension ([#339](https://github.com/tarik02/aperture/issues/339)) ([2a7531d](https://github.com/tarik02/aperture/commit/2a7531d345650f20bf4e8b42259463930109c650))
+* **gateway:** send a file link's upload over tus, resumably, with no login ([#340](https://github.com/tarik02/aperture/issues/340)) ([983f67d](https://github.com/tarik02/aperture/commit/983f67d236477141f1adaad23da021c05e830f83))
+
+
+### Bug Fixes
+
+* **console:** let the window shrink for an iPhone's keyboard ([#345](https://github.com/tarik02/aperture/issues/345)) ([f68686c](https://github.com/tarik02/aperture/commit/f68686c2ead112e7ccb182d5b902cda8ee63f8e5))
+* **e2e:** read an eval's value apart from the note on a tab someone watches ([#346](https://github.com/tarik02/aperture/issues/346)) ([0c33816](https://github.com/tarik02/aperture/commit/0c338167906fe09e9a9f4bd2c0361801f2976e82))
+
 ## [1.0.0-beta.18](https://github.com/tarik02/aperture/compare/v1.0.0-beta.17...v1.0.0-beta.18) (2026-12-15)
 
 
