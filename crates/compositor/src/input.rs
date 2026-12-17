@@ -39,6 +39,11 @@ const DROP_MOTION_AFTER: std::time::Duration = std::time::Duration::from_millis(
 /// Interval between synthetic drag motions while waiting for the window to accept the drop.
 const DROP_STEP: std::time::Duration = std::time::Duration::from_millis(60);
 
+/// Minimum follow-up motions delivered before dropping: pages like Discord reveal their
+/// drop overlay on `dragover` (motion 1), which turns the next motion into `dragenter` on
+/// that overlay (motion 2), so the overlay only receives `dragover` on motions 3–4.
+const DROP_MIN_MOTIONS: u32 = 4;
+
 /// Maximum number of `DROP_STEP` pulses (~1.5 s) before releasing a drop the window never accepted.
 const DROP_MAX_STEPS: u32 = 25;
 
@@ -148,7 +153,7 @@ impl State {
                 };
                 let source = SourceMetadata {
                     mime_types: data::offered(&content),
-                    dnd_action: DndAction::Copy,
+                    dnd_action: DndAction::Copy | DndAction::Move,
                 };
                 self.dropping = Some(content);
                 self.drop_held = true;
@@ -182,17 +187,11 @@ impl State {
                         let _ = state.display_handle.flush_clients();
                         return TimeoutAction::Drop;
                     };
-                    if step == 0 {
-                        step = 1;
-                        at_nudged = true;
-                        state.pointer_motion(&window, nudged);
-                        let _ = state.display_handle.flush_clients();
-                        return TimeoutAction::ToDuration(DROP_STEP);
-                    }
-                    if step == 1 {
-                        step = 2;
-                        at_nudged = false;
-                        state.pointer_motion(&window, at);
+                    if step < DROP_MIN_MOTIONS {
+                        step += 1;
+                        let next = if at_nudged { at } else { nudged };
+                        at_nudged = !at_nudged;
+                        state.pointer_motion(&window, next);
                         let _ = state.display_handle.flush_clients();
                         return TimeoutAction::ToDuration(DROP_STEP);
                     }

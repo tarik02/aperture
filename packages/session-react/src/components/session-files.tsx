@@ -13,7 +13,6 @@ import {
   CircleAlert,
   FileIcon,
   FolderOpen,
-  GripVertical,
   Loader2,
   Trash2,
   X,
@@ -488,6 +487,7 @@ function SessionFiles({
   const existing = chosen.filter((name) => uploads.uploads.some((file) => file.name === name));
   const selectedUploadsCount = uploadKeys.filter((key) => activeSelectedSet.has(key)).length;
   const selectedDownloadsCount = downloadKeys.filter((key) => activeSelectedSet.has(key)).length;
+  const selecting = request === undefined && activeSelected.length > 0;
 
   return (
     <div
@@ -574,12 +574,13 @@ function SessionFiles({
       <div className={cn("aperture:flex-1", !sheet && "aperture:min-h-0 aperture:overflow-y-auto")}>
         {offers.uploads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5">
-            <header className="aperture:flex aperture:h-6 aperture:items-center aperture:justify-between aperture:gap-2">
+            <header className="aperture:flex aperture:h-6 aperture:items-center aperture:justify-between aperture:gap-2 aperture:px-1.5">
               <div className="aperture:flex aperture:items-center aperture:gap-2">
                 {uploadKeys.length > 0 ? (
                   <Checkbox
                     aria-label="Select all uploads"
                     data-session-select-all="uploads"
+                    className="aperture:size-3.5 aperture:border-muted-foreground/45"
                     checked={selectedUploadsCount === uploadKeys.length}
                     indeterminate={
                       selectedUploadsCount > 0 && selectedUploadsCount < uploadKeys.length
@@ -587,7 +588,9 @@ function SessionFiles({
                     onCheckedChange={(checked) => setKeys(uploadKeys, checked === true)}
                   />
                 ) : null}
-                <h3 className="aperture:text-xs aperture:text-muted-foreground">Uploads</h3>
+                <h3 className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground">
+                  Uploads
+                </h3>
               </div>
               {request === undefined ? (
                 <Button
@@ -652,12 +655,13 @@ function SessionFiles({
                   onDragStart={draggable ? startFileDrag(key) : undefined}
                   onDragEnd={draggable ? endFileDrag : undefined}
                   className={cn(
-                    "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm",
+                    "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm aperture:transition-colors",
                     request !== undefined && "aperture:cursor-default aperture:hover:bg-muted",
                     request === undefined &&
                       draggable &&
                       "aperture:cursor-grab aperture:hover:bg-muted/60 aperture:active:cursor-grabbing",
-                    (picked || checked) && "aperture:bg-accent aperture:text-accent-foreground",
+                    picked && "aperture:bg-accent aperture:text-accent-foreground",
+                    checked && !picked && "aperture:bg-primary/8",
                   )}
                   role={request === undefined ? undefined : "option"}
                   aria-selected={request === undefined ? undefined : picked}
@@ -666,22 +670,20 @@ function SessionFiles({
                   {showCheckbox ? (
                     <span
                       data-session-file-check={key}
-                      className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pr-0.5 aperture:pl-1.5"
+                      className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pl-1.5"
                       onPointerDown={handleCheckboxPointerDown(key)}
                       onPointerEnter={handleCheckboxPointerEnter(key)}
                     >
                       <Checkbox
                         aria-label={`Select ${file.name}`}
+                        className="aperture:size-3.5 aperture:border-muted-foreground/45"
                         checked={checked}
                         onClick={(event) => event.stopPropagation()}
                         onCheckedChange={handleCheckboxChange(key)}
                       />
                     </span>
-                  ) : null}
-                  {request !== undefined && picked ? (
+                  ) : request !== undefined && picked ? (
                     <Check className="aperture:size-4 aperture:shrink-0" />
-                  ) : draggable && !showCheckbox ? (
-                    <GripVertical className="aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground/70" />
                   ) : (
                     <FileIcon className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
                   )}
@@ -694,7 +696,7 @@ function SessionFiles({
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
                     {formatBytes(file.size)}
                   </span>
-                  {removing === key ? (
+                  {selecting ? null : removing === key ? (
                     <>
                       <Button
                         type="button"
@@ -755,11 +757,12 @@ function SessionFiles({
         ) : null}
         {offers.downloads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5 aperture:not-first:border-t">
-            <header className="aperture:flex aperture:h-6 aperture:items-center aperture:gap-2">
+            <header className="aperture:flex aperture:h-6 aperture:items-center aperture:gap-2 aperture:px-1.5">
               {downloadKeys.length > 0 ? (
                 <Checkbox
                   aria-label="Select all downloads"
                   data-session-select-all="downloads"
+                  className="aperture:size-3.5 aperture:border-muted-foreground/45"
                   checked={selectedDownloadsCount === downloadKeys.length}
                   indeterminate={
                     selectedDownloadsCount > 0 && selectedDownloadsCount < downloadKeys.length
@@ -785,7 +788,7 @@ function SessionFiles({
                   showCheckbox={showCheckbox}
                   checked={activeSelectedSet.has(key)}
                   draggable={draggable}
-                  canRemove={done && removesDownloads}
+                  canRemove={done && removesDownloads && !selecting}
                   confirmingRemove={removing === key}
                   onCheckboxPointerDown={handleCheckboxPointerDown(key)}
                   onCheckboxPointerEnter={handleCheckboxPointerEnter(key)}
@@ -809,7 +812,7 @@ function SessionFiles({
       {request === undefined && activeSelected.length > 0 ? (
         <div
           data-session-files-selection=""
-          className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:border-t aperture:bg-muted/40 aperture:px-2.5 aperture:py-2"
+          className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:border-t aperture:bg-muted/30 aperture:px-3 aperture:py-2"
         >
           <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground aperture:tabular-nums">
             {activeSelected.length} selected
@@ -834,7 +837,7 @@ function SessionFiles({
               onClick={() => void removeSelected()}
             >
               {deleting ? <Loader2 className="aperture:animate-spin" /> : <Trash2 />}
-              Delete ({deletableSelected.length})
+              Delete
             </Button>
           ) : null}
         </div>
@@ -898,37 +901,35 @@ function DownloadRow({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm",
+        "aperture:group/file aperture:flex aperture:items-center aperture:gap-2 aperture:rounded-md aperture:px-1.5 aperture:py-1 aperture:text-sm aperture:transition-colors",
         draggable &&
           "aperture:cursor-grab aperture:hover:bg-muted/60 aperture:active:cursor-grabbing",
-        checked && "aperture:bg-accent aperture:text-accent-foreground",
+        checked && "aperture:bg-primary/8",
       )}
       title={draggable ? `${download.url} · Drag onto the page to drop` : download.url}
     >
       {showCheckbox ? (
         <span
           data-session-file-check={fileKey}
-          className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pr-0.5 aperture:pl-1.5"
+          className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pl-1.5"
           onPointerDown={onCheckboxPointerDown}
           onPointerEnter={onCheckboxPointerEnter}
         >
           <Checkbox
             aria-label={`Select ${download.name}`}
+            className="aperture:size-3.5 aperture:border-muted-foreground/45"
             checked={checked}
             onClick={(event) => event.stopPropagation()}
             onCheckedChange={(next) => onCheckboxChange(next === true)}
           />
         </span>
-      ) : null}
-      {state === "done" ? (
+      ) : state === "done" ? (
         <ArrowDownToLine className="aperture:size-4 aperture:shrink-0 aperture:text-muted-foreground" />
-      ) : null}
-      {state === "failed" ? (
+      ) : state === "failed" ? (
         <CircleAlert className="aperture:size-4 aperture:shrink-0 aperture:text-destructive" />
-      ) : null}
-      {state !== "done" && state !== "failed" ? (
+      ) : (
         <Loader2 className="aperture:size-4 aperture:shrink-0 aperture:animate-spin aperture:text-muted-foreground" />
-      ) : null}
+      )}
       {state === "done" ? (
         <a
           href={href}
