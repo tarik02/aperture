@@ -249,3 +249,17 @@ export class QuotaExceeded extends Schema.TaggedError<QuotaExceeded>()(
   },
   { httpApiStatus: 409 },
 ) {}
+
+/** Where in a request something is not what the endpoint takes, and what is wrong with it. */
+export const RequestIssue = Schema.Struct({
+  /** Its part of the request (`query`, `params`, `payload`, `headers`), then the way into it. */
+  path: Schema.Array(Schema.Union([Schema.String, Schema.Number])),
+  message: Schema.String,
+});
+
+/** The request is not what the endpoint takes: `issues` says where, and how. */
+export class RequestInvalid extends Schema.TaggedError<RequestInvalid>()(
+  "RequestInvalid",
+  { message: Schema.String, issues: Schema.Array(RequestIssue) },
+  { httpApiStatus: 400 },
+) {}

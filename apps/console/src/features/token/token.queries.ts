@@ -1,12 +1,13 @@
+import { Accounts } from "@aperture-browser/control-api/client";
 import { useQuery } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 const listTokens = (accountId: string | undefined) =>
-  call((api) =>
+  call(
     accountId === undefined
-      ? api.accounts.tokens()
-      : api.accounts.tokensOf({ params: { id: accountId } }),
+      ? Accounts.tokens.all()
+      : Accounts.tokensOf.all({ params: { id: accountId } }),
   );
 
 export type ApiToken = Awaited<ReturnType<typeof listTokens>>[number];

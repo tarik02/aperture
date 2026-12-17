@@ -1,3 +1,4 @@
+import { data } from "@aperture-browser/control-api";
 import * as Executor from "@aperture-browser/e2e/src/executor.ts";
 import { suite } from "@aperture-browser/e2e/src/suite.ts";
 import * as Tickets from "@aperture-browser/e2e/src/tickets.ts";
@@ -71,7 +72,10 @@ suite(needs)("share links into a session", (it) => {
     expect(first.status).toBe(200);
     const named = yield* browse("POST", asked, first.cookie, { name });
     expect(named.status).toBe(200);
-    return { cookie: named.cookie, told: yield* Schema.decodeUnknownEffect(Told)(named.body) };
+    return {
+      cookie: named.cookie,
+      told: yield* Schema.decodeUnknownEffect(data(Told))(named.body),
+    };
   });
 
   /** The ticket the proxy is given for a guest's request to a path, as it asks for one. */
@@ -106,6 +110,7 @@ suite(needs)("share links into a session", (it) => {
         "both sessions running",
         ada.api.sessions
           .list({ query: {} })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.every((one) => one.observedState === "running"))),
         "60 seconds",
       );
@@ -124,13 +129,17 @@ suite(needs)("share links into a session", (it) => {
       expect(watch.expiresAt).toBeNull();
       expect(drive.expiresAt).not.toBeNull();
 
-      const listed = yield* ada.api.shares.list({ params: { id: session } });
+      const listed = yield* ada.api.shares
+        .list({ params: { id: session } })
+        .pipe(Effect.map((page) => page.data));
       expect(listed.map(({ name, role, lastUsedAt }) => ({ name, role, lastUsedAt }))).toEqual([
         { name: "For the review", role: "watch", lastUsedAt: null },
         { name: "For Grace", role: "control", lastUsedAt: null },
       ]);
       expect(JSON.stringify(listed)).not.toContain(watching.secret);
-      expect(yield* ada.api.shares.list({ params: { id: other } })).toEqual([]);
+      expect(
+        yield* ada.api.shares.list({ params: { id: other } }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
 
       const kept = yield* control.sql<{
         token_hash: string;
@@ -150,7 +159,10 @@ suite(needs)("share links into a session", (it) => {
           bob.api.shares.create({ params, payload: { name: "Mine", role: "control" } }),
         ))._tag,
       ).toBe("SessionNotFound");
-      expect((yield* Effect.flip(bob.api.shares.list({ params })))._tag).toBe("SessionNotFound");
+      expect(
+        (yield* Effect.flip(bob.api.shares.list({ params }).pipe(Effect.map((page) => page.data))))
+          ._tag,
+      ).toBe("SessionNotFound");
       expect(
         (yield* Effect.flip(bob.api.shares.revoke({ params: { ...params, shareId: watching.id } })))
           ._tag,
@@ -168,7 +180,9 @@ suite(needs)("share links into a session", (it) => {
         payload: { name: "reads", scopes: ["sessions:read"] },
       });
       const asReader = yield* control.as(reading.token);
-      expect(yield* asReader.shares.list({ params })).toHaveLength(2);
+      expect(
+        yield* asReader.shares.list({ params }).pipe(Effect.map((page) => page.data)),
+      ).toHaveLength(2);
       expect(
         (yield* Effect.flip(
           asReader.shares.create({ params, payload: { name: "No", role: "watch" } }),
@@ -184,7 +198,7 @@ suite(needs)("share links into a session", (it) => {
         const asked = `/api/control/share/${watching.id}`;
         // Nobody is asked for a name: the guest is called whom the link is for.
         const first = yield* browse("POST", asked, "", { token: watching.secret });
-        expect(yield* Schema.decodeUnknownEffect(Told)(first.body)).toEqual({
+        expect(yield* Schema.decodeUnknownEffect(data(Told))(first.body)).toEqual({
           sessionId: session,
           path,
           running: true,
@@ -211,7 +225,7 @@ suite(needs)("share links into a session", (it) => {
           token: linkOf(unnamed.url).secret,
         });
         const names = yield* Effect.forEach([someone, another], (one) =>
-          Schema.decodeUnknownEffect(Told)(one.body).pipe(Effect.map((told) => told.name)),
+          Schema.decodeUnknownEffect(data(Told))(one.body).pipe(Effect.map((told) => told.name)),
         );
         expect(names[0]).toMatch(/^Guest [0-9a-f]{4}$/u);
         expect(names[1]).toMatch(/^Guest [0-9a-f]{4}$/u);
@@ -221,12 +235,12 @@ suite(needs)("share links into a session", (it) => {
         const named = yield* browse("POST", asked, first.cookie, {
           name: `  Grace\u0000\n Hopper ${"x".repeat(80)} `,
         });
-        const told = yield* Schema.decodeUnknownEffect(Told)(named.body);
+        const told = yield* Schema.decodeUnknownEffect(data(Told))(named.body);
         expect(told.name).toBe(`Grace Hopper ${"x".repeat(27)}`);
         expect(named.set).toContain(`Path=${path}`);
         // Asked again with what the browser carries, as when the page is shown again.
         const again = yield* browse("POST", asked, named.cookie, {});
-        expect(yield* Schema.decodeUnknownEffect(Told)(again.body)).toMatchObject({
+        expect(yield* Schema.decodeUnknownEffect(data(Told))(again.body)).toMatchObject({
           name: told.name,
           path,
         });
@@ -237,7 +251,9 @@ suite(needs)("share links into a session", (it) => {
         const elsewhere = `/api/control/share/${controlling.id}`;
         expect((yield* browse("POST", elsewhere, "", { token: watching.secret })).status).toBe(401);
 
-        const used = yield* ada.api.shares.list({ params: { id: session } });
+        const used = yield* ada.api.shares
+          .list({ params: { id: session } })
+          .pipe(Effect.map((page) => page.data));
         expect(used.find((one) => one.id === watching.id)?.lastUsedAt).not.toBeNull();
         expect(used.find((one) => one.id === controlling.id)?.lastUsedAt).toBeNull();
       }),
@@ -520,7 +536,9 @@ suite(needs)("share links into a session", (it) => {
           (yield* browse("POST", `/api/control/share/${watching.id}`, grace.cookie, {})).status,
         ).toBe(401);
         expect(
-          (yield* ada.api.shares.list({ params: { id: session } })).map((one) => one.id),
+          (yield* ada.api.shares
+            .list({ params: { id: session } })
+            .pipe(Effect.map((page) => page.data))).map((one) => one.id),
         ).toEqual([controlling.id]);
         // The other link's guest stays.
         expect(
@@ -545,9 +563,9 @@ suite(needs)("share links into a session", (it) => {
           Schema.fromJsonString(Schema.Struct({ sub: Schema.String, until: Schema.Number })),
         )(yield* Effect.fromResult(Base64Url.decodeString(ticket.split(".")[1] ?? "")));
         expect(claims.sub).toBe(`share:${controlling.id}`);
-        const [left] = (yield* ada.api.shares.list({ params: { id: session } })).filter(
-          (one) => one.id === controlling.id,
-        );
+        const [left] = (yield* ada.api.shares
+          .list({ params: { id: session } })
+          .pipe(Effect.map((page) => page.data))).filter((one) => one.id === controlling.id);
         expect(claims.until).toBe(Math.floor((left?.expiresAt?.epochMilliseconds ?? 0) / 1000));
 
         // Its hour is over: the database is told so in the clock's place.
@@ -557,7 +575,11 @@ suite(needs)("share links into a session", (it) => {
           (yield* browse("POST", `/api/control/share/${controlling.id}`, linus.cookie, {})).status,
         ).toBe(401);
         // It is still listed, for its owner to see that it ran out.
-        expect(yield* ada.api.shares.list({ params: { id: session } })).toHaveLength(1);
+        expect(
+          yield* ada.api.shares
+            .list({ params: { id: session } })
+            .pipe(Effect.map((page) => page.data)),
+        ).toHaveLength(1);
       }),
   );
 
@@ -622,7 +644,9 @@ suite(needs)("share links into a session", (it) => {
         );
         expect((yield* browse("GET", `${path}/targets`, grace.cookie)).status).toBe(401);
         expect(
-          (yield* ada.api.shares.list({ params: { id: theirs.id } })).map((one) => one.id),
+          (yield* ada.api.shares
+            .list({ params: { id: theirs.id } })
+            .pipe(Effect.map((page) => page.data))).map((one) => one.id),
         ).not.toContain(link.id);
         yield* ada.api.sessions.delete({ params: { id: theirs.id } });
         yield* ada.api.workspaces.delete({ params: { id: team.id } });
@@ -657,9 +681,11 @@ suite(needs)("share links into a session", (it) => {
       expect(
         yield* sql`SELECT deleted_at IS NULL AS live FROM sessions WHERE id = ${other}`,
       ).toEqual([{ live: false }]);
-      expect((yield* Effect.flip(ada.api.shares.list({ params: { id: other } })))._tag).toBe(
-        "SessionNotFound",
-      );
+      expect(
+        (yield* Effect.flip(
+          ada.api.shares.list({ params: { id: other } }).pipe(Effect.map((page) => page.data)),
+        ))._tag,
+      ).toBe("SessionNotFound");
     }),
   );
 });

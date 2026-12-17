@@ -1,4 +1,4 @@
-import { ShareRole } from "@aperture-browser/control-api";
+import { data, ShareRole } from "@aperture-browser/control-api";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -47,7 +47,7 @@ export const enter = (
     Effect.flatMap(
       HttpClientResponse.matchStatus({
         "2xx": (answer) =>
-          HttpClientResponse.schemaBodyJson(Told)(answer).pipe(
+          HttpClientResponse.schemaBodyJson(data(Told))(answer).pipe(
             Effect.mapError(() => new Unanswered()),
           ),
         orElse: (answer) =>

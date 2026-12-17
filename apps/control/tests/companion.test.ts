@@ -257,6 +257,7 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "the session being there",
         ada.api.sessions
           .list({ query: {} })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => (all.length === 0 ? undefined : all))),
         "90 seconds",
       );
@@ -330,7 +331,9 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
   it.effect("the browser is shown the session, in the console", () =>
     Effect.gen(function* () {
       const control = yield* Control.Control;
-      const [session] = yield* ada.api.sessions.list({ query: {} });
+      const [session] = yield* ada.api.sessions
+        .list({ query: {} })
+        .pipe(Effect.map((page) => page.data));
       yield* until(
         "a tab at the session's page of the console",
         targets.pipe(
@@ -349,7 +352,9 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
       // The popup closed when the console was opened; the tab is shown again for the next.
       const tab = (yield* targets).find((target) => target.url === `${site.url}/notes`);
       yield* viewer.cdp.call("Target.activateTarget", { targetId: tab!.targetId });
-      const before = yield* ada.api.sessions.list({ query: {} });
+      const before = yield* ada.api.sessions
+        .list({ query: {} })
+        .pipe(Effect.map((page) => page.data));
       popup = yield* openPopup;
       yield* popup.until("!!document.querySelector('#teleport-tabs')", "30 seconds");
       yield* press(`document.querySelector('[aria-label="Snapshot"]')`);
@@ -359,6 +364,7 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "the snapshot being there",
         ada.api.snapshots
           .list({ query: {} })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => (all.length === 0 ? undefined : all))),
         "120 seconds",
       );
@@ -367,6 +373,7 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "the session it was taken of being deleted",
         ada.api.sessions
           .list({ query: {} })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.length === before.length)),
         "60 seconds",
       );
@@ -390,7 +397,9 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
       const { site } = yield* Stage;
       const tab = (yield* targets).find((target) => target.url === `${site.url}/notes`);
       yield* viewer.cdp.call("Target.activateTarget", { targetId: tab!.targetId });
-      const before = yield* ada.api.sessions.list({ query: {} });
+      const before = yield* ada.api.sessions
+        .list({ query: {} })
+        .pipe(Effect.map((page) => page.data));
       popup = yield* openPopup;
       yield* popup.until("!!document.querySelector('#teleport-tabs')", "30 seconds");
       yield* press(`document.querySelector('[aria-label="Snapshot"]')`);
@@ -402,8 +411,12 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "60 seconds",
       );
       yield* shot(popup, yield* FileSystem.FileSystem, "companion-name-taken");
-      expect(yield* ada.api.snapshots.list({ query: {} })).toHaveLength(1);
-      expect(yield* ada.api.sessions.list({ query: {} })).toHaveLength(before.length);
+      expect(
+        yield* ada.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toHaveLength(1);
+      expect(
+        yield* ada.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toHaveLength(before.length);
     }),
   );
 
@@ -475,7 +488,7 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "30 seconds",
       );
       expect(yield* kept).toEqual(["token", "oauth"]);
-      const [grant] = yield* ada.api.grants.list();
+      const [grant] = yield* ada.api.grants.list().pipe(Effect.map((page) => page.data));
       expect(grant).toMatchObject({
         accountId: ada.account.id,
         clientName: "Aperture Companion",
@@ -492,7 +505,9 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
 
   it.effect("a teleport goes with the tokens of the grant", () =>
     Effect.gen(function* () {
-      const before = yield* ada.api.sessions.list({ query: {} });
+      const before = yield* ada.api.sessions
+        .list({ query: {} })
+        .pipe(Effect.map((page) => page.data));
       yield* reopened;
       expect(yield* popup.text("header button")).toContain("Ada");
       yield* press(says("Teleport"));
@@ -500,6 +515,7 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
         "the session being there",
         ada.api.sessions
           .list({ query: {} })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.find((one) => !before.some((old) => old.id === one.id)))),
         "90 seconds",
       );
@@ -531,7 +547,10 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
       yield* press(says("Disconnect"));
       yield* until(
         "the grant being given back",
-        ada.api.grants.list().pipe(Effect.map((all) => all.length === 0)),
+        ada.api.grants
+          .list()
+          .pipe(Effect.map((page) => page.data))
+          .pipe(Effect.map((all) => all.length === 0)),
         "30 seconds",
       );
       yield* until(

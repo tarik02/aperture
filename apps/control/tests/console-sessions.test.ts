@@ -163,11 +163,17 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         expect(secret).toMatch(/^apc_/u);
         const withIt = yield* (yield* Control.Control).as(secret);
         expect((yield* withIt.accounts.current()).id).toBe(ada.account.id);
-        expect((yield* withIt.sessions.list({ query: {} })).map((session) => session.id)).toEqual([
-          id,
-        ]);
-        expect((yield* Effect.flip(withIt.snapshots.list({ query: {} })))._tag).toBe("Forbidden");
-        const held = (yield* ada.api.accounts.tokens()).find(
+        expect(
+          (yield* withIt.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+            (session) => session.id,
+          ),
+        ).toEqual([id]);
+        expect(
+          (yield* Effect.flip(
+            withIt.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+          ))._tag,
+        ).toBe("Forbidden");
+        const held = (yield* ada.api.accounts.tokens().pipe(Effect.map((page) => page.data))).find(
           (token) => token.name === "from the console",
         );
         expect([held?.scopes, held?.resources]).toEqual([
@@ -311,7 +317,9 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         yield* page.until(`!!document.querySelector(${JSON.stringify(card)})`);
 
         // The session is saved in the place of the snapshot there is, which keeps its name.
-        const [replaced] = yield* ada.api.snapshots.list({ query: {} });
+        const [replaced] = yield* ada.api.snapshots
+          .list({ query: {} })
+          .pipe(Effect.map((page) => page.data));
         yield* page.click(`${card} [aria-label="Session actions"]`);
         yield* choose(page, `[data-slot="dropdown-menu-item"]`, "Save to snapshot");
         const save = "[data-console-save-snapshot]";
@@ -330,7 +338,9 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         yield* shot(page, fs, "console-save-snapshot-replace");
         yield* page.click(`${save} button[type="submit"]`);
         yield* page.until(`!document.querySelector('${save}')`, "60 seconds");
-        const kept = yield* ada.api.snapshots.list({ query: {} });
+        const kept = yield* ada.api.snapshots
+          .list({ query: {} })
+          .pipe(Effect.map((page) => page.data));
         expect(kept.map((snapshot) => [snapshot.name, snapshot.description])).toEqual([
           ["signed in", "After the checkout"],
         ]);

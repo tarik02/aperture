@@ -31,7 +31,8 @@ const accountOf = Effect.fn(function* (cookie: string) {
       HttpClientRequest.setHeader("cookie", cookie),
     ),
   );
-  return { status: answer.status, body: yield* answer.json };
+  const body = yield* answer.json;
+  return { status: answer.status, body: answer.status === 200 ? Control.dataOf(body) : body };
 });
 
 const withPassword = Effect.fn(function* (email: string, password: string) {
@@ -53,7 +54,10 @@ suite(needs({ sso: {} }))("signing in through a provider, which makes nobody a p
       const answer = yield* request(control.url, "", "GET", "/api/control/sign-in/providers");
       expect(answer).toEqual({
         status: 200,
-        body: [{ id: Dex.PROVIDER, name: Dex.PROVIDER_NAME, icon: null }],
+        body: {
+          data: [{ id: Dex.PROVIDER, name: Dex.PROVIDER_NAME, icon: null }],
+          meta: { next: null },
+        },
       });
     }),
   );
@@ -83,7 +87,7 @@ suite(needs({ sso: {} }))("signing in through a provider, which makes nobody a p
       expect((yield* accountOf(again.cookie)).status).toBe(200);
       // Who a provider signed in is recorded as who signed in with a password is.
       const recorded = yield* bootstrap.events.list({ query: { kind: "sign_in.succeeded" } });
-      expect(recorded.events[0]).toMatchObject({
+      expect(recorded.data[0]).toMatchObject({
         actor: { kind: "account", id: made.id },
         detail: { method: "provider", provider: Dex.PROVIDER },
       });
@@ -97,7 +101,9 @@ suite(needs({ sso: {} }))("signing in through a provider, which makes nobody a p
         const control = yield* Control.Control;
         const bootstrap = yield* control.as(control.bootstrapToken);
         const [ada] = Dex.VERIFIED;
-        const was = (yield* bootstrap.accounts.list()).find((one) => one.email === ada.email);
+        const was = (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).find(
+          (one) => one.email === ada.email,
+        );
         const before = yield* signInThrough(control.url, "local", ada.email);
         expect((yield* accountOf(before.cookie)).status).toBe(200);
         yield* bootstrap.accounts.remove({ params: { id: was?.id ?? "" } });
@@ -108,9 +114,11 @@ suite(needs({ sso: {} }))("signing in through a provider, which makes nobody a p
         const landed = yield* signInThrough(control.url, "local", ada.email);
         expect(landed.at).toBe("/sign-in-refused?error=signup_disabled");
         expect((yield* accountOf(landed.cookie)).status).toBe(401);
-        expect((yield* bootstrap.accounts.list()).some((one) => one.email === ada.email)).toBe(
-          false,
-        );
+        expect(
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).some(
+            (one) => one.email === ada.email,
+          ),
+        ).toBe(false);
         expect(
           yield* control.sql`
           SELECT "deletedAt" IS NOT NULL AS deleted FROM "user"
@@ -133,16 +141,18 @@ suite(needs({ sso: {} }))("signing in through a provider, which makes nobody a p
       const control = yield* Control.Control;
       const bootstrap = yield* control.as(control.bootstrapToken);
       const [, bob] = Dex.VERIFIED;
-      const before = yield* bootstrap.accounts.list();
+      const before = yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data));
       const landed = yield* signInThrough(control.url, "local", bob.email);
       expect(landed.at).toBe("/sign-in-refused?error=signup_disabled");
       expect((yield* accountOf(landed.cookie)).status).toBe(401);
       const refused = yield* bootstrap.events.list({ query: { kind: "sign_in.failed" } });
-      expect(refused.events[0]).toMatchObject({
+      expect(refused.data[0]).toMatchObject({
         actor: { kind: "anonymous" },
         detail: { method: "provider", provider: Dex.PROVIDER, reason: "signup_disabled" },
       });
-      expect(yield* bootstrap.accounts.list()).toHaveLength(before.length);
+      expect(yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).toHaveLength(
+        before.length,
+      );
     }),
   );
 
@@ -182,9 +192,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         expect(
           (yield* Schema.decodeUnknownEffect(Current)((yield* accountOf(again.cookie)).body)).id,
         ).toBe(first.id);
-        const theirs = (yield* bootstrap.accounts.list()).filter(
-          (account) => account.email === bob.email,
-        );
+        const theirs = (yield* bootstrap.accounts
+          .list()
+          .pipe(Effect.map((page) => page.data))).filter((account) => account.email === bob.email);
         expect(theirs).toHaveLength(1);
         // An admin is told that they came through the provider, and have nothing else.
         const through = {
@@ -209,7 +219,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         );
         expect(yield* withPassword(bob.email, NEW_PASSWORD)).toBe(200);
         expect(
-          (yield* bootstrap.accounts.list()).find((account) => account.id === first.id)?.signIn,
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).find(
+            (account) => account.id === first.id,
+          )?.signIn,
         ).toEqual({ ...through, password: true });
 
         // Disabled, they are refused whichever way they come, and told why; the provider
@@ -221,7 +233,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         expect((yield* accountOf(refused.cookie)).status).toBe(401);
         expect(yield* withPassword(bob.email, NEW_PASSWORD)).toBe(403);
         expect(
-          (yield* bootstrap.accounts.list()).filter((account) => account.email === bob.email),
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+            (account) => account.email === bob.email,
+          ),
         ).toHaveLength(1);
         yield* bootstrap.accounts.enable({ params: { id: first.id } });
         const back = yield* signInThrough(control.url, "local", bob.email);
@@ -236,7 +250,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
           const control = yield* Control.Control;
           const bootstrap = yield* control.as(control.bootstrapToken);
           const [, bob] = Dex.VERIFIED;
-          const was = (yield* bootstrap.accounts.list()).find((one) => one.email === bob.email);
+          const was = (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).find(
+            (one) => one.email === bob.email,
+          );
           const before = yield* signInThrough(control.url, "local", bob.email);
           expect((yield* accountOf(before.cookie)).body).toMatchObject({ id: was?.id });
           yield* bootstrap.accounts.remove({ params: { id: was?.id ?? "" } });
@@ -252,7 +268,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
           expect(now.id).not.toBe(was?.id);
           expect(now).toMatchObject({ kind: "person", admin: false, email: bob.email });
           expect(
-            (yield* bootstrap.accounts.list()).filter((one) => one.email === bob.email),
+            (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+              (one) => one.email === bob.email,
+            ),
           ).toEqual([expect.objectContaining({ id: now.id })]);
           // Two people as what signs people in knows them: the one that was, and this one.
           expect(
@@ -274,7 +292,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         expect(landed.at).toMatch(/^\/sign-in-refused\?error=email_domain_refused/u);
         expect((yield* accountOf(landed.cookie)).status).toBe(401);
         expect(
-          (yield* bootstrap.accounts.list()).some((account) => account.email === carol.email),
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).some(
+            (account) => account.email === carol.email,
+          ),
         ).toBe(false);
       }),
     );
@@ -288,7 +308,9 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         expect(landed.at).toMatch(/^\/sign-in-refused\?error=email_not_verified/u);
         expect((yield* accountOf(landed.cookie)).status).toBe(401);
         expect(
-          (yield* bootstrap.accounts.list()).some((account) => account.email === mallory),
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).some(
+            (account) => account.email === mallory,
+          ),
         ).toBe(false);
         // Nor is anything kept of them that a later sign-in would find.
         const later = yield* signInThrough(control.url, "unverified", mallory);

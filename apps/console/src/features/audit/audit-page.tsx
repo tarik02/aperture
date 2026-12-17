@@ -146,7 +146,7 @@ export function AuditPage() {
     actor: actor === "" ? undefined : actor,
   });
   const shown = useShown();
-  const listed = events.data?.pages.flatMap((page) => page.events) ?? [];
+  const listed = events.data?.pages.flatMap((page) => page.data) ?? [];
 
   return (
     <TablePage>

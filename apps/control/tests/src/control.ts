@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as References from "effect/References";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { exportPKCS8, exportSPKI } from "jose";
@@ -271,3 +272,7 @@ export const account = Effect.fn("Control.account")(function* (name: string, adm
   });
   return { account: made, token: token.token, api: yield* control.as(token.token) };
 });
+
+/** What an answer of the control plane's API holds: its `data`, which it has to have. */
+export const dataOf = (body: unknown) =>
+  Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Unknown }))(body).data;

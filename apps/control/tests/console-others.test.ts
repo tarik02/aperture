@@ -215,14 +215,17 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         );
       // The grant holds what was ticked, the reading with the writing, and reaches what was
       // left chosen.
-      expect((yield* asSana.grants.list()).map((grant) => [grant.scopes, grant.resources])).toEqual(
+      expect(
+        (yield* asSana.grants.list().pipe(Effect.map((page) => page.data))).map((grant) => [
+          grant.scopes,
+          grant.resources,
+        ]),
+      ).toEqual([
         [
-          [
-            ["sessions:read", "snapshots:read", "snapshots:write"],
-            { workspaces: [crawlers.id], sessions: [], snapshots: [] },
-          ],
+          ["sessions:read", "snapshots:read", "snapshots:write"],
+          { workspaces: [crawlers.id], sessions: [], snapshots: [] },
         ],
-      );
+      ]);
       const agent = yield* Mcp.connect(proxy.url, tokens.access_token);
       yield* agent.call("sessions.list", {});
       expect((yield* Effect.flip(agent.call("sessions.create", {}))).reason).toMatch(
@@ -303,7 +306,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         expect(yield* page.evaluate("location.pathname", Schema.String)).toBe("/-/snapshots");
         expect(
           yield* page.evaluate(
-            `fetch("/api/control/account").then((answer) => answer.json()).then((account) => account.email)`,
+            `fetch("/api/control/account").then((answer) => answer.json()).then((body) => body.data.email)`,
             Schema.String,
           ),
         ).toBe(ada.email);
@@ -312,6 +315,7 @@ suite(needs)("apps, providers and guests at the console, behind the proxy", (it)
         // signs them in no more.
         const account = yield* bootstrap.accounts
           .list()
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.find((one) => one.email === ada.email)));
         yield* bootstrap.accounts.disable({ params: { id: account?.id ?? "" } });
         yield* page.reload;

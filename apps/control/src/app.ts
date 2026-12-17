@@ -24,6 +24,7 @@ import * as GrantsStoreSql from "./grants/store-sql.ts";
 import * as Authorization from "./http/authorization.ts";
 import * as Handlers from "./http/handlers.ts";
 import * as Headers from "./http/headers.ts";
+import * as RequestErrors from "./http/request-errors.ts";
 import * as IdentityRoutes from "./http/identity.ts";
 import * as McpRoutes from "./http/mcp.ts";
 import * as OAuthRoutes from "./http/oauth.ts";
@@ -93,6 +94,7 @@ export const services = Layer.mergeAll(
 const api = HttpApiBuilder.layer(Api, { openapiPath: `${PREFIX}/openapi.json` }).pipe(
   Layer.provide(Handlers.layer),
   Layer.provide(Authorization.layer),
+  Layer.provide(RequestErrors.layer),
 );
 
 /**

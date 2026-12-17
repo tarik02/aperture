@@ -122,8 +122,8 @@ BOOTSTRAP=$(sudo cat /var/lib/aperture-keys/bootstrap-token)
 api() { curl -fsS -H "Authorization: Bearer $BOOTSTRAP" -H 'Content-Type: application/json' "$@"; }
 
 ID=$(api -X POST "$APERTURE_URL/api/control/accounts" \
-  -d '{"name":"Ada","email":"ada@example.com","admin":true}' | jq -r .id)
-TOKEN=$(api -X POST "$APERTURE_URL/api/control/accounts/$ID/setup-token" | jq -r .token)
+  -d '{"name":"Ada","email":"ada@example.com","admin":true}' | jq -r .data.id)
+TOKEN=$(api -X POST "$APERTURE_URL/api/control/accounts/$ID/setup-token" | jq -r .data.token)
 echo "$APERTURE_URL/invite#token=$TOKEN"
 ```
 
@@ -132,9 +132,9 @@ Whoever opens the link that prints sets a password for that account. A person ma
 The bootstrap token is no account's, and what an account does it cannot: making a session with it is refused with `Forbidden: this is an account's to do, and this token is of none`. Make a service account and a token of its own for that, with the bootstrap token or as an admin in the console (**Service accounts**):
 
 ```sh
-SERVICE=$(api -X POST "$APERTURE_URL/api/control/accounts" -d '{"name":"ops"}' | jq -r .id)
+SERVICE=$(api -X POST "$APERTURE_URL/api/control/accounts" -d '{"name":"ops"}' | jq -r .data.id)
 TOKEN=$(api -X POST "$APERTURE_URL/api/control/accounts/$SERVICE/tokens" \
-  -d '{"name":"ops","scopes":["sessions:write"]}' | jq -r .token)
+  -d '{"name":"ops","scopes":["sessions:write"]}' | jq -r .data.token)
 curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -X POST "$APERTURE_URL/api/control/sessions" -d '{}'
 ```
@@ -242,9 +242,9 @@ Stopping `aperture-node.service` leaves its sessions' browsers running, and an e
 ### Health
 
 ```sh
-curl -fsS http://127.0.0.1:7800/api/control/health      # {"status":"ok"}, to anyone, once the control plane serves
+curl -fsS http://127.0.0.1:7800/api/control/health      # {"data":{"status":"ok"}}, to anyone, once the control plane serves
 curl -fsS http://127.0.0.1:7900/health                  # ok, from an executor
-api "$APERTURE_URL/api/control/nodes" | jq '.[] | {name, alive}'   # each node, as the control plane sees it
+api "$APERTURE_URL/api/control/nodes" | jq '.data[] | {name, alive}'   # each node, as the control plane sees it
 systemctl status aperture-control aperture-node aperture-proxy
 ```
 

@@ -94,7 +94,9 @@ suite(Control.layer())("the first admin of a deployment", (it) => {
       expect(first).toMatchObject({ kind: "person", admin: true });
 
       const bootstrap = yield* control.as(control.bootstrapToken);
-      const people = (yield* bootstrap.accounts.list()).filter((one) => one.kind === "person");
+      const people = (yield* bootstrap.accounts
+        .list()
+        .pipe(Effect.map((page) => page.data))).filter((one) => one.kind === "person");
       expect(people.map((one) => one.id)).toEqual([first?.id]);
       expect(people[0]?.signIn).toMatchObject({ password: true });
 
@@ -110,10 +112,10 @@ suite(Control.layer())("the first admin of a deployment", (it) => {
           HttpClientRequest.setHeader("cookie", cookiesOf(signedIn)),
         ),
       );
-      expect(yield* current.json).toMatchObject({ id: first?.id, admin: true });
+      expect(Control.dataOf(yield* current.json)).toMatchObject({ id: first?.id, admin: true });
 
       // Written down as done by someone who was nobody yet, and never with the token.
-      const { events } = yield* bootstrap.events.list({
+      const { data: events } = yield* bootstrap.events.list({
         query: { kind: "account.created", resourceId: first?.id ?? "" },
       });
       expect(events.map((event) => [event.actor.kind, event.detail["first"]])).toEqual([
@@ -178,7 +180,9 @@ suite(Control.layer())("the first admin where the bootstrap token made a person"
         }),
       );
       expect(refused._tag).toBe("Forbidden");
-      const people = (yield* bootstrap.accounts.list()).filter((one) => one.kind === "person");
+      const people = (yield* bootstrap.accounts
+        .list()
+        .pipe(Effect.map((page) => page.data))).filter((one) => one.kind === "person");
       expect(people.map((one) => one.id)).toEqual([dee.id]);
 
       const later = yield* Control.start({ beside: control });
@@ -191,9 +195,15 @@ suite(Control.layer())("the first admin where the bootstrap token made a person"
       const control = yield* Control.Control;
       const token = tokenOf(links(control)[0] ?? "");
       const bootstrap = yield* control.as(control.bootstrapToken);
-      const people = (yield* bootstrap.accounts.list()).filter((one) => one.kind === "person");
+      const people = (yield* bootstrap.accounts
+        .list()
+        .pipe(Effect.map((page) => page.data))).filter((one) => one.kind === "person");
       yield* Effect.forEach(people, (one) => bootstrap.accounts.remove({ params: { id: one.id } }));
-      expect((yield* bootstrap.accounts.list()).filter((one) => one.kind === "person")).toEqual([]);
+      expect(
+        (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+          (one) => one.kind === "person",
+        ),
+      ).toEqual([]);
 
       const anyone = yield* control.as("");
       expect(yield* anyone.firstAdmin.awaited()).toEqual({ awaited: false });
@@ -208,7 +218,11 @@ suite(Control.layer())("the first admin where the bootstrap token made a person"
         }),
       );
       expect(refused._tag).toBe("Forbidden");
-      expect((yield* bootstrap.accounts.list()).filter((one) => one.kind === "person")).toEqual([]);
+      expect(
+        (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+          (one) => one.kind === "person",
+        ),
+      ).toEqual([]);
       const later = yield* Control.start({ beside: control });
       expect(links(later)).toEqual([]);
     }).pipe(Effect.scoped),

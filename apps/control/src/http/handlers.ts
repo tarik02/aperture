@@ -6,6 +6,7 @@ import {
   Scope,
   type SettingEntry,
   type SettingKey,
+  whole,
 } from "@aperture-browser/control-api";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -103,7 +104,7 @@ const accounts = HttpApiBuilder.group(
           return { ...caller.account.value, scopes: caller.scopes, resources: caller.resources };
         }),
       )
-      .handle("list", () => Effect.andThen(admin, accounts.list()))
+      .handle("list", () => Effect.andThen(admin, accounts.list()).pipe(Effect.map(whole)))
       .handle("get", ({ params }) => Effect.andThen(admin, accounts.get(params.id)))
       .handle("change", ({ params, payload }) =>
         Effect.flatMap(admin, (caller) => accounts.change(caller, params.id, payload)),
@@ -176,7 +177,9 @@ const accounts = HttpApiBuilder.group(
           yield* accounts.removePasskeys(params.id);
         }),
       )
-      .handle("tokens", () => Effect.flatMap(scoped("tokens:write"), accounts.tokens))
+      .handle("tokens", () =>
+        Effect.flatMap(scoped("tokens:write"), accounts.tokens).pipe(Effect.map(whole)),
+      )
       .handle(
         "createOwnToken",
         Effect.fn(function* ({ payload }) {
@@ -211,7 +214,9 @@ const accounts = HttpApiBuilder.group(
       .handle("revokeToken", ({ params }) =>
         Effect.flatMap(scoped("tokens:write"), (caller) => accounts.revokeToken(caller, params.id)),
       )
-      .handle("tokensOf", ({ params }) => Effect.andThen(admin, accounts.tokensOf(params.id)))
+      .handle("tokensOf", ({ params }) =>
+        Effect.andThen(admin, accounts.tokensOf(params.id)).pipe(Effect.map(whole)),
+      )
       .handle("revokeTokenOf", ({ params }) =>
         Effect.andThen(admin, accounts.revokeTokenOf(params.id, params.tokenId)),
       );
@@ -232,7 +237,10 @@ const events = HttpApiBuilder.group(
           until: query.until === undefined ? undefined : DateTime.toDate(query.until),
         });
         // Whose an event is, is what decides who reads it, and is told to nobody.
-        return { ...page, events: page.events.map(({ ownerId: _, ...event }) => event) };
+        return {
+          data: page.events.map(({ ownerId: _, ...event }) => event),
+          meta: { next: page.next },
+        };
       }),
     );
   }),
@@ -260,7 +268,9 @@ const grants = HttpApiBuilder.group(
           .asking(query)
           .pipe(Effect.map((client) => ({ clientId: client.id, clientName: client.name }))),
       )
-      .handle("list", () => Effect.flatMap(scoped("tokens:write"), grants.list))
+      .handle("list", () =>
+        Effect.flatMap(scoped("tokens:write"), grants.list).pipe(Effect.map(whole)),
+      )
       .handle(
         "approve",
         Effect.fn(function* ({ payload }) {
@@ -323,7 +333,7 @@ const signIn = HttpApiBuilder.group(
   "signIn",
   Effect.fn(function* (handlers) {
     const identity = yield* Identity;
-    return handlers.handle("providers", () => identity.providers());
+    return handlers.handle("providers", () => identity.providers().pipe(Effect.map(whole)));
   }),
 );
 
@@ -361,21 +371,25 @@ const nodes = HttpApiBuilder.group(
         Effect.fn(function* () {
           yield* admin;
           const all = yield* nodes.list();
-          return all.map(({ node, alive }) => ({
-            id: node.id,
-            name: node.name,
-            internalUrl: node.internalUrl,
-            balancerUrl: node.balancerUrl,
-            publicUrl: node.publicUrl,
-            offers: node.offers,
-            registeredAt: node.registeredAt,
-            lastSeenAt: node.lastSeenAt,
-            alive,
-          }));
+          return whole(
+            all.map(({ node, alive }) => ({
+              id: node.id,
+              name: node.name,
+              internalUrl: node.internalUrl,
+              balancerUrl: node.balancerUrl,
+              publicUrl: node.publicUrl,
+              offers: node.offers,
+              registeredAt: node.registeredAt,
+              lastSeenAt: node.lastSeenAt,
+              alive,
+            })),
+          );
         }),
       )
       .handle("release", ({ params }) => Effect.andThen(admin, nodes.release(params.id)))
-      .handle("registrationTokens", () => Effect.andThen(admin, nodes.registrationTokens()))
+      .handle("registrationTokens", () =>
+        Effect.andThen(admin, nodes.registrationTokens()).pipe(Effect.map(whole)),
+      )
       .handle(
         "createRegistrationToken",
         Effect.fn(function* ({ payload }) {
@@ -477,6 +491,7 @@ const sessions = HttpApiBuilder.group(
           Effect.flatMap(sessions.list),
           Effect.map((all) => all.filter(sessionsAsked(query))),
           Effect.flatMap(tell.all),
+          Effect.map(whole),
         ),
       )
       .handle("create", ({ payload }) =>
@@ -581,7 +596,9 @@ const shares = HttpApiBuilder.group(
     const shares = yield* Shares;
     return handlers
       .handle("list", ({ params }) =>
-        Effect.flatMap(scoped("sessions:read"), (caller) => shares.list(caller, params.id)),
+        Effect.flatMap(scoped("sessions:read"), (caller) => shares.list(caller, params.id)).pipe(
+          Effect.map(whole),
+        ),
       )
       .handle(
         "create",
@@ -617,6 +634,7 @@ const snapshots = HttpApiBuilder.group(
         scoped("snapshots:read").pipe(
           Effect.flatMap(snapshots.list),
           Effect.map((all) => all.filter(snapshotsAsked(query))),
+          Effect.map(whole),
         ),
       )
       .handle("take", ({ params, payload }) =>
@@ -654,6 +672,7 @@ const workspaces = HttpApiBuilder.group(
         CurrentCaller.pipe(
           Effect.flatMap(workspaces.list),
           Effect.map((all) => all.map(shown)),
+          Effect.map(whole),
         ),
       )
       .handle("create", ({ payload }) =>
@@ -674,7 +693,7 @@ const workspaces = HttpApiBuilder.group(
       .handle("members", ({ params }) =>
         Effect.flatMap(scoped("workspaces:read"), (caller) =>
           workspaces.members(caller, params.id),
-        ),
+        ).pipe(Effect.map(whole)),
       )
       .handle("admit", ({ params, payload }) =>
         Effect.flatMap(scoped("workspaces:write"), (caller) =>
@@ -689,6 +708,7 @@ const workspaces = HttpApiBuilder.group(
       .handle("ofAccount", ({ params }) =>
         Effect.andThen(admin, workspaces.ofAccount(params.accountId)).pipe(
           Effect.map((all) => all.map(({ workspace, role }) => ({ ...workspace, role }))),
+          Effect.map(whole),
         ),
       );
   }),

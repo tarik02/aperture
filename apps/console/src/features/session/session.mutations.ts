@@ -7,6 +7,14 @@ import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import type { Session } from "#/features/session/session.queries.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Sessions } from "@aperture-browser/control-api/client";
+
+/** What is done to a session, by the name it is asked for by. */
+const SESSION_ACTIONS = {
+  suspend: Sessions.suspend,
+  resume: Sessions.resume,
+  delete: Sessions.delete,
+} as const;
 
 type NewSessionOptions = {
   snapshotId?: string;
@@ -27,7 +35,7 @@ export function useOpenNewSession() {
     // What it fails with is told in the workbench that waits for it, which asks again.
     const make = async () => {
       try {
-        const session = await call((api) => api.sessions.create({ payload: options }));
+        const session = await call(Sessions.create({ payload: options }));
         queries.setQueryData(queryKeys.session(session.id), session);
         return session;
       } finally {
@@ -42,8 +50,8 @@ export function useDescribeSessionMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (said: { id: string; label: string | null; tags: Record<string, string> }) =>
-      call((api) =>
-        api.sessions.describe({
+      call(
+        Sessions.describe({
           params: { id: said.id },
           payload: { label: said.label, tags: said.tags },
         }),
@@ -59,7 +67,7 @@ export function useBulkSessionActionMutation(action: "suspend" | "resume" | "del
   return useMutation({
     mutationFn: async (ids: ReadonlyArray<string>) => {
       const done = await Promise.allSettled(
-        ids.map((id) => call((api) => api.sessions[action]({ params: { id } }))),
+        ids.map((id) => call(SESSION_ACTIONS[action]({ params: { id } }))),
       );
       return {
         done: done.filter((one) => one.status === "fulfilled").length,
@@ -81,7 +89,7 @@ export function useBulkSessionActionMutation(action: "suspend" | "resume" | "del
 export function useSessionActionMutation(action: "suspend" | "resume" | "delete") {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => call((api) => api.sessions[action]({ params: { id } })),
+    mutationFn: (id: string) => call(SESSION_ACTIONS[action]({ params: { id } })),
     onError: (error) => toastMutationError(error),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
@@ -92,7 +100,7 @@ export function usePinSessionMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
-      call((api) => api.sessions.pin({ params: { id }, payload: { pinned } })),
+      call(Sessions.pin({ params: { id }, payload: { pinned } })),
     onError: (error) => toastMutationError(error, "The session was not pinned"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
@@ -156,8 +164,8 @@ export function useStarSession() {
     // One after another, so that the control plane has them in the order they are shown.
     scope: { id: "sessions-star" },
     mutationFn: ({ id, starred, before }: StarAsked & { was: unknown }) =>
-      call((api) =>
-        api.sessions.star({
+      call(
+        Sessions.star({
           params: { id },
           payload: before === undefined ? { starred } : { starred, before },
         }),

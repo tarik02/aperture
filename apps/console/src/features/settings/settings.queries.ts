@@ -4,9 +4,10 @@ import type {
   SettingLevel,
   SettingView,
 } from "@aperture-browser/control-api";
+import { Settings } from "@aperture-browser/control-api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { byWhom } from "#/features/settings/setting-words.ts";
-import { call, type Client, isFailure, told } from "#/lib/api.ts";
+import { call, isFailure, told } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
@@ -35,77 +36,77 @@ const keyOf = (target: SettingsTarget) => {
   }
 };
 
-const read = (target: SettingsTarget) => (api: Client) => {
+const read = (target: SettingsTarget) => {
   switch (target.level) {
     case "instance":
-      return api.settings.instance();
+      return Settings.instance();
     case "workspace":
-      return api.settings.workspace({ params: { id: target.id } });
+      return Settings.workspace({ params: { id: target.id } });
     case "account":
       return target.accountId === null
-        ? api.settings.account({ query: {} })
-        : api.settings.person({ params: { accountId: target.accountId } });
+        ? Settings.account({ query: {} })
+        : Settings.person({ params: { accountId: target.accountId } });
     case "member":
       return target.accountId === null
-        ? api.settings.account({ query: { workspaceId: target.workspaceId } })
-        : api.settings.member({
+        ? Settings.account({ query: { workspaceId: target.workspaceId } })
+        : Settings.member({
             params: { id: target.workspaceId, accountId: target.accountId },
           });
     case "session":
-      return api.settings.session({ params: { id: target.id } });
+      return Settings.session({ params: { id: target.id } });
   }
 };
 
-const write = (target: SettingsTarget, key: SettingKey, entry: SettingEntry) => (api: Client) => {
+const write = (target: SettingsTarget, key: SettingKey, entry: SettingEntry) => {
   switch (target.level) {
     case "instance":
-      return api.settings.setInstance({ params: { key }, payload: entry });
+      return Settings.setInstance({ params: { key }, payload: entry });
     case "workspace":
-      return api.settings.setWorkspace({ params: { id: target.id, key }, payload: entry });
+      return Settings.setWorkspace({ params: { id: target.id, key }, payload: entry });
     case "account":
       return target.accountId === null
-        ? api.settings.setAccount({ params: { key }, query: {}, payload: entry })
-        : api.settings.setPerson({
+        ? Settings.setAccount({ params: { key }, query: {}, payload: entry })
+        : Settings.setPerson({
             params: { accountId: target.accountId, key },
             payload: entry,
           });
     case "member":
       return target.accountId === null
-        ? api.settings.setAccount({
+        ? Settings.setAccount({
             params: { key },
             query: { workspaceId: target.workspaceId },
             payload: entry,
           })
-        : api.settings.setMember({
+        : Settings.setMember({
             params: { id: target.workspaceId, accountId: target.accountId, key },
             payload: entry,
           });
     case "session":
-      return api.settings.setSession({ params: { id: target.id, key }, payload: entry });
+      return Settings.setSession({ params: { id: target.id, key }, payload: entry });
   }
 };
 
-const clear = (target: SettingsTarget, key: SettingKey) => (api: Client) => {
+const clear = (target: SettingsTarget, key: SettingKey) => {
   switch (target.level) {
     case "instance":
-      return api.settings.clearInstance({ params: { key } });
+      return Settings.clearInstance({ params: { key } });
     case "workspace":
-      return api.settings.clearWorkspace({ params: { id: target.id, key } });
+      return Settings.clearWorkspace({ params: { id: target.id, key } });
     case "account":
       return target.accountId === null
-        ? api.settings.clearAccount({ params: { key }, query: {} })
-        : api.settings.clearPerson({ params: { accountId: target.accountId, key } });
+        ? Settings.clearAccount({ params: { key }, query: {} })
+        : Settings.clearPerson({ params: { accountId: target.accountId, key } });
     case "member":
       return target.accountId === null
-        ? api.settings.clearAccount({
+        ? Settings.clearAccount({
             params: { key },
             query: { workspaceId: target.workspaceId },
           })
-        : api.settings.clearMember({
+        : Settings.clearMember({
             params: { id: target.workspaceId, accountId: target.accountId, key },
           });
     case "session":
-      return api.settings.clearSession({ params: { id: target.id, key } });
+      return Settings.clearSession({ params: { id: target.id, key } });
   }
 };
 

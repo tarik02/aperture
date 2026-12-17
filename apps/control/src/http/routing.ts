@@ -1,4 +1,4 @@
-import { PREFIX } from "@aperture-browser/control-api";
+import { failure, PREFIX } from "@aperture-browser/control-api";
 import type { Digest } from "effect/crypto";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -6,8 +6,17 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import { Accounts } from "../accounts/service.ts";
-import { Forbidden, Unauthorized } from "../errors.ts";
+import {
+  Forbidden,
+  SessionElsewhere,
+  SessionHasNoNode,
+  SessionNotFound,
+  ShareRefused,
+  TooManyTries,
+  Unauthorized,
+} from "../errors.ts";
 import { bearerOf, callerOf, TOKEN_COOKIE } from "./caller.ts";
 import { clientAddress } from "./client-address.ts";
 import { guestOf, SHARE_COOKIE } from "./guest.ts";
@@ -35,8 +44,28 @@ const STATUS = {
 /** The routes of a session that are sockets, which a browser opens from any page that asks. */
 const SOCKET = /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?|devtools\/page\/[^/]+)$/u;
 
-const refused = (error: { readonly _tag: keyof typeof STATUS }) =>
-  Effect.succeed(HttpServerResponse.jsonUnsafe(error, { status: STATUS[error._tag] }));
+/** What a request is refused with, as the API refuses: in `error`. */
+const Refusal = Schema.Union([
+  failure(Unauthorized),
+  failure(Forbidden),
+  failure(SessionNotFound),
+  failure(SessionHasNoNode),
+  failure(SessionElsewhere),
+  failure(ShareRefused),
+  failure(TooManyTries),
+]);
+
+const refused = (
+  error:
+    | Unauthorized
+    | Forbidden
+    | SessionNotFound
+    | SessionHasNoNode
+    | SessionElsewhere
+    | ShareRefused
+    | TooManyTries,
+) =>
+  HttpServerResponse.schemaJson(Refusal)(error, { status: STATUS[error._tag] }).pipe(Effect.orDie);
 
 /** What a proxy before the nodes asks of the control plane, and what a browser needs for it. */
 export const layer = HttpRouter.use(

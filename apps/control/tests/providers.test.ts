@@ -28,7 +28,12 @@ const Told = Schema.Struct({
   source: Schema.String,
 });
 const Listed = Schema.Struct({ callbackBase: Schema.String, providers: Schema.Array(Told) });
-const Refused = Schema.Struct({ _tag: Schema.String, problems: Schema.Array(Schema.String) });
+const Refused = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.String,
+    details: Schema.Struct({ problems: Schema.Array(Schema.String) }),
+  }),
+});
 const Checked = Schema.Struct({
   ok: Schema.Boolean,
   problems: Schema.Array(Schema.String),
@@ -50,10 +55,16 @@ const signedIn = Effect.fn(function* (cookie: string) {
   return answer.status === 200;
 });
 
-/** What an admin asks of the providers, with whatever is answered. */
+/** What an admin asks of the providers, with what is answered: its `data`, or the refusal. */
 const asAdmin = (method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown) =>
   Effect.flatMap(Control.Control, (control) =>
     control.request(control.bootstrapToken, method, path, body),
+  ).pipe(
+    Effect.map((answer) => ({
+      status: answer.status,
+      body:
+        answer.status === 200 || answer.status === 201 ? Control.dataOf(answer.body) : answer.body,
+    })),
   );
 
 /** The suite's provider as an admin says it, known by `id`. */
@@ -71,14 +82,16 @@ const given = Effect.fn(function* (id: string, more: object = {}) {
 
 const offered = Effect.fn(function* () {
   const control = yield* Control.Control;
-  return (yield* request(control.url, "", "GET", OFFERED)).body;
+  return Control.dataOf((yield* request(control.url, "", "GET", OFFERED)).body);
 });
 
 /** What an admin is told a person signs in through. */
 const through = Effect.fn(function* (email: string) {
   const control = yield* Control.Control;
   const bootstrap = yield* control.as(control.bootstrapToken);
-  const account = (yield* bootstrap.accounts.list()).find((one) => one.email === email);
+  const account = (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).find(
+    (one) => one.email === email,
+  );
   return account?.signIn?.providers;
 });
 
@@ -130,7 +143,7 @@ suite(needs({ sso: { unnamed: true } }))(
 
         // A second one by that id is refused, whatever it says of itself.
         const again = yield* asAdmin("POST", PROVIDERS, yield* given(ADDED, { enabled: false }));
-        expect(again).toMatchObject({ status: 409, body: { _tag: "ProviderTaken" } });
+        expect(again).toMatchObject({ status: 409, body: { error: { code: "ProviderTaken" } } });
       }),
     );
 
@@ -207,9 +220,11 @@ suite(needs({ sso: { unnamed: true } }))(
         const refused = yield* asAdmin("POST", PROVIDERS, nowhere);
         expect(refused.status).toBe(400);
         const why = yield* Schema.decodeUnknownEffect(Refused)(refused.body);
-        expect(why._tag).toBe("ProviderInvalid");
-        expect(why.problems).toHaveLength(1);
-        expect(why.problems[0]).toContain("/nowhere/.well-known/openid-configuration");
+        expect(why.error.code).toBe("ProviderInvalid");
+        expect(why.error.details.problems).toHaveLength(1);
+        expect(why.error.details.problems[0]).toContain(
+          "/nowhere/.well-known/openid-configuration",
+        );
         expect(yield* asAdmin("GET", PROVIDERS)).not.toMatchObject({
           body: { providers: [{}, {}] },
         });
@@ -221,9 +236,9 @@ suite(needs({ sso: { unnamed: true } }))(
           yield* given(ANOTHER, { issuer: "http://provider.example", enabled: false }),
         );
         expect(plain.status).toBe(400);
-        expect((yield* Schema.decodeUnknownEffect(Refused)(plain.body)).problems[0]).toContain(
-          "https://",
-        );
+        expect(
+          (yield* Schema.decodeUnknownEffect(Refused)(plain.body)).error.details.problems[0],
+        ).toContain("https://");
 
         const check = (issuer: string) =>
           asAdmin("POST", `${PROVIDERS}/check`, { issuer }).pipe(
@@ -245,7 +260,10 @@ suite(needs({ sso: { unnamed: true } }))(
         const kept = yield* asAdmin("POST", PROVIDERS, { ...nowhere, enabled: false });
         expect(kept).toMatchObject({ status: 201, body: { id: ANOTHER, enabled: false } });
         const enabled = yield* asAdmin("PATCH", `${PROVIDERS}/${ANOTHER}`, { enabled: true });
-        expect(enabled).toMatchObject({ status: 400, body: { _tag: "ProviderInvalid" } });
+        expect(enabled).toMatchObject({
+          status: 400,
+          body: { error: { code: "ProviderInvalid" } },
+        });
         expect(yield* offered()).toEqual([{ id: ADDED, name: "Renamed", icon: null }]);
         expect((yield* asAdmin("DELETE", `${PROVIDERS}/${ANOTHER}`)).status).toBe(204);
       }),
@@ -256,7 +274,9 @@ suite(needs({ sso: { unnamed: true } }))(
         const control = yield* Control.Control;
         const bootstrap = yield* control.as(control.bootstrapToken);
         const [, bob] = Dex.VERIFIED;
-        const before = (yield* bootstrap.accounts.list()).find((one) => one.email === bob.email);
+        const before = (yield* bootstrap.accounts
+          .list()
+          .pipe(Effect.map((page) => page.data))).find((one) => one.email === bob.email);
         expect((yield* asAdmin("DELETE", `${PROVIDERS}/${ADDED}`)).status).toBe(204);
         expect((yield* asAdmin("DELETE", `${PROVIDERS}/${ADDED}`)).status).toBe(404);
         expect(yield* offered()).toEqual([]);
@@ -274,7 +294,9 @@ suite(needs({ sso: { unnamed: true } }))(
         ).toEqual([{ live: false }, { live: true }]);
         const landed = yield* signInThrough(control.url, "local", bob.email, undefined, ADDED);
         expect(landed.at).toBe("/-/sessions");
-        const after = (yield* bootstrap.accounts.list()).find((one) => one.email === bob.email);
+        const after = (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).find(
+          (one) => one.email === bob.email,
+        );
         expect(after?.id).toBe(before?.id);
         const [ada] = Dex.VERIFIED;
         const nobody = yield* signInThrough(control.url, "local", ada.email, undefined, ADDED);
@@ -478,12 +500,12 @@ suite(Hub.layer.pipe(Layer.provideMerge(Control.layer({ sso: { unnamed: true } }
         const refused = yield* asAdmin("POST", PROVIDERS, wrong);
         expect(refused.status).toBe(400);
         const why = yield* Schema.decodeUnknownEffect(Refused)(refused.body);
-        expect(why._tag).toBe("ProviderInvalid");
-        expect(why.problems[0]).toContain("/nowhere");
+        expect(why.error.code).toBe("ProviderInvalid");
+        expect(why.error.details.problems[0]).toContain("/nowhere");
         const kept = yield* asAdmin("POST", PROVIDERS, { ...wrong, enabled: false });
         expect(kept).toMatchObject({ status: 201, body: { enabled: false, kind: "oauth2" } });
         expect(yield* asAdmin("PATCH", `${PROVIDERS}/${ANOTHER}`, { enabled: true })).toMatchObject(
-          { status: 400, body: { _tag: "ProviderInvalid" } },
+          { status: 400, body: { error: { code: "ProviderInvalid" } } },
         );
         yield* asAdmin("DELETE", `${PROVIDERS}/${ANOTHER}`);
 
@@ -491,11 +513,11 @@ suite(Hub.layer.pipe(Layer.provideMerge(Control.layer({ sso: { unnamed: true } }
         const { endpoints: _, ...placeless } = yield* hub(ANOTHER);
         expect(yield* asAdmin("POST", PROVIDERS, placeless)).toMatchObject({
           status: 400,
-          body: { _tag: "ProviderInvalid" },
+          body: { error: { code: "ProviderInvalid" } },
         });
         expect(yield* asAdmin("POST", PROVIDERS, { ...placeless, kind: "oidc" })).toMatchObject({
           status: 400,
-          body: { _tag: "ProviderInvalid" },
+          body: { error: { code: "ProviderInvalid" } },
         });
       }),
     );
@@ -554,11 +576,17 @@ suite(needs({ sso: { provision: true, domains: ["example.test"] } }))(
         const changed = yield* asAdmin("PATCH", `${PROVIDERS}/${Dex.PROVIDER}`, {
           enabled: false,
         });
-        expect(changed).toMatchObject({ status: 409, body: { _tag: "ProviderConfigured" } });
+        expect(changed).toMatchObject({
+          status: 409,
+          body: { error: { code: "ProviderConfigured" } },
+        });
         const removed = yield* asAdmin("DELETE", `${PROVIDERS}/${Dex.PROVIDER}`);
-        expect(removed).toMatchObject({ status: 409, body: { _tag: "ProviderConfigured" } });
+        expect(removed).toMatchObject({
+          status: 409,
+          body: { error: { code: "ProviderConfigured" } },
+        });
         const taken = yield* asAdmin("POST", PROVIDERS, yield* given(Dex.PROVIDER));
-        expect(taken).toMatchObject({ status: 409, body: { _tag: "ProviderTaken" } });
+        expect(taken).toMatchObject({ status: 409, body: { error: { code: "ProviderTaken" } } });
         expect(yield* offered()).toEqual([
           { id: Dex.PROVIDER, name: Dex.PROVIDER_NAME, icon: null },
         ]);

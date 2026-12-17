@@ -46,12 +46,12 @@ Secrets a page shows, such as API tokens, come back masked from the browser tool
 api() { curl -fsS -H "Authorization: Bearer $APERTURE_TOKEN" -H 'Content-Type: application/json' "$@"; }
 
 api "$APERTURE_URL/api/control/account"                      # what this token is for
-SESSION=$(api -X POST "$APERTURE_URL/api/control/sessions" -d '{"label":"demo"}' | jq -r .id)
-api "$APERTURE_URL/api/control/sessions/$SESSION" | jq '{observedState, path}'
+SESSION=$(api -X POST "$APERTURE_URL/api/control/sessions" -d '{"label":"demo"}' | jq -r .data.id)
+api "$APERTURE_URL/api/control/sessions/$SESSION" | jq '.data | {observedState, path}'
 api -X DELETE "$APERTURE_URL/api/control/sessions/$SESSION"
 ```
 
-`$APERTURE_URL/api/control/openapi.json` is the OpenAPI document: every route, body and error. A refusal is a JSON object with a `_tag`, such as `{"_tag": "SessionNotFound", "id": "…"}`.
+`$APERTURE_URL/api/control/openapi.json` is the OpenAPI document: every route, body and error. Every answer is a JSON object: what was asked for is in `data`, with `meta.next` beside it for a list (the `cursor` of the page after it, or `null`), and a refusal is in `error`, such as `{"error": {"code": "SessionNotFound", "message": "Session not found", "details": {"id": "…"}}}`.
 
 From TypeScript, [`@aperture-browser/control-api`](../packages/control-api) is the same API as a typed client.
 
@@ -151,7 +151,7 @@ A page of yours shows a session with a ticket. Your backend holds the API token 
    ```sh
    api -X POST "$APERTURE_URL/api/control/sessions/$SESSION/tickets" \
      -d '{"name":"Ada","access":{"input":"rw","tabs":"rw","lease":"rw","clipboard":"rw"}}'
-   # {"ticket": "…", "expiresAt": "…", "url": "https://aperture.example.com/n/<node>/sessions/<id>/?token=…"}
+   # {"data": {"ticket": "…", "expiresAt": "…", "url": "https://aperture.example.com/n/<node>/sessions/<id>/?token=…"}}
    ```
 
    The areas of `access` are `input`, `tabs`, `lease`, `sound`, `clipboard`, `uploads`, `downloads`, `recordings`, `proxy`, `mcp`, `cdp`, `tunnel`, each `r`, `w` or `rw`.
@@ -206,7 +206,7 @@ A share link lets someone with no account into one session, to watch or to contr
 
 ```sh
 api -X POST "$APERTURE_URL/api/control/sessions/$SESSION/shares" \
-  -d '{"name":"For the reviewer","role":"watch","expiresInHours":24}' | jq -r .url
+  -d '{"name":"For the reviewer","role":"watch","expiresInHours":24}' | jq -r .data.url
 # https://aperture.example.com/share/<id>#<secret>
 ```
 

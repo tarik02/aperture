@@ -12,6 +12,7 @@ import { call, told } from "#/lib/api.ts";
 import { signIn } from "#/lib/identity.ts";
 import { tellSigned } from "#/lib/sign.ts";
 import { all, atLeast, email, required } from "#/lib/validation.ts";
+import { FirstAdmin } from "@aperture-browser/control-api/client";
 
 const MIN_LENGTH = 8;
 
@@ -26,15 +27,13 @@ export function FirstAdminPage() {
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token") ?? "");
   const awaited = useQuery({
     queryKey: ["first-admin"],
-    queryFn: () => call((api) => api.firstAdmin.awaited()),
+    queryFn: () => call(FirstAdmin.awaited()),
     staleTime: Infinity,
   });
   const make = useMutation({
     mutationFn: async (said: { name: string; email: string; password: string }) => {
       const person = { name: said.name.trim(), email: said.email.trim() };
-      await call((api) =>
-        api.firstAdmin.create({ payload: { token, ...person, password: said.password } }),
-      );
+      await call(FirstAdmin.create({ payload: { token, ...person, password: said.password } }));
       const signedIn =
         (await signIn(person.email, said.password).catch(() => "not-signed-in")) === "signed-in";
       if (signedIn) {

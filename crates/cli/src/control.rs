@@ -23,7 +23,9 @@ impl Control {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         Ok(Self {
             config,
-            http: reqwest::Client::builder().build()?,
+            http: reqwest::Client::builder()
+                .user_agent(concat!("aperture-cli/", env!("CARGO_PKG_VERSION")))
+                .build()?,
         })
     }
 
@@ -36,8 +38,41 @@ impl Control {
         &self.config.token
     }
 
-    /// Calls the API at `path`, below `/api/control`.
+    /// Calls the API at `path`, below `/api/control`, and gives what it answered in `data`.
     pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> anyhow::Result<Value> {
+        Ok(self.answer(method, path, body).await?["data"].take())
+    }
+
+    pub async fn get(&self, path: &str) -> anyhow::Result<Value> {
+        self.call(Method::GET, path, None).await
+    }
+
+    /// Everything a list at `path` has, page after page.
+    pub async fn list(&self, path: &str) -> anyhow::Result<Vec<Value>> {
+        let mut all = Vec::new();
+        let mut asked = path.to_owned();
+        loop {
+            let mut page = self.answer(Method::GET, &asked, None).await?;
+            if let Value::Array(items) = page["data"].take() {
+                all.extend(items);
+            }
+            let Some(next) = page["meta"]["next"].as_str() else {
+                return Ok(all);
+            };
+            let joint = if path.contains('?') { '&' } else { '?' };
+            let cursor =
+                percent_encoding::utf8_percent_encode(next, percent_encoding::NON_ALPHANUMERIC);
+            asked = format!("{path}{joint}cursor={cursor}");
+        }
+    }
+
+    /// The whole of what the API answered at `path`: `data`, and `meta` beside it for a list.
+    async fn answer(
         &self,
         method: Method,
         path: &str,
@@ -60,7 +95,7 @@ impl Control {
         if !status.is_success() {
             let said = serde_json::from_str::<Value>(&text)
                 .ok()
-                .and_then(|answer| answer["message"].as_str().map(str::to_owned))
+                .and_then(|answer| answer["error"]["message"].as_str().map(str::to_owned))
                 .unwrap_or(text);
             return Err(Refused { status, said }.into());
         }
@@ -68,10 +103,6 @@ impl Control {
             return Ok(Value::Null);
         }
         serde_json::from_str(&text).with_context(|| format!("{url} answered no JSON"))
-    }
-
-    pub async fn get(&self, path: &str) -> anyhow::Result<Value> {
-        self.call(Method::GET, path, None).await
     }
 }
 
@@ -103,12 +134,10 @@ pub async fn sessions(command: Sessions) -> anyhow::Result<()> {
     let control = Control::new(config::read()?)?;
     match command {
         Sessions::Ls => {
-            let sessions = control.get("/sessions").await?;
+            let sessions = control.list("/sessions").await?;
             let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
             let rows: Vec<[String; 4]> = sessions
-                .as_array()
-                .into_iter()
-                .flatten()
+                .iter()
                 .map(|session| {
                     [
                         text(&session["id"]),

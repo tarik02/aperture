@@ -46,6 +46,7 @@ import { reveal } from "#/lib/reveal.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { all, email, required } from "#/lib/validation.ts";
 import { WORKSPACE_ROLES, type WorkspaceRole, worded } from "#/lib/words.ts";
+import { Accounts } from "@aperture-browser/control-api/client";
 
 const ROLES = WORKSPACE_ROLES;
 type Role = WorkspaceRole;
@@ -81,7 +82,7 @@ export function WorkspaceMembersDialog({
   const found = useRef("");
   const find = async (address: string) => {
     try {
-      const person = await call((api) => api.accounts.lookup({ query: { email: address.trim() } }));
+      const person = await call(Accounts.lookup({ query: { email: address.trim() } }));
       if (inside.has(person.id)) {
         return `${person.name} is a member already.`;
       }

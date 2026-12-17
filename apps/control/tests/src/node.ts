@@ -55,6 +55,7 @@ const keepalives = Layer.effect(
       "the control plane reaching the node",
       bootstrap.nodes
         .list()
+        .pipe(Effect.map((page) => page.data))
         .pipe(Effect.map((nodes) => nodes.some((listed) => listed.offers !== null))),
     );
     return {
