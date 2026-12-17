@@ -1,4 +1,6 @@
-import { operation } from "./operation.ts";
+import * as Effect from "effect/Effect";
+import { client, type Request } from "./operation.ts";
 
 /** `GET /about` */
-export const get = operation("about", "get");
+export const get = (request: Request<"about", "get">) =>
+  Effect.flatMap(client, (routes) => routes.about.get(request));

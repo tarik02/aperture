@@ -2,13 +2,15 @@
  * The control plane's API as operations, one for each route, grouped as its routes are:
  * `Sessions.create`, `Snapshots.list`, … Each is an `Effect` that asks for a `ControlClient`,
  * which `ControlClient.layer({ baseUrl, token })` makes of the `HttpClient` there is. A list's
- * operation has `pages` and `items` beside it, streams that ask for each page in turn.
+ * operation has `pages` and `items` beside it, streams that ask for each page in turn, and
+ * `all`. Requests carry `User-Agent: aperture-control-api/<version>`.
  */
 export {
   ControlClient,
   type ControlClientOptions,
-  type Operation,
   type Paginated,
+  type Request,
+  USER_AGENT,
 } from "./client/operation.ts";
 export * as About from "./client/about.ts";
 export * as Accounts from "./client/accounts.ts";

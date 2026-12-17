@@ -23,7 +23,9 @@ impl Control {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         Ok(Self {
             config,
-            http: reqwest::Client::builder().build()?,
+            http: reqwest::Client::builder()
+                .user_agent(concat!("aperture-cli/", env!("CARGO_PKG_VERSION")))
+                .build()?,
         })
     }
 

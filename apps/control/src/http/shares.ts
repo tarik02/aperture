@@ -1,4 +1,4 @@
-import { failureBody, PREFIX, ShareRole } from "@aperture-browser/control-api";
+import { failure, PREFIX, ShareRole } from "@aperture-browser/control-api";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -7,7 +7,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { ShareRefused } from "../errors.ts";
+import { ShareRefused, TooManyTries } from "../errors.ts";
 import { Settings } from "../settings/service.ts";
 import { guestName } from "../shares/layer.ts";
 import { Shares } from "../shares/service.ts";
@@ -25,13 +25,14 @@ const CARRIED_MOST = Duration.days(30);
 
 const STATUS = { ShareRefused: 401, TooManyTries: 429 } as const;
 
-const refused = (error: { readonly _tag: keyof typeof STATUS }) =>
-  Effect.succeed(
-    HttpServerResponse.jsonUnsafe(failureBody(error), {
-      status: STATUS[error._tag],
-      headers: { "cache-control": "no-store" },
-    }),
-  );
+/** What a link is refused with, as the API refuses: in `error`. */
+const Refusal = Schema.Union([failure(ShareRefused), failure(TooManyTries)]);
+
+const refused = (error: ShareRefused | TooManyTries) =>
+  HttpServerResponse.schemaJson(Refusal)(error, {
+    status: STATUS[error._tag],
+    headers: { "cache-control": "no-store" },
+  }).pipe(Effect.orDie);
 
 /** What a guest's page sends: the link's secret when it first has it, a name when one is chosen. */
 const Asked = Schema.Struct({

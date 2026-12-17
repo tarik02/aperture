@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import type * as SchemaAST from "effect/SchemaAST";
+import * as SchemaAST from "effect/SchemaAST";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 /*
@@ -15,6 +15,7 @@ export const data = <S extends Schema.Top>(schema: S) =>
     Schema.decodeTo(
       schema,
       SchemaTransformation.transform({
+        // The struct's type of a schema not yet known is not worked out, so it is said.
         decode: (body) => (body as { readonly data: S["Encoded"] }).data,
         encode: (encoded) => ({ data: encoded }),
       }),
@@ -58,7 +59,10 @@ type ErrorClass = Schema.Top & {
  */
 export const failure = <E extends ErrorClass>(error: E) => {
   const { _tag: tagField, message: messageField, ...rest } = error.fields;
-  const tag = String((tagField.ast as SchemaAST.Literal).literal);
+  if (!SchemaAST.isLiteral(tagField.ast)) {
+    throw new Error("an error class is told by its `_tag`, which is a literal");
+  }
+  const tag = String(tagField.ast.literal);
   const details = Schema.toEncoded(Schema.Struct(rest));
   const body = Schema.Struct({
     error: Schema.Struct({
@@ -67,6 +71,8 @@ export const failure = <E extends ErrorClass>(error: E) => {
       details,
     }),
   });
+  // What an error class encodes to, for a class not yet known, is not worked out: it is a
+  // `_tag`, its fields and maybe a `message`, which is what is said of it below.
   return body.pipe(
     Schema.decodeTo(
       error,
@@ -93,25 +99,4 @@ export const failure = <E extends ErrorClass>(error: E) => {
       }),
     ),
   );
-};
-
-/** An error's answer, `{ "error": … }` as `failure` has it, where one is answered by hand. */
-export const failureBody = (error: { readonly _tag: string }) => {
-  const {
-    _tag,
-    message: _,
-    ...details
-  } = { ...error } as {
-    readonly _tag: string;
-    readonly message?: unknown;
-  } & Record<string, unknown>;
-  // An error's message is not its own to spread: it is asked for.
-  const message = (error as { readonly message?: unknown }).message;
-  return {
-    error: {
-      code: _tag,
-      message: typeof message === "string" && message !== "" ? message : words(_tag),
-      details,
-    },
-  };
 };

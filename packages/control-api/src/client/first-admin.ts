@@ -1,6 +1,9 @@
-import { operation } from "./operation.ts";
+import * as Effect from "effect/Effect";
+import { client, type Request } from "./operation.ts";
 
 /** `GET /first-admin` */
-export const awaited = operation("firstAdmin", "awaited");
+export const awaited = (request: Request<"firstAdmin", "awaited">) =>
+  Effect.flatMap(client, (routes) => routes.firstAdmin.awaited(request));
 /** `POST /first-admin` */
-export const create = operation("firstAdmin", "create");
+export const create = (request: Request<"firstAdmin", "create">) =>
+  Effect.flatMap(client, (routes) => routes.firstAdmin.create(request));

@@ -1,38 +1,60 @@
-import { operation, paginated } from "./operation.ts";
+import * as Effect from "effect/Effect";
+import { client, type Request, whole } from "./operation.ts";
 
 /** `GET /account` */
-export const current = operation("accounts", "current");
+export const current = (request: Request<"accounts", "current">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.current(request));
 /** `GET /account/tokens` */
-export const tokens = paginated(operation("accounts", "tokens"));
+export const tokens = whole((request: Request<"accounts", "tokens">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.tokens(request)),
+);
 /** `POST /account/tokens` */
-export const createOwnToken = operation("accounts", "createOwnToken");
+export const createOwnToken = (request: Request<"accounts", "createOwnToken">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.createOwnToken(request));
 /** `DELETE /account/tokens/:id` */
-export const revokeToken = operation("accounts", "revokeToken");
+export const revokeToken = (request: Request<"accounts", "revokeToken">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.revokeToken(request));
 /** `GET /accounts` */
-export const list = paginated(operation("accounts", "list"));
+export const list = whole((request: Request<"accounts", "list">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.list(request)),
+);
 /** `GET /accounts/lookup` */
-export const lookup = operation("accounts", "lookup");
+export const lookup = (request: Request<"accounts", "lookup">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.lookup(request));
 /** `POST /accounts` */
-export const create = operation("accounts", "create");
+export const create = (request: Request<"accounts", "create">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.create(request));
 /** `GET /accounts/:id` */
-export const get = operation("accounts", "get");
+export const get = (request: Request<"accounts", "get">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.get(request));
 /** `PATCH /accounts/:id` */
-export const change = operation("accounts", "change");
+export const change = (request: Request<"accounts", "change">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.change(request));
 /** `POST /accounts/:id/second-factor/reset` */
-export const resetSecondFactor = operation("accounts", "resetSecondFactor");
+export const resetSecondFactor = (request: Request<"accounts", "resetSecondFactor">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.resetSecondFactor(request));
 /** `POST /accounts/:id/disable` */
-export const disable = operation("accounts", "disable");
+export const disable = (request: Request<"accounts", "disable">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.disable(request));
 /** `POST /accounts/:id/enable` */
-export const enable = operation("accounts", "enable");
+export const enable = (request: Request<"accounts", "enable">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.enable(request));
 /** `DELETE /accounts/:id` */
-export const remove = operation("accounts", "remove");
+export const remove = (request: Request<"accounts", "remove">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.remove(request));
 /** `POST /accounts/:id/passkeys/remove` */
-export const removePasskeys = operation("accounts", "removePasskeys");
+export const removePasskeys = (request: Request<"accounts", "removePasskeys">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.removePasskeys(request));
 /** `POST /accounts/:id/setup-token` */
-export const createSetupToken = operation("accounts", "createSetupToken");
+export const createSetupToken = (request: Request<"accounts", "createSetupToken">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.createSetupToken(request));
 /** `POST /accounts/:id/tokens` */
-export const createToken = operation("accounts", "createToken");
+export const createToken = (request: Request<"accounts", "createToken">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.createToken(request));
 /** `GET /accounts/:id/tokens` */
-export const tokensOf = paginated(operation("accounts", "tokensOf"));
+export const tokensOf = whole((request: Request<"accounts", "tokensOf">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.tokensOf(request)),
+);
 /** `DELETE /accounts/:id/tokens/:tokenId` */
-export const revokeTokenOf = operation("accounts", "revokeTokenOf");
+export const revokeTokenOf = (request: Request<"accounts", "revokeTokenOf">) =>
+  Effect.flatMap(client, (routes) => routes.accounts.revokeTokenOf(request));
