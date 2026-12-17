@@ -66,10 +66,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       });
       expect(made.token).toMatch(/^apc_/u);
       expect(made.expiresAt).not.toBeNull();
-      expect((yield* lin.api.accounts.tokens()).map((token) => token.name)).toEqual([
-        "checks",
-        "ci",
-      ]);
+      expect(
+        (yield* lin.api.accounts.tokens().pipe(Effect.map((page) => page.data))).map(
+          (token) => token.name,
+        ),
+      ).toEqual(["checks", "ci"]);
 
       const withIt = yield* control.as(made.token);
       expect((yield* withIt.accounts.current()).id).toBe(lin.account.id);
@@ -81,7 +82,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
 
       yield* lin.api.accounts.revokeToken({ params: { id: made.id } });
       expect((yield* Effect.flip(withIt.accounts.current()))._tag).toBe("Unauthorized");
-      const kept = (yield* lin.api.accounts.tokens()).find((token) => token.id === made.id);
+      const kept = (yield* lin.api.accounts.tokens().pipe(Effect.map((page) => page.data))).find(
+        (token) => token.id === made.id,
+      );
       expect(kept?.revokedAt).not.toBeNull();
     }),
   );
@@ -134,7 +137,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
           ),
         );
         expect(current.status).toBe(200);
-        expect(yield* current.json).toMatchObject({ id: mira.id, name: "Mira" });
+        expect(Control.dataOf(yield* current.json)).toMatchObject({ id: mira.id, name: "Mira" });
         // No cookies, no person.
         expect((yield* http.get(`${control.url}/api/control/account`)).status).toBe(401);
       }),
@@ -256,12 +259,12 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         const signIns = yield* bootstrap.events.list({
           query: { kind: "sign_in.succeeded", resourceId: noor.id },
         });
-        const methods = signIns.events.map((event) => event.detail["method"]);
+        const methods = signIns.data.map((event) => event.detail["method"]);
         expect(methods.slice(0, 3)).toEqual(["password", "two_factor", "two_factor"]);
         expect(methods.filter((method) => method === "two_factor")).toHaveLength(2);
         const refused = yield* bootstrap.events.list({ query: { kind: "sign_in.failed" } });
         expect(
-          refused.events.filter((event) => event.detail["method"] === "two_factor").length,
+          refused.data.filter((event) => event.detail["method"] === "two_factor").length,
         ).toBeGreaterThanOrEqual(2);
 
         // Passkeys are kept where the rest of a person is, and an admin alone removes
@@ -294,20 +297,32 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       expect(reader.scopes).toEqual(["sessions:read"]);
       const asReader = yield* control.as(reader.token);
 
-      expect(yield* asReader.sessions.list({ query: {} })).toEqual([]);
+      expect(
+        yield* asReader.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       const writes = yield* Effect.flip(asReader.sessions.create({ payload: {} }));
       expect(writes).toMatchObject({ _tag: "Forbidden" });
-      expect((yield* Effect.flip(asReader.snapshots.list({ query: {} })))._tag).toBe("Forbidden");
+      expect(
+        (yield* Effect.flip(
+          asReader.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+        ))._tag,
+      ).toBe("Forbidden");
       // It is of an admin's account, and not an admin's: it was not made for that.
-      expect((yield* Effect.flip(asReader.accounts.list()))._tag).toBe("Forbidden");
-      expect((yield* Effect.flip(asReader.accounts.tokens()))._tag).toBe("Forbidden");
+      expect(
+        (yield* Effect.flip(asReader.accounts.list().pipe(Effect.map((page) => page.data))))._tag,
+      ).toBe("Forbidden");
+      expect(
+        (yield* Effect.flip(asReader.accounts.tokens().pipe(Effect.map((page) => page.data))))._tag,
+      ).toBe("Forbidden");
 
       const maker = yield* root.api.accounts.createOwnToken({
         payload: { name: "maker", scopes: ["tokens:write", "snapshots:write"] },
       });
       const asMaker = yield* control.as(maker.token);
       // Writing snapshots includes reading them.
-      expect(yield* asMaker.snapshots.list({ query: {} })).toEqual([]);
+      expect(
+        yield* asMaker.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       const more = yield* Effect.flip(
         asMaker.accounts.createOwnToken({ payload: { name: "more", scopes: ["admin"] } }),
       );
@@ -357,7 +372,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
           HttpClientRequest.setHeader("cookie", person.cookie),
         ),
       );
-      expect(yield* current.json).toMatchObject({
+      expect(Control.dataOf(yield* current.json)).toMatchObject({
         id: person.account.id,
         scopes: null,
         resources: null,
@@ -387,15 +402,12 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const events = yield* root.api.events.list({
         query: { kind: "account.changed", resourceId: bot.id },
       });
-      expect(events.events.map((event) => event.detail)).toEqual([
-        { admin: true },
-        { from: "Bot" },
-      ]);
+      expect(events.data.map((event) => event.detail)).toEqual([{ admin: true }, { from: "Bot" }]);
       // What is said as it is already is no change, and is not written down as one.
       yield* root.api.accounts.change({ ...at, payload: { name: "Crawler", admin: true } });
       expect(
         (yield* root.api.events.list({ query: { kind: "account.changed", resourceId: bot.id } }))
-          .events.length,
+          .data.length,
       ).toBe(2);
       yield* root.api.accounts.change({ ...at, payload: { admin: false } });
 
@@ -451,12 +463,15 @@ suite(Control.layer())("accounts and their tokens", (it) => {
 
       // Which workspaces its account is in is told to any token: it is who the caller is.
       const sessionsOnly = yield* token(["sessions:write"]);
-      expect((yield* sessionsOnly.workspaces.list()).map((one) => one.name).sort()).toEqual([
-        "Others",
-        "Readers",
-      ]);
+      expect(
+        (yield* sessionsOnly.workspaces.list().pipe(Effect.map((page) => page.data)))
+          .map((one) => one.name)
+          .sort(),
+      ).toEqual(["Others", "Readers"]);
       const refused = yield* Effect.flip(
-        sessionsOnly.workspaces.members({ params: { id: team.id } }),
+        sessionsOnly.workspaces
+          .members({ params: { id: team.id } })
+          .pipe(Effect.map((page) => page.data)),
       );
       expect(refused).toMatchObject({
         _tag: "Forbidden",
@@ -465,7 +480,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
 
       const reader = yield* token(["workspaces:read"]);
       expect(
-        (yield* reader.workspaces.members({ params: { id: team.id } })).map((one) => one.accountId),
+        (yield* reader.workspaces
+          .members({ params: { id: team.id } })
+          .pipe(Effect.map((page) => page.data))).map((one) => one.accountId),
       ).toEqual([lead.account.id]);
       // Reading is not writing.
       expect(
@@ -488,10 +505,22 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         },
       });
       const asNarrow = yield* control.as(narrow.token);
-      expect((yield* asNarrow.workspaces.list()).map((one) => one.id)).toEqual([team.id]);
-      expect((yield* asNarrow.workspaces.members({ params: { id: team.id } })).length).toBe(1);
       expect(
-        (yield* Effect.flip(asNarrow.workspaces.members({ params: { id: other.id } })))._tag,
+        (yield* asNarrow.workspaces.list().pipe(Effect.map((page) => page.data))).map(
+          (one) => one.id,
+        ),
+      ).toEqual([team.id]);
+      expect(
+        (yield* asNarrow.workspaces
+          .members({ params: { id: team.id } })
+          .pipe(Effect.map((page) => page.data))).length,
+      ).toBe(1);
+      expect(
+        (yield* Effect.flip(
+          asNarrow.workspaces
+            .members({ params: { id: other.id } })
+            .pipe(Effect.map((page) => page.data)),
+        ))._tag,
       ).toBe("WorkspaceNotFound");
       expect(
         (yield* Effect.flip(
@@ -499,7 +528,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         ))._tag,
       ).toBe("WorkspaceNotFound");
       // It makes no tokens, and takes none back either.
-      const kept = (yield* lead.api.accounts.tokens()).find((one) => one.name === "checks");
+      const kept = (yield* lead.api.accounts.tokens().pipe(Effect.map((page) => page.data))).find(
+        (one) => one.name === "checks",
+      );
       const taken = yield* Effect.flip(
         asNarrow.accounts.revokeToken({ params: { id: kept?.id ?? "" } }),
       );
@@ -520,7 +551,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         }),
       );
       expect(own._tag).toBe("Forbidden");
-      expect((yield* Effect.flip(ada.api.accounts.list()))._tag).toBe("Forbidden");
+      expect(
+        (yield* Effect.flip(ada.api.accounts.list().pipe(Effect.map((page) => page.data))))._tag,
+      ).toBe("Forbidden");
     }),
   );
 
@@ -536,7 +569,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const linus = yield* control.as(token.token);
       expect((yield* linus.accounts.current()).name).toBe("Linus");
 
-      const all = yield* root.api.accounts.list();
+      const all = yield* root.api.accounts.list().pipe(Effect.map((page) => page.data));
       expect(all.map((account) => account.name)).toContain("Linus");
 
       const missing = yield* Effect.flip(
@@ -597,7 +630,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         params: whose,
         payload: { name: "spare", scopes: ["sessions:read"], expiresInDays: 1 },
       });
-      const listed = yield* root.api.accounts.tokensOf({ params: whose });
+      const listed = yield* root.api.accounts
+        .tokensOf({ params: whose })
+        .pipe(Effect.map((page) => page.data));
       expect(listed.map((token) => [token.name, token.accountId, token.revokedAt])).toEqual([
         ["deploys", bot.id, null],
         ["spare", bot.id, null],
@@ -606,16 +641,20 @@ suite(Control.layer())("accounts and their tokens", (it) => {
 
       // Whoever is no admin does neither, and neither does an admin's token not made for it.
       const ada = yield* Control.account("Ada");
-      expect((yield* Effect.flip(ada.api.accounts.tokensOf({ params: whose })))._tag).toBe(
-        "Forbidden",
-      );
+      expect(
+        (yield* Effect.flip(
+          ada.api.accounts.tokensOf({ params: whose }).pipe(Effect.map((page) => page.data)),
+        ))._tag,
+      ).toBe("Forbidden");
       const lesser = yield* root.api.accounts.createOwnToken({
         payload: { name: "lesser", scopes: ["tokens:write"] },
       });
       const asLesser = yield* control.as(lesser.token);
-      expect((yield* Effect.flip(asLesser.accounts.tokensOf({ params: whose })))._tag).toBe(
-        "Forbidden",
-      );
+      expect(
+        (yield* Effect.flip(
+          asLesser.accounts.tokensOf({ params: whose }).pipe(Effect.map((page) => page.data)),
+        ))._tag,
+      ).toBe("Forbidden");
       expect(
         (yield* Effect.flip(
           asLesser.accounts.revokeTokenOf({ params: { ...whose, tokenId: made.id } }),
@@ -629,7 +668,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       expect(elsewhere._tag).toBe("ApiTokenNotFound");
       const nobody = "00000000-0000-7000-8000-000000000000";
       expect(
-        (yield* Effect.flip(root.api.accounts.tokensOf({ params: { id: nobody } })))._tag,
+        (yield* Effect.flip(
+          root.api.accounts
+            .tokensOf({ params: { id: nobody } })
+            .pipe(Effect.map((page) => page.data)),
+        ))._tag,
       ).toBe("AccountNotFound");
       expect(
         (yield* Effect.flip(
@@ -641,14 +684,16 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       expect((yield* withIt.accounts.current()).name).toBe("Bot");
       yield* root.api.accounts.revokeTokenOf({ params: { ...whose, tokenId: made.id } });
       expect((yield* Effect.flip(withIt.accounts.current()))._tag).toBe("Unauthorized");
-      const after = yield* root.api.accounts.tokensOf({ params: whose });
+      const after = yield* root.api.accounts
+        .tokensOf({ params: whose })
+        .pipe(Effect.map((page) => page.data));
       expect(after.map((token) => [token.name, token.revokedAt !== null])).toEqual([
         ["deploys", true],
         ["spare", false],
       ]);
       expect((yield* (yield* control.as(spare.token)).accounts.current()).name).toBe("Bot");
 
-      const { events } = yield* root.api.events.list({
+      const { data: events } = yield* root.api.events.list({
         query: { resourceKind: "token", resourceId: made.id },
       });
       expect(events.map((event) => [event.kind, event.actor.id, event.resource?.label])).toEqual([
@@ -680,6 +725,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const told = (id: string) =>
         bootstrap.accounts
           .list()
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.find((account) => account.id === id)?.signIn));
       const post = (path: string, body: object, cookie = "") =>
         http.execute(
@@ -766,7 +812,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
           disabled.disabledAt?.pipe(DateTime.toEpochMillis),
         );
         expect(
-          (yield* root.api.accounts.list()).find((listed) => listed.id === mira.account.id),
+          (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).find(
+            (listed) => listed.id === mira.account.id,
+          ),
         ).toMatchObject({ name: mira.account.name, signIn: { password: true } });
 
         const enabled = yield* root.api.accounts.enable(at);
@@ -811,13 +859,15 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       yield* root.api.accounts.remove(at);
 
       expect(
-        (yield* root.api.accounts.list()).filter((listed) => listed.id === gil.account.id),
+        (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+          (listed) => listed.id === gil.account.id,
+        ),
       ).toEqual([]);
       expect((yield* Effect.flip(withToken.accounts.current()))._tag).toBe("Unauthorized");
       expect(
-        (yield* root.api.workspaces.members({ params: { id: workspace.id } })).map(
-          (member) => member.accountId,
-        ),
+        (yield* root.api.workspaces
+          .members({ params: { id: workspace.id } })
+          .pipe(Effect.map((page) => page.data))).map((member) => member.accountId),
       ).not.toContain(gil.account.id);
       const cookied = yield* http.execute(
         HttpClientRequest.get(`${control.url}/api/control/account`).pipe(
@@ -950,10 +1000,15 @@ suite(Control.layer())("accounts and their tokens", (it) => {
           (yield* post("/two-factor/disable", { password: hal.password }, hal.cookie)).status,
         ).toBe(401);
         expect((yield* Effect.flip(root.api.accounts.get(at)))._tag).toBe("AccountNotFound");
-        expect((yield* Effect.flip(root.api.accounts.tokensOf(at)))._tag).toBe("AccountNotFound");
+        expect(
+          (yield* Effect.flip(root.api.accounts.tokensOf(at).pipe(Effect.map((page) => page.data))))
+            ._tag,
+        ).toBe("AccountNotFound");
         expect(
           (yield* Effect.flip(
-            root.api.workspaces.ofAccount({ params: { accountId: hal.account.id } }),
+            root.api.workspaces
+              .ofAccount({ params: { accountId: hal.account.id } })
+              .pipe(Effect.map((page) => page.data)),
           ))._tag,
         ).toBe("AccountNotFound");
         expect((yield* Effect.flip(bootstrap.accounts.lookup({ query: { email } })))._tag).toBe(
@@ -962,9 +1017,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         expect((yield* Effect.flip((yield* control.as(held.token)).accounts.current()))._tag).toBe(
           "Unauthorized",
         );
-        expect(yield* root.api.workspaces.members({ params: { id: team.id } })).toEqual([
-          expect.objectContaining({ accountId: root.account.id }),
-        ]);
+        expect(
+          yield* root.api.workspaces
+            .members({ params: { id: team.id } })
+            .pipe(Effect.map((page) => page.data)),
+        ).toEqual([expect.objectContaining({ accountId: root.account.id })]);
 
         // Someone else is made with the address, signs in with it, and is nobody they were.
         const again = yield* signedIn("Hal again", email);
@@ -985,19 +1042,29 @@ suite(Control.layer())("accounts and their tokens", (it) => {
               HttpClientRequest.setHeader("cookie", cookie),
             ),
           );
-        expect(yield* (yield* whose(again.cookie)).json).toMatchObject({ id: again.account.id });
+        expect(Control.dataOf(yield* (yield* whose(again.cookie)).json)).toMatchObject({
+          id: again.account.id,
+        });
         expect((yield* whose(hal.cookie)).status).toBe(401);
         expect(
-          (yield* bootstrap.accounts.list())
+          (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data)))
             .filter((one) => one.email === email)
             .map((one) => one.id),
         ).toEqual([again.account.id]);
 
         // A workspace that is deleted is kept likewise, with who was in it.
         yield* root.api.workspaces.delete({ params: { id: team.id } });
-        expect((yield* root.api.workspaces.list()).map((one) => one.id)).not.toContain(team.id);
         expect(
-          (yield* Effect.flip(root.api.workspaces.members({ params: { id: team.id } })))._tag,
+          (yield* root.api.workspaces.list().pipe(Effect.map((page) => page.data))).map(
+            (one) => one.id,
+          ),
+        ).not.toContain(team.id);
+        expect(
+          (yield* Effect.flip(
+            root.api.workspaces
+              .members({ params: { id: team.id } })
+              .pipe(Effect.map((page) => page.data)),
+          ))._tag,
         ).toBe("WorkspaceNotFound");
         expect(
           (yield* Effect.flip(
@@ -1068,7 +1135,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
           params: { id: team.id, accountId: ida.id },
           payload: { role: "member" },
         });
-        expect(yield* asMia.workspaces.members({ params: { id: team.id } })).toEqual([
+        expect(
+          yield* asMia.workspaces
+            .members({ params: { id: team.id } })
+            .pipe(Effect.map((page) => page.data)),
+        ).toEqual([
           { accountId: ida.id, name: "Ida", kind: "person", email, role: "member" },
           {
             accountId: lea.account.id,
@@ -1113,8 +1184,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         const first = yield* owner.api.workspaces.create({ payload: { name: "First places" } });
         const second = yield* owner.api.workspaces.create({ payload: { name: "Second places" } });
         const places = (accountId: string) =>
-          Effect.map(root.api.workspaces.ofAccount({ params: { accountId } }), (all) =>
-            all.map((one) => [one.name, one.role]),
+          Effect.map(
+            root.api.workspaces
+              .ofAccount({ params: { accountId } })
+              .pipe(Effect.map((page) => page.data)),
+            (all) => all.map((one) => [one.name, one.role]),
           );
 
         expect(yield* places(robot.id)).toEqual([]);
@@ -1148,7 +1222,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         yield* root.api.workspaces.dismiss({ params: { id: second.id, accountId: robot.id } });
         expect(yield* places(robot.id)).toEqual([["First places", "admin"]]);
         // Each is written down as any change of who is in a workspace.
-        const written = (yield* bootstrap.events.list({ query: { workspaceId: first.id } })).events;
+        const written = (yield* bootstrap.events.list({ query: { workspaceId: first.id } })).data;
         expect(
           written
             .filter((event) => event.kind === "workspace.member_admitted")
@@ -1167,8 +1241,11 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         );
         for (const asked of [asRobot, owner.api]) {
           expect(
-            (yield* Effect.flip(asked.workspaces.ofAccount({ params: { accountId: robot.id } })))
-              ._tag,
+            (yield* Effect.flip(
+              asked.workspaces
+                .ofAccount({ params: { accountId: robot.id } })
+                .pipe(Effect.map((page) => page.data)),
+            ))._tag,
           ).toBe("Forbidden");
         }
         // An admin's token that is not for an admin's doings is told nothing either.
@@ -1177,16 +1254,20 @@ suite(Control.layer())("accounts and their tokens", (it) => {
         });
         expect(
           (yield* Effect.flip(
-            (yield* control.as(reader.token)).workspaces.ofAccount({
-              params: { accountId: robot.id },
-            }),
+            (yield* control.as(reader.token)).workspaces
+              .ofAccount({
+                params: { accountId: robot.id },
+              })
+              .pipe(Effect.map((page) => page.data)),
           ))._tag,
         ).toBe("Forbidden");
         expect(
           (yield* Effect.flip(
-            root.api.workspaces.ofAccount({
-              params: { accountId: "00000000-0000-7000-8000-000000000000" },
-            }),
+            root.api.workspaces
+              .ofAccount({
+                params: { accountId: "00000000-0000-7000-8000-000000000000" },
+              })
+              .pipe(Effect.map((page) => page.data)),
           ))._tag,
         ).toBe("AccountNotFound");
         // What a workspace's admin may do is what it was: they name whom they let in.
@@ -1281,7 +1362,9 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const bootstrap = yield* control.as(control.bootstrapToken);
       const last = yield* Control.account(`Last-admin`, true);
       const at = { params: { id: last.account.id } };
-      const others = (yield* bootstrap.accounts.list()).filter(
+      const others = (yield* bootstrap.accounts
+        .list()
+        .pipe(Effect.map((page) => page.data))).filter(
         (account) => account.admin && account.disabledAt === null && account.id !== at.params.id,
       );
       yield* Effect.forEach(others, (account) =>
@@ -1353,7 +1436,7 @@ suite(Control.layer())("accounts and their tokens", (it) => {
       const http = yield* HttpClient.HttpClient;
       const answer = yield* http.get(`${control.url}/api/control/health`);
       expect(answer.status).toBe(200);
-      expect(yield* answer.json).toEqual({ status: "ok" });
+      expect(yield* answer.json).toEqual({ data: { status: "ok" } });
     }),
   );
 });

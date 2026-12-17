@@ -29,7 +29,7 @@
     machine.wait_for_open_port(80)
 
     with subtest("the control plane says that it serves, to anyone"):
-        machine.wait_until_succeeds("curl -sf http://localhost:7800/api/control/health | jq -e '.status == \"ok\"'", timeout=60)
+        machine.wait_until_succeeds("curl -sf http://localhost:7800/api/control/health | jq -e '.data.status == \"ok\"'", timeout=60)
 
     api = "http://localhost/api/control"
     bootstrap = machine.succeed("cat /var/lib/aperture-keys/bootstrap-token").strip()
@@ -46,7 +46,7 @@
 
     with subtest("the node registers itself, and the control plane reaches it"):
         machine.wait_until_succeeds(
-            call(bootstrap, "GET", "/nodes") + " | jq -e '.[0].alive and .[0].offers != null'",
+            call(bootstrap, "GET", "/nodes") + " | jq -e '.data[0].alive and .data[0].offers != null'",
             timeout=120,
         )
 
@@ -57,12 +57,12 @@
 
     with subtest("a session of an account is reached through the proxy"):
         account = machine.succeed(
-            call(bootstrap, "POST", "/accounts", '{"name":"ops"}') + " | jq -er .id"
+            call(bootstrap, "POST", "/accounts", '{"name":"ops"}') + " | jq -er .data.id"
         ).strip()
         token = machine.succeed(
-            call(bootstrap, "POST", f"/accounts/{account}/tokens", '{"name":"check","scopes":["sessions:write"]}') + " | jq -er .token"
+            call(bootstrap, "POST", f"/accounts/{account}/tokens", '{"name":"check","scopes":["sessions:write"]}') + " | jq -er .data.token"
         ).strip()
-        path = machine.succeed(call(token, "POST", "/sessions", "{}") + " | jq -er .path").strip()
+        path = machine.succeed(call(token, "POST", "/sessions", "{}") + " | jq -er .data.path").strip()
         machine.wait_until_succeeds(
             f"curl -sf -H 'Authorization: Bearer {token}' http://localhost{path}/targets | jq -e 'length >= 1'",
             timeout=180,

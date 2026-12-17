@@ -2,6 +2,7 @@ import type { EventKind } from "@aperture-browser/control-api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Accounts, Events, Nodes } from "@aperture-browser/control-api/client";
 
 /** Which events a page asks for; all its account reads, where nothing is said. */
 export interface EventsFilters {
@@ -14,8 +15,8 @@ export interface EventsFilters {
 const PAGE = 50;
 
 const listEvents = (filters: EventsFilters, cursor: string | undefined) =>
-  call((api) =>
-    api.events.list({
+  call(
+    Events.list({
       query: {
         limit: PAGE,
         ...(filters.kind === undefined ? {} : { kind: filters.kind }),
@@ -25,7 +26,7 @@ const listEvents = (filters: EventsFilters, cursor: string | undefined) =>
     }),
   );
 
-export type Event = Awaited<ReturnType<typeof listEvents>>["events"][number];
+export type Event = Awaited<ReturnType<typeof listEvents>>["data"][number];
 
 /** Events, the newest first, a page at a time: the pages before are asked for one by one. */
 export function useEventsQuery(filters: EventsFilters) {
@@ -33,7 +34,7 @@ export function useEventsQuery(filters: EventsFilters) {
     queryKey: queryKeys.events(filters),
     queryFn: ({ pageParam }) => listEvents(filters, pageParam),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next ?? undefined,
+    getNextPageParam: (page) => page.meta.next ?? undefined,
   });
 }
 
@@ -44,12 +45,12 @@ export function useEventsQuery(filters: EventsFilters) {
 export function useAdministeredQuery(admin: boolean) {
   const accounts = useQuery({
     queryKey: queryKeys.accounts,
-    queryFn: () => call((api) => api.accounts.list()),
+    queryFn: () => call(Accounts.list.all()),
     enabled: admin,
   });
   const nodes = useQuery({
     queryKey: queryKeys.nodes,
-    queryFn: () => call((api) => api.nodes.list()),
+    queryFn: () => call(Nodes.list.all()),
     enabled: admin,
   });
   return { accounts: accounts.data, nodes: nodes.data };

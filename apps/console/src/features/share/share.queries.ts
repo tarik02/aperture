@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Shares } from "@aperture-browser/control-api/client";
 
 const sharesOf = (sessionId: string) => [...queryKeys.session(sessionId), "shares"] as const;
 
@@ -10,7 +11,7 @@ const sharesOf = (sessionId: string) => [...queryKeys.session(sessionId), "share
 export function useSharesQuery(sessionId: string, enabled: boolean) {
   return useQuery({
     queryKey: sharesOf(sessionId),
-    queryFn: () => call((api) => api.shares.list({ params: { id: sessionId } })),
+    queryFn: () => call(Shares.list.all({ params: { id: sessionId } })),
     enabled,
   });
 }
@@ -32,7 +33,7 @@ export function useCreateShareMutation(sessionId: string) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (share: NewShare) =>
-      call((api) => api.shares.create({ params: { id: sessionId }, payload: share })),
+      call(Shares.create({ params: { id: sessionId }, payload: share })),
     onError: (error) => toastMutationError(error, "The link was not made"),
     onSettled: () => queries.invalidateQueries({ queryKey: sharesOf(sessionId) }),
   });
@@ -41,8 +42,7 @@ export function useCreateShareMutation(sessionId: string) {
 export function useRevokeShareMutation(sessionId: string) {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (shareId: string) =>
-      call((api) => api.shares.revoke({ params: { id: sessionId, shareId } })),
+    mutationFn: (shareId: string) => call(Shares.revoke({ params: { id: sessionId, shareId } })),
     onError: (error) => toastMutationError(error, "The link was not revoked"),
     onSettled: () => queries.invalidateQueries({ queryKey: sharesOf(sessionId) }),
   });

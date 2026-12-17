@@ -39,7 +39,7 @@ suite(needs)("the first admin at the console", (it) => {
       // Signed in by the cookies the form left, and on the first page an admin is offered.
       yield* page.until(`location.pathname === "/-/sessions"`, "30 seconds");
       const me = yield* page.evaluate(
-        `fetch("/api/control/account").then((answer) => answer.json())`,
+        `fetch("/api/control/account").then((answer) => answer.json()).then((body) => body.data)`,
         Schema.Struct({ name: Schema.String, email: Schema.String, admin: Schema.Boolean }),
       );
       expect(me).toEqual({ name: "Ada", email: "ada@example.test", admin: true });

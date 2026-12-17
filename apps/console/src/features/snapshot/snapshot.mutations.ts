@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { call } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Snapshots } from "@aperture-browser/control-api/client";
 
 export function useTakeSnapshotMutation() {
   const queries = useQueryClient();
@@ -17,7 +18,7 @@ export function useTakeSnapshotMutation() {
       tags: Record<string, string>;
       /** The snapshot this one takes the place of, which is deleted once this is taken. */
       replaces: string | undefined;
-    }) => call((api) => api.snapshots.take({ params: { id: sessionId }, payload: taken })),
+    }) => call(Snapshots.take({ params: { id: sessionId }, payload: taken })),
     onSuccess: () => toast.success("Snapshot saved"),
     onError: (error) => toastMutationError(error, "The snapshot was not saved"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.snapshots }),
@@ -33,8 +34,8 @@ export function useDescribeSnapshotMutation() {
       description: string | null;
       tags: Record<string, string>;
     }) =>
-      call((api) =>
-        api.snapshots.describe({
+      call(
+        Snapshots.describe({
           params: { id: said.id },
           payload: { name: said.name, description: said.description, tags: said.tags },
         }),
@@ -47,7 +48,7 @@ export function useDescribeSnapshotMutation() {
 export function useDeleteSnapshotMutation() {
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => call((api) => api.snapshots.delete({ params: { id } })),
+    mutationFn: (id: string) => call(Snapshots.delete({ params: { id } })),
     onError: (error) => toastMutationError(error, "The snapshot was not deleted"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.snapshots }),
   });
@@ -57,7 +58,7 @@ export function useDeleteSnapshotsMutation() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (ids: ReadonlyArray<string>) =>
-      Promise.all(ids.map((id) => call((api) => api.snapshots.delete({ params: { id } })))),
+      Promise.all(ids.map((id) => call(Snapshots.delete({ params: { id } })))),
     onError: (error) => toastMutationError(error, "Not every snapshot was deleted"),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.snapshots }),
   });

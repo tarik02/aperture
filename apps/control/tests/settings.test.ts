@@ -589,7 +589,7 @@ suite(Control.layer())("settings over the API", (it) => {
       ).toEqual({ max: 7200 });
 
       // What the admin did is told as theirs, of the person, to the person as well.
-      const { events } = yield* cy.api.events.list({ query: { resourceId: cy.account.id } });
+      const { data: events } = yield* cy.api.events.list({ query: { resourceId: cy.account.id } });
       expect(
         events
           .filter((event) => event.kind === "setting.changed")
@@ -816,9 +816,9 @@ suite(Control.layer())("settings over the API", (it) => {
             (event.detail as { readonly level?: string }).level === "member",
         ).length;
       const of = (who: typeof kai) => who.api.events.list({ query: { workspaceId: team.id } });
-      expect(said((yield* of(mo)).events)).toBe(0);
-      expect(said((yield* of(lu)).events)).toBe(2);
-      expect(said((yield* of(kai)).events)).toBe(2);
+      expect(said((yield* of(mo)).data)).toBe(0);
+      expect(said((yield* of(lu)).data)).toBe(2);
+      expect(said((yield* of(kai)).data)).toBe(2);
 
       yield* control.sql`
         INSERT INTO sessions (

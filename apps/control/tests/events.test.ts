@@ -45,7 +45,7 @@ suite(needs)("the event log", (it) => {
       yield* root.api.accounts.enable(whose);
       yield* root.api.accounts.remove(whose);
 
-      const { events } = yield* bootstrap.events.list({ query: { actor: root.account.id } });
+      const { data: events } = yield* bootstrap.events.list({ query: { actor: root.account.id } });
       expect(events.map(said)).toEqual([
         ["account.removed", root.account.name, "Bot"],
         ["account.enabled", root.account.name, "Bot"],
@@ -66,13 +66,13 @@ suite(needs)("the event log", (it) => {
       const first = yield* bootstrap.events.list({
         query: { resourceKind: "account", resourceId: root.account.id },
       });
-      expect(first.events.map((event) => [event.kind, event.actor.kind])).toEqual([
+      expect(first.data.map((event) => [event.kind, event.actor.kind])).toEqual([
         ["account.created", "bootstrap"],
       ]);
       // No secret is in what is kept of any of it.
       const all = yield* bootstrap.events.list({ query: { limit: 200 } });
-      expect(JSON.stringify(all.events)).not.toContain(token.token);
-      expect(JSON.stringify(all.events)).not.toContain(root.token);
+      expect(JSON.stringify(all.data)).not.toContain(token.token);
+      expect(JSON.stringify(all.data)).not.toContain(root.token);
     }),
   );
 
@@ -95,7 +95,7 @@ suite(needs)("the event log", (it) => {
       const kinds = (events: ReadonlyArray<{ readonly kind: string }>) =>
         events.map((event) => event.kind);
       // Ada did all of it, and reads what was done to her account before.
-      expect(kinds((yield* ada.api.events.list({ query: {} })).events)).toEqual([
+      expect(kinds((yield* ada.api.events.list({ query: {} })).data)).toEqual([
         "workspace.created",
         "workspace.renamed",
         "workspace.member_admitted",
@@ -105,7 +105,7 @@ suite(needs)("the event log", (it) => {
       ]);
       // Bob reads what was done in the workspace he is in, and what was done to his
       // account: that it was made, and its token. Nothing of the workspace he is not in.
-      const bobs = (yield* bob.api.events.list({ query: {} })).events;
+      const bobs = (yield* bob.api.events.list({ query: {} })).data;
       expect(bobs.map(said)).toEqual([
         ["workspace.renamed", ada.account.name, "The team"],
         ["workspace.member_admitted", ada.account.name, "Team"],
@@ -116,12 +116,12 @@ suite(needs)("the event log", (it) => {
       expect(bobs.some((event) => event.resource?.id === own.id)).toBe(false);
       expect(bobs[1]?.detail).toMatchObject({ accountId: bob.account.id, role: "member" });
       // Eve reads her own alone, and an admin all of it.
-      expect(kinds((yield* eve.api.events.list({ query: {} })).events)).toEqual([
+      expect(kinds((yield* eve.api.events.list({ query: {} })).data)).toEqual([
         "token.created",
         "account.created",
       ]);
       const everything = yield* bootstrap.events.list({ query: { workspaceId: own.id } });
-      expect(kinds(everything.events)).toEqual(["workspace.created"]);
+      expect(kinds(everything.data)).toEqual(["workspace.created"]);
 
       // A token reads events where it is for that, and of the resources it is held to.
       const scoped = yield* ada.api.accounts.createOwnToken({
@@ -137,7 +137,7 @@ suite(needs)("the event log", (it) => {
         },
       });
       const holding = yield* control.as(held.token);
-      const reached = (yield* holding.events.list({ query: {} })).events;
+      const reached = (yield* holding.events.list({ query: {} })).data;
       expect(reached.length).toBe(3);
       expect(reached.every((event) => event.workspaceId === team.id)).toBe(true);
       // An admin's token that is held to less than an admin's reads as its account does.
@@ -146,7 +146,7 @@ suite(needs)("the event log", (it) => {
         payload: { name: "events alone", scopes: ["events:read"] },
       });
       const asLesser = yield* control.as(lesser.token);
-      const theirs = (yield* asLesser.events.list({ query: { limit: 200 } })).events;
+      const theirs = (yield* asLesser.events.list({ query: { limit: 200 } })).data;
       expect(theirs.length).toBeGreaterThan(0);
       expect(
         theirs.every(
@@ -177,8 +177,8 @@ suite(needs)("the event log", (it) => {
         const page = yield* bootstrap.events.list({
           query: { ...mine, limit: 2, ...(cursor === undefined ? {} : { cursor }) },
         });
-        walked.push(...page.events.map((event) => event.resource?.label ?? null));
-        cursor = page.next ?? undefined;
+        walked.push(...page.data.map((event) => event.resource?.label ?? null));
+        cursor = page.meta.next ?? undefined;
         pages += 1;
       } while (cursor !== undefined);
       expect(walked).toEqual(names.toReversed());
@@ -188,13 +188,13 @@ suite(needs)("the event log", (it) => {
       const byName = yield* bootstrap.events.list({
         query: { actor: pat.account.name.toUpperCase().slice(1), kind: "token.created" },
       });
-      expect(byName.events.length).toBe(names.length);
+      expect(byName.data.length).toBe(names.length);
       // What `LIKE` reads as anything is read as itself.
-      expect((yield* bootstrap.events.list({ query: { actor: "%" } })).events).toEqual([]);
+      expect((yield* bootstrap.events.list({ query: { actor: "%" } })).data).toEqual([]);
       const since = yield* bootstrap.events.list({ query: { ...mine, since: from } });
-      expect(since.events.length).toBe(names.length);
+      expect(since.data.length).toBe(names.length);
       const until = yield* bootstrap.events.list({ query: { ...mine, until: from } });
-      expect(until.events).toEqual([]);
+      expect(until.data).toEqual([]);
 
       const refused = (query: string) =>
         control
@@ -224,19 +224,19 @@ suite(needs)("the event log", (it) => {
       expect(tried.status).toBe(401);
 
       const succeeded = yield* bootstrap.events.list({ query: { kind: "sign_in.succeeded" } });
-      expect(succeeded.events[0]).toMatchObject({
+      expect(succeeded.data[0]).toMatchObject({
         actor: { kind: "account", id: joan.account.id, name: "Joan" },
         resource: { kind: "account", id: joan.account.id },
         address: "127.0.0.1",
         detail: { method: "password" },
       });
       const failed = yield* bootstrap.events.list({ query: { kind: "sign_in.failed" } });
-      expect(failed.events[0]).toMatchObject({
+      expect(failed.data[0]).toMatchObject({
         actor: { kind: "anonymous", id: null, name: email },
         resource: null,
         detail: { method: "password", reason: "invalid_email_or_password" },
       });
-      const all = JSON.stringify([...succeeded.events, ...failed.events]);
+      const all = JSON.stringify([...succeeded.data, ...failed.data]);
       expect(all).not.toContain(wrong);
       expect(all).not.toContain(joan.password);
       // Their own sign-ins are theirs to read, as whoever their cookies sign in.
@@ -292,7 +292,7 @@ suite(needs)("the event log", (it) => {
         yield* kim.api.snapshots.delete({ params: { id: second.id } });
         yield* kim.api.sessions.delete(at);
 
-        const { events } = yield* kim.api.events.list({ query: { workspaceId: team.id } });
+        const { data: events } = yield* kim.api.events.list({ query: { workspaceId: team.id } });
         expect(events.map(said)).toEqual([
           ["session.deleted", kim.account.name, "Recorded"],
           ["snapshot.deleted", kim.account.name, "After"],
@@ -322,13 +322,13 @@ suite(needs)("the event log", (it) => {
           },
         });
         const holding = yield* control.as(held.token);
-        expect(
-          (yield* holding.events.list({ query: {} })).events.map((event) => event.kind),
-        ).toEqual(["session.deleted", "session.resumed", "session.suspended", "session.created"]);
+        expect((yield* holding.events.list({ query: {} })).data.map((event) => event.kind)).toEqual(
+          ["session.deleted", "session.resumed", "session.suspended", "session.created"],
+        );
 
         const nodes = yield* bootstrap.events.list({ query: { kind: "node.registered" } });
-        expect(nodes.events.map(said)).toEqual([["node.registered", "system", NODE]]);
-        expect(nodes.events[0]?.detail).toMatchObject({ registrationToken: "checks" });
+        expect(nodes.data.map(said)).toEqual([["node.registered", "system", NODE]]);
+        expect(nodes.data[0]?.detail).toMatchObject({ registrationToken: "checks" });
       }),
   );
 
@@ -348,7 +348,7 @@ suite(needs)("the event log", (it) => {
       expect(answer.status).toBe(200);
       const silent = bootstrap.events
         .list({ query: { kind: "node.silent" } })
-        .pipe(Effect.map(({ events }) => events.map((event) => event.resource?.label)));
+        .pipe(Effect.map(({ data: events }) => events.map((event) => event.resource?.label)));
       yield* until(
         "the node that said nothing more being noted silent",
         silent.pipe(Effect.map((nodes) => nodes.includes("ghost"))),

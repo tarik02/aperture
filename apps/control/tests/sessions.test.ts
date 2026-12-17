@@ -23,7 +23,7 @@ suite(needs)("sessions on a node that registered", (it) => {
       const executor = yield* Executor.Executor;
       const control = yield* Control.Control;
       const bootstrap = yield* control.as(control.bootstrapToken);
-      const [registered] = yield* bootstrap.nodes.list();
+      const [registered] = yield* bootstrap.nodes.list().pipe(Effect.map((page) => page.data));
       expect(registered).toMatchObject({ name: NODE, alive: true });
       expect(registered?.offers?.version).not.toBe("");
       // The node tells anyone that it serves, and nothing else without its token.
@@ -49,9 +49,11 @@ suite(needs)("sessions on a node that registered", (it) => {
           .pipe(Effect.map((seen) => seen.observedState === "running")),
         "60 seconds",
       );
-      expect((yield* ada.api.sessions.list({ query: {} })).map((listed) => listed.id)).toEqual([
-        session,
-      ]);
+      expect(
+        (yield* ada.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (listed) => listed.id,
+        ),
+      ).toEqual([session]);
     }),
   );
 
@@ -219,7 +221,10 @@ suite(needs)("sessions on a node that registered", (it) => {
         },
       });
       const listed = (query: Parameters<typeof ada.api.sessions.list>[0]["query"]) =>
-        ada.api.sessions.list({ query }).pipe(Effect.map((all) => all.map((one) => one.id)));
+        ada.api.sessions
+          .list({ query })
+          .pipe(Effect.map((page) => page.data))
+          .pipe(Effect.map((all) => all.map((one) => one.id)));
       expect(yield* listed({ label: "CHECKOUT" })).toEqual([shop.id]);
       expect(yield* listed({ tag: "purpose=demo" })).toEqual([shop.id]);
       expect(yield* listed({ tag: "purpose" })).toEqual([shop.id]);
@@ -238,7 +243,9 @@ suite(needs)("sessions on a node that registered", (it) => {
     Effect.gen(function* () {
       const eve = yield* Control.account("Eve");
       const at = { params: { id: session } };
-      expect(yield* eve.api.sessions.list({ query: {} })).toEqual([]);
+      expect(
+        yield* eve.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(eve.api.sessions.get(at)))._tag).toBe("SessionNotFound");
       expect((yield* Effect.flip(eve.api.sessions.suspend(at)))._tag).toBe("SessionNotFound");
       expect((yield* Effect.flip(eve.api.sessions.resume(at)))._tag).toBe("SessionNotFound");
@@ -249,7 +256,9 @@ suite(needs)("sessions on a node that registered", (it) => {
       expect((yield* ada.api.sessions.get(at)).observedState).toBe("running");
 
       const root = yield* Control.account("Root", true);
-      expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
+      expect(
+        yield* root.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(root.api.sessions.get(at)))._tag).toBe("SessionNotFound");
       expect((yield* Effect.flip(root.api.sessions.delete(at)))._tag).toBe("SessionNotFound");
     }),
@@ -270,13 +279,17 @@ suite(needs)("sessions on a node that registered", (it) => {
         shared: false,
       });
       expect((yield* executor.client.snapshots.get(taken.id)).id).toBe(taken.id);
-      expect((yield* ada.api.snapshots.list({ query: {} })).map((listed) => listed.id)).toEqual([
-        taken.id,
-      ]);
+      expect(
+        (yield* ada.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (listed) => listed.id,
+        ),
+      ).toEqual([taken.id]);
 
       const mallory = yield* Control.account("Mallory");
       const at = { params: { id: taken.id } };
-      expect(yield* mallory.api.snapshots.list({ query: {} })).toEqual([]);
+      expect(
+        yield* mallory.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(mallory.api.snapshots.get(at)))._tag).toBe("SnapshotNotFound");
       expect((yield* Effect.flip(mallory.api.snapshots.delete(at)))._tag).toBe("SnapshotNotFound");
       const refused = yield* Effect.flip(
@@ -300,10 +313,13 @@ suite(needs)("sessions on a node that registered", (it) => {
       expect(
         yield* ada.api.snapshots
           .list({ query: { name: "SIGNED" } })
+          .pipe(Effect.map((page) => page.data))
           .pipe(Effect.map((all) => all.map((one) => one.id))),
       ).toEqual([taken.id]);
       expect(
-        yield* ada.api.snapshots.list({ query: { workspaceId: "none", tag: "nothing" } }),
+        yield* ada.api.snapshots
+          .list({ query: { workspaceId: "none", tag: "nothing" } })
+          .pipe(Effect.map((page) => page.data)),
       ).toEqual([]);
 
       const from = yield* ada.api.sessions.create({
@@ -382,9 +398,11 @@ suite(needs)("sessions on a node that registered", (it) => {
         description: "Signed in, a day later",
         tags: { team: "shop" },
       });
-      expect((yield* ada.api.snapshots.list({ query: {} })).map((listed) => listed.id)).toEqual([
-        again.id,
-      ]);
+      expect(
+        (yield* ada.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (listed) => listed.id,
+        ),
+      ).toEqual([again.id]);
       expect((yield* Effect.flip(executor.client.snapshots.get(taken.id))).code).toBe("not_found");
 
       // A token held to resources reaches what they name, and nothing else of its account's.
@@ -396,10 +414,14 @@ suite(needs)("sessions on a node that registered", (it) => {
         },
       });
       const asHeld = yield* control.as(held.token);
-      expect((yield* asHeld.sessions.list({ query: {} })).map((listed) => listed.id)).toEqual([
-        session,
-      ]);
-      expect(yield* asHeld.snapshots.list({ query: {} })).toEqual([]);
+      expect(
+        (yield* asHeld.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (listed) => listed.id,
+        ),
+      ).toEqual([session]);
+      expect(
+        yield* asHeld.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(asHeld.snapshots.get({ params: { id: again.id } })))._tag).toBe(
         "SnapshotNotFound",
       );
@@ -409,7 +431,9 @@ suite(needs)("sessions on a node that registered", (it) => {
       );
 
       yield* ada.api.snapshots.delete({ params: { id: again.id } });
-      expect(yield* ada.api.snapshots.list({ query: {} })).toEqual([]);
+      expect(
+        yield* ada.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(ada.api.snapshots.get({ params: { id: again.id } })))._tag).toBe(
         "SnapshotNotFound",
       );
@@ -435,7 +459,7 @@ suite(needs)("sessions on a node that registered", (it) => {
       const bob = yield* Control.account("Bob");
       const at = { params: { id: shared.id } };
       expect((yield* Effect.flip(bob.api.sessions.get(at)))._tag).toBe("SessionNotFound");
-      expect(yield* bob.api.workspaces.list()).toEqual([]);
+      expect(yield* bob.api.workspaces.list().pipe(Effect.map((page) => page.data))).toEqual([]);
       // Nobody makes a session in a workspace they are not in, nor says who is in it.
       const outside = yield* Effect.flip(
         bob.api.sessions.create({ payload: { workspaceId: team.id } }),
@@ -447,9 +471,21 @@ suite(needs)("sessions on a node that registered", (it) => {
       // The same token, now of a member: what it reaches is told anew with each request.
       const asBob = yield* control.as(bob.token);
       expect((yield* asBob.sessions.get(at)).label).toBe("Shared");
-      expect((yield* asBob.sessions.list({ query: {} })).map((one) => one.id)).toEqual([shared.id]);
-      expect((yield* asBob.workspaces.list()).map((one) => one.role)).toEqual(["member"]);
-      expect((yield* asBob.workspaces.members({ params: { id: team.id } })).length).toBe(2);
+      expect(
+        (yield* asBob.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (one) => one.id,
+        ),
+      ).toEqual([shared.id]);
+      expect(
+        (yield* asBob.workspaces.list().pipe(Effect.map((page) => page.data))).map(
+          (one) => one.role,
+        ),
+      ).toEqual(["member"]);
+      expect(
+        (yield* asBob.workspaces
+          .members({ params: { id: team.id } })
+          .pipe(Effect.map((page) => page.data))).length,
+      ).toBe(2);
       const notTheirs = yield* Effect.flip(
         asBob.workspaces.admit({ ...member, payload: { role: "admin" } }),
       );
@@ -465,7 +501,7 @@ suite(needs)("sessions on a node that registered", (it) => {
       expect((yield* Effect.flip(asBob.sessions.get(at)))._tag).toBe("SessionNotFound");
       yield* ada.api.sessions.delete(at);
       yield* ada.api.workspaces.delete({ params: { id: team.id } });
-      expect(yield* ada.api.workspaces.list()).toEqual([]);
+      expect(yield* ada.api.workspaces.list().pipe(Effect.map((page) => page.data))).toEqual([]);
     }),
   );
 
@@ -487,12 +523,22 @@ suite(needs)("sessions on a node that registered", (it) => {
 
         // The workspace and its members are an admin's to administer.
         expect(
-          (yield* root.api.workspaces.list()).find((one) => one.id === team.id)?.role,
+          (yield* root.api.workspaces.list().pipe(Effect.map((page) => page.data))).find(
+            (one) => one.id === team.id,
+          )?.role,
         ).toBeNull();
-        expect((yield* root.api.workspaces.members({ params: { id: team.id } })).length).toBe(1);
+        expect(
+          (yield* root.api.workspaces
+            .members({ params: { id: team.id } })
+            .pipe(Effect.map((page) => page.data))).length,
+        ).toBe(1);
         // Its sessions and snapshots are its members' alone.
-        expect(yield* root.api.sessions.list({ query: {} })).toEqual([]);
-        expect(yield* root.api.snapshots.list({ query: {} })).toEqual([]);
+        expect(
+          yield* root.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+        ).toEqual([]);
+        expect(
+          yield* root.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+        ).toEqual([]);
         const refusals: ReadonlyArray<
           readonly [Effect.Effect<unknown, { readonly _tag: string }>, string]
         > = [
@@ -568,20 +614,26 @@ suite(needs)("sessions on a node that registered", (it) => {
         expect(
           yield* control.sql`SELECT deleted_at IS NULL AS live FROM sessions WHERE id = ${own.id}`,
         ).toEqual([{ live: false }]);
-        expect((yield* Effect.flip(asCy.sessions.list({ query: {} })))._tag).toBe("Unauthorized");
+        expect(
+          (yield* Effect.flip(
+            asCy.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+          ))._tag,
+        ).toBe("Unauthorized");
         const kept = yield* ada.api.sessions.get({ params: { id: made.id } });
         expect(kept).toMatchObject({ accountId: null, workspaceId: team.id, label: "Cy's work" });
         expect(
-          (yield* ada.api.snapshots.list({ query: { workspaceId: team.id } })).map((snapshot) => [
+          (yield* ada.api.snapshots
+            .list({ query: { workspaceId: team.id } })
+            .pipe(Effect.map((page) => page.data))).map((snapshot) => [
             snapshot.id,
             snapshot.accountId,
             snapshot.workspaceId,
           ]),
         ).toEqual([[taken.id, null, team.id]]);
         expect(
-          (yield* ada.api.sessions.list({ query: { workspaceId: team.id } })).map(
-            (listed) => listed.id,
-          ),
+          (yield* ada.api.sessions
+            .list({ query: { workspaceId: team.id } })
+            .pipe(Effect.map((page) => page.data))).map((listed) => listed.id),
         ).toEqual([made.id]);
         // It is as any other of the workspace's: a member runs it, describes it, removes it.
         const described = yield* ada.api.sessions.describe({
@@ -680,7 +732,9 @@ suite(needs)("sessions on a node that registered", (it) => {
       const at = { params: { id: session } };
       yield* ada.api.sessions.delete(at);
       expect((yield* Effect.flip(ada.api.sessions.get(at)))._tag).toBe("SessionNotFound");
-      expect(yield* ada.api.sessions.list({ query: {} })).toEqual([]);
+      expect(
+        yield* ada.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       expect((yield* Effect.flip(executor.client.sessions.get(session))).code).toBe("not_found");
       // Its record is kept, and nothing is done to it again: no ticket, no second delete.
       const { sql } = yield* Control.Control;
@@ -724,7 +778,11 @@ suite(needs)("sessions on a node that registered", (it) => {
 
       // Disabled, it is nobody's caller, and what is its own is nobody else's either.
       yield* bootstrap.accounts.disable(at);
-      expect((yield* Effect.flip(bea.api.sessions.list({ query: {} })))._tag).toBe("Unauthorized");
+      expect(
+        (yield* Effect.flip(
+          bea.api.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+        ))._tag,
+      ).toBe("Unauthorized");
       expect((yield* Effect.flip(bootstrap.sessions.get({ params: { id: made.id } })))._tag).toBe(
         "SessionNotFound",
       );
@@ -736,7 +794,9 @@ suite(needs)("sessions on a node that registered", (it) => {
         yield* control.sql`SELECT deleted_at IS NULL AS live FROM sessions WHERE id = ${made.id}`,
       ).toEqual([{ live: false }]);
       expect(
-        (yield* bootstrap.accounts.list()).filter((account) => account.id === bea.account.id),
+        (yield* bootstrap.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+          (account) => account.id === bea.account.id,
+        ),
       ).toEqual([]);
     }),
   );

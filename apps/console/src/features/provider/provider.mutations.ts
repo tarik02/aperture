@@ -4,6 +4,7 @@ import { call, told } from "#/lib/api.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 import { PROVIDERS_KEY } from "#/features/provider/provider.queries.ts";
+import { Providers } from "@aperture-browser/control-api/client";
 
 /** Where a provider that speaks OAuth 2.0 alone is asked. */
 export interface EndpointsSaid {
@@ -58,7 +59,7 @@ export function useCreateProviderMutation() {
   const stale = useStale();
   return useMutation({
     mutationFn: ({ id, ...said }: ProviderSaid & { readonly id: string }) =>
-      call((api) => api.providers.create({ payload: { id, ...said } })),
+      call(Providers.create({ payload: { id, ...said } })),
     onSettled: stale,
   });
 }
@@ -69,7 +70,7 @@ export function useChangeProviderMutation() {
   return useMutation({
     // What a provider speaks stays what it was first said to be.
     mutationFn: ({ id, kind: _, ...said }: ProviderSaid & { readonly id: string }) =>
-      call((api) => api.providers.change({ params: { id }, payload: said })),
+      call(Providers.change({ params: { id }, payload: said })),
     onSettled: stale,
   });
 }
@@ -78,7 +79,7 @@ export function useEnableProviderMutation() {
   const stale = useStale();
   return useMutation({
     mutationFn: ({ id, enabled }: { readonly id: string; readonly enabled: boolean }) =>
-      call((api) => api.providers.change({ params: { id }, payload: { enabled } })),
+      call(Providers.change({ params: { id }, payload: { enabled } })),
     onError: (error, { enabled }) => {
       const [first] = problemsOf(error);
       // Why it is not reached says more than that it is not.
@@ -94,7 +95,7 @@ export function useEnableProviderMutation() {
 export function useRemoveProviderMutation() {
   const stale = useStale();
   return useMutation({
-    mutationFn: (id: string) => call((api) => api.providers.remove({ params: { id } })),
+    mutationFn: (id: string) => call(Providers.remove({ params: { id } })),
     onError: (error) => toastMutationError(error, "The provider was not removed"),
     onSettled: stale,
   });
@@ -103,6 +104,6 @@ export function useRemoveProviderMutation() {
 /** Asks a provider how it is reached. What comes of it is the form's to show. */
 export function useCheckProviderMutation() {
   return useMutation({
-    mutationFn: (asked: Asked) => call((api) => api.providers.check({ payload: asked })),
+    mutationFn: (asked: Asked) => call(Providers.check({ payload: asked })),
   });
 }

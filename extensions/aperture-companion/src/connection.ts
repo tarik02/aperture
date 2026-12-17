@@ -1,5 +1,11 @@
 import { covers, type Scope } from "@aperture-browser/control-api";
-import * as Client from "@aperture-browser/control-api/client";
+import {
+  ControlClient,
+  Sessions,
+  Snapshots,
+  Workspaces,
+  Accounts,
+} from "@aperture-browser/control-api/client";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -108,10 +114,10 @@ const told = (error: unknown) => {
 const calling = <A, E>(
   origin: string,
   token: Redacted.Redacted<string>,
-  call: (api: Client.Client) => Effect.Effect<A, E>,
+  call: Effect.Effect<A, E, ControlClient>,
 ) =>
-  Client.make({ baseUrl: origin, token: Redacted.value(token) }).pipe(
-    Effect.flatMap(call),
+  call.pipe(
+    Effect.provide(ControlClient.layer({ baseUrl: origin, token: Redacted.value(token) })),
     Effect.mapError(told),
     Effect.provide(httpLayer),
   );
@@ -123,9 +129,11 @@ const verifyConnection = Effect.fn("verifyConnection")(function* (
   token: Redacted.Redacted<string>,
   oauth?: OAuthSession,
 ) {
-  const { account, workspaces } = yield* calling(origin, token, (api) =>
+  const { account, workspaces } = yield* calling(
+    origin,
+    token,
     Effect.all(
-      { account: api.accounts.current(), workspaces: api.workspaces.list() },
+      { account: Accounts.current(), workspaces: Workspaces.list.all() },
       { concurrency: "unbounded" },
     ),
   );
@@ -317,10 +325,7 @@ export function connectionLabel(connection: Connection): string {
 }
 
 /** Calls the control plane as the connection, with a token that is still good. */
-const asConnection = <A, E>(
-  stored: Connection,
-  call: (api: Client.Client) => Effect.Effect<A, E>,
-) =>
+const asConnection = <A, E>(stored: Connection, call: Effect.Effect<A, E, ControlClient>) =>
   freshConnection(stored.id).pipe(
     Effect.flatMap((connection) => calling(connection.origin, connection.token, call)),
   );
@@ -334,8 +339,9 @@ export type BaseSnapshot = typeof BaseSnapshot.Type;
 
 /** Every snapshot the connection can start a session from, the newest first. */
 export const listSnapshots = Effect.fn("listSnapshots")(function* (connection: Connection) {
-  const snapshots = yield* asConnection(connection, (api) =>
-    api.snapshots.list({ query: { workspaceId: inPlace(connection) } }),
+  const snapshots = yield* asConnection(
+    connection,
+    Snapshots.list.all({ query: { workspaceId: inPlace(connection) } }),
   );
   return snapshots
     .toSorted((one, other) => other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds)
@@ -350,8 +356,9 @@ export const requireSnapshotNameFree = Effect.fn("requireSnapshotNameFree")(func
   connection: Connection,
   name: string,
 ) {
-  const alike = yield* asConnection(connection, (api) =>
-    api.snapshots.list({ query: { name, workspaceId: inPlace(connection) } }),
+  const alike = yield* asConnection(
+    connection,
+    Snapshots.list.all({ query: { name, workspaceId: inPlace(connection) } }),
   );
   if (alike.some((snapshot) => snapshot.name === name)) {
     return yield* new CompanionError({
@@ -377,8 +384,9 @@ export const createSession = Effect.fn("createSession")(function* (
   options: CreateSessionOptions,
 ) {
   const label = options.label?.trim();
-  const session = yield* asConnection(connection, (api) =>
-    api.sessions.create({
+  const session = yield* asConnection(
+    connection,
+    Sessions.create({
       payload: {
         ...(connection.placeId === null ? {} : { workspaceId: connection.placeId }),
         ...(options.baseSnapshotId ? { snapshotId: options.baseSnapshotId } : {}),
@@ -405,9 +413,7 @@ export const waitForRestored = Effect.fn("waitForRestored")(function* (
   deadline: number,
 ) {
   while (Date.now() < deadline) {
-    const session = yield* asConnection(connection, (api) =>
-      api.sessions.get({ params: { id: sessionId } }),
-    );
+    const session = yield* asConnection(connection, Sessions.get({ params: { id: sessionId } }));
     switch (session.observedState) {
       case "running":
         return;
@@ -437,7 +443,7 @@ export const wasSnapshotTaken = Effect.fn("wasSnapshotTaken")(function* (
   connection: Connection,
   sessionId: string,
 ) {
-  const snapshots = yield* asConnection(connection, (api) => api.snapshots.list({ query: {} }));
+  const snapshots = yield* asConnection(connection, Snapshots.list.all({ query: {} }));
   return snapshots.some((snapshot) => snapshot.sessionId === sessionId);
 });
 
@@ -452,9 +458,7 @@ export interface TakeSnapshotOptions {
  * its profile then, and it is not started again for nothing.
  */
 export const suspendSession = (connection: Connection, sessionId: string) =>
-  asConnection(connection, (api) => api.sessions.suspend({ params: { id: sessionId } })).pipe(
-    Effect.asVoid,
-  );
+  asConnection(connection, Sessions.suspend({ params: { id: sessionId } })).pipe(Effect.asVoid);
 
 /** Takes a snapshot of the session, which is at rest. */
 export const takeSnapshot = Effect.fn("takeSnapshot")(function* (
@@ -463,8 +467,9 @@ export const takeSnapshot = Effect.fn("takeSnapshot")(function* (
   options: TakeSnapshotOptions,
 ) {
   const description = options.description.trim();
-  yield* asConnection(connection, (api) =>
-    api.snapshots.take({
+  yield* asConnection(
+    connection,
+    Snapshots.take({
       params: { id: sessionId },
       payload: {
         name: options.name.trim(),
@@ -477,10 +482,11 @@ export const takeSnapshot = Effect.fn("takeSnapshot")(function* (
 
 /** Deletes the session a snapshot was taken of; one that is gone already is deleted. */
 export const deleteSession = (connection: Connection, sessionId: string) =>
-  asConnection(connection, (api) =>
-    api.sessions
-      .delete({ params: { id: sessionId } })
-      .pipe(Effect.catchTag("SessionNotFound", () => Effect.void)),
+  asConnection(
+    connection,
+    Sessions.delete({ params: { id: sessionId } }).pipe(
+      Effect.catchTag("SessionNotFound", () => Effect.void),
+    ),
   );
 
 export const openWorkbench = (connection: Connection, sessionId: string) =>

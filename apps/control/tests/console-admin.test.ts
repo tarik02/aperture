@@ -72,7 +72,9 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         alike(inviting);
         yield* shot(page, fs, "console-person-create");
         expect(
-          (yield* root.api.accounts.list()).filter((account) => account.name === "Lin"),
+          (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+            (account) => account.name === "Lin",
+          ),
         ).toEqual([]);
         yield* page.click(`${person} input[name="email"]`);
         yield* page.type("lin@example.test");
@@ -110,7 +112,10 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         expect(yield* page.text(lin)).toContain("Nothing yet");
         const { token } = yield* root.api.accounts.createSetupToken({
           params: {
-            id: (yield* root.api.accounts.list()).find((one) => one.name === "Lin")?.id ?? "",
+            id:
+              (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).find(
+                (one) => one.name === "Lin",
+              )?.id ?? "",
           },
         });
         yield* page.evaluate(
@@ -130,12 +135,17 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         });
         // A person is opened at the window's side: what is known of them, and below it the
         // workspaces they are in, where an admin lets them in and out and says as what.
-        const linId = (yield* root.api.accounts.list()).find((one) => one.name === "Lin")?.id ?? "";
+        const linId =
+          (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).find(
+            (one) => one.name === "Lin",
+          )?.id ?? "";
         const team = yield* root.api.workspaces.create({ payload: { name: "Team of Lin" } });
         const place = `[data-console-account-workspace="Team of Lin"]`;
         const roleOf = (accountId: string) =>
           Effect.map(
-            root.api.workspaces.ofAccount({ params: { accountId } }),
+            root.api.workspaces
+              .ofAccount({ params: { accountId } })
+              .pipe(Effect.map((page) => page.data)),
             (all) => all.find((one) => one.id === team.id)?.role ?? null,
           );
         /** Lets whoever the open sheet shows into the workspace, changes what they do there, and takes them out. */
@@ -214,7 +224,9 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* confirmed;
         yield* page.until(`!document.querySelector('${lin}')`);
         expect(
-          (yield* root.api.accounts.list()).filter((account) => account.name === "Lin"),
+          (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).filter(
+            (account) => account.name === "Lin",
+          ),
         ).toEqual([]);
 
         // A service account is made with a name, and comes with tokens that are held to scopes.
@@ -234,14 +246,16 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         );
         yield* shot(page, fs, "console-service-accounts");
         // It is let into a workspace from where it is opened: it has no address to be found by.
-        const botAccount = (yield* root.api.accounts.list()).find(
-          (one) => one.name === "Deploy bot",
-        );
+        const botAccount = (yield* root.api.accounts
+          .list()
+          .pipe(Effect.map((page) => page.data))).find((one) => one.name === "Deploy bot");
         yield* page.click(`${bot} td`);
         yield* placedAndTaken(botAccount?.id ?? "", "service");
         // Its tokens have a page of their own, reached from its row: none yet.
         const botId =
-          (yield* root.api.accounts.list()).find((one) => one.name === "Deploy bot")?.id ?? "";
+          (yield* root.api.accounts.list().pipe(Effect.map((page) => page.data))).find(
+            (one) => one.name === "Deploy bot",
+          )?.id ?? "";
         const spareToken = yield* root.api.accounts.createToken({
           params: { id: botId },
           payload: { name: "spare", scopes: ["sessions:read"] },
@@ -271,8 +285,12 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         const withIt = yield* control.as((yield* page.text("[data-console-secret]")) ?? "");
         const whose = yield* withIt.accounts.current();
         expect([whose.name, whose.kind]).toEqual(["Deploy bot", "service"]);
-        yield* withIt.sessions.list({ query: {} });
-        expect((yield* Effect.flip(withIt.snapshots.list({ query: {} })))._tag).toBe("Forbidden");
+        yield* withIt.sessions.list({ query: {} }).pipe(Effect.map((page) => page.data));
+        expect(
+          (yield* Effect.flip(
+            withIt.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data)),
+          ))._tag,
+        ).toBe("Forbidden");
         yield* choose(page, `${DIALOG} button`, "Done");
         yield* page.until(`!document.querySelector("[data-console-secret]")`);
         const deploys = `[data-console-token="deploys"]`;
@@ -944,9 +962,11 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
           `!document.querySelector("[data-console-onlooked-note]") && !!document.querySelector("[data-console-create]") && !!document.querySelector('${card}')`,
         );
         expect(yield* has("[data-console-workspace-onlooked]")).toBe(false);
-        expect((yield* looker.api.workspaces.list()).find((one) => one.id === apart.id)?.role).toBe(
-          "member",
-        );
+        expect(
+          (yield* looker.api.workspaces.list().pipe(Effect.map((page) => page.data))).find(
+            (one) => one.id === apart.id,
+          )?.role,
+        ).toBe("member");
         expect(page.errors()).toEqual([]);
 
         // What sessions are held to, at each level, for whoever looks at the pictures.

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { call } from "#/lib/api.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
+import { Grants } from "@aperture-browser/control-api/client";
 
-const listGrants = () => call((api) => api.grants.list());
+const listGrants = () => call(Grants.list.all());
 
 export type Grant = Awaited<ReturnType<typeof listGrants>>[number];
 
@@ -15,7 +16,7 @@ export function useGrantsQuery() {
 export function useAskingQuery(asked: { clientId: string; redirectUri: string }) {
   return useQuery({
     queryKey: queryKeys.asking(asked.clientId, asked.redirectUri),
-    queryFn: () => call((api) => api.grants.asking({ query: asked })),
+    queryFn: () => call(Grants.asking({ query: asked })),
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });

@@ -4,7 +4,7 @@ A running session serves its own routes below its `path` (from `sessions.get`): 
 
 ```bash
 SESSION_URL="$APERTURE_URL$(curl -fsS -H "Authorization: Bearer $APERTURE_TOKEN" \
-  "$APERTURE_URL/api/control/sessions/$SESSION_ID" | jq -r .path)"
+  "$APERTURE_URL/api/control/sessions/$SESSION_ID" | jq -r .data.path)"
 ```
 
 ## Who gets in

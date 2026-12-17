@@ -369,7 +369,11 @@ suite(needs)("the control plane as an MCP server", (it) => {
       // The secret is told once, where the link is made.
       expect(listed).not.toContain("aps_");
       yield* agent.call("shares.revoke", { session_id: session, share_id: link.id });
-      expect(yield* ada.api.shares.list({ params: { id: session } })).toEqual([]);
+      expect(
+        yield* ada.api.shares
+          .list({ params: { id: session } })
+          .pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
       const gone = yield* Effect.flip(
         agent.call("shares.revoke", { session_id: session, share_id: link.id }),
       );
@@ -435,7 +439,11 @@ suite(needs)("the control plane as an MCP server", (it) => {
       const maker = yield* held(ada.account.id, { scopes: ["sessions:write"] });
       const unread = yield* Effect.flip(maker.call("sessions.create", { snapshot_id: "any" }));
       expect(unread.reason).toMatch(/not for snapshots:read/u);
-      expect(yield* ada.api.shares.list({ params: { id: session } })).toEqual([]);
+      expect(
+        yield* ada.api.shares
+          .list({ params: { id: session } })
+          .pipe(Effect.map((page) => page.data)),
+      ).toEqual([]);
     }),
   );
 
@@ -563,9 +571,11 @@ suite(needs)("the control plane as an MCP server", (it) => {
           ),
         );
       expect(taken.name).toBe("signed in");
-      expect((yield* ada.api.snapshots.list({ query: {} })).map((one) => one.id)).toEqual([
-        taken.id,
-      ]);
+      expect(
+        (yield* ada.api.snapshots.list({ query: {} }).pipe(Effect.map((page) => page.data))).map(
+          (one) => one.id,
+        ),
+      ).toEqual([taken.id]);
 
       yield* agent.call("sessions.delete", { session_id: session });
       expect((yield* Effect.flip(ada.api.sessions.get({ params: { id: session } })))._tag).toBe(
