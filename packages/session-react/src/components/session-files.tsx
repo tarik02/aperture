@@ -288,6 +288,7 @@ function SessionFiles({
   const [removing, setRemoving] = useState<string>();
   // Selected file keys (`uploads/<name>` or `downloads/<name>`) for bulk delete or multi-drag.
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmingDeleteSelected, setConfirmingDeleteSelected] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const swipeRef = useRef<{ readonly checked: boolean } | null>(null);
@@ -345,6 +346,7 @@ function SessionFiles({
   }, []);
 
   const setKeys = useCallback((keys: readonly string[], checked: boolean) => {
+    setConfirmingDeleteSelected(false);
     if (checked && keys.length > 0) {
       setRemoving(undefined);
     }
@@ -501,13 +503,14 @@ function SessionFiles({
         description: failureText(firstFailure),
       });
     }
+    setConfirmingDeleteSelected(false);
     setDeleting(false);
   };
 
   const startFileDrag = (key: string) => (event: DragEvent<HTMLDivElement>) => {
     if (
       event.target instanceof Element &&
-      event.target.closest("button, [data-session-file-check]") !== null
+      event.target.closest("button, [data-session-file-check], [data-session-file-action]") !== null
     ) {
       event.preventDefault();
       return;
@@ -799,27 +802,54 @@ function SessionFiles({
                       </Button>
                     </>
                   ) : (
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Remove ${file.name}`}
-                      aria-hidden={selecting || undefined}
-                      tabIndex={selecting ? -1 : undefined}
-                      className={cn(
-                        "aperture:shrink-0",
-                        selecting
-                          ? "aperture:pointer-events-none aperture:invisible"
-                          : "aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100",
-                      )}
-                      disabled={!puts || selecting}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setRemoving(key);
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
+                    <>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        nativeButton={false}
+                        render={
+                          <a
+                            href={session.fileUrl(`uploads/${file.name}`)}
+                            download={file.name}
+                            draggable={false}
+                            data-session-file-action=""
+                            onClick={(event) => event.stopPropagation()}
+                          />
+                        }
+                        aria-label={`Download ${file.name}`}
+                        aria-hidden={selecting || undefined}
+                        tabIndex={selecting ? -1 : undefined}
+                        className={cn(
+                          "aperture:shrink-0",
+                          selecting
+                            ? "aperture:pointer-events-none aperture:invisible"
+                            : "aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100",
+                        )}
+                      >
+                        <ArrowDownToLine />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Remove ${file.name}`}
+                        aria-hidden={selecting || undefined}
+                        tabIndex={selecting ? -1 : undefined}
+                        className={cn(
+                          "aperture:shrink-0",
+                          selecting
+                            ? "aperture:pointer-events-none aperture:invisible"
+                            : "aperture:opacity-55 aperture:group-hover/file:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100",
+                        )}
+                        disabled={!puts || selecting}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setRemoving(key);
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </>
                   )}
                 </div>
               );
@@ -894,32 +924,67 @@ function SessionFiles({
           data-session-files-selection=""
           className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:border-t aperture:bg-muted/30 aperture:px-3 aperture:py-2"
         >
-          <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground aperture:tabular-nums">
-            {activeSelected.length} selected
-          </span>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="aperture:ml-auto"
-            disabled={deleting}
-            onClick={() => setSelected(new Set())}
-          >
-            Clear
-          </Button>
-          {deletableSelected.length > 0 ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="destructive"
-              data-session-files-delete-selected=""
-              disabled={deleting}
-              onClick={() => void removeSelected()}
-            >
-              {deleting ? <Loader2 className="aperture:animate-spin" /> : <Trash2 />}
-              Delete
-            </Button>
-          ) : null}
+          {confirmingDeleteSelected && deletableSelected.length > 0 ? (
+            <>
+              <span className="aperture:text-xs aperture:font-medium aperture:text-destructive aperture:tabular-nums">
+                Delete{" "}
+                {deletableSelected.length === 1 ? "1 file" : `${deletableSelected.length} files`}?
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className="aperture:ml-auto"
+                disabled={deleting}
+                onClick={() => setConfirmingDeleteSelected(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="destructive"
+                data-session-files-confirm-delete-selected=""
+                disabled={deleting}
+                onClick={() => void removeSelected()}
+              >
+                {deleting ? <Loader2 className="aperture:animate-spin" /> : <Check />}
+                Delete
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground aperture:tabular-nums">
+                {activeSelected.length} selected
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className="aperture:ml-auto"
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmingDeleteSelected(false);
+                  setSelected(new Set());
+                }}
+              >
+                Clear
+              </Button>
+              {deletableSelected.length > 0 ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="destructive"
+                  data-session-files-delete-selected=""
+                  disabled={deleting}
+                  onClick={() => setConfirmingDeleteSelected(true)}
+                >
+                  <Trash2 />
+                  Delete
+                </Button>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
       {dragging ? (
