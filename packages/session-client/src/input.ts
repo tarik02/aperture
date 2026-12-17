@@ -104,10 +104,18 @@ export interface Wiring {
   /** Puts files into the session and gives the form that names them there. */
   readonly listed: (
     files: readonly File[],
-    options?: { readonly signal?: AbortSignal; readonly cancel?: () => void },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly cancel?: () => void;
+      readonly escToCancel?: boolean;
+    },
   ) => Promise<ClipboardForm>;
   /** Builds a `text/uri-list` form for files already in the session (`uploads/...`, `downloads/...`). */
   readonly sessionFiles: (paths: readonly string[]) => ClipboardForm;
+  /** Whether the watched page accepted the active drag (`undefined` when unknown). */
+  readonly dragTargetAccepted: () => boolean | undefined;
+  /** Currently watched tab number, so a held drop upload cancels if the user switches tabs. */
+  readonly watchedTab: () => number | undefined;
   /** The right button went down at a place, where a menu the session reports is shown. */
   readonly menuAt: (at: Point) => void;
   readonly dismissMenu: () => void;
@@ -814,6 +822,24 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       activeSessionFiles = undefined;
       const files = existing.length === 0 ? filesOf(carried) : [];
       if (active?.kind === "os" && files.length > 0) {
+        if (wiring.dragTargetAccepted() === false) {
+          // The page does not accept drops: release the preview grab immediately and upload
+          // straight to Uploads in the background without blocking page interaction.
+          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+          const abort = new AbortController();
+          wiring
+            .listed(files, {
+              signal: abort.signal,
+              cancel: () => abort.abort(),
+              escToCancel: false,
+            })
+            .catch((cause: unknown) => {
+              if (!abort.signal.aborted) {
+                wiring.failed("an upload", cause);
+              }
+            });
+          return;
+        }
         // Hold the live preview drag open while uploading so the page's drop overlay stays
         // up and receives the real files in a single gesture without closing and reopening.
         // Keep pulsing nudged `MOVE` heartbeats during the upload so dragover inactivity
@@ -853,9 +879,14 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
             : new Promise<void>((resolve) => {
                 resolveSettle = resolve;
               });
+        const startedTab = wiring.watchedTab();
         const scheduleHeartbeat = (delay: number) => {
           heartbeatTimer = setTimeout(() => {
             if (pending.cancelled) {
+              return;
+            }
+            if (wiring.watchedTab() !== startedTab) {
+              pending.cancel();
               return;
             }
             step += 1;
@@ -876,7 +907,11 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         };
         scheduleHeartbeat(remaining > 0 ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS);
         Promise.all([
-          wiring.listed(files, { signal: abort.signal, cancel: pending.cancel }),
+          wiring.listed(files, {
+            signal: abort.signal,
+            cancel: pending.cancel,
+            escToCancel: true,
+          }),
           settled,
         ]).then(
           ([uploadedForm]) => {
@@ -886,6 +921,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
             pending.stopHeartbeat();
             if (pendingPreviewDrop === pending) {
               pendingPreviewDrop = undefined;
+            }
+            if (wiring.watchedTab() !== startedTab) {
+              send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+              return;
             }
             send({
               case: "drag",

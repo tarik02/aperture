@@ -267,8 +267,10 @@ export type DropUpload =
       readonly files: readonly string[];
       readonly loaded: number;
       readonly total: number;
-      /** Aborts the in-flight drop upload and cancels the active page drop preview. */
+      /** Aborts the in-flight drop upload (and cancels the active page drop preview, if any). */
       readonly cancel?: (() => void) | undefined;
+      /** True while the viewport input is held for an in-page drop so pressing Escape cancels it. */
+      readonly escToCancel?: boolean | undefined;
     }
   | {
       readonly state: "done";

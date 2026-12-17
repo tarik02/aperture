@@ -40,7 +40,7 @@ export function SessionViewport({ className, style, children }: SessionViewportP
   const keysRef = useRef<HTMLTextAreaElement>(null);
   /** Whether the room for the picture is being changed, as by dragging the window's edge. */
   const [resizing, setResizing] = useState(false);
-  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [draggingKind, setDraggingKind] = useState<"os" | "session" | undefined>(undefined);
   const finishResize = useDebouncedCallback(() => setResizing(false), RESIZED_AFTER_MS);
   const stage = useElementSize(stageRef, () => {
     setResizing(true);
@@ -48,7 +48,7 @@ export function SessionViewport({ className, style, children }: SessionViewportP
   });
 
   useEffect(() => {
-    const clear = () => setDraggingFiles(false);
+    const clear = () => setDraggingKind(undefined);
     window.addEventListener("dragend", clear);
     window.addEventListener("blur", clear);
     return () => {
@@ -114,11 +114,11 @@ export function SessionViewport({ className, style, children }: SessionViewportP
     transition: `filter ${SETTLING_FADE_MS}ms ease-out`,
   });
 
-  const carriesFiles = (types: readonly string[]) =>
-    types.includes("Files") || types.includes(SESSION_FILES_MIME);
+  const fileDragKind = (types: readonly string[]): "os" | "session" | undefined =>
+    types.includes(SESSION_FILES_MIME) ? "session" : types.includes("Files") ? "os" : undefined;
   // Only show Aperture's fallback drop hint when the remote page explicitly left `dragover`
   // unhandled (`defaultPrevented === false`); pages with their own drop UI render natively.
-  const showFallbackDrop = draggingFiles && snapshot.dragTargetAccepted === false;
+  const showFallbackDrop = draggingKind !== undefined && snapshot.dragTargetAccepted === false;
 
   return (
     <div
@@ -129,21 +129,23 @@ export function SessionViewport({ className, style, children }: SessionViewportP
       data-aperture-drawn={drawn.width > 0 ? "" : undefined}
       data-aperture-dropping={showFallbackDrop ? "" : undefined}
       onDragEnter={(event) => {
-        if (carriesFiles(event.dataTransfer.types)) {
-          setDraggingFiles(true);
+        const kind = fileDragKind(event.dataTransfer.types);
+        if (kind !== undefined) {
+          setDraggingKind(kind);
         }
       }}
       onDragOver={(event) => {
-        if (carriesFiles(event.dataTransfer.types)) {
-          setDraggingFiles(true);
+        const kind = fileDragKind(event.dataTransfer.types);
+        if (kind !== undefined) {
+          setDraggingKind(kind);
         }
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDraggingFiles(false);
+          setDraggingKind(undefined);
         }
       }}
-      onDrop={() => setDraggingFiles(false)}
+      onDrop={() => setDraggingKind(undefined)}
       style={{
         position: "relative",
         display: "flex",
@@ -210,7 +212,7 @@ export function SessionViewport({ className, style, children }: SessionViewportP
           className="aperture:pointer-events-none aperture:absolute aperture:inset-2 aperture:z-30 aperture:flex aperture:items-start aperture:justify-center aperture:rounded-lg aperture:border-2 aperture:border-dashed aperture:border-primary/60 aperture:bg-primary/5 aperture:pt-4"
         >
           <span className="aperture:rounded-full aperture:border aperture:bg-popover/95 aperture:px-3 aperture:py-1 aperture:text-xs aperture:font-medium aperture:text-popover-foreground aperture:shadow-md aperture:backdrop-blur">
-            Drop to open or upload
+            {draggingKind === "session" ? "Drop to open in tab" : "Drop to upload"}
           </span>
         </div>
       ) : null}

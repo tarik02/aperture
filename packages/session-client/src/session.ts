@@ -456,9 +456,17 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   // Counts the times the picture was started, for what was awaited to tell it is stale.
   let turns = 0;
 
+  const nonDroppablePage = () => {
+    const url = watched()?.url ?? "";
+    return url === "" || url.startsWith("chrome://") || url.startsWith("about:");
+  };
+
   const send = (message: Socket.Outgoing) => {
     if (message.case === "drag" && message.value.phase !== DragPhase.MOVE) {
-      update({ dragTargetAccepted: undefined });
+      update({
+        dragTargetAccepted:
+          message.value.phase === DragPhase.ENTER && nonDroppablePage() ? false : undefined,
+      });
     }
     const pointer = peer?.pointer;
     if (message.case === "pointerMotion" && pointer?.readyState === "open") {
@@ -1021,7 +1029,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   const listed = async (
     files: readonly File[],
-    options?: { readonly signal?: AbortSignal; readonly cancel?: () => void },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly cancel?: () => void;
+      readonly escToCancel?: boolean;
+    },
   ) => {
     const named = files.map(namedFile);
     const id = ++dropUploadSeq;
@@ -1036,9 +1048,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     const total = named.reduce((sum, file) => sum + file.size, 0);
     const loadedByFile = named.map(() => 0);
     const cancel = options?.cancel;
+    const escToCancel = options?.escToCancel;
     const uploadSignal = options?.signal;
     let settled = false;
-    dropUploads.emit({ state: "uploading", id, files: names, loaded: 0, total, cancel });
+    dropUploads.emit({
+      state: "uploading",
+      id,
+      files: names,
+      loaded: 0,
+      total,
+      cancel,
+      escToCancel,
+    });
     const batch = Effect.all(
       named.map((file, index) =>
         Http.upload(address, file, ({ loaded }) => {
@@ -1054,6 +1075,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
             loaded: sum,
             total,
             cancel,
+            escToCancel,
           });
         }),
       ),
@@ -1095,6 +1117,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     watched,
     listed,
     sessionFiles,
+    dragTargetAccepted: () => (nonDroppablePage() ? false : snapshot.dragTargetAccepted),
+    watchedTab: () => snapshot.selected,
     menuAt: (at) => {
       menuAt = at;
     },

@@ -257,10 +257,10 @@ function useDropUploadNotices() {
         const labelText = pct === "" ? `Uploading ${label}…` : `Uploading ${label}… ${pct}`;
         toast.loading(labelText, {
           id: toastId,
+          ...(event.escToCancel === true ? { description: "Press Esc to cancel" } : {}),
           ...(event.cancel === undefined
             ? {}
             : {
-                description: "Press Esc to cancel",
                 action: {
                   label: "Cancel",
                   onClick: () => event.cancel?.(),
