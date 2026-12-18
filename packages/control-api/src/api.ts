@@ -1223,7 +1223,7 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
 
 /** Something a search found: what it is, its id, and what it is shown by. */
 export const SearchHit = Schema.Struct({
-  kind: Schema.Literals(["session", "snapshot", "workspace", "person", "service"]),
+  kind: Schema.Literals(["session", "snapshot", "workspace"]),
   id: Schema.String,
   /** Its label or name; what it is when it has none. */
   title: Schema.String,
@@ -1261,7 +1261,7 @@ export class SearchGroup extends HttpApiGroup.make("search")
     OpenApi.annotations({
       title: "Search",
       description:
-        "Sessions, snapshots, workspaces and accounts at once, by what they are called. Each kind is searched where the caller may list it: sessions with `sessions:read`, snapshots with `snapshots:read`, accounts by an admin.",
+        "Sessions, snapshots and workspaces at once, by what they are called: what the caller has as a member, an admin as much as anyone. Sessions are searched with `sessions:read`, snapshots with `snapshots:read`; a token held to resources finds what it names alone.",
     }),
   ) {}
 

@@ -804,7 +804,6 @@ const searching = HttpApiBuilder.group(
   Api,
   "search",
   Effect.fn(function* (handlers) {
-    const accounts = yield* Accounts;
     const sessions = yield* Sessions;
     const snapshots = yield* Snapshots;
     const workspaces = yield* Workspaces;
@@ -819,7 +818,11 @@ const searching = HttpApiBuilder.group(
         if (covers(caller.scopes, "snapshots:read")) {
           all.push(...(yield* snapshots.list(caller)).map(snapshotSearched));
         }
-        for (const { workspace } of yield* workspaces.list(caller)) {
+        // An admin finds what anyone else would: the workspaces they are in, and no account.
+        for (const { workspace, role } of yield* workspaces.list(caller)) {
+          if (role === null) {
+            continue;
+          }
           all.push({
             hit: {
               kind: "workspace",
@@ -831,21 +834,6 @@ const searching = HttpApiBuilder.group(
             name: workspace.name,
             also: [],
           });
-        }
-        if (caller.admin) {
-          for (const account of yield* accounts.list()) {
-            all.push({
-              hit: {
-                kind: account.kind,
-                id: account.id,
-                title: account.name,
-                detail: account.email,
-                workspaceId: null,
-              },
-              name: account.name,
-              also: [],
-            });
-          }
         }
         return whole(search(all, query.q, query.limit ?? 20));
       }),
