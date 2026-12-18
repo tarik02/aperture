@@ -1,7 +1,8 @@
 import type { SearchHit } from "@aperture-browser/control-api";
 import Fuse from "fuse.js";
 
-type Hit = typeof SearchHit.Type;
+/** A hit as it is before it is found, with no score. */
+type Hit = Omit<typeof SearchHit.Type, "score">;
 
 /**
  * Something a search looks through: the hit it would be, the name it was given (none for
@@ -84,9 +85,15 @@ export const search = (all: ReadonlyArray<Searched>, q: string, limit: number) =
       threshold: FUZZY,
       ignoreLocation: true,
       useExtendedSearch: true,
+      includeScore: true,
     },
   );
-  return [...byId, ...fuse.search(asked, { limit }).map(({ item }) => item)]
-    .slice(0, limit)
-    .map(({ hit }) => hit);
+  // Fuse's score is 0 for what matches exactly and 1 for what does not at all.
+  return [
+    ...byId.map(({ hit }) => ({ ...hit, score: 1 })),
+    ...fuse.search(asked, { limit }).map(({ item, score }) => ({
+      ...item.hit,
+      score: 1 - (score ?? 1),
+    })),
+  ].slice(0, limit);
 };
