@@ -1,4 +1,5 @@
 import type { SearchHit } from "@aperture-browser/control-api";
+import Fuse from "fuse.js";
 
 type Hit = typeof SearchHit.Type;
 
@@ -51,36 +52,41 @@ export const snapshotSearched = (snapshot: {
   also: tagWords(snapshot.tags),
 });
 
+/** How far a word may be from what it matches: 0 is exact, 1 anything. */
+const FUZZY = 0.3;
+
+/** How long what is asked has to be to be taken as the start of an id. */
+const ID_SHORTEST = 4;
+
 /**
- * What is found by every word of `q`, the best first: what is called just that, then what
- * is called by a name that starts with it or has it, then what has it as the start of its
- * id, then the rest. An unnamed thing is found by its id and the rest, not by being unnamed.
+ * What is found by `q`, the best first. What has `q` as the start of its id comes first, as
+ * an id is pasted rather than typed. The rest is found as Fuse's extended search finds it:
+ * each word of `q` has to be near something of it, its name above the rest. An unnamed
+ * thing is found by its id and the rest, not by being unnamed.
  */
 export const search = (all: ReadonlyArray<Searched>, q: string, limit: number) => {
   const asked = q.trim().toLowerCase();
-  const words = asked.split(/\s+/).filter((word) => word.length > 0);
-  const ranked: Array<{ readonly hit: Hit; readonly rank: number }> = [];
-  for (const { hit, name, also } of all) {
-    const title = (name ?? "").toLowerCase();
-    const id = hit.id.toLowerCase();
-    const haystack = [title, id, hit.detail ?? "", ...also].join("\n").toLowerCase();
-    if (!words.every((word) => haystack.includes(word))) {
-      continue;
-    }
-    const rank =
-      title === asked
-        ? 0
-        : title.startsWith(asked)
-          ? 1
-          : title.includes(asked)
-            ? 2
-            : id.startsWith(asked)
-              ? 3
-              : 4;
-    ranked.push({ hit, rank });
-  }
-  return ranked
-    .sort((a, b) => a.rank - b.rank || a.hit.title.localeCompare(b.hit.title))
+  const byId =
+    asked.length < ID_SHORTEST
+      ? []
+      : all.filter(({ hit }) => hit.id.toLowerCase().startsWith(asked));
+  const fuse = new Fuse(
+    all
+      .filter((one) => !byId.includes(one))
+      .map((one) => ({ ...one, all: [one.name, one.hit.detail, ...one.also].join(" ") })),
+    {
+      // Each word has to be near something in one key, so the words found in different
+      // ones are found in `all`; the name ranks what is called so above the rest.
+      keys: [
+        { name: "name", weight: 3 },
+        { name: "all", weight: 1 },
+      ],
+      threshold: FUZZY,
+      ignoreLocation: true,
+      useExtendedSearch: true,
+    },
+  );
+  return [...byId, ...fuse.search(asked, { limit }).map(({ item }) => item)]
     .slice(0, limit)
     .map(({ hit }) => hit);
 };

@@ -132,6 +132,9 @@ catalogs:
     fumadocs-ui:
       specifier: ^16.15.14
       version: 16.19.7
+    fuse.js:
+      specifier: ^7.5.0
+      version: 7.5.0
     jose:
       specifier: ^6.2.18
       version: 6.2.18
@@ -335,6 +338,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      fuse.js:
+        specifier: 'catalog:'
+        version: 7.5.0
       jose:
         specifier: 'catalog:'
         version: 6.2.18
