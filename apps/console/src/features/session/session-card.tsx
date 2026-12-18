@@ -3,7 +3,8 @@ import { cn } from "@aperture-browser/ui/utils";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
 import { Layers, Pin } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
+import { useRef, useState } from "react";
 import { TagList } from "#/components/tag-list.tsx";
 import {
   SessionActionsMenu,
@@ -61,27 +62,13 @@ export function SessionCard({
   const many = tabs.length > 1;
   const showsTabs = many && !dragging && (hovered || pinned);
 
-  // The browser's own enter and leave, and not React's: React makes those of `over` and
-  // `out`, and drops an `over` from an element of its own for the `out` it waits for. On a
-  // page the pointer has not moved on since it was drawn, Chrome sends that `over` and no
-  // `out`, and the card is never entered.
-  useEffect(() => {
-    const card = cardRef.current;
-    if (card === null) {
-      return undefined;
-    }
-    const onPointer = (event: PointerEvent) => {
-      if (event.pointerType === "mouse") {
-        setHovered(event.type === "pointerenter");
-      }
-    };
-    card.addEventListener("pointerenter", onPointer);
-    card.addEventListener("pointerleave", onPointer);
-    return () => {
-      card.removeEventListener("pointerenter", onPointer);
-      card.removeEventListener("pointerleave", onPointer);
-    };
-  }, []);
+  const pointed = usePointerBounds(
+    {
+      enter: (event) => setHovered(event.pointerType === "mouse"),
+      leave: () => setHovered(false),
+    },
+    cardRef,
+  );
   useHotkey(
     "Escape",
     () => {
@@ -96,7 +83,7 @@ export function SessionCard({
     <>
       <SessionContextMenu actions={actions}>
         <div
-          ref={cardRef}
+          ref={pointed}
           // Kept, with its picture, for when it is dropped.
           className={cn("aperture:relative", dragging && "aperture:invisible")}
         >

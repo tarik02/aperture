@@ -7,6 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { SidebarProvider, useSidebar } from "./sidebar-provider.tsx";
 import { cn } from "../utils.ts";
+import { usePointerBounds } from "../hooks/use-pointer-bounds.ts";
 import { Button } from "./button.tsx";
 import { Input } from "./input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
@@ -84,14 +85,7 @@ function Sidebar({
             data-slot="sidebar-peek-zone"
             className="aperture:fixed aperture:inset-y-0 aperture:z-10 aperture:w-1.5 aperture:data-[side=left]:left-0 aperture:data-[side=right]:right-0"
             data-side={side}
-            // A finger at the edge is a swipe of the browser's, not a pointer that rests.
-            onPointerEnter={(event) =>
-              event.pointerType === "mouse" ? peek.handlers.onPointerEnter() : undefined
-            }
-            onPointerMove={(event) =>
-              event.pointerType === "mouse" ? peek.handlers.onPointerMove() : undefined
-            }
-            onPointerLeave={peek.handlers.onPointerLeave}
+            ref={peek.mouseZone}
           />
         ) : null}
         <SheetContent
@@ -136,7 +130,7 @@ function Sidebar({
           data-slot="sidebar-peek-zone"
           className="aperture:fixed aperture:inset-y-0 aperture:z-10 aperture:w-1.5 aperture:data-[side=left]:left-0 aperture:data-[side=right]:right-0"
           data-side={side}
-          {...peek.handlers}
+          ref={peek.zone}
         />
       ) : null}
       {/* This is what handles the sidebar gap on desktop */}
@@ -152,13 +146,12 @@ function Sidebar({
         )}
       />
       <div
-        ref={peek.containerRef}
+        ref={peek.container}
         data-slot="sidebar-container"
         data-side={side}
         data-peek={peek.open || undefined}
         inert={peek.enabled && !peek.open ? true : undefined}
         style={peek.open ? { [side]: 0 } : undefined}
-        {...(peek.enabled ? peek.handlers : {})}
         className={cn(
           "aperture:fixed aperture:inset-y-0 aperture:z-10 aperture:hidden aperture:h-svh aperture:w-(--sidebar-width) aperture:transition-[left,right,width] aperture:duration-200 aperture:ease-out aperture:data-[side=left]:left-0 aperture:data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] aperture:data-[side=right]:right-0 aperture:data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] aperture:md:flex",
           // Adjust the padding for floating and inset variants.
@@ -226,21 +219,27 @@ function useSidebarPeek(enabled: boolean, onOpen: () => void) {
   }, [enabled]);
   React.useEffect(() => clear, []);
 
+  // What the pointer comes onto and goes off, as the browser tells: see `usePointerBounds`.
+  const zone = usePointerBounds({ enter: () => schedule(true), leave: () => schedule(false) });
+  // A finger at the edge is a swipe of the browser's, not a pointer that rests.
+  const mouseZone = usePointerBounds({
+    enter: (event) => (event.pointerType === "mouse" ? schedule(true) : undefined),
+    leave: () => schedule(false),
+  });
+  const container = usePointerBounds(
+    {
+      enter: () => (enabled ? schedule(true) : undefined),
+      leave: () => (enabled ? schedule(false) : undefined),
+    },
+    containerRef,
+  );
+
   return {
     enabled,
     open: enabled && open,
-    containerRef,
-    handlers: {
-      onPointerEnter: () => schedule(true),
-      // React tells of no entering where what the pointer was over before is gone from
-      // the page, as what a page shows while it loads is: a pointer that moves here is here.
-      onPointerMove: () => {
-        if (!wanted.current) {
-          schedule(true);
-        }
-      },
-      onPointerLeave: () => schedule(false),
-    },
+    zone,
+    mouseZone,
+    container,
   };
 }
 

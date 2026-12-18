@@ -5,6 +5,7 @@ import {
   useState,
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefCallback,
 } from "react";
 import {
   ArrowDownToLine,
@@ -28,6 +29,7 @@ import { Button } from "@aperture-browser/ui/components/button";
 import { Checkbox } from "@aperture-browser/ui/components/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@aperture-browser/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
+import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { cn } from "@aperture-browser/ui/utils";
 import { useUploads, type UploadsControl } from "../hooks/use-uploads.ts";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -434,13 +436,17 @@ function SessionFiles({
     suppressClickRef.current = key;
   };
 
-  const handleCheckboxPointerEnter = (key: string) => () => {
-    if (swipeRef.current === null || !selectableSet.has(key)) {
-      return;
-    }
-    setKeys([key], swipeRef.current.checked);
-    lastToggledRef.current = key;
-  };
+  // A swipe goes on onto the checkbox the pointer comes onto, which tells its key.
+  const sweptOnto = usePointerBounds<HTMLElement>({
+    enter: (event) => {
+      const key = (event.currentTarget as HTMLElement).dataset.sessionFileCheck;
+      if (swipeRef.current === null || key === undefined || !selectableSet.has(key)) {
+        return;
+      }
+      setKeys([key], swipeRef.current.checked);
+      lastToggledRef.current = key;
+    },
+  });
 
   const handleCheckboxChange = (key: string) => (checked: boolean) => {
     if (suppressClickRef.current === key) {
@@ -791,7 +797,7 @@ function SessionFiles({
                       data-session-file-check={key}
                       className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pl-1.5"
                       onPointerDown={handleCheckboxPointerDown(key)}
-                      onPointerEnter={handleCheckboxPointerEnter(key)}
+                      ref={sweptOnto}
                     >
                       <Checkbox
                         aria-label={`Select ${file.name}`}
@@ -945,7 +951,7 @@ function SessionFiles({
                   hideRemove={selecting}
                   confirmingRemove={removing === key}
                   onCheckboxPointerDown={handleCheckboxPointerDown(key)}
-                  onCheckboxPointerEnter={handleCheckboxPointerEnter(key)}
+                  checkboxRef={sweptOnto}
                   onCheckboxChange={handleCheckboxChange(key)}
                   onDragStart={draggable ? startFileDrag(key) : undefined}
                   onDragEnd={draggable ? endFileDrag : undefined}
@@ -1051,7 +1057,7 @@ function DownloadRow({
   hideRemove,
   confirmingRemove,
   onCheckboxPointerDown,
-  onCheckboxPointerEnter,
+  checkboxRef,
   onCheckboxChange,
   onDragStart,
   onDragEnd,
@@ -1069,7 +1075,8 @@ function DownloadRow({
   hideRemove: boolean;
   confirmingRemove: boolean;
   onCheckboxPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
-  onCheckboxPointerEnter: () => void;
+  /** Given to the checkbox, which tells its key as `data-session-file-check`. */
+  checkboxRef: RefCallback<HTMLElement>;
   onCheckboxChange: (checked: boolean) => void;
   onDragStart: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
   onDragEnd: ((event: DragEvent<HTMLDivElement>) => void) | undefined;
@@ -1104,7 +1111,7 @@ function DownloadRow({
           data-session-file-check={fileKey}
           className="aperture:-my-1 aperture:-ml-1.5 aperture:flex aperture:items-center aperture:self-stretch aperture:py-1 aperture:pl-1.5"
           onPointerDown={onCheckboxPointerDown}
-          onPointerEnter={onCheckboxPointerEnter}
+          ref={checkboxRef}
         >
           <Checkbox
             aria-label={`Select ${download.name}`}
