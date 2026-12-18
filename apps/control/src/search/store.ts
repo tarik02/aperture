@@ -3,23 +3,21 @@ import type * as Effect from "effect/Effect";
 import type { Reach } from "../store/reach.ts";
 
 /**
- * What a search asks the database for: what is typed, and where each kind is searched. A
- * kind that is none is not searched.
+ * What a search asks the database for: what is typed, what the caller reaches, and whether
+ * its sessions and snapshots are searched as well as its workspaces.
  */
 export interface SearchAsked {
   readonly q: string;
   /** At most this many of each kind. */
   readonly limit: number;
-  readonly sessions: Reach | null;
-  readonly snapshots: Reach | null;
-  /** The workspaces searched: these, or all of them where it is none. */
-  readonly workspaces: { readonly ids: ReadonlyArray<string> | null } | null;
-  readonly accounts: boolean;
+  readonly reach: Reach;
+  readonly sessions: boolean;
+  readonly snapshots: boolean;
 }
 
 /** Something a search found, with how well. */
 export interface Found {
-  readonly kind: "session" | "snapshot" | "workspace" | "person" | "service";
+  readonly kind: "session" | "snapshot" | "workspace";
   readonly id: string;
   /** What it was called; none for what was called nothing. */
   readonly name: string | null;
@@ -31,7 +29,7 @@ export interface Found {
   readonly score: number;
 }
 
-/** Where sessions, snapshots, workspaces and accounts are searched for by what they are called. */
+/** Where sessions, snapshots and workspaces are searched for by what they are called. */
 export interface SearchStoreShape {
   readonly find: (asked: SearchAsked) => Effect.Effect<ReadonlyArray<Found>>;
 }

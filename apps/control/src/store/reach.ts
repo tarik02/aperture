@@ -55,6 +55,18 @@ export const reached = (
   ]);
 };
 
+/**
+ * Whether a row of workspaces is reached by its `id`: one the caller is in, and named by a
+ * token held to resources. An admin reaches no more of them than anyone else.
+ */
+export const reachedWorkspace = (sql: SqlClient.SqlClient, reach: Reach): Fragment =>
+  reach.resources === null
+    ? within(sql, "id", reach.workspaceIds)
+    : sql.and([
+        within(sql, "id", reach.workspaceIds),
+        within(sql, "id", reach.resources.workspaces),
+      ]);
+
 /** What is an account's own, and of no workspace. */
 export const ownOf = (accountId: string): Reach => ({
   accountId,

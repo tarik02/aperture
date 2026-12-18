@@ -2,11 +2,11 @@ import type { Caller, SearchHit } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
-/** Sessions, snapshots, workspaces and accounts, by what they are called. */
+/** Sessions, snapshots and workspaces, by what they are called. */
 export interface SearchShape {
   /**
    * What the caller may list and `q` finds, the best first: what has `q` as the start of its
-   * id, then the nearest by name. Each kind is searched where the caller may list it.
+   * id, then the nearest by name. What is searched is what the caller has as a member, an admin as much as anyone.
    */
   readonly find: (
     caller: Caller,

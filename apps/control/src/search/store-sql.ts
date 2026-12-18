@@ -3,12 +3,12 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
-import { reached } from "../store/reach.ts";
+import { reached, reachedWorkspace } from "../store/reach.ts";
 import { all } from "../store/rows.ts";
 import { SearchStore, type SearchAsked } from "./store.ts";
 
 const Found = Schema.Struct({
-  kind: Schema.Literals(["session", "snapshot", "workspace", "person", "service"]),
+  kind: Schema.Literals(["session", "snapshot", "workspace"]),
   id: Schema.String,
   name: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
@@ -47,13 +47,6 @@ const WORKSPACES: Source = {
   columns: "'workspace' AS kind, id::text, name, NULL::text AS detail, id::text AS workspace_id",
   name: "name",
   text: "name",
-};
-
-const ACCOUNTS: Source = {
-  from: "live_accounts",
-  columns: "kind, id::text, name, email AS detail, NULL::text AS workspace_id",
-  name: "name",
-  text: "(name || ' ' || coalesce(email, ''))",
 };
 
 /**
@@ -111,24 +104,11 @@ export const makeSearchStore = Effect.fn("SearchStore.make")(function* () {
       `.pipe(all(Found));
     };
 
-    const { workspaces } = asked;
     const kinds = [
-      asked.sessions === null ? [] : [of(SESSIONS, reached(sql, asked.sessions, "sessions"))],
-      asked.snapshots === null ? [] : [of(SNAPSHOTS, reached(sql, asked.snapshots, "snapshots"))],
-      workspaces === null
-        ? []
-        : [
-            of(
-              WORKSPACES,
-              workspaces.ids === null
-                ? sql.literal("TRUE")
-                : workspaces.ids.length === 0
-                  ? sql.literal("FALSE")
-                  : sql`id IN ${sql.in(workspaces.ids)}`,
-            ),
-          ],
-      asked.accounts ? [of(ACCOUNTS, sql.literal("TRUE"))] : [],
-    ].flat();
+      ...(asked.sessions ? [of(SESSIONS, reached(sql, asked.reach, "sessions"))] : []),
+      ...(asked.snapshots ? [of(SNAPSHOTS, reached(sql, asked.reach, "snapshots"))] : []),
+      of(WORKSPACES, reachedWorkspace(sql, asked.reach)),
+    ];
     // `<%` is as near as the setting says, for this transaction alone.
     return yield* sql
       .withTransaction(
