@@ -84,7 +84,7 @@ export function useSessionTargetsQuery(session: Session, enabled = true) {
     queryKey: queryKeys.targets(session.id),
     queryFn: ({ signal }) =>
       consoleRuntime.runPromise(
-        HttpClient.get(`${path}/targets`).pipe(
+        HttpClient.get(`${path}/targets?glance`).pipe(
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))),
           Effect.map((targets) => ({ targets, at: Date.now() })),

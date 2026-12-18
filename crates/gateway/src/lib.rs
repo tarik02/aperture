@@ -15,7 +15,8 @@
 //! - `/tunnel` is where a client attaches the session's local tunnel;
 //! - `/callers/{subject}` is where the operator dismisses whoever came in as that subject;
 //! - the rest is the session's own to answer: `/mcp`, its automation, `/targets`,
-//!   `/files`, `/uploads`, `/recordings` and so on.
+//!   `/files`, `/uploads`, `/recordings` and so on. A `GET` with `glance` in its query
+//!   only looks: it wakes no session that sleeps, and keeps none awake.
 
 mod access;
 pub mod auth;
@@ -92,6 +93,9 @@ impl IntoResponse for Refused {
 pub trait Sessions: Send + Sync + 'static {
     /// The live endpoints of the session, for someone who reaches it.
     fn live<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>>;
+    /// The live endpoints of the session where it runs, for someone who only looks at it:
+    /// one at rest stays so, and looking is no use of it.
+    fn glance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>>;
     /// Its DevTools endpoint, likewise.
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
     /// The workbench inspector's connection, where the session offers it.

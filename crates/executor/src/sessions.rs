@@ -1311,6 +1311,10 @@ impl aperture_gateway::Sessions for Door {
         Box::pin(async move { self.0.live(id).await.map_err(refused) })
     }
 
+    fn glance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Live, Refused>> {
+        Box::pin(async move { self.0.running_live(id).map_err(refused) })
+    }
+
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
         Box::pin(async move { self.0.cdp(id).await.map_err(refused) })
     }

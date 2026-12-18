@@ -10,7 +10,7 @@ use axum::{
     Extension, Router,
     body::{Body, Bytes},
     extract::{RawPathParams, Request, State, WebSocketUpgrade, ws::Message},
-    http::{StatusCode, Uri, header},
+    http::{Method, StatusCode, Uri, header},
     response::{Html, IntoResponse, Response},
     routing::{delete, get},
 };
@@ -144,19 +144,27 @@ async fn forward(
     // As the client wrote it: a path taken apart and put together again is another one
     // where it has escapes. What the client asks with goes on too, but for what let it in
     // here, which is nothing of the session's.
+    let mut glance = false;
     let asked = request.uri().query().unwrap_or_default().split('&');
     let asked: Vec<&str> = asked
         .filter(|pair| {
             let name = pair.split_once('=').map_or(*pair, |(name, _)| name);
-            !pair.is_empty() && name != "token" && name != "name"
+            glance |= name == GLANCE;
+            !pair.is_empty() && name != "token" && name != "name" && name != GLANCE
         })
         .collect();
     let mut rest = request.uri().path().to_owned();
     if !asked.is_empty() {
         rest = format!("{rest}?{}", asked.join("&"));
     }
-    forward_to(&*sessions, &id, &rest, request).await
+    // Only what is read is looked at: anything else is a use of the session.
+    let glance = glance && matches!(*request.method(), Method::GET | Method::HEAD);
+    forward_to(&*sessions, &id, &rest, glance, request).await
 }
+
+/// In the query of a request that only looks at the session, as its picture on a card
+/// does: it is answered where the session runs, and is no use of it.
+const GLANCE: &str = "glance";
 
 fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
     for name in [
@@ -176,13 +184,18 @@ async fn forward_to(
     sessions: &dyn Sessions,
     id: &str,
     path: &str,
+    glance: bool,
     mut request: Request,
 ) -> Response {
-    let live = match sessions.live(id).await {
+    let live = match glance {
+        true => sessions.glance(id).await,
+        false => sessions.live(id).await,
+    };
+    let live = match live {
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
-    let here = sessions.present(id);
+    let here = (!glance).then(|| sessions.present(id));
     // The session knows nothing of these paths or of tokens.
     *request.uri_mut() = match path.parse::<Uri>() {
         Ok(uri) => uri,

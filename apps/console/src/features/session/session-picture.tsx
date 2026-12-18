@@ -46,8 +46,8 @@ export function useSessionPicture(session: Session, width: number, enabled = tru
             title: target.title,
             url: target.url,
             // What the page shows changes while its address does not.
-            picture: `${path}/targets/${target.tab}/preview.png?at=${live.at}`,
-            icon: `${path}/targets/${target.tab}/favicon`,
+            picture: `${path}/targets/${target.tab}/preview.png?glance&at=${live.at}`,
+            icon: `${path}/targets/${target.tab}/favicon?glance`,
             watched: target.watched === true,
           }))
         : (kept.data?.tabs.map((tab) => ({
@@ -71,7 +71,7 @@ export function useSessionPicture(session: Session, width: number, enabled = tru
         ? // Kept when it was last suspended, of the tab watched last; a session that never
           // was has none.
           `${path}/preview.png?at=${at}`
-        : `${path}/targets/${target.tab}/screenshot.png?width=${width}&at=${live.at}`;
+        : `${path}/targets/${target.tab}/screenshot.png?glance&width=${width}&at=${live.at}`;
   return { source, target, tabs, more: tabs.length - 1 };
 }
 
