@@ -63,70 +63,37 @@ export function useSessionQuery(id: string) {
 export const restedAt = (session: Session) =>
   (session.suspendedSince ?? session.observedAt).epochMilliseconds;
 
-/** A page a session has open, as the session's own `targets` route tells it. */
-const Target = Schema.Struct({
-  id: Schema.String,
-  tab: Schema.Number,
-  title: Schema.String,
-  url: Schema.String,
-  /** It is the tab watched last, which whoever opens the session watches. */
-  watched: Schema.optional(Schema.Boolean),
-});
-export type Target = typeof Target.Type;
-
-/**
- * The pages a running session has open, asked of the session itself at its path: the
- * browser carries what lets it in.
- */
-export function useSessionTargetsQuery(session: Session, enabled = true) {
-  const path = session.path;
-  return useQuery({
-    queryKey: queryKeys.targets(session.id),
-    queryFn: ({ signal }) =>
-      consoleRuntime.runPromise(
-        HttpClient.get(`${path}/targets`).pipe(
-          Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))),
-          Effect.map((targets) => ({ targets, at: Date.now() })),
-        ),
-        { signal },
-      ),
-    enabled:
-      enabled &&
-      path !== null &&
-      (session.observedState === "running" || session.observedState === "restoring"),
-    staleTime: SHOWN_EVERY,
-    refetchInterval: every(SHOWN_EVERY),
-  });
-}
-
-/** The tabs of a session as it was last suspended, as its node keeps them beside their pictures. */
-const KeptTabs = Schema.Struct({
-  /** The tab watched last, whose picture is the session's own. */
+/** A session's tabs, as its node tells of them beside their pictures. */
+const ShownTabs = Schema.Struct({
+  /** The tab watched last, or the newest where none was: its picture is the session's own. */
   watched: Schema.NullOr(Schema.Number),
   tabs: Schema.Array(
     Schema.Struct({
       tab: Schema.Number,
       title: Schema.String,
       url: Schema.String,
-      /** What kind of picture the tab's icon is; none where its page had none. */
+      /** What kind of picture the tab's icon is; none where its page has none. */
       icon: Schema.NullOr(Schema.String),
-      /** Its picture was kept. */
+      /** There is a picture of it. */
       picture: Schema.Boolean,
     }),
   ),
 });
-export type KeptTabs = typeof KeptTabs.Type;
+export type ShownTabs = typeof ShownTabs.Type;
 
 /**
- * The tabs a session that rests had as it was last suspended; none where its node kept
- * none of them, as for one suspended before nodes did. Asked again as it rests anew.
+ * A session's tabs: as they are while it runs, and as it kept them as it was last suspended
+ * while it rests. Its node tells which, and looking wakes no session nor keeps one awake.
+ * None where there is nothing to tell, as of one suspended before nodes kept its tabs.
+ *
+ * Asked again every few seconds while it runs, and as it rests anew. `at` is when it was
+ * told, which tells a picture of a tab from the one before.
  */
-export function useSessionKeptTabsQuery(session: Session, enabled = true) {
+export function useSessionTabsQuery(session: Session, enabled = true) {
   const path = session.path;
-  const at = restedAt(session);
+  const runs = session.observedState === "running" || session.observedState === "restoring";
   return useQuery({
-    queryKey: queryKeys.keptTabs(session.id, at),
+    queryKey: queryKeys.tabs(session.id, runs ? "running" : restedAt(session)),
     queryFn: ({ signal }) =>
       consoleRuntime.runPromise(
         HttpClient.get(`${path}/previews`).pipe(
@@ -134,15 +101,17 @@ export function useSessionKeptTabsQuery(session: Session, enabled = true) {
             answer.status === 404
               ? Effect.succeed(null)
               : HttpClientResponse.filterStatusOk(answer).pipe(
-                  Effect.flatMap(HttpClientResponse.schemaBodyJson(KeptTabs)),
+                  Effect.flatMap(HttpClientResponse.schemaBodyJson(ShownTabs)),
                 ),
           ),
+          Effect.map((shown) => ({ shown, at: Date.now() })),
         ),
         { signal },
       ),
-    enabled: enabled && path !== null && session.observedState === "suspended",
-    staleTime: Number.POSITIVE_INFINITY,
-    // What it kept as it rested before stays while what it kept now is asked for.
+    enabled: enabled && path !== null,
+    staleTime: runs ? SHOWN_EVERY : Number.POSITIVE_INFINITY,
+    refetchInterval: runs ? every(SHOWN_EVERY) : false,
+    // What it showed before stays while what it shows now is asked for.
     placeholderData: keepPreviousData,
   });
 }

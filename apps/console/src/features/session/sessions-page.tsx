@@ -138,9 +138,6 @@ function GridHeading({ children }: { children: ReactNode }) {
   );
 }
 
-/** How wide the picture of a tab of the tabs' view is asked for: twice as wide as it is shown. */
-const TAB_WIDTH = 360;
-
 /** Whether a tab is one that is sought: by its page's title or address. */
 const tabMatches = (tab: { title: string; url: string }, sought: string) =>
   [tab.title, tab.url].some((text) => text.toLowerCase().includes(sought));
@@ -162,7 +159,7 @@ function SessionTabs({
   /** It is being dragged: an empty row stands where it would go, in its place. */
   dragging: boolean;
 }) {
-  const { tabs } = useSessionPicture(session, TAB_WIDTH);
+  const { tabs } = useSessionPicture(session);
   const { actions, dialogs } = useSessionActions(session);
   const shown =
     sought === "" || matches(session, sought)

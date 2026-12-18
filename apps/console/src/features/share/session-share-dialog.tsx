@@ -19,11 +19,7 @@ import { FreshDialog } from "#/components/fresh-dialog.tsx";
 import { ListEmpty } from "#/components/list-empty.tsx";
 import { LinesSkeleton, WHOLE } from "#/components/list-skeleton.tsx";
 import { SecretDialog } from "#/components/secret-dialog.tsx";
-import {
-  type Session,
-  useSessionKeptTabsQuery,
-  useSessionTargetsQuery,
-} from "#/features/session/session.queries.ts";
+import { type Session, useSessionTabsQuery } from "#/features/session/session.queries.ts";
 import {
   type Share,
   useCreateShareMutation,
@@ -59,18 +55,12 @@ const nameOf = (share: Share) => share.name ?? UNNAMED;
 
 /**
  * The tab whoever shares the session watches, which a link may show alone: the one the
- * session watched last, as it tells while it runs, or as it was kept when it rested. Where
+ * session watched last, as it is while it runs, or as it was kept when it rested. Where
  * nobody watched one yet it is the newest, which whoever comes is shown first.
  */
 function useWatchedTab(session: Session) {
-  const live = useSessionTargetsQuery(session);
-  const kept = useSessionKeptTabsQuery(session);
-  const running =
-    live.data?.targets.find((target) => target.watched === true) ?? live.data?.targets.at(-1);
-  if (running !== undefined) {
-    return { tab: running.tab, title: running.title || running.url };
-  }
-  const watched = kept.data?.tabs.find((tab) => tab.tab === kept.data?.watched);
+  const told = useSessionTabsQuery(session).data?.shown;
+  const watched = told?.tabs.find((tab) => tab.tab === told.watched);
   return watched === undefined
     ? undefined
     : { tab: watched.tab, title: watched.title || watched.url };

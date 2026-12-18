@@ -22,8 +22,6 @@ import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx"
 import { DragHandle, useSessionDrag } from "#/features/session/starred-sessions.tsx";
 import { when } from "#/lib/when.ts";
 
-const THUMBNAIL_WIDTH = 480;
-
 /** How many sheets stand behind the picture of a session that has more tabs than one. */
 const SHEETS_MOST = 2;
 
@@ -46,7 +44,7 @@ export function SessionCard({
   draggable,
   dragging,
 }: SessionCardProps) {
-  const picture = useSessionPicture(session, THUMBNAIL_WIDTH);
+  const picture = useSessionPicture(session);
   const { target, tabs } = picture;
   const { actions, dialogs } = useSessionActions(session);
   const open = useOpenSession(session.id, picture.source);

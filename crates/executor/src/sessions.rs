@@ -818,7 +818,8 @@ impl Sessions {
         self.running_live(id)
     }
 
-    fn running_live(&self, id: &str) -> Result<Live> {
+    /// The live endpoints of a session that runs, as they are: reaching them is no use of it.
+    pub fn running_live(&self, id: &str) -> Result<Live> {
         let session = self.get(id)?;
         match (session.state, session.status.and_then(|status| status.live)) {
             // One that is being restored is watched meanwhile, and reached by what

@@ -91,6 +91,10 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
         .route("/targets/{id}/screenshot.png", get(screenshot))
         .route("/targets/{id}/preview.png", get(preview))
         .route("/targets/{id}/favicon", get(favicon))
+        // What the session shows, at the routes it is told of at while it rests.
+        .route("/previews", get(tabs_shown))
+        .route("/previews/{id}", get(preview))
+        .route("/previews/{id}/favicon", get(favicon))
         .route("/targets/{id}/viewport", put(viewport_set))
         .route("/targets/{id}/mode", put(mode_set))
         .route("/proxy", put(proxy_update))
@@ -381,13 +385,52 @@ async fn preview(
     headers: HeaderMap,
 ) -> Result<Response, Refusal> {
     let target = live.target(Some(&id))?;
+    small(&live, &target, &headers).await
+}
+
+/// The tabs as they are, as what a session keeps of them as it is suspended tells of
+/// them: whoever looks at a session is told of it the same, whether it runs or rests. A
+/// page whose icon does not come in time is told of as one with none.
+async fn tabs_shown(State(live): State<Live>) -> Json<aperture_runner::KeptTabs> {
+    // Before the targets are borrowed: what tells of them holds what this asks.
+    let watched = live.tabs.watched();
+    let targets = live.targets.borrow().clone();
+    let known: Vec<String> = targets.iter().map(|target| target.id.clone()).collect();
+    let watched = targets
+        .iter()
+        .find(|target| Some(target.tab) == watched)
+        .or_else(|| targets.iter().max_by_key(|target| target.tab))
+        .map(|target| target.tab);
+    let icons = targets.iter().map(|target| {
+        tokio::time::timeout(ICON_WITHIN, live.icons.of(&live.pages, target, &known))
+    });
+    let icons = futures_util::future::join_all(icons).await;
+    let tabs = targets
+        .iter()
+        .zip(icons)
+        .map(|(target, icon)| aperture_runner::KeptTab {
+            tab: target.tab,
+            title: target.title.clone(),
+            url: target.url.clone(),
+            icon: icon.ok().flatten().map(|icon| icon.kind.to_owned()),
+            picture: true,
+        })
+        .collect();
+    Json(aperture_runner::KeptTabs { watched, tabs })
+}
+
+/// How long the tabs are told of without the icon of a page that is slow to give it.
+const ICON_WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A target's small picture, made no more than once in a while.
+async fn small(live: &Live, target: &Target, headers: &HeaderMap) -> Result<Response, Refusal> {
     let known: Vec<String> = live
         .targets
         .borrow()
         .iter()
         .map(|target| target.id.clone())
         .collect();
-    let made = live.previews.of(&live.compositor, &target, &known).await?;
+    let made = live.previews.of(&live.compositor, target, &known).await?;
     let caching = [
         (header::ETAG, made.tag.clone()),
         (header::CACHE_CONTROL, "private, no-cache".to_owned()),

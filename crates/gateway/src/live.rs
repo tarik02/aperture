@@ -171,6 +171,40 @@ fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
     }
 }
 
+/// Sends the request to the session's runner, which serves HTTP on `socket`.
+async fn send(
+    socket: &std::path::Path,
+    request: Request,
+) -> anyhow::Result<hyper::Response<hyper::body::Incoming>> {
+    let stream = UnixStream::connect(socket).await?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(async move {
+        if let Err(err) = connection.await {
+            debug!(%err, "the connection to a runner failed");
+        }
+    });
+    Ok(sender.send_request(request).await?)
+}
+
+/// Asks the session's runner for what it shows at `path`, for whoever only looks at it:
+/// as nobody, and telling it of the request no more than which picture the asker has.
+/// Unlike what is passed on to the session, this is no use of it.
+pub async fn look(
+    socket: &std::path::Path,
+    path: &str,
+    asked: &axum::http::HeaderMap,
+) -> anyhow::Result<Response> {
+    let mut request = axum::http::Request::builder()
+        .uri(path)
+        .header(header::HOST, "runner");
+    if let Some(has) = asked.get(header::IF_NONE_MATCH) {
+        request = request.header(header::IF_NONE_MATCH, has);
+    }
+    let answer = send(socket, request.body(Body::empty())?).await?;
+    Ok(answer.map(Body::new))
+}
+
 /// Passes the request on to the session's runner, as a request for `path` there.
 async fn forward_to(
     sessions: &dyn Sessions,
@@ -200,18 +234,7 @@ async fn forward_to(
         None => strip_caller_headers(request.headers_mut()),
     }
 
-    let answered = async {
-        let stream = UnixStream::connect(&live.socket).await?;
-        let (mut sender, connection) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
-        tokio::spawn(async move {
-            if let Err(err) = connection.await {
-                debug!(%err, "the connection to a runner failed");
-            }
-        });
-        anyhow::Ok(sender.send_request(request).await?)
-    };
-    match answered.await {
+    match send(&live.socket, request).await {
         Ok(response) => {
             response.map(|incoming| {
                 Body::from_stream(futures_util::stream::unfold(
