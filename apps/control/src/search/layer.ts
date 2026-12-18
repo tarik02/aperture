@@ -60,6 +60,7 @@ export const makeSearch = Effect.fn("Search.make")(function* () {
         title: one.name ?? UNNAMED[one.kind],
         detail: one.detail,
         workspaceId: one.workspaceId,
+        score: one.score,
       }));
   });
 

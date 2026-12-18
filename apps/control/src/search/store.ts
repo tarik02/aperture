@@ -27,7 +27,7 @@ export interface Found {
   readonly workspaceId: string | null;
   /** Whether what was typed is the start of its id, which comes before any name. */
   readonly byId: boolean;
-  /** How near its name and the rest are to what was typed: higher is nearer. */
+  /** How near its name and the rest are to what was typed, of 0 to 1; 1 for one found by its id. */
   readonly score: number;
 }
 

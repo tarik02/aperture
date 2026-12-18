@@ -1230,6 +1230,11 @@ export const SearchHit = Schema.Struct({
   /** A line more of it: a session's state, an account's address, a snapshot's description. */
   detail: Schema.NullOr(Schema.String),
   workspaceId: Schema.NullOr(Schema.String),
+  /**
+   * How near it is to what was asked, of 0 to 1: 1 for what has it as the start of its id.
+   * For ordering what was found among other things, such as commands; the list is in order.
+   */
+  score: Schema.Number,
 });
 
 export class SearchGroup extends HttpApiGroup.make("search")

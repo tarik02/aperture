@@ -92,8 +92,9 @@ export const makeSearchStore = Effect.fn("SearchStore.make")(function* () {
       const matches = sql.and(
         words.map((word) => sql`(${text} ILIKE ${`%${literally(word)}%`} OR ${word} <% ${text})`),
       );
-      const score = sql`word_similarity(${q}, coalesce(${sql.literal(source.name)}, '')) * 3
-        + word_similarity(${q}, ${text})`;
+      // Of 0 to 1, its name weighed as three times the rest.
+      const score = sql`(word_similarity(${q}, coalesce(${sql.literal(source.name)}, '')) * 3
+        + word_similarity(${q}, ${text})) / 4`;
       const byName = sql`
         (SELECT ${columns}, FALSE AS by_id, (${score})::float8 AS score
           FROM ${from} WHERE ${reached} AND ${matches}
@@ -103,7 +104,7 @@ export const makeSearchStore = Effect.fn("SearchStore.make")(function* () {
         return sql`${byName}`.pipe(all(Found));
       }
       return sql`
-        (SELECT ${columns}, TRUE AS by_id, 0::float8 AS score
+        (SELECT ${columns}, TRUE AS by_id, 1::float8 AS score
           FROM ${from} WHERE ${reached} AND lower(id::text) LIKE ${`${literally(q)}%`}
           LIMIT ${asked.limit})
         UNION ALL ${byName}

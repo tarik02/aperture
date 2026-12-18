@@ -267,23 +267,28 @@ export function CommandPalette() {
     }));
 
   const asked = typed.trim();
-  const groups = [
+  // Each command with how near it is to what is typed, of 0 to 1, the nearest first; all of
+  // them as they are where nothing is typed.
+  const commandGroups = [
     ...pageCommands,
     { heading: "Actions", commands: anywhere },
     { heading: "Go to", commands: goTo },
     { heading: "Settings", commands: settingsCommands },
     { heading: "Workspace", commands: workspaceCommands },
     { heading: "Theme", commands: themeCommands },
-  ]
-    .map((group) => ({
-      ...group,
-      commands: group.commands.filter(
-        (command) =>
-          asked === "" ||
-          commandScore(command.label, asked, [...(command.keywords ?? []), group.heading]) > 0,
-      ),
-    }))
-    .filter((group) => group.commands.length > 0);
+  ].map((group) => {
+    const scored = group.commands
+      .map((command) => ({
+        command,
+        score:
+          asked === ""
+            ? 1
+            : commandScore(command.label, asked, [...(command.keywords ?? []), group.heading]),
+      }))
+      .filter(({ score }) => score > 0)
+      .toSorted((a, b) => b.score - a.score);
+    return { heading: group.heading, scored };
+  });
 
   const openHit = (hit: Hit) => {
     if (hit.kind === "session") {
@@ -303,6 +308,65 @@ export function CommandPalette() {
       });
     }
   };
+
+  /**
+   * The groups shown: as they come where nothing is typed, and the one with the nearest
+   * of what it has first otherwise, commands and what was found alike. The server's score
+   * and the palette's own are both of 0 to 1, near enough to say which group goes first.
+   */
+  const ordered = [
+    ...commandGroups
+      .filter(({ scored }) => scored.length > 0)
+      .map(({ heading, scored }) => ({
+        best: scored[0]?.score ?? 0,
+        element: (
+          <CommandGroup key={heading} heading={heading}>
+            {scored.map(({ command }) => (
+              <CommandItem
+                key={command.key}
+                value={`command:${command.key}`}
+                disabled={command.disabled === true}
+                data-console-palette-command={command.key}
+                onSelect={run(command.onSelect)}
+              >
+                <command.icon />
+                {command.label}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ),
+      })),
+    ...HITS.map(({ kind, heading, icon: Icon }) => {
+      const ofKind = found.filter((hit) => hit.kind === kind);
+      return {
+        best: Math.max(0, ...ofKind.map((hit) => hit.score)),
+        element:
+          ofKind.length === 0 ? null : (
+            <CommandGroup key={kind} heading={heading}>
+              {ofKind.map((hit) => (
+                <CommandItem
+                  key={hitValue(hit)}
+                  value={hitValue(hit)}
+                  data-console-palette-hit={hit.id}
+                  onSelect={run(() => openHit(hit))}
+                >
+                  <Icon />
+                  <span className="aperture:min-w-0 aperture:truncate">{hit.title}</span>
+                  {hit.detail === null ? null : (
+                    <span className="aperture:min-w-0 aperture:truncate aperture:text-xs aperture:text-muted-foreground">
+                      {hit.detail}
+                    </span>
+                  )}
+                  <CommandShortcut className="aperture:font-mono aperture:tracking-normal">
+                    {hit.id.slice(0, 8)}
+                  </CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ),
+      };
+    }).filter(({ element }) => element !== null),
+  ].toSorted((a, b) => (asked === "" ? 0 : b.best - a.best));
 
   // What is found is copied rather than opened with Mod+Enter.
   const onKeyDown = (event: KeyboardEvent) => {
@@ -342,48 +406,7 @@ export function CommandPalette() {
           <CommandEmpty>
             {hits.isFetching ? <Spinner className="aperture:mx-auto" /> : "Nothing found."}
           </CommandEmpty>
-          {groups.map((group) => (
-            <CommandGroup key={group.heading} heading={group.heading}>
-              {group.commands.map((command) => (
-                <CommandItem
-                  key={command.key}
-                  value={`command:${command.key}`}
-                  disabled={command.disabled === true}
-                  data-console-palette-command={command.key}
-                  onSelect={run(command.onSelect)}
-                >
-                  <command.icon />
-                  {command.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-          {HITS.map(({ kind, heading, icon: Icon }) => {
-            const ofKind = found.filter((hit) => hit.kind === kind);
-            return ofKind.length === 0 ? null : (
-              <CommandGroup key={kind} heading={heading}>
-                {ofKind.map((hit) => (
-                  <CommandItem
-                    key={hitValue(hit)}
-                    value={hitValue(hit)}
-                    data-console-palette-hit={hit.id}
-                    onSelect={run(() => openHit(hit))}
-                  >
-                    <Icon />
-                    <span className="aperture:min-w-0 aperture:truncate">{hit.title}</span>
-                    {hit.detail === null ? null : (
-                      <span className="aperture:min-w-0 aperture:truncate aperture:text-xs aperture:text-muted-foreground">
-                        {hit.detail}
-                      </span>
-                    )}
-                    <CommandShortcut className="aperture:font-mono aperture:tracking-normal">
-                      {hit.id.slice(0, 8)}
-                    </CommandShortcut>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            );
-          })}
+          {ordered.map((group) => group.element)}
         </CommandList>
         <div className="aperture:flex aperture:gap-3 aperture:border-t aperture:px-3 aperture:py-2 aperture:text-xs aperture:text-muted-foreground aperture:max-sm:hidden">
           <span>↵ open</span>
