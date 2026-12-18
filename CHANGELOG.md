@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0-beta.20](https://github.com/tarik02/aperture/compare/v1.0.0-beta.19...v1.0.0-beta.20) (2026-12-18)
+
+
+### Features
+
+* **console:** command palette with page actions and a search across sessions, snapshots, workspaces and accounts ([#350](https://github.com/tarik02/aperture/issues/350)) ([86079e7](https://github.com/tarik02/aperture/commit/86079e7f2e14f1e60ae9991fb329974fba91a1b1))
+* **console:** copy an ID from the menus of sessions, workspaces, accounts, providers and tokens ([#349](https://github.com/tarik02/aperture/issues/349)) ([5b08b8a](https://github.com/tarik02/aperture/commit/5b08b8abdfb86d84a3ee105e9f6bdd4f5cd3e9ac))
+
+
+### Bug Fixes
+
+* **e2e:** a program that ended has ended once what it said is read ([#356](https://github.com/tarik02/aperture/issues/356)) ([2177762](https://github.com/tarik02/aperture/commit/2177762c6c20f72d54eb8f31b1c879a948a04425))
+* **executor:** answer a session's previews from its runner while it runs, without waking it ([#353](https://github.com/tarik02/aperture/issues/353)) ([443db27](https://github.com/tarik02/aperture/commit/443db2797068e5712846fdf0a2110227c70c532e))
+* **ui:** tell pointer enter and leave as the browser does, so the first hover after a page loads is seen ([#354](https://github.com/tarik02/aperture/issues/354)) ([cd30b2b](https://github.com/tarik02/aperture/commit/cd30b2b3db91d7331149c6368c2104b34c52fc9f))
+* **workbench:** accept viewport file drops, add files multi-select and drag-to-page ([#347](https://github.com/tarik02/aperture/issues/347)) ([fdfcf40](https://github.com/tarik02/aperture/commit/fdfcf403cf29750e6ac98689709de9ebca026132))
+
 ## [1.0.0-beta.19](https://github.com/tarik02/aperture/compare/v1.0.0-beta.18...v1.0.0-beta.19) (2026-12-17)
 
 
