@@ -2,6 +2,7 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -14,12 +15,14 @@ import * as Failures from "./failures.ts";
 const ENDS_WITHIN = Duration.seconds(10);
 /** How much of what a program said is kept to tell when a check fails. */
 const SAID_MOST = 64 * 1024;
+/** How long what a program that ended said is read on for. */
+const SAID_WITHIN = Duration.seconds(2);
 
 export type Signal = ChildProcess.Signal;
 
 export interface Program {
   readonly pid: number;
-  /** The end of what it wrote to its error output. */
+  /** The end of what it wrote to its outputs. */
   readonly said: () => string;
   readonly running: Effect.Effect<boolean>;
   /**
@@ -63,7 +66,7 @@ export const run = Effect.fn("run")(function* (
   const name = program.split("/").at(-1) ?? "program";
   const log = logs === undefined ? undefined : `${logs}/${name}-${handle.pid}.log`;
   // Both of its outputs: which one a program logs to is the program's own choice.
-  yield* Stream.merge(handle.stdout, handle.stderr).pipe(
+  const reading = yield* Stream.merge(handle.stdout, handle.stderr).pipe(
     Stream.decodeText(),
     Stream.runForEach((chunk) =>
       Effect.gen(function* () {
@@ -89,7 +92,17 @@ export const run = Effect.fn("run")(function* (
   return {
     pid: handle.pid,
     said: () => said,
-    running: handle.isRunning.pipe(Effect.orElseSucceed(() => false)),
+    running: handle.isRunning.pipe(
+      Effect.orElseSucceed(() => false),
+      // One that ended has ended once what it said is read: what it says last, it says as
+      // it ends, and that is read after. What it started and holds its outputs is waited
+      // for no longer than a while.
+      Effect.tap((running) =>
+        running
+          ? Effect.void
+          : Fiber.await(reading).pipe(Effect.timeout(SAID_WITHIN), Effect.ignore),
+      ),
+    ),
     ends,
   } satisfies Program;
 });
