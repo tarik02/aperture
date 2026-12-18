@@ -144,7 +144,7 @@ function TagChips({
 
 /** A session that a snapshot can be brought up to date from, among others in a menu. */
 function SessionPick({ session, onPick }: { session: Session; onPick: () => void }) {
-  const picture = useSessionPicture(session, 160);
+  const picture = useSessionPicture(session);
   const title = session.label ?? (picture.target?.title || session.id);
   return (
     <DropdownMenuItem

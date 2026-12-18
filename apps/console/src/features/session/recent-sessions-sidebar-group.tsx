@@ -14,9 +14,6 @@ import { useOpenSession } from "#/features/session/use-open-session.ts";
 import { SessionPicture, useSessionPicture } from "#/features/session/session-picture.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 
-/** Wide enough for a screen that packs two pixels into one. */
-const THUMBNAIL_WIDTH = 120;
-
 /** A session among the last opened: a glimpse of the page it shows, and what it is called. */
 function RecentSession({
   session,
@@ -27,7 +24,7 @@ function RecentSession({
   active: boolean;
   visible: boolean;
 }) {
-  const { source, target } = useSessionPicture(session, THUMBNAIL_WIDTH, visible);
+  const { source, target } = useSessionPicture(session, visible);
   const open = useOpenSession(session.id, source);
   const closeDrawer = useCloseDrawer();
 

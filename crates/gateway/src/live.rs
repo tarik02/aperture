@@ -10,7 +10,7 @@ use axum::{
     Extension, Router,
     body::{Body, Bytes},
     extract::{RawPathParams, Request, State, WebSocketUpgrade, ws::Message},
-    http::{Method, StatusCode, Uri, header},
+    http::{StatusCode, Uri, header},
     response::{Html, IntoResponse, Response},
     routing::{delete, get},
 };
@@ -144,27 +144,19 @@ async fn forward(
     // As the client wrote it: a path taken apart and put together again is another one
     // where it has escapes. What the client asks with goes on too, but for what let it in
     // here, which is nothing of the session's.
-    let mut glance = false;
     let asked = request.uri().query().unwrap_or_default().split('&');
     let asked: Vec<&str> = asked
         .filter(|pair| {
             let name = pair.split_once('=').map_or(*pair, |(name, _)| name);
-            glance |= name == GLANCE;
-            !pair.is_empty() && name != "token" && name != "name" && name != GLANCE
+            !pair.is_empty() && name != "token" && name != "name"
         })
         .collect();
     let mut rest = request.uri().path().to_owned();
     if !asked.is_empty() {
         rest = format!("{rest}?{}", asked.join("&"));
     }
-    // Only what is read is looked at: anything else is a use of the session.
-    let glance = glance && matches!(*request.method(), Method::GET | Method::HEAD);
-    forward_to(&*sessions, &id, &rest, glance, request).await
+    forward_to(&*sessions, &id, &rest, request).await
 }
-
-/// In the query of a request that only looks at the session, as its picture on a card
-/// does: it is answered where the session runs, and is no use of it.
-const GLANCE: &str = "glance";
 
 fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
     for name in [
@@ -179,23 +171,52 @@ fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
     }
 }
 
+/// Sends the request to the session's runner, which serves HTTP on `socket`.
+async fn send(
+    socket: &std::path::Path,
+    request: Request,
+) -> anyhow::Result<hyper::Response<hyper::body::Incoming>> {
+    let stream = UnixStream::connect(socket).await?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(async move {
+        if let Err(err) = connection.await {
+            debug!(%err, "the connection to a runner failed");
+        }
+    });
+    Ok(sender.send_request(request).await?)
+}
+
+/// Asks the session's runner for what it shows at `path`, for whoever only looks at it:
+/// as nobody, and telling it of the request no more than which picture the asker has.
+/// Unlike what is passed on to the session, this is no use of it.
+pub async fn look(
+    socket: &std::path::Path,
+    path: &str,
+    asked: &axum::http::HeaderMap,
+) -> anyhow::Result<Response> {
+    let mut request = axum::http::Request::builder()
+        .uri(path)
+        .header(header::HOST, "runner");
+    if let Some(has) = asked.get(header::IF_NONE_MATCH) {
+        request = request.header(header::IF_NONE_MATCH, has);
+    }
+    let answer = send(socket, request.body(Body::empty())?).await?;
+    Ok(answer.map(Body::new))
+}
+
 /// Passes the request on to the session's runner, as a request for `path` there.
 async fn forward_to(
     sessions: &dyn Sessions,
     id: &str,
     path: &str,
-    glance: bool,
     mut request: Request,
 ) -> Response {
-    let live = match glance {
-        true => sessions.glance(id).await,
-        false => sessions.live(id).await,
-    };
-    let live = match live {
+    let live = match sessions.live(id).await {
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
-    let here = (!glance).then(|| sessions.present(id));
+    let here = sessions.present(id);
     // The session knows nothing of these paths or of tokens.
     *request.uri_mut() = match path.parse::<Uri>() {
         Ok(uri) => uri,
@@ -213,18 +234,7 @@ async fn forward_to(
         None => strip_caller_headers(request.headers_mut()),
     }
 
-    let answered = async {
-        let stream = UnixStream::connect(&live.socket).await?;
-        let (mut sender, connection) =
-            hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
-        tokio::spawn(async move {
-            if let Err(err) = connection.await {
-                debug!(%err, "the connection to a runner failed");
-            }
-        });
-        anyhow::Ok(sender.send_request(request).await?)
-    };
-    match answered.await {
+    match send(&live.socket, request).await {
         Ok(response) => {
             response.map(|incoming| {
                 Body::from_stream(futures_util::stream::unfold(

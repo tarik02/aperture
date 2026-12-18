@@ -238,10 +238,6 @@ impl aperture_gateway::Sessions for Own {
         Box::pin(async move { Ok(self.live.clone()) })
     }
 
-    fn glance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>> {
-        self.live(id)
-    }
-
     fn cdp<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>> {
         Box::pin(async move {
             self.cdp.clone().ok_or_else(|| Refused {

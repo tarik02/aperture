@@ -5,19 +5,14 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { AppWindow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import {
-  restedAt,
-  type Session,
-  useSessionKeptTabsQuery,
-  useSessionTargetsQuery,
-} from "#/features/session/session.queries.ts";
+import { restedAt, type Session, useSessionTabsQuery } from "#/features/session/session.queries.ts";
 
 /** A tab of a session, with where its small picture and its page's icon are. */
 export type ShownTab = {
   tab: number;
   title: string;
   url: string;
-  /** None where none was kept of it. */
+  /** None where there is no picture of it. */
   picture: string | undefined;
   icon: string | undefined;
   /** It is the tab watched last, which whoever opens the session watches. */
@@ -26,52 +21,39 @@ export type ShownTab = {
 
 /**
  * The tabs of a session, and where the picture of what it shows is: of the tab watched
- * last, now while it runs and as it was suspended while it rests.
+ * last, as it is while it runs and as it was suspended while it rests. Its node answers
+ * either at the same address, and looking is no use of the session.
  */
-export function useSessionPicture(session: Session, width: number, enabled = true) {
-  const shown = useSessionTargetsQuery(session, enabled);
-  const kept = useSessionKeptTabsQuery(session, enabled);
+export function useSessionPicture(session: Session, enabled = true) {
+  const shown = useSessionTabsQuery(session, enabled);
   const { path } = session;
-  const at = restedAt(session);
-  // What a session told of its tabs while it ran is not what it has once it rests. One
-  // being restored runs for whoever looks, and keeps what it told meanwhile.
+  const told = shown.data?.shown ?? null;
+  // What the page shows changes while its address does not: each answer is of its own time.
+  const at = shown.data?.at ?? 0;
+  // An icon changes with its site, which is not looked at for each answer.
   const runs = session.observedState === "running" || session.observedState === "restoring";
-  const live = runs ? shown.data : undefined;
+  const iconAt = runs ? "running" : restedAt(session);
   const listed: ReadonlyArray<ShownTab> =
-    path === null
+    path === null || told === null
       ? []
-      : live !== undefined
-        ? live.targets.map((target) => ({
-            tab: target.tab,
-            title: target.title,
-            url: target.url,
-            // What the page shows changes while its address does not.
-            picture: `${path}/targets/${target.tab}/preview.png?glance&at=${live.at}`,
-            icon: `${path}/targets/${target.tab}/favicon?glance`,
-            watched: target.watched === true,
-          }))
-        : (kept.data?.tabs.map((tab) => ({
-            tab: tab.tab,
-            title: tab.title,
-            url: tab.url,
-            picture: tab.picture ? `${path}/previews/${tab.tab}?at=${at}` : undefined,
-            icon: tab.icon === null ? undefined : `${path}/previews/${tab.tab}/favicon?at=${at}`,
-            watched: tab.tab === kept.data?.watched,
-          })) ?? []);
-  // In the order the tabs were made, whichever of the two tells of them.
+      : told.tabs.map((tab) => ({
+          tab: tab.tab,
+          title: tab.title,
+          url: tab.url,
+          picture: tab.picture ? `${path}/previews/${tab.tab}?at=${at}` : undefined,
+          icon: tab.icon === null ? undefined : `${path}/previews/${tab.tab}/favicon?at=${iconAt}`,
+          watched: tab.tab === told.watched,
+        }));
   const tabs = listed.toSorted((one, other) => one.tab - other.tab);
   // Whoever opens the session watches the newest where none was watched.
   const target = tabs.find((tab) => tab.watched) ?? tabs.at(-1);
-  // A running session is asked what it shows; what was kept is of one that rests.
-  const asking = runs && shown.data === undefined && !shown.isError;
   const source =
-    !enabled || path === null || asking
+    !enabled || path === null || shown.data === undefined
       ? undefined
-      : live === undefined || target === undefined
-        ? // Kept when it was last suspended, of the tab watched last; a session that never
-          // was has none.
-          `${path}/preview.png?at=${at}`
-        : `${path}/targets/${target.tab}/screenshot.png?glance&width=${width}&at=${live.at}`;
+      : (target?.picture ??
+        // Where no tab has one, as of a session suspended before its tabs were kept: what
+        // it showed as it last rested.
+        `${path}/preview.png?at=${at}`);
   return { source, target, tabs, more: tabs.length - 1 };
 }
 

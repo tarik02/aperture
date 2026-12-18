@@ -818,7 +818,8 @@ impl Sessions {
         self.running_live(id)
     }
 
-    fn running_live(&self, id: &str) -> Result<Live> {
+    /// The live endpoints of a session that runs, as they are: reaching them is no use of it.
+    pub fn running_live(&self, id: &str) -> Result<Live> {
         let session = self.get(id)?;
         match (session.state, session.status.and_then(|status| status.live)) {
             // One that is being restored is watched meanwhile, and reached by what
@@ -1309,10 +1310,6 @@ pub struct Door(pub Arc<Sessions>);
 impl aperture_gateway::Sessions for Door {
     fn live<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Live, Refused>> {
         Box::pin(async move { self.0.live(id).await.map_err(refused) })
-    }
-
-    fn glance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Live, Refused>> {
-        Box::pin(async move { self.0.running_live(id).map_err(refused) })
     }
 
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
