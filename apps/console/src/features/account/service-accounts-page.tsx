@@ -33,6 +33,7 @@ import {
 import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
+import { copyId } from "#/lib/copy.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { ListEmpty } from "#/components/list-empty.tsx";
 import { when } from "#/lib/when.ts";
@@ -78,6 +79,8 @@ export function ServiceAccountsPage() {
   const select = (account: Account, doing: ServiceDoing) => {
     if (doing === "details") {
       setOpened(account.id);
+    } else if (doing === "copy-id") {
+      void copyId(account.id);
     } else if (doing === "tokens") {
       void navigate({
         to: "/-/service-accounts/$accountId/tokens",

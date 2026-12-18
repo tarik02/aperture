@@ -8,13 +8,23 @@ import {
   TableHeader,
   TableRow,
 } from "@aperture-browser/ui/components/table";
-import { Building2, LogIn, Pencil, Plus, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import {
+  Building2,
+  Copy,
+  LogIn,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { filter, Filters } from "#/components/filter-menu.tsx";
 import { LongName } from "#/components/long-name.tsx";
 import { NameDialog } from "#/components/name-dialog.tsx";
 import { type RowAction, RowActions, RowContextMenu } from "#/components/row-actions.tsx";
+import { copyId } from "#/lib/copy.ts";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { TablePage } from "#/components/table-page.tsx";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
@@ -71,6 +81,12 @@ function WorkspaceRow({ workspace }: { workspace: Workspace }) {
             label: "Settings",
             icon: SlidersHorizontal,
             onSelect: () => setDialog("settings"),
+          },
+          {
+            key: "copy-id",
+            label: "Copy ID",
+            icon: Copy,
+            onSelect: () => void copyId(workspace.id),
           },
         ] satisfies ReadonlyArray<RowAction>)
       : []),

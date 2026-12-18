@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import {
+  Copy,
   EllipsisVertical,
   KeyRound,
   Link2,
@@ -32,6 +33,7 @@ import type { Account } from "#/features/account/account.queries.ts";
 /** What is done with a person. */
 export type PersonDoing =
   | "details"
+  | "copy-id"
   | "settings"
   | "setup-link"
   | "reset"
@@ -60,6 +62,7 @@ export const personActions = (
   own: boolean,
 ): ReadonlyArray<AccountAction<PersonDoing>> => [
   { key: "details", label: "Details", icon: PanelRight },
+  { key: "copy-id", label: "Copy ID", icon: Copy },
   { key: "settings", label: "Settings", icon: SlidersHorizontal },
   { key: "setup-link", label: "Setup link", icon: Link2 },
   {
@@ -83,7 +86,7 @@ export const personActions = (
 
 /** What is done with a service account: it has nothing to sign in with, so nothing of that. */
 export type ServiceDoing =
-  | Extract<PersonDoing, "details" | "disable" | "enable" | "delete">
+  | Extract<PersonDoing, "details" | "copy-id" | "disable" | "enable" | "delete">
   | "tokens";
 
 /** What is done with one service account, for its menus. */
@@ -92,6 +95,7 @@ export const serviceActions = (
   own: boolean,
 ): ReadonlyArray<AccountAction<ServiceDoing>> => [
   { key: "details", label: "Details", icon: PanelRight },
+  { key: "copy-id", label: "Copy ID", icon: Copy },
   { key: "tokens", label: "API tokens", icon: KeyRound },
   account.disabledAt === null
     ? { key: "disable", label: "Disable", icon: UserX, disabled: own, parted: true }

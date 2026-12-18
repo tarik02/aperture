@@ -8,12 +8,13 @@ import {
   TableHeader,
   TableRow,
 } from "@aperture-browser/ui/components/table";
-import { Ban, KeyRound, Plus } from "lucide-react";
+import { Ban, Copy, KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
 import { filter, Filters } from "#/components/filter-menu.tsx";
 import { LongName } from "#/components/long-name.tsx";
 import { ScopeList } from "#/components/scope-list.tsx";
 import { type RowAction, RowActions, RowContextMenu } from "#/components/row-actions.tsx";
+import { copyId } from "#/lib/copy.ts";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { SecretDialog } from "#/components/secret-dialog.tsx";
@@ -160,9 +161,15 @@ export function TokensPage({ account, waiting = false }: TokensPageProps) {
             {tokens.isPending ? <TableRowsSkeleton columns={7} actions /> : null}
             {listed.map((token) => {
               const state = stateOf(token);
-              const actions: ReadonlyArray<RowAction> =
-                state === "active"
-                  ? [
+              const actions: ReadonlyArray<RowAction> = [
+                {
+                  key: "copy-id",
+                  label: "Copy ID",
+                  icon: Copy,
+                  onSelect: () => void copyId(token.id),
+                },
+                ...(state === "active"
+                  ? ([
                       {
                         key: "revoke",
                         label: "Revoke",
@@ -171,8 +178,9 @@ export function TokensPage({ account, waiting = false }: TokensPageProps) {
                         shown: "button",
                         onSelect: () => setRevoking(token),
                       },
-                    ]
-                  : [];
+                    ] satisfies ReadonlyArray<RowAction>)
+                  : []),
+              ];
               return (
                 <RowContextMenu key={token.id} actions={actions}>
                   <TableRow data-console-token={token.name}>

@@ -22,7 +22,6 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
 import { Camera, Copy, Ellipsis, Layers, Pencil, Play, Search, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { DescribeDialog } from "#/components/describe-dialog.tsx";
 import { filter, Filters } from "#/components/filter-menu.tsx";
@@ -44,7 +43,7 @@ import { type Snapshot, useSnapshotsQuery } from "#/features/snapshot/snapshot.q
 import { OnlookedNote } from "#/features/workspace/onlooked-note.tsx";
 import { useOnlooks, useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
 import { told } from "#/lib/api.ts";
-import { copyText } from "#/lib/copy.ts";
+import { copyId } from "#/lib/copy.ts";
 import { useListSearch, useSearchText } from "#/lib/list-search.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { ago, when } from "#/lib/when.ts";
@@ -208,12 +207,6 @@ function SnapshotRow({
       snapshotId: snapshot.id,
       ...(snapshot.workspaceId === null ? {} : { workspaceId: snapshot.workspaceId }),
     });
-  const copyId = async () => {
-    if (await copyText(snapshot.id)) {
-      toast.success("ID copied");
-    }
-  };
-
   return (
     <article
       data-console-snapshot={snapshot.id}
@@ -329,7 +322,7 @@ function SnapshotRow({
                 </DropdownMenuFilter>
               </>
             ) : null}
-            <DropdownMenuItem onClick={() => void copyId()}>
+            <DropdownMenuItem onClick={() => void copyId(snapshot.id)}>
               <Copy />
               Copy ID
             </DropdownMenuItem>
