@@ -828,6 +828,7 @@ const searching = HttpApiBuilder.group(
               detail: null,
               workspaceId: workspace.id,
             },
+            name: workspace.name,
             also: [],
           });
         }
@@ -841,6 +842,7 @@ const searching = HttpApiBuilder.group(
                 detail: account.email,
                 workspaceId: null,
               },
+              name: account.name,
               also: [],
             });
           }

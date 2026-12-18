@@ -2,10 +2,14 @@ import type { SearchHit } from "@aperture-browser/control-api";
 
 type Hit = typeof SearchHit.Type;
 
-/** Something a search looks through: the hit it would be, and what else it is found by. */
+/**
+ * Something a search looks through: the hit it would be, the name it was given (none for
+ * one that has none, whatever its hit is titled), and what else it is found by.
+ */
 export interface Searched {
   readonly hit: Hit;
-  readonly also: ReadonlyArray<string | null>;
+  readonly name: string | null;
+  readonly also: ReadonlyArray<string>;
 }
 
 const tagWords = (tags: Readonly<Record<string, string>>) =>
@@ -25,6 +29,7 @@ export const sessionSearched = (session: {
     detail: session.observedState,
     workspaceId: session.workspaceId,
   },
+  name: session.label,
   also: tagWords(session.tags),
 });
 
@@ -42,6 +47,7 @@ export const snapshotSearched = (snapshot: {
     detail: snapshot.description,
     workspaceId: snapshot.workspaceId,
   },
+  name: snapshot.name,
   also: tagWords(snapshot.tags),
 });
 
@@ -54,13 +60,10 @@ export const search = (all: ReadonlyArray<Searched>, q: string, limit: number) =
   const asked = q.trim().toLowerCase();
   const words = asked.split(/\s+/).filter((word) => word.length > 0);
   const ranked: Array<{ readonly hit: Hit; readonly rank: number }> = [];
-  for (const { hit, also } of all) {
-    const named = !hit.title.startsWith("Unnamed ");
-    const title = named ? hit.title.toLowerCase() : "";
+  for (const { hit, name, also } of all) {
+    const title = (name ?? "").toLowerCase();
     const id = hit.id.toLowerCase();
-    const haystack = [title, id, hit.detail ?? "", ...also.map((one) => one ?? "")]
-      .join("\n")
-      .toLowerCase();
+    const haystack = [title, id, hit.detail ?? "", ...also].join("\n").toLowerCase();
     if (!words.every((word) => haystack.includes(word))) {
       continue;
     }
