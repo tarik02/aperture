@@ -1221,6 +1221,50 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
     }),
   ) {}
 
+/** Something a search found: what it is, its id, and what it is shown by. */
+export const SearchHit = Schema.Struct({
+  kind: Schema.Literals(["session", "snapshot", "workspace", "person", "service"]),
+  id: Schema.String,
+  /** Its label or name; what it is when it has none. */
+  title: Schema.String,
+  /** A line more of it: a session's state, an account's address, a snapshot's description. */
+  detail: Schema.NullOr(Schema.String),
+  workspaceId: Schema.NullOr(Schema.String),
+  /**
+   * How near it is to what was asked, of 0 to 1: 1 for what has it as the start of its id.
+   * For ordering what was found among other things, such as commands; the list is in order.
+   */
+  score: Schema.Number,
+});
+
+export class SearchGroup extends HttpApiGroup.make("search")
+  .add(
+    HttpApiEndpoint.get("find", "/search", {
+      query: {
+        /**
+         * Words that each have to be in what is found, whatever their letters' case: in its
+         * id, its name or label, its description or address, or its tags.
+         */
+        q: Schema.NonEmptyString,
+        /** At most this many, the best first; 20 without. */
+        limit: Schema.optional(
+          Schema.FiniteFromString.check(
+            Schema.isInt(),
+            Schema.isBetween({ minimum: 1, maximum: 100 }),
+          ),
+        ),
+      },
+      success: Page(SearchHit),
+    }),
+  )
+  .annotateMerge(
+    OpenApi.annotations({
+      title: "Search",
+      description:
+        "Sessions, snapshots and workspaces at once, by what they are called: what the caller has as a member, an admin as much as anyone. Sessions are searched with `sessions:read`, snapshots with `snapshots:read`; a token held to resources finds what it names alone. An admin finds people and service accounts as well, which are theirs to look after.",
+    }),
+  ) {}
+
 export class AboutGroup extends HttpApiGroup.make("about")
   .add(HttpApiEndpoint.get("get", "/about", { success: data(About) }))
   .annotateMerge(
@@ -1239,6 +1283,7 @@ export class Api extends HttpApi.make("control")
     GrantsGroup,
     NodesGroup,
     ProvidersGroup,
+    SearchGroup,
     SessionsGroup,
     SettingsGroup,
     SharesGroup,

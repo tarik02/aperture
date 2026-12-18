@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -26,6 +27,7 @@ import {
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
+import { useOfferCommands } from "#/features/command/page-commands.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
 import { useDocumentTitle } from "#/lib/document-title.ts";
 import { openedPicture } from "#/lib/view-transition.ts";
@@ -427,6 +429,16 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
+  );
+  useOfferCommands(
+    `Session · ${session.label ?? "Unnamed"}`,
+    useMemo(
+      () =>
+        actions
+          .filter((action) => action.key !== "open")
+          .map((action) => ({ ...action, keywords: ["session"] })),
+      [actions],
+    ),
   );
   useFork(() => {
     if (drawn) {

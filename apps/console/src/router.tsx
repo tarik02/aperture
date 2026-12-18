@@ -8,7 +8,7 @@ import {
 import { AppShell } from "#/components/app-shell.tsx";
 import { NotAnswering } from "#/components/not-answering.tsx";
 import { NotFound, Only, RouteError } from "#/components/route-state.tsx";
-import { PeoplePage } from "#/features/account/people-page.tsx";
+import { PEOPLE_SEARCH, PeoplePage } from "#/features/account/people-page.tsx";
 import { ServiceAccountTokensPage } from "#/features/account/service-account-tokens-page.tsx";
 import { ServiceAccountsPage } from "#/features/account/service-accounts-page.tsx";
 import { AccountHome, AccountPage } from "#/features/auth/account-page.tsx";
@@ -208,6 +208,7 @@ const registrationTokens = createRoute({
 const people = createRoute({
   getParentRoute: () => pages,
   path: "/-/people",
+  validateSearch: listSearch(PEOPLE_SEARCH),
   component: () => (
     <Only needs="admin">
       <PeoplePage />
