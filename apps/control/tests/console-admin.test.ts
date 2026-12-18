@@ -31,6 +31,20 @@ import {
   stands,
 } from "./src/console.ts";
 
+/** What a row's menu offers, by the keys of its actions; the menu is closed again after. */
+const rowMenu = (page: Viewer.Page, row: string) =>
+  Effect.gen(function* () {
+    yield* page.click(`${row} [data-console-row-actions]`);
+    yield* page.until(`!!document.querySelector('[data-slot="dropdown-menu-item"]')`);
+    const offered = yield* page.evaluate(
+      `[...document.querySelectorAll('[data-slot="dropdown-menu-item"]')].map((item) => item.dataset.consoleRowAction)`,
+      Schema.Array(Schema.String),
+    );
+    yield* page.key("Escape", "Escape", ESCAPE);
+    yield* page.until(`!document.querySelector('[data-slot="dropdown-menu-item"]')`);
+    return offered;
+  });
+
 suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
   it.effect(
     "an admin keeps people and service accounts apart, each on a page of its own",
@@ -312,7 +326,13 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         yield* pick(page, `[aria-label="Which tokens"]`, "Revoked or expired");
         yield* page.until(`document.querySelector('${spared}')?.textContent.includes("Revoked")`);
         expect(yield* page.evaluate(`!!document.querySelector('${deploys}')`)).toBe(false);
-        expect(yield* page.evaluate(`!!document.querySelector('${spared} button')`)).toBe(false);
+        // Nothing is done with one taken back but to copy its ID.
+        expect(
+          yield* page.evaluate(
+            `!!document.querySelector('${spared} button:not([data-console-row-actions])')`,
+          ),
+        ).toBe(false);
+        expect(yield* rowMenu(page, spared)).toEqual(["copy-id"]);
         yield* pick(page, `[aria-label="Which tokens"]`, "Active");
         // A right click on a row offers what its button does.
         yield* page.click(`${deploys} td`, "right");
@@ -390,8 +410,13 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
             `!!document.querySelector('[data-console-registration-token="checks"]')`,
           ),
         ).toBe(false);
-        // Nothing is left to do with it.
-        expect(yield* page.evaluate(`!!document.querySelector('${spare} button')`)).toBe(false);
+        // Nothing is left to do with it but to copy its ID.
+        expect(
+          yield* page.evaluate(
+            `!!document.querySelector('${spare} button:not([data-console-row-actions])')`,
+          ),
+        ).toBe(false);
+        expect(yield* rowMenu(page, spare)).toEqual(["copy-id"]);
         yield* shot(page, fs, "console-registration-tokens-revoked");
         // A right click on a row offers what its menu does.
         yield* pick(page, which, "Active");
@@ -466,9 +491,12 @@ suite(needs)("what an admin keeps in the console, behind the proxy", (it) => {
         const configured = `[data-console-provider="${Dex.PROVIDER}"]`;
         yield* page.until(`!!document.querySelector('${configured}')`);
         expect(yield* page.text(configured)).toContain("From configuration");
-        expect(yield* page.evaluate(`!!document.querySelector('${configured} button')`)).toBe(
-          false,
-        );
+        expect(
+          yield* page.evaluate(
+            `!!document.querySelector('${configured} button:not([data-console-row-actions])')`,
+          ),
+        ).toBe(false);
+        expect(yield* rowMenu(page, configured)).toEqual(["copy-id"]);
 
         const form = "[data-console-provider-form]";
         const reached = (state: string) =>
