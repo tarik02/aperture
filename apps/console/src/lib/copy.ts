@@ -10,3 +10,10 @@ export const copyText = async (text: string) => {
     return false;
   }
 };
+
+/** Copies what something is known by, for an API call or a tool. */
+export const copyId = async (id: string) => {
+  if (await copyText(id)) {
+    toast.success("ID copied");
+  }
+};

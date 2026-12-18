@@ -20,6 +20,7 @@ export * as Grants from "./client/grants.ts";
 export * as Health from "./client/health.ts";
 export * as Nodes from "./client/nodes.ts";
 export * as Providers from "./client/providers.ts";
+export * as Search from "./client/search.ts";
 export * as Sessions from "./client/sessions.ts";
 export * as Settings from "./client/settings.ts";
 export * as Shares from "./client/shares.ts";

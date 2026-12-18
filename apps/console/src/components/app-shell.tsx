@@ -15,6 +15,7 @@ import { cn } from "@aperture-browser/ui/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Fragment, useCallback, useState } from "react";
 import { AppSidebar } from "#/components/app-sidebar.tsx";
+import { CommandPalette } from "#/features/command/command-palette.tsx";
 import { SidebarGoesAway } from "#/components/sidebar-goes-away.tsx";
 import { PageCrumb } from "#/components/page-crumb.tsx";
 import { PageHeaderActionsTarget } from "#/components/page-header-actions.tsx";
@@ -73,6 +74,7 @@ export function AppShell({ layout, children }: AppShellProps) {
       <SidebarProvider key="workbench" defaultOpen={false} className={FILLS}>
         <SidebarGoesAway />
         <AppSidebar collapsible="offcanvas" />
+        <CommandPalette />
         <SidebarInset className={cn(INSET, "aperture:pt-[env(safe-area-inset-top)]")}>
           <WindowTitlebar />
           {children}
@@ -84,6 +86,7 @@ export function AppShell({ layout, children }: AppShellProps) {
   return (
     <SidebarProvider key="page" className={FILLS}>
       <AppSidebar collapsible="icon" />
+      <CommandPalette />
       <SidebarInset className={cn(INSET, "aperture:pb-[env(safe-area-inset-bottom)]")}>
         <header
           data-app-titlebar=""

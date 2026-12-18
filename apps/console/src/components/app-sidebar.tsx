@@ -13,7 +13,7 @@ import {
   useSidebar,
 } from "@aperture-browser/ui/components/sidebar";
 import { Button } from "@aperture-browser/ui/components/button";
-import { SlidersHorizontal, X } from "lucide-react";
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
@@ -23,6 +23,7 @@ import { ThemeToggle } from "#/components/theme-toggle.tsx";
 import { VersionLabel } from "#/features/about/version-label.tsx";
 import { AccountSidebarGroup } from "#/features/auth/account-sidebar-group.tsx";
 import { useAccess } from "#/features/auth/access.ts";
+import { openPalette } from "#/features/command/command-palette.tsx";
 import { InstanceSettingsDialog } from "#/features/settings/level-settings-dialogs.tsx";
 import { RecentSessionsSidebarGroup } from "#/features/session/recent-sessions-sidebar-group.tsx";
 import { WorkspaceSwitcher } from "#/features/workspace/workspace-switcher.tsx";
@@ -85,6 +86,30 @@ export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" 
           ) : null}
         </div>
         <WorkspaceSwitcher />
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              data-console-palette-open
+              tooltip="Search"
+              className="aperture:text-sidebar-foreground/70"
+              onClick={() => {
+                closeDrawer();
+                openPalette();
+              }}
+            >
+              <Search />
+              <span data-sidebar-collapse-label className="aperture:flex-1">
+                Search
+              </span>
+              <kbd
+                data-sidebar-collapse-label
+                className="aperture:rounded aperture:border aperture:px-1 aperture:font-sans aperture:text-[0.625rem] aperture:text-sidebar-foreground/60 aperture:pointer-coarse:hidden"
+              >
+                {navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}
+              </kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
         <NavGroup

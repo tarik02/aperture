@@ -10,13 +10,14 @@ import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/side
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { PanelLeft } from "lucide-react";
+import { Copy, PanelLeft } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -26,6 +27,8 @@ import {
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
+import { useOfferCommands } from "#/features/command/page-commands.ts";
+import { copyId } from "#/lib/copy.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
 import { useDocumentTitle } from "#/lib/document-title.ts";
 import { openedPicture } from "#/lib/view-transition.ts";
@@ -427,6 +430,24 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
+  );
+  useOfferCommands(
+    `Session · ${session.label ?? "Unnamed"}`,
+    useMemo(
+      () => [
+        ...actions
+          .filter((action) => action.key !== "open")
+          .map((action) => ({ ...action, keywords: ["session"] })),
+        {
+          key: "copy-id",
+          label: "Copy ID",
+          icon: Copy,
+          keywords: ["session"],
+          onSelect: () => void copyId(session.id),
+        },
+      ],
+      [actions, session.id],
+    ),
   );
   useFork(() => {
     if (drawn) {

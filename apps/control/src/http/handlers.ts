@@ -38,6 +38,7 @@ import { Snapshots } from "../snapshots/service.ts";
 import { type Joined, Workspaces } from "../workspaces/service.ts";
 import { doing } from "./doer.ts";
 import { originOf } from "./origin.ts";
+import { search, type Searched, sessionSearched, snapshotSearched } from "./search.ts";
 
 /** What a list is asked by for what is of no workspace. */
 const NO_WORKSPACE = "none";
@@ -799,6 +800,57 @@ const settings = HttpApiBuilder.group(
   }),
 );
 
+const searching = HttpApiBuilder.group(
+  Api,
+  "search",
+  Effect.fn(function* (handlers) {
+    const accounts = yield* Accounts;
+    const sessions = yield* Sessions;
+    const snapshots = yield* Snapshots;
+    const workspaces = yield* Workspaces;
+    return handlers.handle(
+      "find",
+      Effect.fn(function* ({ query }) {
+        const caller = yield* CurrentCaller;
+        const all: Array<Searched> = [];
+        if (covers(caller.scopes, "sessions:read")) {
+          all.push(...(yield* sessions.list(caller)).map(sessionSearched));
+        }
+        if (covers(caller.scopes, "snapshots:read")) {
+          all.push(...(yield* snapshots.list(caller)).map(snapshotSearched));
+        }
+        for (const { workspace } of yield* workspaces.list(caller)) {
+          all.push({
+            hit: {
+              kind: "workspace",
+              id: workspace.id,
+              title: workspace.name,
+              detail: null,
+              workspaceId: workspace.id,
+            },
+            also: [],
+          });
+        }
+        if (caller.admin) {
+          for (const account of yield* accounts.list()) {
+            all.push({
+              hit: {
+                kind: account.kind,
+                id: account.id,
+                title: account.name,
+                detail: account.email,
+                workspaceId: null,
+              },
+              also: [],
+            });
+          }
+        }
+        return whole(search(all, query.q, query.limit ?? 20));
+      }),
+    );
+  }),
+);
+
 const about = HttpApiBuilder.group(
   Api,
   "about",
@@ -823,6 +875,7 @@ export const layer = Layer.mergeAll(
   health,
   nodes,
   providers,
+  searching,
   sessions,
   settings,
   shares,
