@@ -17,15 +17,30 @@ import {
   AppWindow,
   Bot,
   Building2,
+  KeyRound,
   Layers,
   type LucideIcon,
+  Plug,
   Plus,
+  ShieldCheck,
+  SlidersHorizontal,
   User,
+  UserCog,
   Users,
 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { themeOptions, useThemeMode } from "#/components/theme-mode.ts";
 import { useAccess } from "#/features/auth/access.ts";
+import {
+  type AccountTab,
+  useAccountTabs,
+  useOwnSettingsOffered,
+} from "#/features/auth/account-tabs.ts";
+import {
+  AccountSettingsDialog,
+  InstanceSettingsDialog,
+  WorkspaceSettingsDialog,
+} from "#/features/settings/level-settings-dialogs.tsx";
 import { type PaletteCommand, usePageCommands } from "#/features/command/page-commands.ts";
 import { useOpenNewSession } from "#/features/session/session.mutations.ts";
 import { selectWorkspace } from "#/features/workspace/selected-workspace.ts";
@@ -72,6 +87,17 @@ const HITS: ReadonlyArray<{ kind: Hit["kind"]; heading: string; icon: LucideIcon
 
 const hitValue = (hit: Hit) => `hit:${hit.kind}:${hit.id}`;
 
+const ACCOUNT_TAB_ICONS: Record<AccountTab["id"], LucideIcon> = {
+  security: ShieldCheck,
+  tokens: KeyRound,
+  connections: Plug,
+};
+
+/** Whether a key goes into what it was pressed in: a field, a session's keyboard among them. */
+const typedInto = (node: EventTarget) =>
+  node instanceof HTMLElement &&
+  (node.isContentEditable || node.matches("input, textarea, select"));
+
 /**
  * Over whatever page is shown: what the page offers, what is done anywhere, and what is
  * found by name among sessions, snapshots, workspaces and accounts. `Mod+K` opens it.
@@ -89,7 +115,37 @@ export function CommandPalette() {
   const { joined, others } = useShownWorkspaces();
   const { mode, changeMode } = useThemeMode();
 
-  useHotkey("Mod+K", () => setOpen(!open), { ignoreInputs: false });
+  const [dialog, setDialog] = useState<"instance" | "account" | "workspace" | null>(null);
+  const accountTabs = useAccountTabs();
+  const ownSettings = useOwnSettingsOffered();
+
+  // Before the session's own listener, which would send it to the page.
+  useHotkey("Mod+K", () => setOpen(!open), {
+    ignoreInputs: false,
+    capture: true,
+    conflictBehavior: "allow",
+  });
+  // Where nothing is being typed into: not a field, and not a session, which takes it for
+  // its page.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.key !== "/" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.defaultPrevented ||
+        open ||
+        event.composedPath().some(typedInto)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, []);
 
   useEffect(() => {
     const rests = setTimeout(() => setSought(typed.trim()), RESTS_MS);
@@ -115,14 +171,58 @@ export function CommandPalette() {
     then();
   };
 
-  const goTo: ReadonlyArray<PaletteCommand> = primaryNavItems
-    .filter((item) => access.offers(item))
-    .map((item) => ({
-      key: `go:${item.to}`,
-      label: `Go to ${item.title}`,
-      icon: item.icon,
-      onSelect: () => void navigate({ to: item.to }),
-    }));
+  const goTo: ReadonlyArray<PaletteCommand> = [
+    ...primaryNavItems
+      .filter((item) => access.offers(item))
+      .map((item) => ({
+        key: `go:${item.to}`,
+        label: `Go to ${item.title}`,
+        icon: item.icon,
+        onSelect: () => void navigate({ to: item.to }),
+      })),
+    ...accountTabs.map((tab) => ({
+      key: `go:${tab.to}`,
+      label: `Go to ${tab.title}`,
+      icon: ACCOUNT_TAB_ICONS[tab.id],
+      keywords: ["account"],
+      onSelect: () => void navigate({ to: tab.to }),
+    })),
+  ];
+  const settingsCommands: ReadonlyArray<PaletteCommand> = [
+    ...(ownSettings
+      ? [
+          {
+            key: "settings:account",
+            label: "My settings",
+            icon: UserCog,
+            keywords: ["settings", "preferences", "account", "defaults"],
+            onSelect: () => setDialog("account"),
+          },
+        ]
+      : []),
+    ...(selected !== null && access.may("workspaces:read")
+      ? [
+          {
+            key: "settings:workspace",
+            label: `${selected.name} settings`,
+            icon: Building2,
+            keywords: ["settings", "workspace"],
+            onSelect: () => setDialog("workspace"),
+          },
+        ]
+      : []),
+    ...(access.may("admin")
+      ? [
+          {
+            key: "settings:instance",
+            label: "Instance settings",
+            icon: SlidersHorizontal,
+            keywords: ["settings", "admin", "defaults"],
+            onSelect: () => setDialog("instance"),
+          },
+        ]
+      : []),
+  ];
   const anywhere: ReadonlyArray<PaletteCommand> = access.makesSessionsIn(selected?.id ?? null)
     ? [
         {
@@ -171,6 +271,7 @@ export function CommandPalette() {
     ...pageCommands,
     { heading: "Actions", commands: anywhere },
     { heading: "Go to", commands: goTo },
+    { heading: "Settings", commands: settingsCommands },
     { heading: "Workspace", commands: workspaceCommands },
     { heading: "Theme", commands: themeCommands },
   ]
@@ -217,77 +318,94 @@ export function CommandPalette() {
   };
 
   return (
-    <CommandDialog
-      open={shown}
-      onOpenChange={(next) => (next ? setOpen(true) : close())}
-      title="Command palette"
-      description="Find a page, a command, or a session, snapshot, workspace or account by name"
-      commandProps={{
-        shouldFilter: false,
-        loop: true,
-        value: highlighted,
-        onValueChange: setHighlighted,
-        onKeyDown,
-      }}
-    >
-      <CommandInput
-        value={typed}
-        onValueChange={setTyped}
-        placeholder="Search or type a command…"
-        data-console-palette-input
-      />
-      <CommandList data-console-palette>
-        <CommandEmpty>
-          {hits.isFetching ? <Spinner className="aperture:mx-auto" /> : "Nothing found."}
-        </CommandEmpty>
-        {groups.map((group) => (
-          <CommandGroup key={group.heading} heading={group.heading}>
-            {group.commands.map((command) => (
-              <CommandItem
-                key={command.key}
-                value={`command:${command.key}`}
-                disabled={command.disabled === true}
-                data-console-palette-command={command.key}
-                onSelect={run(command.onSelect)}
-              >
-                <command.icon />
-                {command.label}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
-        {HITS.map(({ kind, heading, icon: Icon }) => {
-          const ofKind = found.filter((hit) => hit.kind === kind);
-          return ofKind.length === 0 ? null : (
-            <CommandGroup key={kind} heading={heading}>
-              {ofKind.map((hit) => (
+    <>
+      <CommandDialog
+        open={shown}
+        onOpenChange={(next) => (next ? setOpen(true) : close())}
+        title="Command palette"
+        description="Find a page, a command, or a session, snapshot, workspace or account by name"
+        commandProps={{
+          shouldFilter: false,
+          loop: true,
+          value: highlighted,
+          onValueChange: setHighlighted,
+          onKeyDown,
+        }}
+      >
+        <CommandInput
+          value={typed}
+          onValueChange={setTyped}
+          placeholder="Search or type a command…"
+          data-console-palette-input
+        />
+        <CommandList data-console-palette>
+          <CommandEmpty>
+            {hits.isFetching ? <Spinner className="aperture:mx-auto" /> : "Nothing found."}
+          </CommandEmpty>
+          {groups.map((group) => (
+            <CommandGroup key={group.heading} heading={group.heading}>
+              {group.commands.map((command) => (
                 <CommandItem
-                  key={hitValue(hit)}
-                  value={hitValue(hit)}
-                  data-console-palette-hit={hit.id}
-                  onSelect={run(() => openHit(hit))}
+                  key={command.key}
+                  value={`command:${command.key}`}
+                  disabled={command.disabled === true}
+                  data-console-palette-command={command.key}
+                  onSelect={run(command.onSelect)}
                 >
-                  <Icon />
-                  <span className="aperture:min-w-0 aperture:truncate">{hit.title}</span>
-                  {hit.detail === null ? null : (
-                    <span className="aperture:min-w-0 aperture:truncate aperture:text-xs aperture:text-muted-foreground">
-                      {hit.detail}
-                    </span>
-                  )}
-                  <CommandShortcut className="aperture:font-mono aperture:tracking-normal">
-                    {hit.id.slice(0, 8)}
-                  </CommandShortcut>
+                  <command.icon />
+                  {command.label}
                 </CommandItem>
               ))}
             </CommandGroup>
-          );
-        })}
-      </CommandList>
-      <div className="aperture:flex aperture:gap-3 aperture:border-t aperture:px-3 aperture:py-2 aperture:text-xs aperture:text-muted-foreground aperture:max-sm:hidden">
-        <span>↵ open</span>
-        <span>Ctrl/⌘ ↵ copy ID</span>
-        <span className="aperture:ml-auto">Esc close</span>
-      </div>
-    </CommandDialog>
+          ))}
+          {HITS.map(({ kind, heading, icon: Icon }) => {
+            const ofKind = found.filter((hit) => hit.kind === kind);
+            return ofKind.length === 0 ? null : (
+              <CommandGroup key={kind} heading={heading}>
+                {ofKind.map((hit) => (
+                  <CommandItem
+                    key={hitValue(hit)}
+                    value={hitValue(hit)}
+                    data-console-palette-hit={hit.id}
+                    onSelect={run(() => openHit(hit))}
+                  >
+                    <Icon />
+                    <span className="aperture:min-w-0 aperture:truncate">{hit.title}</span>
+                    {hit.detail === null ? null : (
+                      <span className="aperture:min-w-0 aperture:truncate aperture:text-xs aperture:text-muted-foreground">
+                        {hit.detail}
+                      </span>
+                    )}
+                    <CommandShortcut className="aperture:font-mono aperture:tracking-normal">
+                      {hit.id.slice(0, 8)}
+                    </CommandShortcut>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            );
+          })}
+        </CommandList>
+        <div className="aperture:flex aperture:gap-3 aperture:border-t aperture:px-3 aperture:py-2 aperture:text-xs aperture:text-muted-foreground aperture:max-sm:hidden">
+          <span>↵ open</span>
+          <span>Ctrl/⌘ ↵ copy ID</span>
+          <span className="aperture:ml-auto">Esc close</span>
+        </div>
+      </CommandDialog>
+      <InstanceSettingsDialog
+        open={dialog === "instance"}
+        onOpenChange={(next) => setDialog(next ? "instance" : null)}
+      />
+      <AccountSettingsDialog
+        open={dialog === "account"}
+        onOpenChange={(next) => setDialog(next ? "account" : null)}
+      />
+      {selected === null ? null : (
+        <WorkspaceSettingsDialog
+          workspace={selected}
+          open={dialog === "workspace"}
+          onOpenChange={(next) => setDialog(next ? "workspace" : null)}
+        />
+      )}
+    </>
   );
 }
