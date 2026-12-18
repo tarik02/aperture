@@ -161,10 +161,12 @@ export function CommandPalette() {
   });
   const found = sought.length === 0 ? [] : (hits.data?.data ?? []);
 
-  const close = () => {
-    setOpen(false);
+  const close = () => setOpen(false);
+  // Once it is gone, and not while it goes: what it showed stays as it was until then.
+  const forget = () => {
     setTyped("");
     setSought("");
+    setHighlighted("");
   };
   const run = (then: () => void) => () => {
     close();
@@ -386,6 +388,7 @@ export function CommandPalette() {
       <CommandDialog
         open={shown}
         onOpenChange={(next) => (next ? setOpen(true) : close())}
+        onOpenChangeComplete={(next) => (next ? undefined : forget())}
         title="Command palette"
         description="Find a page, a command, or a session, snapshot, workspace or account by name"
         commandProps={{
