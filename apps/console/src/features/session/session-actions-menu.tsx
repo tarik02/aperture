@@ -20,6 +20,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   AppWindow,
   Camera,
+  Copy,
   EllipsisVertical,
   ExternalLink,
   Info,
@@ -57,7 +58,7 @@ import {
 } from "#/features/session/session.mutations.ts";
 import { SaveSnapshotDialog } from "#/features/snapshot/save-snapshot-dialog.tsx";
 import { useOnlooks } from "#/features/workspace/workspace.queries.ts";
-import { copyText } from "#/lib/copy.ts";
+import { copyId, copyText } from "#/lib/copy.ts";
 
 /** One thing done with a session, as a menu of either kind offers it. */
 export interface SessionAction extends Guarded {
@@ -106,6 +107,7 @@ export function useSessionActions(session: Session, onDeleted?: () => void) {
         void navigate({ to: "/-/sessions/$sessionId", params: { sessionId: session.id } }),
     },
     { key: "copy", label: "Copy link", icon: Link2, onSelect: () => void copyLink() },
+    { key: "copy-id", label: "Copy ID", icon: Copy, onSelect: () => void copyId(session.id) },
     {
       key: "share",
       label: "Share",
