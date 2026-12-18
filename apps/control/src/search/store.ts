@@ -4,7 +4,7 @@ import type { Reach } from "../store/reach.ts";
 
 /**
  * What a search asks the database for: what is typed, what the caller reaches, and whether
- * its sessions and snapshots are searched as well as its workspaces.
+ * its sessions, its snapshots and the accounts are searched as well as its workspaces.
  */
 export interface SearchAsked {
   readonly q: string;
@@ -13,11 +13,13 @@ export interface SearchAsked {
   readonly reach: Reach;
   readonly sessions: boolean;
   readonly snapshots: boolean;
+  /** Whether people and service accounts are searched, all of them: an admin's to look after. */
+  readonly accounts: boolean;
 }
 
 /** Something a search found, with how well. */
 export interface Found {
-  readonly kind: "session" | "snapshot" | "workspace";
+  readonly kind: "session" | "snapshot" | "workspace" | "person" | "service";
   readonly id: string;
   /** What it was called; none for what was called nothing. */
   readonly name: string | null;
@@ -29,7 +31,7 @@ export interface Found {
   readonly score: number;
 }
 
-/** Where sessions, snapshots and workspaces are searched for by what they are called. */
+/** Where sessions, snapshots, workspaces and accounts are searched for by what they are called. */
 export interface SearchStoreShape {
   readonly find: (asked: SearchAsked) => Effect.Effect<ReadonlyArray<Found>>;
 }

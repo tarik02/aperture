@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /**
- * Sessions, snapshots and workspaces are searched by what they are called, typos
+ * Sessions, snapshots, workspaces and accounts are searched by what they are called, typos
  * and all, in the database: by trigrams, which `pg_trgm` has. It is a trusted extension, so
  * the database's owner makes it. What each is searched by is indexed as `search/store-sql.ts`
  * asks for it, which has to say it the same for the index to be used.
@@ -28,6 +28,11 @@ export default Effect.gen(function* () {
   `;
   yield* sql`
     CREATE INDEX workspaces_search ON workspaces USING gin (name gin_trgm_ops)
+    WHERE deleted_at IS NULL
+  `;
+  yield* sql`
+    CREATE INDEX accounts_search ON accounts
+    USING gin ((name || ' ' || coalesce(email, '')) gin_trgm_ops)
     WHERE deleted_at IS NULL
   `;
 });

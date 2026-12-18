@@ -9,19 +9,23 @@ const UNNAMED: Record<Found["kind"], string> = {
   session: "Unnamed session",
   snapshot: "Unnamed snapshot",
   workspace: "Unnamed workspace",
+  person: "Unnamed person",
+  service: "Unnamed service account",
 };
 
 export const makeSearch = Effect.fn("Search.make")(function* () {
   const store = yield* SearchStore;
 
   const find = Effect.fn("Search.find")(function* (caller: Caller, q: string, limit: number) {
-    // An admin finds what anyone else would: what is theirs as a member, and no account.
+    // An admin finds what anyone else would of what is in workspaces: what is theirs as a
+    // member. The accounts are theirs to look after, which they find besides.
     const found = yield* store.find({
       q,
       limit,
       reach: reachOf(caller),
       sessions: covers(caller.scopes, "sessions:read"),
       snapshots: covers(caller.scopes, "snapshots:read"),
+      accounts: caller.admin,
     });
     // What was found by its id and by its name is told once, as found by its id.
     const seen = new Set<string>();

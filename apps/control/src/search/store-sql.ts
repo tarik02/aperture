@@ -8,7 +8,7 @@ import { all } from "../store/rows.ts";
 import { SearchStore, type SearchAsked } from "./store.ts";
 
 const Found = Schema.Struct({
-  kind: Schema.Literals(["session", "snapshot", "workspace"]),
+  kind: Schema.Literals(["session", "snapshot", "workspace", "person", "service"]),
   id: Schema.String,
   name: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
@@ -47,6 +47,13 @@ const WORKSPACES: Source = {
   columns: "'workspace' AS kind, id::text, name, NULL::text AS detail, id::text AS workspace_id",
   name: "name",
   text: "name",
+};
+
+const ACCOUNTS: Source = {
+  from: "live_accounts",
+  columns: "kind, id::text, name, email AS detail, NULL::text AS workspace_id",
+  name: "name",
+  text: "(name || ' ' || coalesce(email, ''))",
 };
 
 /**
@@ -108,6 +115,7 @@ export const makeSearchStore = Effect.fn("SearchStore.make")(function* () {
       ...(asked.sessions ? [of(SESSIONS, reached(sql, asked.reach, "sessions"))] : []),
       ...(asked.snapshots ? [of(SNAPSHOTS, reached(sql, asked.reach, "snapshots"))] : []),
       of(WORKSPACES, reachedWorkspace(sql, asked.reach)),
+      ...(asked.accounts ? [of(ACCOUNTS, sql.literal("TRUE"))] : []),
     ];
     // `<%` is as near as the setting says, for this transaction alone.
     return yield* sql
