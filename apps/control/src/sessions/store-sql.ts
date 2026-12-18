@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
+import { type Reach, reached } from "../store/reach.ts";
 import { all, done, first, one } from "../store/rows.ts";
 import { type Observation, Session } from "./schemas.ts";
 import {
@@ -60,18 +61,9 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
     `.pipe(all(StateCount));
   });
 
-  const listOf = Effect.fn("SessionsStore.listOf")(function* (
-    accountId: string,
-    workspaceIds: ReadonlyArray<string>,
-  ) {
+  const reachedBy = Effect.fn("SessionsStore.reachedBy")(function* (reach: Reach) {
     return yield* sql`
-      SELECT * FROM live_sessions
-      WHERE ${sql.or([
-        sql`(account_id = ${accountId} AND workspace_id IS NULL)`,
-        // `IN ()` is no SQL.
-        ...(workspaceIds.length === 0 ? [] : [sql`workspace_id IN ${sql.in(workspaceIds)}`]),
-      ])}
-      ORDER BY created_at, id
+      SELECT * FROM live_sessions WHERE ${reached(sql, reach, "sessions")} ORDER BY created_at, id
     `.pipe(all(Session));
   });
 
@@ -305,7 +297,7 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
     find,
     list,
     countStates,
-    listOf,
+    reachedBy,
     on,
     describe,
     proxyOf,

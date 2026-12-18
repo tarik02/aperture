@@ -29,6 +29,7 @@ suite(database)("the database", (it) => {
         "share_tabs",
         "policy",
         "starred",
+        "search",
       ]);
 
       const tables = yield* sql`

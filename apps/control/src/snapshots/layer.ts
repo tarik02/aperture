@@ -9,6 +9,7 @@ import { asked } from "../nodes/asked.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Nodes } from "../nodes/service.ts";
 import { Sessions } from "../sessions/service.ts";
+import { ownOf, reachOf } from "../store/reach.ts";
 import { now } from "../time.ts";
 import type { Snapshot } from "./schemas.ts";
 import { Snapshots, type TakeOptions } from "./service.ts";
@@ -115,17 +116,7 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
   });
 
   const list = Effect.fn("Snapshots.list")(function* (caller: Caller) {
-    const all = yield* Option.match(caller.account, {
-      onSome: (account) =>
-        store.listOf(
-          account.id,
-          caller.workspaces.map((workspace) => workspace.id),
-        ),
-      onNone: () => Effect.succeed([]),
-    });
-    return all.filter((snapshot) =>
-      reaches(caller, snapshot, { kind: "snapshots", id: snapshot.id }),
-    );
+    return yield* store.reachedBy(reachOf(caller));
   });
 
   const get = Effect.fn("Snapshots.get")(function* (caller: Caller, id: string) {
@@ -152,7 +143,7 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
   });
 
   const deleteOwn = Effect.fn("Snapshots.deleteOwn")(function* (accountId: string) {
-    yield* Effect.forEach(yield* store.listOf(accountId, []), drop, { discard: true });
+    yield* Effect.forEach(yield* store.reachedBy(ownOf(accountId)), drop, { discard: true });
   });
 
   return Snapshots.of({ take, list, get, describe, delete: delete_, deleteOwn });

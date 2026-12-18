@@ -22,7 +22,6 @@
     "bcryptjs": "catalog:",
     "better-auth": "catalog:",
     "effect": "catalog:",
-    "fuse.js": "catalog:",
     "jose": "catalog:",
     "pg": "catalog:"
   },

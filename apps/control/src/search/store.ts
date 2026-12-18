@@ -1,0 +1,41 @@
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import type { Reach } from "../store/reach.ts";
+
+/**
+ * What a search asks the database for: what is typed, and where each kind is searched. A
+ * kind that is none is not searched.
+ */
+export interface SearchAsked {
+  readonly q: string;
+  /** At most this many of each kind. */
+  readonly limit: number;
+  readonly sessions: Reach | null;
+  readonly snapshots: Reach | null;
+  /** The workspaces searched: these, or all of them where it is none. */
+  readonly workspaces: { readonly ids: ReadonlyArray<string> | null } | null;
+  readonly accounts: boolean;
+}
+
+/** Something a search found, with how well. */
+export interface Found {
+  readonly kind: "session" | "snapshot" | "workspace" | "person" | "service";
+  readonly id: string;
+  /** What it was called; none for what was called nothing. */
+  readonly name: string | null;
+  readonly detail: string | null;
+  readonly workspaceId: string | null;
+  /** Whether what was typed is the start of its id, which comes before any name. */
+  readonly byId: boolean;
+  /** How near its name and the rest are to what was typed: higher is nearer. */
+  readonly score: number;
+}
+
+/** Where sessions, snapshots, workspaces and accounts are searched for by what they are called. */
+export interface SearchStoreShape {
+  readonly find: (asked: SearchAsked) => Effect.Effect<ReadonlyArray<Found>>;
+}
+
+export class SearchStore extends Context.Service<SearchStore, SearchStoreShape>()(
+  "@aperture-browser/control/SearchStore",
+) {}

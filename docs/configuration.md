@@ -18,7 +18,7 @@ Every program takes its settings from its environment. The NixOS modules set the
 
 | Variable | Module option | Type | Default | |
 |---|---|---|---|---|
-| `APERTURE_CONTROL_DATABASE_URL` | `database.url` | string | module: a local socket, `postgres://aperture-control@localhost/aperture-control?host=/run/postgresql`; required without the module | The PostgreSQL database. A password in the option ends up in the Nix store: prefer a socket |
+| `APERTURE_CONTROL_DATABASE_URL` | `database.url` | string | module: a local socket, `postgres://aperture-control@localhost/aperture-control?host=/run/postgresql`; required without the module | The PostgreSQL database. A password in the option ends up in the Nix store: prefer a socket. The control plane turns on the `pg_trgm` extension in it, which searches by name: its user has to own the database, or the extension has to be on already |
 | | `database.createLocally` | bool | `true` | Run PostgreSQL on this machine, with a database of the control plane's own |
 | `APERTURE_CONTROL_LISTEN_HOST` | `listenHost` | string | `127.0.0.1` | The address it listens on. The proxy stands before it for anyone outside |
 | `APERTURE_CONTROL_LISTEN_PORT` | `listenPort` | port | `7800` | |

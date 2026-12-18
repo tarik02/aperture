@@ -28,6 +28,7 @@ import { GrantsStore } from "../grants/store.ts";
 import { Identity } from "../identity/service.ts";
 import { Nodes } from "../nodes/service.ts";
 import { SessionsStore } from "../sessions/store.ts";
+import { ownOf } from "../store/reach.ts";
 import { SnapshotsStore } from "../snapshots/store.ts";
 import * as Secrets from "../secrets.ts";
 import { guestsOf, type Share } from "../shares/schemas.ts";
@@ -420,8 +421,8 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     yield* deleteOwn;
     // What is its own, as something may have been made since: what it made in a workspace
     // is the workspace's, and stays there.
-    const itsSessions = (yield* sessions.listOf(id, [])).length;
-    const itsSnapshots = (yield* snapshots.listOf(id, [])).length;
+    const itsSessions = (yield* sessions.reachedBy(ownOf(id))).length;
+    const itsSnapshots = (yield* snapshots.reachedBy(ownOf(id))).length;
     if (itsSessions + itsSnapshots > 0) {
       return yield* new AccountInUse({
         id,
