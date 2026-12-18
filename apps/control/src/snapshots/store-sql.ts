@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { type Reach, reached } from "../store/reach.ts";
 import { all, done, first, one } from "../store/rows.ts";
 import { Snapshot } from "./schemas.ts";
 import { type NewSnapshot, type SnapshotDescription, SnapshotsStore } from "./store.ts";
@@ -32,18 +33,9 @@ export const makeSnapshotsStore = Effect.fn("SnapshotsStore.make")(function* () 
     return yield* sql`SELECT * FROM live_snapshots ORDER BY created_at, id`.pipe(all(Snapshot));
   });
 
-  const listOf = Effect.fn("SnapshotsStore.listOf")(function* (
-    accountId: string,
-    workspaceIds: ReadonlyArray<string>,
-  ) {
+  const reachedBy = Effect.fn("SnapshotsStore.reachedBy")(function* (reach: Reach) {
     return yield* sql`
-      SELECT * FROM live_snapshots
-      WHERE ${sql.or([
-        sql`(account_id = ${accountId} AND workspace_id IS NULL)`,
-        // `IN ()` is no SQL.
-        ...(workspaceIds.length === 0 ? [] : [sql`workspace_id IN ${sql.in(workspaceIds)}`]),
-      ])}
-      ORDER BY created_at, id
+      SELECT * FROM live_snapshots WHERE ${reached(sql, reach, "snapshots")} ORDER BY created_at, id
     `.pipe(all(Snapshot));
   });
 
@@ -70,7 +62,7 @@ export const makeSnapshotsStore = Effect.fn("SnapshotsStore.make")(function* () 
     yield* sql`UPDATE live_snapshots SET deleted_at = ${at} WHERE id = ${id}`.pipe(done);
   });
 
-  return SnapshotsStore.of({ insert, find, list, listOf, describe, delete: delete_ });
+  return SnapshotsStore.of({ insert, find, list, reachedBy, describe, delete: delete_ });
 });
 
 export const layer = Layer.effect(SnapshotsStore, makeSnapshotsStore());

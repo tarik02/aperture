@@ -43,6 +43,7 @@ import { limitsOf } from "../policy/limits.ts";
 import { type Effective, Policy } from "../policy/service.ts";
 import { SnapshotsStore } from "../snapshots/store.ts";
 import { Tickets } from "../tickets/service.ts";
+import { ownOf, reachOf } from "../store/reach.ts";
 import { now } from "../time.ts";
 import { Vault } from "../vault/service.ts";
 import { sessionPath } from "../routing/paths.ts";
@@ -445,15 +446,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   }, Metrics.sessionRequest("create"));
 
   const list = Effect.fn("Sessions.list")(function* (caller: Caller) {
-    const all = yield* Option.match(caller.account, {
-      onSome: (account) =>
-        store.listOf(
-          account.id,
-          caller.workspaces.map((workspace) => workspace.id),
-        ),
-      onNone: () => Effect.succeed([]),
-    });
-    return all.filter((session) => reaches(caller, session, { kind: "sessions", id: session.id }));
+    return yield* store.reachedBy(reachOf(caller));
   });
 
   const get = Effect.fn("Sessions.get")(function* (caller: Caller, id: string) {
@@ -581,7 +574,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   }, Metrics.sessionRequest("delete"));
 
   const deleteOwn = Effect.fn("Sessions.deleteOwn")(function* (accountId: string) {
-    yield* Effect.forEach(yield* store.listOf(accountId, []), drop, { discard: true });
+    yield* Effect.forEach(yield* store.reachedBy(ownOf(accountId)), drop, { discard: true });
   });
 
   const expire = Effect.fn("Sessions.expire")(function* (

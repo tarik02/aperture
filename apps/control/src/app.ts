@@ -48,6 +48,8 @@ import { Settings } from "./settings/service.ts";
 import * as Shares from "./shares/layer.ts";
 import * as SharesStoreSql from "./shares/store-sql.ts";
 import * as SessionsStoreSql from "./sessions/store-sql.ts";
+import * as Search from "./search/layer.ts";
+import * as SearchStoreSql from "./search/store-sql.ts";
 import * as Snapshots from "./snapshots/layer.ts";
 import * as SnapshotsStoreSql from "./snapshots/store-sql.ts";
 import * as Tickets from "./tickets/layer.ts";
@@ -64,6 +66,7 @@ export const stores = Layer.mergeAll(
   NodesStoreSql.layer,
   PolicyStoreSql.layer,
   ProvidersStoreSql.layer,
+  SearchStoreSql.layer,
   SessionsStoreSql.layer,
   SharesStoreSql.layer,
   SnapshotsStoreSql.layer,
@@ -73,6 +76,7 @@ export const stores = Layer.mergeAll(
 
 /** What the control plane knows and does, whoever asks: over HTTP, or by itself. */
 export const services = Layer.mergeAll(
+  Search.layer,
   Snapshots.layer,
   Routing.layer,
   Workspaces.layer,

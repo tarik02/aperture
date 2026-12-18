@@ -1,5 +1,6 @@
 import type { DesiredState, ObservedState } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
+import type { Reach } from "../store/reach.ts";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import type { Observation, Session } from "./schemas.ts";
@@ -47,11 +48,8 @@ export interface SessionsStoreShape {
   readonly list: () => Effect.Effect<ReadonlyArray<Session>>;
   /** How many sessions there are of each node and state; none of a state no session is in. */
   readonly countStates: () => Effect.Effect<ReadonlyArray<StateCount>>;
-  /** An account's own sessions, and those of these workspaces. */
-  readonly listOf: (
-    accountId: string,
-    workspaceIds: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<Session>>;
+  /** The sessions reached as `reach` says, the oldest first. */
+  readonly reachedBy: (reach: Reach) => Effect.Effect<ReadonlyArray<Session>>;
   /** The ids of the sessions that are on a node. */
   readonly on: (nodeId: string) => Effect.Effect<ReadonlyArray<string>>;
   /** Writes what its owner calls a session and tags it with; what is left out stays. */

@@ -29,6 +29,7 @@ import { Policy, type Target } from "../policy/service.ts";
 import { Providers } from "../providers/service.ts";
 import { sessionPath } from "../routing/paths.ts";
 import type { Session } from "../sessions/schemas.ts";
+import { Search } from "../search/service.ts";
 import { Sessions } from "../sessions/service.ts";
 import { Settings } from "../settings/service.ts";
 import { Shares } from "../shares/service.ts";
@@ -38,7 +39,6 @@ import { Snapshots } from "../snapshots/service.ts";
 import { type Joined, Workspaces } from "../workspaces/service.ts";
 import { doing } from "./doer.ts";
 import { originOf } from "./origin.ts";
-import { search, type Searched, sessionSearched, snapshotSearched } from "./search.ts";
 
 /** What a list is asked by for what is of no workspace. */
 const NO_WORKSPACE = "none";
@@ -804,56 +804,12 @@ const searching = HttpApiBuilder.group(
   Api,
   "search",
   Effect.fn(function* (handlers) {
-    const accounts = yield* Accounts;
-    const sessions = yield* Sessions;
-    const snapshots = yield* Snapshots;
-    const workspaces = yield* Workspaces;
-    return handlers.handle(
-      "find",
-      Effect.fn(function* ({ query }) {
-        const caller = yield* CurrentCaller;
-        const all: Array<Searched> = [];
-        if (covers(caller.scopes, "sessions:read")) {
-          all.push(...(yield* sessions.list(caller)).map(sessionSearched));
-        }
-        if (covers(caller.scopes, "snapshots:read")) {
-          all.push(...(yield* snapshots.list(caller)).map(snapshotSearched));
-        }
-        // An admin finds what anyone else would of what is in workspaces: of those they are in.
-        for (const { workspace, role } of yield* workspaces.list(caller)) {
-          if (role === null) {
-            continue;
-          }
-          all.push({
-            hit: {
-              kind: "workspace",
-              id: workspace.id,
-              title: workspace.name,
-              detail: null,
-              workspaceId: workspace.id,
-            },
-            name: workspace.name,
-            also: [],
-          });
-        }
-        // Accounts are an admin's to look after, which they find as their own.
-        if (caller.admin) {
-          for (const account of yield* accounts.list()) {
-            all.push({
-              hit: {
-                kind: account.kind,
-                id: account.id,
-                title: account.name,
-                detail: account.email,
-                workspaceId: null,
-              },
-              name: account.name,
-              also: [],
-            });
-          }
-        }
-        return whole(search(all, query.q, query.limit ?? 20));
-      }),
+    const search = yield* Search;
+    return handlers.handle("find", ({ query }) =>
+      CurrentCaller.pipe(
+        Effect.flatMap((caller) => search.find(caller, query.q, query.limit ?? 20)),
+        Effect.map(whole),
+      ),
     );
   }),
 );
