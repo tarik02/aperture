@@ -15,6 +15,7 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import {
   AppWindow,
+  Bot,
   Building2,
   KeyRound,
   Layers,
@@ -80,6 +81,8 @@ const HITS: ReadonlyArray<{ kind: Hit["kind"]; heading: string; icon: LucideIcon
   { kind: "session", heading: "Sessions", icon: AppWindow },
   { kind: "snapshot", heading: "Snapshots", icon: Layers },
   { kind: "workspace", heading: "Workspaces", icon: Building2 },
+  { kind: "person", heading: "People", icon: User },
+  { kind: "service", heading: "Service accounts", icon: Bot },
 ];
 
 const hitValue = (hit: Hit) => `hit:${hit.kind}:${hit.id}`;
@@ -98,7 +101,7 @@ const typedInto = (node: EventTarget) =>
 /**
  * Over whatever page is shown: what the page offers, what is done anywhere, and what is
  * found by name among the sessions, snapshots and workspaces the account is in, an admin's as
- * anyone's. `Mod+K` opens it.
+ * anyone's, and for an admin the people and service accounts they look after. `Mod+K` opens it.
  */
 export function CommandPalette() {
   const shown = useSyncExternalStore(subscribe, () => open);
@@ -296,9 +299,16 @@ export function CommandPalette() {
     } else if (hit.kind === "snapshot") {
       selectWorkspace(hit.workspaceId);
       void navigate({ to: "/-/snapshots", search: { q: hit.id } });
-    } else {
+    } else if (hit.kind === "workspace") {
       selectWorkspace(hit.id);
       void navigate({ to: "/-/sessions" });
+    } else if (hit.kind === "person") {
+      void navigate({ to: "/-/people", search: { open: hit.id } });
+    } else {
+      void navigate({
+        to: "/-/service-accounts/$accountId/tokens",
+        params: { accountId: hit.id },
+      });
     }
   };
 
@@ -381,7 +391,7 @@ export function CommandPalette() {
         onOpenChange={(next) => (next ? setOpen(true) : close())}
         onOpenChangeComplete={(next) => (next ? undefined : forget())}
         title="Command palette"
-        description="Find a page, a command, or a session, snapshot or workspace by name"
+        description="Find a page, a command, or a session, snapshot, workspace or account by name"
         commandProps={{
           shouldFilter: false,
           loop: true,

@@ -38,6 +38,7 @@ import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { copyId } from "#/lib/copy.ts";
+import { useListSearch } from "#/lib/list-search.ts";
 import { useLast } from "#/lib/use-last.ts";
 import { ListEmpty } from "#/components/list-empty.tsx";
 import { when } from "#/lib/when.ts";
@@ -78,6 +79,9 @@ const CONFIRM: Record<
   },
 };
 
+/** The person whose details are open, kept in the address for whoever is sent to them. */
+export const PEOPLE_SEARCH = { open: "text" } as const;
+
 /**
  * The people who sign in: what each signs in with, the way to a password and out of what
  * they lost, and the ways to keep them out and to remove them.
@@ -92,7 +96,9 @@ export function PeoplePage() {
   const remove = useRemoveAccountMutation();
   const [creating, setCreating] = useState(false);
   const [link, setLink] = useState<string>();
-  const [opened, setOpened] = useState<string>();
+  const [{ open }, setSaid] = useListSearch(PEOPLE_SEARCH);
+  const opened = open === "" ? undefined : open;
+  const setOpened = (id: string | undefined) => setSaid({ open: id ?? "" });
   const [setting, setSetting] = useState<Account>();
   const set = useLast(setting);
   const [confirming, setConfirming] = useState<{ doing: Confirming; account: Account }>();
