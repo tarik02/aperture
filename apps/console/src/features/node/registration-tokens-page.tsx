@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@aperture-browser/ui/components/table";
-import { Ban, Plus, Ticket } from "lucide-react";
+import { Ban, Copy, Plus, Ticket } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { filter, Filters } from "#/components/filter-menu.tsx";
@@ -16,6 +16,7 @@ import { NameDialog } from "#/components/name-dialog.tsx";
 import { LongName } from "#/components/long-name.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { type RowAction, RowActions, RowContextMenu } from "#/components/row-actions.tsx";
+import { copyId } from "#/lib/copy.ts";
 import { SecretDialog } from "#/components/secret-dialog.tsx";
 import { TablePage } from "#/components/table-page.tsx";
 import {
@@ -107,9 +108,15 @@ export function RegistrationTokensPage() {
           <TableBody>
             {tokens.isPending ? <TableRowsSkeleton columns={4} actions /> : null}
             {listed.map((token) => {
-              const actions: ReadonlyArray<RowAction> =
-                token.revokedAt === null
-                  ? [
+              const actions: ReadonlyArray<RowAction> = [
+                {
+                  key: "copy-id",
+                  label: "Copy ID",
+                  icon: Copy,
+                  onSelect: () => void copyId(token.id),
+                },
+                ...(token.revokedAt === null
+                  ? ([
                       {
                         key: "revoke",
                         label: "Revoke",
@@ -117,8 +124,9 @@ export function RegistrationTokensPage() {
                         destructive: true,
                         onSelect: () => setRevoking(token),
                       },
-                    ]
-                  : [];
+                    ] satisfies ReadonlyArray<RowAction>)
+                  : []),
+              ];
               return (
                 <RowContextMenu key={token.id} actions={actions}>
                   <TableRow data-console-registration-token={token.name}>

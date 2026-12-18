@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@aperture-browser/ui/components/table";
-import { CircleCheck, CircleSlash, LogIn, Pencil, Plus, Trash2 } from "lucide-react";
+import { CircleCheck, CircleSlash, Copy, LogIn, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
@@ -16,6 +16,7 @@ import { LongName } from "#/components/long-name.tsx";
 import { ProviderMark } from "#/features/provider/provider-mark.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { type RowAction, RowActions, RowContextMenu } from "#/components/row-actions.tsx";
+import { copyId } from "#/lib/copy.ts";
 import { TablePage } from "#/components/table-page.tsx";
 import { ProviderDialog } from "#/features/provider/provider-dialog.tsx";
 import {
@@ -81,10 +82,16 @@ export function ProvidersPage() {
             {providers.isPending ? <TableRowsSkeleton columns={6} actions /> : null}
             {listed.map((provider) => {
               // What the settings name is changed there, and nowhere on this page.
-              const actions: ReadonlyArray<RowAction> =
-                provider.source === "configuration"
+              const actions: ReadonlyArray<RowAction> = [
+                {
+                  key: "copy-id",
+                  label: "Copy ID",
+                  icon: Copy,
+                  onSelect: () => void copyId(provider.id),
+                },
+                ...(provider.source === "configuration"
                   ? []
-                  : [
+                  : ([
                       {
                         key: "edit",
                         label: "Edit",
@@ -106,7 +113,8 @@ export function ProvidersPage() {
                         parted: true,
                         onSelect: () => setRemoving(provider),
                       },
-                    ];
+                    ] satisfies ReadonlyArray<RowAction>)),
+              ];
               return (
                 <RowContextMenu key={`${provider.source}:${provider.id}`} actions={actions}>
                   <TableRow data-console-provider={provider.id}>
