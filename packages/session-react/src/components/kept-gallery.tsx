@@ -42,6 +42,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
 import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useLast } from "@aperture-browser/ui/hooks/use-last";
+import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { cn } from "@aperture-browser/ui/utils";
 import { keptOf, recordingIsEdited, type Kept } from "../hooks/use-recordings.ts";
 import {
@@ -115,13 +116,13 @@ export function KeptGallery() {
   // The bars show while the pointer moves, and while it rests on one of them.
   const [awake, wake] = useIdleHide(BARS_STAY_MS);
   const [onBar, setOnBar] = useState(false);
+  const onBars = usePointerBounds({ enter: () => setOnBar(true), leave: () => setOnBar(false) });
   const [playingId, setPlayingId] = useState<string | undefined>(undefined);
   const resting = shown === undefined || shown.kind !== "recording" || playingId !== shown.id;
   const bars = awake || onBar || listed || resting;
   const bar = {
     "data-kept-bars": bars ? "shown" : "hidden",
-    onPointerEnter: () => setOnBar(true),
-    onPointerLeave: () => setOnBar(false),
+    ref: onBars,
   };
   const hidden = bars ? undefined : "aperture:pointer-events-none aperture:opacity-0";
 

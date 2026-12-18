@@ -3,7 +3,8 @@ import { cn } from "@aperture-browser/ui/utils";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
 import { Layers, Pin } from "lucide-react";
-import { type PointerEvent, useRef, useState } from "react";
+import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
+import { useRef, useState } from "react";
 import { TagList } from "#/components/tag-list.tsx";
 import {
   SessionActionsMenu,
@@ -59,11 +60,13 @@ export function SessionCard({
   const many = tabs.length > 1;
   const showsTabs = many && !dragging && (hovered || pinned);
 
-  const onPointer = (event: PointerEvent) => {
-    if (event.pointerType === "mouse") {
-      setHovered(event.type === "pointerenter");
-    }
-  };
+  const pointed = usePointerBounds(
+    {
+      enter: (event) => setHovered(event.pointerType === "mouse"),
+      leave: () => setHovered(false),
+    },
+    cardRef,
+  );
   useHotkey(
     "Escape",
     () => {
@@ -78,11 +81,9 @@ export function SessionCard({
     <>
       <SessionContextMenu actions={actions}>
         <div
-          ref={cardRef}
+          ref={pointed}
           // Kept, with its picture, for when it is dropped.
           className={cn("aperture:relative", dragging && "aperture:invisible")}
-          onPointerEnter={onPointer}
-          onPointerLeave={onPointer}
         >
           {/* The tabs behind the one it shows, as sheets under the top one. */}
           {Array.from({ length: many ? Math.min(tabs.length - 1, SHEETS_MOST) : 0 }, (_, at) => (
