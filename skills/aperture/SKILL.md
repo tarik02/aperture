@@ -43,6 +43,8 @@ Secrets a page shows come back masked, as `«redacted slack-user-token xoxp-…(
 
 A session suspended with `sessions.suspend` stays suspended until `sessions.resume`.
 
+A tab you open closes by itself once nothing was done in it for the session's own time, 15 minutes unless its settings say otherwise; `tabs` tells each tab's `auto_close`. A task that waits on a tab longer asks for more with `autoCloseAfter` (seconds) on `navigate` or `tabs` `new`, or `tabs` `auto_close` for a tab that is open; `keepOpen: true` is for a tab a person is to keep. A session may allow less, and the result says so. A call on a tab that closed so says it did: open the page again.
+
 ### Keep a signed-in profile
 
 1. Sign in inside a session (hand it to a person for that: see below).

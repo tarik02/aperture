@@ -11,8 +11,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::watch, time::timeout};
 
-use super::tab::POINT_AT;
+use super::{
+    amend::{AUTO_CLOSE_AFTER, KEEP_OPEN, auto_close_after},
+    tab::POINT_AT,
+};
 use crate::{
+    idle::{self, Ask, IdleTabs},
     live::record::{Pointer, Recordings},
     pace::{Pace, Paced},
     targets::{self, Mode, Target},
@@ -22,6 +26,7 @@ use crate::{
 pub(super) struct TabsTool {
     pub targets: tokio::sync::watch::Receiver<Vec<Target>>,
     pub shown: targets::Tabs,
+    pub idle: IdleTabs,
 }
 
 impl TabsTool {
@@ -31,8 +36,17 @@ impl TabsTool {
             description: "The session's tabs. `list` (the default) gives each tab's number, \
                 DevTools target id, url, title, viewport, and how its pages are shown: its \
                 `mode` (`auto`, `desktop` or `mobile`), whether that is `mobile` now, and \
-                whether its viewport is `own_size`. \
+                whether its viewport is `own_size`, and `auto_close`: how many seconds the \
+                tab may sit unused before it closes by itself (`after`), how many are left \
+                (`left`), and whether its time runs now (`running`), which it does unless \
+                a person watches or holds the tab; none for a tab that stays open. Tabs \
+                that closed by themselves lately are listed after, as `closed`. \
                 `new` opens one, at `url` when given, and returns it; `close` closes `tab`. \
+                A tab you open closes by itself once it sat unused for the session's own \
+                time, or for `autoCloseAfter` seconds; `keepOpen` keeps it open. \
+                `auto_close` gives `tab` such a time, from now: `autoCloseAfter`, \
+                `keepOpen`, or neither for the session's own. Ask for more only where a task \
+                waits on a tab longer. \
                 `viewport` gives `tab` a size of its own: `width` x `height` CSS px, at \
                 `scale` device pixels to one (kept when left out). A tab otherwise takes \
                 the size of the window of whoever holds it; one with its own size keeps it \
@@ -51,12 +65,14 @@ impl TabsTool {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["list", "new", "close", "mode", "viewport"] },
+                    "action": { "type": "string", "enum": ["list", "new", "close", "mode", "viewport", "auto_close"] },
                     "url": { "type": "string", "description": "new: the page to open." },
                     "tab": {
                         "type": ["integer", "string"],
-                        "description": "close, mode, viewport: the tab's number or target id.",
+                        "description": "close, mode, viewport, auto_close: the tab's number or target id.",
                     },
+                    "autoCloseAfter": auto_close_after(),
+                    "keepOpen": { "type": "boolean", "description": KEEP_OPEN },
                     "width": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
                     "height": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
                     "scale": { "type": "number", "description": "viewport: device pixels to a CSS px, 0.5 to 4." },
@@ -96,6 +112,14 @@ impl Tool for TabsTool {
                             "scale": target.scale,
                         })),
                         "own_size": target.map(|target| target.own),
+                        "auto_close": u32::try_from(tab.tab)
+                            .ok()
+                            .and_then(|tab| self.idle.of(tab))
+                            .map(|countdown| json!({
+                                "after": countdown.after.as_secs(),
+                                "left": countdown.left_at(tokio::time::Instant::now()).as_secs(),
+                                "running": countdown.closes_at.is_some(),
+                            })),
                     })
                 })
                 .collect();
@@ -113,9 +137,29 @@ impl Tool for TabsTool {
         }
         let asked: Asked = serde_json::from_value(args.clone()).context("invalid arguments")?;
         match asked.action.as_deref().unwrap_or("list") {
-            "list" => Ok(targets(ctx.browser.tabs().await?)),
+            "list" => {
+                let mut listed = targets(ctx.browser.tabs().await?);
+                let closed: Vec<Value> = self
+                    .idle
+                    .recently_closed()
+                    .into_iter()
+                    .map(|closed| {
+                        json!({
+                            "tab": closed.tab,
+                            "url": closed.url,
+                            "title": closed.title,
+                            "unused_for": closed.after.as_secs(),
+                        })
+                    })
+                    .collect();
+                if !closed.is_empty() {
+                    let closed = json!({ "closed": closed }).to_string();
+                    listed.content.push(Content::Text { text: closed });
+                }
+                Ok(listed)
+            }
             "new" => {
-                let options = TabOptions::default();
+                let options = TabOptions::from_args(&args)?;
                 let tab = ctx.browser.open_tab(asked.url.as_deref(), &options).await?;
                 Ok(targets(vec![tab]))
             }
@@ -169,7 +213,34 @@ impl Tool for TabsTool {
                         .collect(),
                 ))
             }
-            other => bail!("unknown action {other}; use list, new, close, mode or viewport"),
+            "auto_close" => {
+                let tab = browse_core::require_tab(&args)?;
+                let tab = u32::try_from(tab).context("no such tab")?;
+                anyhow::ensure!(
+                    self.targets.borrow().iter().any(|target| target.tab == tab),
+                    "no tab {tab}; `tabs` lists the tabs there are"
+                );
+                let keep_open = args["keepOpen"] == json!(true);
+                let asked = match args[AUTO_CLOSE_AFTER].as_u64() {
+                    _ if keep_open => Ask::Never,
+                    Some(seconds) if seconds > 0 => Ask::After(Duration::from_secs(seconds)),
+                    Some(_) => bail!("{AUTO_CLOSE_AFTER} is a whole number of seconds, 1 or more"),
+                    None => Ask::Default,
+                };
+                let note = self.idle.ask(tab, asked);
+                let said = match (note, self.idle.after(tab)) {
+                    (Some(note), _) => note,
+                    (None, Some(after)) => format!(
+                        "tab {tab} closes by itself once it sat unused for {}",
+                        idle::spoken(after)
+                    ),
+                    (None, None) => format!("tab {tab} stays open until it is closed"),
+                };
+                Ok(ToolOutput::text(said))
+            }
+            other => {
+                bail!("unknown action {other}; use list, new, close, mode, viewport or auto_close")
+            }
         }
     }
 }

@@ -100,6 +100,28 @@ export const SETTINGS = {
     fallback: undefined,
     variable: "APERTURE_CONTROL_SUSPEND_IDLE_AFTER",
   },
+  /**
+   * How long a tab a session's automation opens may sit unused before it closes by itself,
+   * unless the automation asks for another time.
+   */
+  tabAutoCloseAfter: {
+    type: { kind: "duration" },
+    none: true,
+    levels: ALL,
+    fallback: 15 * 60,
+    variable: "APERTURE_CONTROL_TAB_AUTO_CLOSE_AFTER",
+  },
+  /**
+   * The longest a session's automation may ask a tab to sit unused before it closes by
+   * itself: it gets this where it asks for longer, or for never.
+   */
+  tabAutoCloseMax: {
+    type: { kind: "duration" },
+    none: true,
+    levels: ALL,
+    fallback: null,
+    variable: "APERTURE_CONTROL_TAB_AUTO_CLOSE_MAX",
+  },
   /** Whether a pinned session is kept from being suspended for sitting idle. */
   pinnedStayAwake: {
     type: { kind: "choice", choices: [true, false] },

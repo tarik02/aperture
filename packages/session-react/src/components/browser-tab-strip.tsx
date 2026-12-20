@@ -33,6 +33,7 @@ import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
+import { TabAutoCloseBadge } from "./tab-auto-close.tsx";
 
 const VISIBLE_WATCHERS = 3;
 const FADE_PX = 20;
@@ -401,6 +402,7 @@ function BrowserTab({
             className="aperture:size-2 aperture:shrink-0 aperture:animate-pulse aperture:rounded-full aperture:bg-amber-500"
           />
         ) : null}
+        <TabAutoCloseBadge target={target} />
         <TabSoundButton target={target} />
         {watchers.length > 0 ? <TabWatchers watchers={watchers} holder={held?.holder} /> : null}
         <Button

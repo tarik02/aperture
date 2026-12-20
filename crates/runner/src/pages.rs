@@ -602,6 +602,22 @@ impl Pages {
     }
 
     /// Closes the target's tab.
+    /// Whether the browser has a page that may come to be a tab.
+    pub async fn any(&self) -> anyhow::Result<bool> {
+        let listed = self.browser.call("Target.getTargets", json!({})).await?;
+        let any = listed["targetInfos"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|info| {
+                let url = info["url"].as_str().unwrap_or_default();
+                info["type"] == "page"
+                    && !url.starts_with("chrome-extension://")
+                    && !url.starts_with("devtools://")
+            });
+        Ok(any)
+    }
+
     pub async fn close(&self, target: &str) -> anyhow::Result<()> {
         self.browser
             .call("Target.closeTarget", json!({ "targetId": target }))

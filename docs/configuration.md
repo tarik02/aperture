@@ -63,6 +63,8 @@ Each is told with what it comes to and where that comes from: the console shows 
 | Setting | Levels | Variable | Default | |
 |---|---|---|---|---|
 | `suspendIdleAfter` | all | `APERTURE_CONTROL_SUSPEND_IDLE_AFTER` | each node's own | How long nobody may use a session before its node suspends it. Where nothing says it, a node holds its sessions to its own [`APERTURE_SUSPEND_IDLE_AFTER`](#limits). The control plane passes what it comes to to the session's node when the session is made, and again within a minute of any change |
+| `tabAutoCloseAfter` | all | `APERTURE_CONTROL_TAB_AUTO_CLOSE_AFTER` | 15 minutes | How long a tab a session's automation opens may sit unused before it closes by itself, unless the automation asks for another time. Whatever is done in the tab starts the time again; it stands while a person watches or holds the tab, and while the session is suspended. Holds where the session runs within a minute of a change, for the tabs opened from then on |
+| `tabAutoCloseMax` | all | `APERTURE_CONTROL_TAB_AUTO_CLOSE_MAX` | no limit | The longest a session's automation may ask a tab it opens to sit unused. It is given this where it asks for longer, or for never, and is told so. People who give a tab a time are not held to it |
 | `pinnedStayAwake` | instance, workspace, user, member | `APERTURE_CONTROL_PINNED_STAY_AWAKE` | `false` | Whether a pinned session is kept from being suspended for sitting idle. A `max` of `suspendIdleAfter` holds over it: a pinned session sits idle that long at most, and its settings say so |
 | `deleteSuspendedAfter` | all | `APERTURE_CONTROL_DELETE_SUSPENDED_AFTER` | never | How long a session may stay suspended before it is deleted, profile, files and all |
 | `maxSessionAge` | all | `APERTURE_CONTROL_MAX_SESSION_AGE` | never | How long after it was made a session is deleted |
@@ -181,6 +183,8 @@ Resource limits need `APERTURE_SESSION_SCOPES`, which runs each session as a sys
 | `APERTURE_SESSION_CPUS` | number, such as `2` or `1.5` | none | The processors' worth of time a session may use |
 | `APERTURE_SESSION_TASKS` | integer | none | The processes and threads a session may have |
 | `APERTURE_RECORDINGS_CHECK` | time, such as `10m` | `10m` | How often the sessions at rest are looked at for recordings and screenshots kept longer than [`recordingRetention`](#settings) says, which are removed. This one needs no scopes |
+| `APERTURE_TAB_CLOSE_AFTER` | time, such as `15m` | `15m` | How long a tab a session's automation opens may sit unused before it closes by itself, unless the automation asks for another time; `0s` for never. A session the control plane's [setting](#settings) `tabAutoCloseAfter` says otherwise of has that instead |
+| `APERTURE_TAB_CLOSE_MOST` | time | none | The longest a session's automation may ask a tab to sit unused. A session the setting `tabAutoCloseMax` says otherwise of has that instead |
 | `APERTURE_SUSPEND_IDLE_AFTER` | time, such as `30m` | none | How long nobody may use a session before it is suspended. It is resumed when someone reaches it again. This one needs no scopes. A session the control plane's [setting](#settings) `suspendIdleAfter` says otherwise of has that instead |
 
 None of these has a module option: set them in `services.aperture.node.environment`.

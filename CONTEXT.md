@@ -30,6 +30,10 @@ _Avoid_: Window, surface, view
 **Tab**:
 A target's number, which no other tab of the session gets and which stays the same when the session is suspended and resumed. It is how a target is named: in the live protocol, in leases, automation and recordings. The session's HTTP routes and automation take a target id in its place, for whoever speaks DevTools.
 
+**Auto-close**:
+A tab's time to sit unused before it closes by itself. The automation gives the tabs it opens the session's own time, or the one it asks for, which the session holds to the most it lets the automation ask for; a page a tab with a time opens gets the same. Anyone who may change the tabs gives any tab a time, or takes its time away, and is given what they ask; the last to say holds. Whatever is done in the tab starts its time again: a call of the automation on it, one that only reads too, and a person's input. What the page does by itself does not. The time stands while a person watches the tab or holds it, and while the session is suspended. A tab that closes so is told of to the automation when it names it again. A session made from a snapshot closes the tabs that had a time as they come back.
+_Avoid_: Temporary tab, idle timeout, TTL
+
 **Page mode**:
 How a tab's pages are shown: as on a desktop, as on a phone, or _auto_, which is as on what whoever holds the tab's lease uses. A phone's pages get a phone's user agent and client hints, of the session's own browser and version, touch in place of a mouse, and a phone's viewport. It is the tab's, whoever watches: watching changes nothing, and neither does the automation, which has no device and sets the mode where one is to stay. A mode that is set loads the page again; a holder that changes leaves the page as it loaded.
 _Avoid_: Device emulation, responsive mode

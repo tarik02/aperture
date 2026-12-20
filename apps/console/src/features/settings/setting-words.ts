@@ -19,6 +19,16 @@ export const SETTING_WORDS: Readonly<
     description: "A session nobody uses for this long is suspended.",
     none: "Never",
   },
+  tabAutoCloseAfter: {
+    label: "Close agent tabs after",
+    description: "A tab an agent opens closes once nobody used it for this long.",
+    none: "Never",
+  },
+  tabAutoCloseMax: {
+    label: "Agent tab time at most",
+    description: "The longest an agent may ask a tab it opens to stay open unused.",
+    none: "No limit",
+  },
   pinnedStayAwake: {
     label: "Pinned sessions stay awake",
     description: "A pinned session is not suspended for sitting idle.",
@@ -136,6 +146,7 @@ export const SETTING_GROUPS: ReadonlyArray<{
     title: "Lifecycle",
     keys: ["suspendIdleAfter", "deleteSuspendedAfter", "maxSessionAge", "purgeDeletedAfter"],
   },
+  { title: "Tabs", keys: ["tabAutoCloseAfter", "tabAutoCloseMax"] },
   { title: "Pinning", keys: ["pinning", "maxPinnedSessions", "pinnedStayAwake"] },
   {
     title: "Quotas",

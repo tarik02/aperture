@@ -209,6 +209,14 @@ message Limits {
   // The largest file clients put into the session, in bytes; zero for any size. Holds at
   // once where the session runs. As the executor is set up, without.
   optional uint64 upload_bytes = 7;
+  // How long a tab the session's automation opens may sit unused before it is closed,
+  // unless the automation asked for another time; zero for never. Holds at once where the
+  // session runs, for the tabs opened from then on. As the executor is set up, without.
+  optional google.protobuf.Duration tab_close_after = 8;
+  // The longest the automation may ask a tab to sit unused before it is closed: it is
+  // given this where it asks for longer, or for never. Zero for no limit. Holds at once
+  // where the session runs. As the executor is set up, without.
+  optional google.protobuf.Duration tab_close_most = 9;
 }
 
 message Usage {

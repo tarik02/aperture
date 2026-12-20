@@ -972,3 +972,50 @@ async fn covered(page: &Arc<TabPage>, element: &Element) -> anyhow::Result<bool>
     }
     Ok(false)
 }
+
+/// `navigate`, which takes how long a tab it opens may sit unused besides what `browse`
+/// takes: the session gives the tab that time once it is open.
+pub(super) struct Navigate(pub Arc<dyn Tool>);
+
+#[async_trait]
+impl Tool for Navigate {
+    fn spec(&self) -> ToolSpec {
+        let mut spec = self.0.spec();
+        if let Some(properties) = spec.input_schema["properties"].as_object_mut() {
+            properties.insert(AUTO_CLOSE_AFTER.to_owned(), auto_close_after());
+            if let Some(keep_open) = properties.get_mut("keepOpen") {
+                keep_open["description"] = json!(KEEP_OPEN);
+            }
+        }
+        spec
+    }
+
+    async fn call(&self, ctx: ToolContext, mut args: Value) -> anyhow::Result<ToolOutput> {
+        // Taken by the call already; a script's call gives the tab the session's own time.
+        if let Some(args) = args.as_object_mut() {
+            args.remove(AUTO_CLOSE_AFTER);
+        }
+        self.0.call(ctx, args).await
+    }
+}
+
+/// The argument that says how long a tab that is opened may sit unused.
+pub(super) const AUTO_CLOSE_AFTER: &str = "autoCloseAfter";
+
+pub(super) const KEEP_OPEN: &str = "When opening a tab: never close it as unused; it stays \
+    open until an agent closes it or a person does. Where the session allows a tab no more \
+    than a time, it gets that time, and the result says so.";
+
+pub(super) fn auto_close_after() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": 1,
+        "description": "When opening a tab: how many seconds it may sit unused before it \
+            closes by itself; the session's own time when left out, which `tabs` tells for \
+            each tab. Every call on the tab, reads included, and a person's input start its \
+            time again, and it stands while a person watches or holds the tab. Ask for more \
+            only where a task waits on the tab longer, and `keepOpen` only for one a person \
+            is to keep. Where the session allows less, the tab gets that, and the result \
+            says so.",
+    })
+}

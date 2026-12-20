@@ -31,8 +31,12 @@ export const limitsOf = (
   const cpus = holdsResources ? given(effective.sessionCpus, own?.cpus) : undefined;
   const kept = given(effective.recordingRetention);
   const upload = given(effective.uploadMaxSize);
+  const tabClose = given(effective.tabAutoCloseAfter);
+  const tabCloseMost = given(effective.tabAutoCloseMax);
   return {
     ...(upload === undefined ? {} : { uploadBytes: BigInt(upload) }),
+    ...(tabClose === undefined ? {} : { tabCloseAfter: { seconds: BigInt(tabClose) } }),
+    ...(tabCloseMost === undefined ? {} : { tabCloseMost: { seconds: BigInt(tabCloseMost) } }),
     ...(kept === undefined ? {} : { keepRecordings: { seconds: BigInt(kept) } }),
     ...(idle === undefined ? {} : { suspendIdleAfter: { seconds: BigInt(idle) } }),
     ...(memory === undefined ? {} : { memoryBytes: BigInt(memory) }),
@@ -70,9 +74,13 @@ export const holds = (
   const cpus = expected(wanted.cpus, own?.cpus);
   const kept = expected(wanted.keepRecordings?.seconds, undefined);
   const upload = expected(wanted.uploadBytes, undefined);
+  const tabClose = expected(wanted.tabCloseAfter?.seconds, undefined);
+  const tabCloseMost = expected(wanted.tabCloseMost?.seconds, undefined);
   return (
     told?.keepRecordings?.seconds === kept &&
     told?.uploadBytes === upload &&
+    told?.tabCloseAfter?.seconds === tabClose &&
+    told?.tabCloseMost?.seconds === tabCloseMost &&
     told?.suspendIdleAfter?.seconds === idle &&
     told?.memoryBytes === memory &&
     told?.cpus === cpus

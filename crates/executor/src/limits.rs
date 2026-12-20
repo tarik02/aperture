@@ -30,6 +30,12 @@ pub struct Limits {
     /// Bytes of the largest file clients put into it.
     #[serde(default)]
     pub upload_bytes: Option<u64>,
+    /// How long a tab its automation opens may sit unused before it is closed.
+    #[serde(default)]
+    pub tab_close_after_ms: Option<u64>,
+    /// The longest its automation may ask a tab to sit unused before it is closed.
+    #[serde(default)]
+    pub tab_close_most_ms: Option<u64>,
 }
 
 impl Limits {
@@ -50,6 +56,14 @@ impl Limits {
                 .upload_bytes
                 .or(defaults.upload_bytes)
                 .filter(|&bytes| bytes > 0),
+            tab_close_after_ms: self
+                .tab_close_after_ms
+                .or(defaults.tab_close_after_ms)
+                .filter(|&ms| ms > 0),
+            tab_close_most_ms: self
+                .tab_close_most_ms
+                .or(defaults.tab_close_most_ms)
+                .filter(|&ms| ms > 0),
         }
     }
 
@@ -73,6 +87,14 @@ impl Limits {
 
     pub fn keep_recordings(&self) -> Option<Duration> {
         self.keep_recordings_ms.map(Duration::from_millis)
+    }
+
+    pub fn tab_close_after(&self) -> Option<Duration> {
+        self.tab_close_after_ms.map(Duration::from_millis)
+    }
+
+    pub fn tab_close_most(&self) -> Option<Duration> {
+        self.tab_close_most_ms.map(Duration::from_millis)
     }
 }
 

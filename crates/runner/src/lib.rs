@@ -86,10 +86,32 @@ pub struct Spec {
     pub features: Features,
     /// The largest file clients put into the session, in bytes; any size without.
     pub upload_most: Option<u64>,
+    /// How long the tabs its automation opens may sit unused.
+    #[serde(default)]
+    pub tab_close: TabClose,
     /// Whoever starts the session puts a storage state into it next: until that is in, the
     /// session says it is being restored, from its first moment.
     #[serde(default)]
     pub restoring: bool,
+}
+
+/// How long a tab the session's automation opens may sit unused before it is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabClose {
+    /// What such a tab gets unless the automation asks for another time; never without.
+    pub after_ms: Option<u64>,
+    /// The longest the automation may ask for, which it is given where it asks for longer
+    /// or for never; no limit without.
+    pub most_ms: Option<u64>,
+}
+
+impl Default for TabClose {
+    fn default() -> Self {
+        Self {
+            after_ms: Some(15 * 60 * 1000),
+            most_ms: None,
+        }
+    }
 }
 
 /// How the browser behaves, where it is not as Chromium is by itself.

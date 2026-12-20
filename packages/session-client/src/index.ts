@@ -59,6 +59,7 @@ export type {
 export type { Surfaces } from "./input.ts";
 export type {
   Along,
+  AutoClose,
   ClipboardEvent,
   ClipboardForm,
   Connection,
@@ -116,6 +117,11 @@ export interface Session {
   readonly closeTab: (tab: number) => void;
   /** Moves `tab` before `before`, or to the end of the strip when left out. */
   readonly moveTab: (tab: number, before?: number) => void;
+  /**
+   * Gives `tab` `after` seconds to sit unused before it closes by itself, from now, or
+   * none: it stays open until it is closed.
+   */
+  readonly setAutoClose: (tab: number, after: number | undefined) => void;
   /**
    * `fit` has the watched target's viewport follow the attached stage's size. With
    * `whenFree` the fitting waits until the tab is this member's to size: until it holds the
@@ -282,6 +288,7 @@ export const connect = (options: ConnectOptions): Session => {
     newTab: () => Effect.runSync(session.newTab),
     closeTab: (tab) => Effect.runSync(session.closeTab(tab)),
     moveTab: (tab, before) => Effect.runSync(session.moveTab(tab, before)),
+    setAutoClose: (tab, after) => Effect.runSync(session.setAutoClose(tab, after)),
     setViewport: (viewport, options) => Effect.runSync(session.setViewport(viewport, options)),
     setScale: (scale) => Effect.runSync(session.setScale(scale)),
     setMode: (mode) => Effect.runSync(session.setMode(mode)),

@@ -6,10 +6,11 @@ use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use aperture_compositor::{Frame, Handle};
-use aperture_runner::{Features, PortRange, proxy};
+use aperture_runner::{Features, PortRange, TabClose, proxy};
 use axum::{
     Json, Router,
     body::Body,
@@ -20,7 +21,7 @@ use axum::{
 };
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
-use tokio::sync::watch;
+use tokio::{sync::watch, time::Instant};
 
 use super::{
     client,
@@ -40,6 +41,7 @@ use crate::{
     cdp,
     egress::Egress,
     files::{Download, Downloads, Kept, Progress},
+    idle::{Countdown, IdleTabs},
     pace::{Pace, Paced},
     pages::Pages,
     presence::{Identity, Presence},
@@ -78,6 +80,8 @@ pub struct Live {
     pub files: PathBuf,
     pub features: Features,
     pub uploads: Arc<Uploads>,
+    /// The tabs' clocks, which close those that sat unused for long enough.
+    pub idle: IdleTabs,
 }
 
 /// Serves until the listener fails.
@@ -97,6 +101,7 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
         .route("/previews/{id}/favicon", get(favicon))
         .route("/targets/{id}/viewport", put(viewport_set))
         .route("/targets/{id}/mode", put(mode_set))
+        .route("/targets/{id}/auto-close", put(auto_close_set))
         .route("/proxy", put(proxy_update))
         .route("/limits", put(limits_set))
         .route(
@@ -352,6 +357,27 @@ struct TargetView {
     mobile: bool,
     /// It is the tab watched last, which whoever comes to watch the session watches.
     watched: bool,
+    /// How long it may sit unused before it closes by itself, and what is left of that,
+    /// in seconds, and whether its clock runs; none for a tab that stays open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_close: Option<AutoCloseView>,
+}
+
+#[derive(Serialize)]
+struct AutoCloseView {
+    after_seconds: u64,
+    left_seconds: u64,
+    running: bool,
+}
+
+impl AutoCloseView {
+    fn of(countdown: Countdown) -> Self {
+        Self {
+            after_seconds: countdown.after.as_secs(),
+            left_seconds: countdown.left_at(Instant::now()).as_secs(),
+            running: countdown.closes_at.is_some(),
+        }
+    }
 }
 
 async fn targets_list(State(live): State<Live>) -> Json<Vec<TargetView>> {
@@ -372,6 +398,7 @@ async fn targets_list(State(live): State<Live>) -> Json<Vec<TargetView>> {
             mode: target.mode,
             mobile: target.mobile,
             watched: Some(target.tab) == watched,
+            auto_close: live.idle.of(target.tab).map(AutoCloseView::of),
         })
         .collect();
     Json(targets)
@@ -542,16 +569,49 @@ async fn mode_set(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct AutoCloseAsked {
+    /// How long the tab may sit unused before it closes by itself, from now; it stays open
+    /// with none.
+    after_seconds: Option<u64>,
+}
+
+/// Gives a target a time to sit unused before it closes by itself, or none. It is given
+/// what is asked, whatever the session lets its automation ask for.
+async fn auto_close_set(
+    State(live): State<Live>,
+    RoutePath(id): RoutePath<String>,
+    Json(asked): Json<AutoCloseAsked>,
+) -> Result<StatusCode, Refusal> {
+    let target = live.target(Some(&id))?;
+    let after = match asked.after_seconds {
+        Some(0) => {
+            return Err(Refusal::bad_request(
+                "a tab sits unused for a second at least",
+            ));
+        }
+        after => after.map(Duration::from_secs),
+    };
+    live.idle.set(target.tab, after);
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Takes the session's proxy configuration, for the connections made from now on.
 /// What the session is held to that may change while it runs.
 #[derive(Deserialize)]
 struct Limits {
     /// The largest file put into the session, in bytes; any size without.
     upload_most: Option<u64>,
+    /// How long the tabs its automation opens may sit unused; as it was, without.
+    #[serde(default)]
+    tab_close: Option<TabClose>,
 }
 
 async fn limits_set(State(live): State<Live>, Json(limits): Json<Limits>) -> StatusCode {
     live.uploads.set_most(limits.upload_most);
+    if let Some(tab_close) = limits.tab_close {
+        live.idle.set_limits(tab_close);
+    }
     StatusCode::NO_CONTENT
 }
 

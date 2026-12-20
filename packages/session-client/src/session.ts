@@ -167,6 +167,11 @@ export interface SessionService {
   /** Moves `tab` before `before`, or to the end of the strip when left out. */
   readonly moveTab: (tab: number, before?: number) => Effect.Effect<void>;
   /**
+   * Gives `tab` `after` seconds to sit unused before it closes by itself, from now, or
+   * none: it stays open until it is closed.
+   */
+  readonly setAutoClose: (tab: number, after: number | undefined) => Effect.Effect<void>;
+  /**
    * `fit` has the watched target's viewport follow the attached stage's size. With
    * `whenFree` the fitting waits its turn, see [`FitOptions`].
    */
@@ -1355,6 +1360,13 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         }
         send({ case: "moveTab", value: before === undefined ? { tab } : { tab, before } });
       }),
+    setAutoClose: (tab, after) =>
+      Effect.sync(() =>
+        send({
+          case: "setAutoClose",
+          value: after === undefined ? { tab } : { tab, after },
+        }),
+      ),
     setViewport: (viewport, options) =>
       Effect.sync(() => {
         fitting = viewport === "fit";
