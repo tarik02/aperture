@@ -66,7 +66,7 @@ A session is ready once its `observedState` is `running`. Its own routes (`/targ
 `aperture` is a client of its own: one file for Linux, macOS and Windows, attached to every release as `aperture-<version>-<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-arm64`, `darwin-amd64`, `windows-amd64.exe`), with `SHA256SUMS`.
 
 ```sh
-aperture login "$APERTURE_URL"            # asks for an API token, or takes APERTURE_TOKEN
+aperture login "$APERTURE_URL"            # logs in in the browser, or takes --token / APERTURE_TOKEN
 aperture sessions new --label demo        # says the new session's id
 aperture sessions ls
 aperture tunnel <session-id> --route localhost:3000
@@ -74,7 +74,7 @@ aperture upload <session-id> ./archive.zip
 aperture sessions rm <session-id>
 ```
 
-`login` keeps the address and the token in the user's configuration directory (`~/.config/aperture/config.json` on Linux); `APERTURE_URL` and `APERTURE_TOKEN` are taken over what is kept. `new`, `rm`, `tunnel` and `upload` take a token with `sessions:write`.
+`login` opens the control plane's consent page in the browser and waits for it to send the browser back to a port on `127.0.0.1`. On a machine with no browser, open the address it prints on another and paste back the address the browser ends at. The token it gets runs out within the hour and is renewed by the commands that use it; logging in again gives the earlier one back. With `--token`, or a token piped to it, it keeps that API token instead. Either is kept with the address in the user's configuration directory (`~/.config/aperture/config.json` on Linux); `APERTURE_URL` and `APERTURE_TOKEN` are taken over what is kept. `new`, `rm`, `tunnel` and `upload` take a token with `sessions:write`.
 
 **`aperture tunnel <session-id>`** attaches the session's local tunnel, and attaches it again when it drops: a session that moved to another node is found at its new `path`. What the session's rules route `via: local` is connected to from this machine. `--route MATCH[=TO]` puts such a rule before the session's own for as long as the tunnel runs, and takes it away on Ctrl-C: `--route localhost:3000`, or `--route app.test:80=localhost:3000`. The session needs the `tunnel` [feature](configuration.md#session-features).
 
