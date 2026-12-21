@@ -1,4 +1,4 @@
-//! What `aperture login` keeps: the control plane's address and an API token of it.
+//! What `aperture login` keeps: the control plane's address and a token of it.
 
 use std::{fs, io::Write, path::PathBuf};
 
@@ -9,6 +9,20 @@ use serde::{Deserialize, Serialize};
 pub struct Config {
     pub url: String,
     pub token: String,
+    /// What renews `token` when it was given by a login in the browser: such a token runs
+    /// out within the hour. None for an API token, which lasts as long as it was made to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<Grant>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Grant {
+    pub client_id: String,
+    pub token_endpoint: String,
+    pub revocation_endpoint: String,
+    pub refresh_token: String,
+    /// When `token` runs out, in seconds since the Unix epoch.
+    pub expires_at: u64,
 }
 
 fn path() -> anyhow::Result<PathBuf> {
@@ -16,26 +30,46 @@ fn path() -> anyhow::Result<PathBuf> {
     Ok(dir.join("aperture").join("config.json"))
 }
 
+/// What is kept in the file alone; none before a login.
+pub fn kept() -> anyhow::Result<Option<Config>> {
+    let path = path()?;
+    match fs::read(&path) {
+        Ok(read) => {
+            Ok(Some(serde_json::from_slice(&read).with_context(|| {
+                format!("failed to read {}", path.display())
+            })?))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("failed to read {}", path.display())),
+    }
+}
+
 /// What is kept, with `APERTURE_URL` and `APERTURE_TOKEN` over it.
 pub fn read() -> anyhow::Result<Config> {
-    let path = path()?;
-    let kept: Option<Config> = match fs::read(&path) {
-        Ok(read) => Some(
-            serde_json::from_slice(&read)
-                .with_context(|| format!("failed to read {}", path.display()))?,
-        ),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => return Err(err).with_context(|| format!("failed to read {}", path.display())),
-    };
+    let kept = kept()?;
     let told = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    let url = told("APERTURE_URL").or_else(|| kept.as_ref().map(|kept| kept.url.clone()));
-    let token = told("APERTURE_TOKEN").or_else(|| kept.as_ref().map(|kept| kept.token.clone()));
-    match (url, token) {
-        (Some(url), Some(token)) => Ok(Config {
-            url: url.trim_end_matches('/').to_owned(),
+    let url = told("APERTURE_URL")
+        .map(|url| url.trim_end_matches('/').to_owned())
+        .or_else(|| kept.as_ref().map(|kept| kept.url.clone()));
+    let Some(url) = url else {
+        anyhow::bail!("not logged in: run `aperture login <url>`");
+    };
+    if let Some(token) = told("APERTURE_TOKEN") {
+        return Ok(Config {
+            url,
             token,
+            grant: None,
+        });
+    }
+    match kept {
+        Some(kept) if kept.url == url => Ok(kept),
+        // The token kept is the other control plane's; a grant of it renews nothing here.
+        Some(kept) => Ok(Config {
+            url,
+            token: kept.token,
+            grant: None,
         }),
-        _ => anyhow::bail!("not logged in: run `aperture login <url>`"),
+        None => anyhow::bail!("not logged in: run `aperture login <url>`"),
     }
 }
 

@@ -4,6 +4,7 @@
 
 mod config;
 mod control;
+mod oauth;
 mod run;
 mod tunnel;
 mod upload;
@@ -22,11 +23,13 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Keeps a control plane's address and an API token for the commands that use one.
+    /// Keeps a control plane's address and a token for the commands that use one: of a login
+    /// in the browser, or an API token given.
     Login {
         /// The control plane, such as `https://aperture.example.com`.
         url: String,
-        /// An API token of the control plane, `apc_…`. Asked for when not given.
+        /// An API token of the control plane, `apc_…`, in place of a login in the browser.
+        /// Read from standard input when that is no terminal.
         #[arg(long, env = "APERTURE_TOKEN", hide_env_values = true)]
         token: Option<String>,
     },
@@ -54,25 +57,34 @@ async fn main() -> anyhow::Result<ExitCode> {
 
     match Arguments::parse().command {
         Command::Login { url, token } => {
-            let token = match token {
-                Some(token) => token,
-                None if std::io::stdin().is_terminal() => {
-                    rpassword::prompt_password("API token: ").context("failed to read the token")?
-                }
+            let url = url.trim().trim_end_matches('/').to_owned();
+            let http = control::http()?;
+            let given = |token: String| config::Config {
+                url: url.clone(),
+                token: token.trim().to_owned(),
+                grant: None,
+            };
+            let config = match token {
+                Some(token) => given(token),
+                None if std::io::stdin().is_terminal() => oauth::login(&http, &url).await?,
                 None => {
                     let mut token = String::new();
-                    std::io::stdin().read_line(&mut token)?;
-                    token
+                    std::io::stdin()
+                        .read_line(&mut token)
+                        .context("failed to read the token")?;
+                    given(token)
                 }
-            };
-            let config = config::Config {
-                url: url.trim().trim_end_matches('/').to_owned(),
-                token: token.trim().to_owned(),
             };
             anyhow::ensure!(!config.token.is_empty(), "no token given");
             let account = control::Control::new(config.clone())?
                 .get("/account")
                 .await?;
+            // A login that came before is of no use once this one is kept.
+            if let Ok(Some(before)) = config::kept()
+                && before.url == config.url
+            {
+                oauth::give_back(&http, &before).await;
+            }
             let who = ["name", "email", "id"]
                 .iter()
                 .find_map(|field| account[field].as_str())

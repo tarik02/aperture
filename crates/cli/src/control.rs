@@ -4,7 +4,10 @@ use anyhow::Context;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::config::{self, Config};
+use crate::{
+    config::{self, Config},
+    oauth,
+};
 
 /// What the control plane answered a request with, when it refused it.
 #[derive(Debug, thiserror::Error)]
@@ -15,27 +18,40 @@ pub struct Refused {
 }
 
 pub struct Control {
-    config: Config,
+    url: String,
+    /// Renewed as it runs out, by one caller at a time.
+    config: tokio::sync::Mutex<Config>,
     http: reqwest::Client,
+}
+
+/// A client for the control plane, saying it is this program.
+pub fn http() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent(concat!("aperture-cli/", env!("CARGO_PKG_VERSION")))
+        .build()?)
 }
 
 impl Control {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         Ok(Self {
-            config,
-            http: reqwest::Client::builder()
-                .user_agent(concat!("aperture-cli/", env!("CARGO_PKG_VERSION")))
-                .build()?,
+            url: config.url.clone(),
+            config: tokio::sync::Mutex::new(config),
+            http: http()?,
         })
     }
 
     /// The control plane, `https://…`.
     pub fn url(&self) -> &str {
-        &self.config.url
+        &self.url
     }
 
-    pub fn token(&self) -> &str {
-        &self.config.token
+    /// A token that is good now: one of a login in the browser is renewed once it runs out.
+    pub async fn token(&self) -> anyhow::Result<String> {
+        let mut config = self.config.lock().await;
+        if oauth::stale(&config) {
+            *config = oauth::renew(&self.http, &config).await?;
+        }
+        Ok(config.token.clone())
     }
 
     /// Calls the API at `path`, below `/api/control`, and gives what it answered in `data`.
@@ -78,18 +94,16 @@ impl Control {
         path: &str,
         body: Option<&Value>,
     ) -> anyhow::Result<Value> {
-        let url = format!("{}/api/control{path}", self.config.url);
-        let mut request = self
-            .http
-            .request(method, &url)
-            .bearer_auth(&self.config.token);
+        let url = format!("{}/api/control{path}", self.url);
+        let token = self.token().await?;
+        let mut request = self.http.request(method, &url).bearer_auth(token);
         if let Some(body) = body {
             request = request.json(body);
         }
         let response = request
             .send()
             .await
-            .with_context(|| format!("failed to reach {}", self.config.url))?;
+            .with_context(|| format!("failed to reach {}", self.url))?;
         let status = response.status();
         let text = response.text().await?;
         if !status.is_success() {

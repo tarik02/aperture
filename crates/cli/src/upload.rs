@@ -147,7 +147,10 @@ pub async fn run(upload: Upload) -> anyhow::Result<ExitCode> {
                 bail!("session {} is not running (state: {state})", upload.first);
             };
             let uploads_url = parse_uploads_url(&format!("{}{path}", control.url()))?.uploads;
-            let token = upload.token.unwrap_or_else(|| control.token().to_owned());
+            let token = match upload.token {
+                Some(token) => token,
+                None => control.token().await?,
+            };
             (uploads_url, token, upload.rest)
         }
     };

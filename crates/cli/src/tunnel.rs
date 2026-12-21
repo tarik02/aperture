@@ -151,7 +151,7 @@ impl Target<'_> {
                 let base = websocket(control.url());
                 Ok(Some((
                     format!("{base}{path}/tunnel"),
-                    control.token().to_owned(),
+                    control.token().await?,
                 )))
             }
         }

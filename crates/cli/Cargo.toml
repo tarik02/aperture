@@ -16,8 +16,7 @@ clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
 parse-size = "1.1.0"
 percent-encoding = "2"
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
-rpassword = "7"
+reqwest = { version = "0.13", default-features = false, features = ["form", "json", "rustls-no-provider"] }
 # ring, which builds for every target the program is released for with no more than a C
 # compiler.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -32,6 +31,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 url = "2"
 uuid.workspace = true
+webbrowser = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
