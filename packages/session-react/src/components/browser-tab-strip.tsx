@@ -552,13 +552,15 @@ function TabSoundButton({ target }: { target: Target }) {
 /** How wide a tab's preview is asked for: twice the popup's width, for sharp screens. */
 const PREVIEW_WIDTH = 640;
 const MAX_PREVIEWS = 64;
+/** How long a preview that opens takes to be in its place and in full view. */
+const PREVIEW_SETTLES_MS = 200;
 
 /** The preview each tab was last shown with, which is there at once the next time. */
 const lastPreviews = new Map<string, string>();
 
 /**
  * A tab's preview. One popup serves every tab: it fades in for the first one the pointer
- * is over, and moves along to the next.
+ * is over, and moves along the strip to the next.
  */
 export function TabPreview({
   target,
@@ -568,25 +570,32 @@ export function TabPreview({
   side?: "bottom" | "right";
 }) {
   // The popup is put in its place when it opens, and moves only from there on: a move
-  // from where it was before it had a place is not one to show.
+  // from where it was before it had a place is not one to show. It is told by the popup
+  // itself, which goes as it closes while this stays.
   const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setPlaced(true));
-    });
-    return () => cancelAnimationFrame(frame);
+  const settle = useCallback((popup: HTMLElement | null) => {
+    if (popup === null) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setPlaced(true), PREVIEW_SETTLES_MS);
+    return () => {
+      clearTimeout(timer);
+      setPlaced(false);
+    };
   }, []);
 
   return (
     <HoverCardContent
+      ref={settle}
       data-browser-tab-preview=""
       side={side}
       align="start"
-      sideOffset={8}
+      sideOffset={side === "right" ? 12 : 8}
       collisionPadding={16}
       positionerClassName={cn(
         "aperture:pointer-events-none",
         placed &&
+          side === "bottom" &&
           "aperture:transition-[top,left,right,bottom,transform] aperture:duration-200 aperture:ease-out",
       )}
       className="aperture:pointer-events-none aperture:flex aperture:w-80 aperture:max-w-[calc(100vw-2rem)] aperture:flex-col aperture:gap-2 aperture:p-2 aperture:transition-opacity aperture:duration-150 aperture:data-ending-style:opacity-0 aperture:data-starting-style:opacity-0"

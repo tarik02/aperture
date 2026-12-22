@@ -163,6 +163,7 @@ function Row({
   after,
   menu,
   data,
+  onOpen,
 }: {
   /** The part of the tree it is in: one thing may be in several. */
   place: string;
@@ -176,6 +177,8 @@ function Row({
   after?: ReactNode;
   menu?: ReactNode;
   data?: Record<`data-${string}`, string>;
+  /** Besides going there. */
+  onOpen?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeDrawer = useCloseDrawer();
@@ -221,9 +224,13 @@ function Row({
           params={{ sessionId: session.id }}
           search={one.tab === null ? {} : { tab: one.tab }}
           draggable={false}
-          onClick={() => {
+          onClick={(event) => {
             previews?.close();
             closeDrawer();
+            // In a tab of the browser's own it is not opened here.
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey) {
+              onOpen?.();
+            }
           }}
           className={cn(
             "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-2 aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:focus-visible:ring-2",
@@ -341,6 +348,8 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
         active={active}
         dimmed={!runs(session)}
         data={{ "data-console-tree-session": session.id }}
+        // The one that is open is there already: pressed again it folds, as a branch does.
+        onOpen={() => setOpen(!active || !open)}
         before={
           side ? (
             <button
@@ -485,12 +494,15 @@ function KeptTab({ one, session }: { one: AtHand; session: Session }) {
   );
 }
 
-/** Where something dragged would go. */
-const Line = () => (
-  <li
+/** Where something dragged would go, drawn between the rows and moving none. */
+const Line = ({ at }: { at: "above" | "below" }) => (
+  <span
     aria-hidden
     data-console-at-hand-line
-    className="aperture:mx-1 aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary"
+    className={cn(
+      "aperture:pointer-events-none aperture:absolute aperture:inset-x-1 aperture:z-10 aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary",
+      at === "above" ? "aperture:-top-0.5" : "aperture:-bottom-0.5",
+    )}
   />
 );
 
@@ -510,21 +522,27 @@ function KeptAtHand({
   if (shown.length === 0 && dropping === undefined) {
     return null;
   }
-  return (
-    <SidebarGroup className="aperture:py-1">
+  const empty = shown.length === 0;
+  const group = (
+    <SidebarGroup
+      className={cn(
+        "aperture:py-1",
+        // In reach from wherever in the list something is dragged.
+        dropping !== undefined && "aperture:z-20 aperture:bg-sidebar aperture:shadow-md",
+        dropping !== undefined && !empty && "aperture:sticky aperture:top-0",
+        empty && "aperture:absolute aperture:inset-x-0",
+      )}
+    >
       <SidebarGroupLabel>
         <Pin className="aperture:mr-1 aperture:size-3.5!" />
         Kept at hand
       </SidebarGroupLabel>
       <SidebarGroupContent data-console-at-hand>
         <SidebarMenu className="aperture:gap-0.5">
-          {shown.map(({ one, session, key }) => (
-            <li key={key}>
-              {dropping?.before === key ? (
-                <ul>
-                  <Line />
-                </ul>
-              ) : null}
+          {shown.map(({ one, session, key }, index) => (
+            <li key={key} className="aperture:relative">
+              {dropping?.before === key ? <Line at="above" /> : null}
+              {dropping?.before === null && index === shown.length - 1 ? <Line at="below" /> : null}
               {one.tab === null ? (
                 <Row
                   place="kept"
@@ -544,15 +562,27 @@ function KeptAtHand({
               )}
             </li>
           ))}
-          {dropping?.before === null ? <Line /> : null}
         </SidebarMenu>
-        {dropping !== undefined && shown.length === 0 ? (
-          <p className="aperture:m-1 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/30 aperture:p-2 aperture:text-center aperture:text-xs aperture:text-sidebar-foreground/60">
+        {empty ? (
+          <p
+            className={cn(
+              "aperture:m-1 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/30 aperture:p-2 aperture:text-center aperture:text-xs aperture:text-sidebar-foreground/60",
+              dropping?.before === null &&
+                "aperture:border-sidebar-primary aperture:bg-sidebar-accent aperture:text-sidebar-foreground",
+            )}
+          >
             Drop here to keep at hand
           </p>
         ) : null}
       </SidebarGroupContent>
     </SidebarGroup>
+  );
+  // With nothing in it yet it lies over the list, which goes on where it was: what is
+  // dragged is not to have the ground move under it.
+  return empty ? (
+    <div className="aperture:sticky aperture:top-0 aperture:z-20 aperture:h-0">{group}</div>
+  ) : (
+    group
   );
 }
 
@@ -568,7 +598,7 @@ function Preview({ session, tab }: Previewed) {
       sideOffset={12}
       collisionPadding={16}
       positionerClassName="aperture:pointer-events-none"
-      className="aperture:flex aperture:w-80 aperture:max-w-[calc(100vw-2rem)] aperture:flex-col aperture:gap-1.5 aperture:p-2"
+      className="aperture:flex aperture:w-80 aperture:max-w-[calc(100vw-2rem)] aperture:flex-col aperture:gap-1.5 aperture:p-2 aperture:transition-opacity aperture:duration-150 aperture:data-ending-style:opacity-0 aperture:data-starting-style:opacity-0"
     >
       <div className="aperture:aspect-video aperture:w-full aperture:overflow-hidden aperture:rounded-md aperture:bg-muted">
         <SessionPicture source={tab === null ? shown.source : target?.picture} />

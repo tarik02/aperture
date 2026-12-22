@@ -162,6 +162,8 @@ export function TabsOnSideItem() {
     <DropdownMenuCheckboxItem
       data-browser-menu-side-tabs=""
       checked={side}
+      // The menu's own place changes with it.
+      closeOnClick
       onCheckedChange={setTabsOnSide}
     >
       <Columns2 />
