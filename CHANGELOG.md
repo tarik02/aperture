@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0-beta.21](https://github.com/tarik02/aperture/compare/v1.0.0-beta.20...v1.0.0-beta.21) (2026-12-22)
+
+
+### Features
+
+* **cli:** log in in the browser, and renew the token it gives ([#358](https://github.com/tarik02/aperture/issues/358)) ([125cc61](https://github.com/tarik02/aperture/commit/125cc612a2e1e62721f6f3a07885449d9714c3c5))
+* **runner:** tabs an agent opens close by themselves once unused for a while ([#357](https://github.com/tarik02/aperture/issues/357)) ([fc0e8f3](https://github.com/tarik02/aperture/commit/fc0e8f3d16b4aa8362feca3df3f73cb3bfb2cc23))
+
 ## [1.0.0-beta.20](https://github.com/tarik02/aperture/compare/v1.0.0-beta.19...v1.0.0-beta.20) (2026-12-18)
 
 
