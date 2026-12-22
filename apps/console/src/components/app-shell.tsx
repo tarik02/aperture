@@ -11,11 +11,15 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@aperture-browser/ui/components/sidebar";
+import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
+import { useTabsOnSide } from "@aperture-browser/session-react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Fragment, useCallback, useState } from "react";
 import { AppSidebar } from "#/components/app-sidebar.tsx";
 import { CommandPalette } from "#/features/command/command-palette.tsx";
+import { SideTabsInto } from "#/features/session/session-tree.tsx";
+import { SideTabsElement } from "#/features/session/side-tabs.ts";
 import { SidebarGoesAway } from "#/components/sidebar-goes-away.tsx";
 import { PageCrumb } from "#/components/page-crumb.tsx";
 import { PageHeaderActionsTarget } from "#/components/page-header-actions.tsx";
@@ -54,6 +58,36 @@ const sameCrumb = (
     left.length === right.length &&
     left.every((part, index) => part === right[index]));
 
+const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
+
+/**
+ * The sidebar beside a session: out of the way until it is asked for, and there to stay
+ * while it has the session's tabs, until it is put away.
+ */
+function WorkbenchShell({ children }: { children: React.ReactNode }) {
+  const side = useTabsOnSide();
+  const [stays, setStays] = useStored("aperture.console.side-tabs-open", true, isFlag);
+  const [asked, setAsked] = useState(false);
+  const [into, setInto] = useState<HTMLElement | null>(null);
+  return (
+    <SidebarProvider
+      open={side ? stays : asked}
+      onOpenChange={side ? setStays : setAsked}
+      className={FILLS}
+    >
+      {side ? null : <SidebarGoesAway />}
+      <SideTabsInto.Provider value={setInto}>
+        <AppSidebar collapsible="offcanvas" />
+      </SideTabsInto.Provider>
+      <CommandPalette />
+      <SidebarInset className={cn(INSET, "aperture:pt-[env(safe-area-inset-top)]")}>
+        <WindowTitlebar />
+        <SideTabsElement.Provider value={into}>{children}</SideTabsElement.Provider>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
 export function AppShell({ layout, children }: AppShellProps) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
@@ -70,17 +104,7 @@ export function AppShell({ layout, children }: AppShellProps) {
   useDocumentTitle(layout === "page" ? (crumb ?? page) : undefined, layout === "page");
 
   if (layout === "workbench") {
-    return (
-      <SidebarProvider key="workbench" defaultOpen={false} className={FILLS}>
-        <SidebarGoesAway />
-        <AppSidebar collapsible="offcanvas" />
-        <CommandPalette />
-        <SidebarInset className={cn(INSET, "aperture:pt-[env(safe-area-inset-top)]")}>
-          <WindowTitlebar />
-          {children}
-        </SidebarInset>
-      </SidebarProvider>
-    );
+    return <WorkbenchShell key="workbench">{children}</WorkbenchShell>;
   }
 
   return (

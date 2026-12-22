@@ -43,7 +43,7 @@ const TAB_TRANSITION = {
   idle: true,
 } as const;
 
-const TAB_SENSORS = [
+export const TAB_SENSORS = [
   PointerSensor.configure({
     activationConstraints: (event) =>
       event.pointerType === "touch"
@@ -265,8 +265,9 @@ export function BrowserTabStrip() {
   );
 }
 
-function BrowserTab({
+export function BrowserTab({
   target,
+  vertical = false,
   index,
   active,
   recording,
@@ -280,6 +281,8 @@ function BrowserTab({
   onPreviewClose,
 }: {
   target: Target;
+  /** It is one of a list, and not of the strip. */
+  vertical?: boolean;
   index: number;
   active: boolean;
   recording: boolean;
@@ -317,10 +320,16 @@ function BrowserTab({
       data-active={active ? "" : undefined}
       data-dragging={isDragSource ? "" : undefined}
       className={cn(
-        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:max-w-[min(13rem,38vw)] aperture:min-w-28 aperture:flex-[1_1_13rem] aperture:items-center aperture:gap-1.5 aperture:rounded-t-lg aperture:border aperture:border-b-0 aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none aperture:pointer-coarse:h-full",
+        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:items-center aperture:gap-1.5 aperture:border aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none",
+        vertical
+          ? "aperture:w-full aperture:min-w-0 aperture:rounded-md aperture:pointer-coarse:h-10"
+          : "aperture:max-w-[min(13rem,38vw)] aperture:min-w-28 aperture:flex-[1_1_13rem] aperture:rounded-t-lg aperture:border-b-0 aperture:pointer-coarse:h-full",
         active
           ? "aperture:border-border aperture:bg-background aperture:text-foreground"
-          : "aperture:border-transparent aperture:bg-muted/55 aperture:text-muted-foreground aperture:hover:bg-muted",
+          : cn(
+              "aperture:border-transparent aperture:text-muted-foreground aperture:hover:bg-muted",
+              !vertical && "aperture:bg-muted/55",
+            ),
         isDragSource &&
           "aperture:cursor-grabbing aperture:border-border aperture:bg-background aperture:shadow-md",
       )}
@@ -551,7 +560,13 @@ const lastPreviews = new Map<string, string>();
  * A tab's preview. One popup serves every tab: it fades in for the first one the pointer
  * is over, and moves along to the next.
  */
-function TabPreview({ target }: { target: Target }) {
+export function TabPreview({
+  target,
+  side = "bottom",
+}: {
+  target: Target;
+  side?: "bottom" | "right";
+}) {
   // The popup is put in its place when it opens, and moves only from there on: a move
   // from where it was before it had a place is not one to show.
   const [placed, setPlaced] = useState(false);
@@ -565,6 +580,7 @@ function TabPreview({ target }: { target: Target }) {
   return (
     <HoverCardContent
       data-browser-tab-preview=""
+      side={side}
       align="start"
       sideOffset={8}
       collisionPadding={16}

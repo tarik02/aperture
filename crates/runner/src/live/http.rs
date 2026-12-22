@@ -91,7 +91,8 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
     let listener = tokio::net::UnixListener::bind(socket)?;
     let mut app = Router::new()
         .route("/ws", get(session_socket))
-        .route("/targets", get(targets_list))
+        .route("/targets", get(targets_list).post(target_open))
+        .route("/targets/{id}", delete(target_close))
         .route("/targets/{id}/screenshot.png", get(screenshot))
         .route("/targets/{id}/preview.png", get(preview))
         .route("/targets/{id}/favicon", get(favicon))
@@ -567,6 +568,61 @@ async fn mode_set(
     let reload = asked.reload.unwrap_or(true);
     live.tabs.set_mode(&target.id, asked.mode, None, reload);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct OpenAsked {
+    /// The page on the web the tab opens on; an empty tab without.
+    #[serde(default)]
+    url: String,
+    /// The tab it is put right after; the end of the strip without.
+    after: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct Opened {
+    /// The DevTools id of the tab's page, which the tab is listed under once it is there.
+    target: String,
+}
+
+/// Opens a tab, for whoever has no connection to the session. It stays open until it is
+/// closed, as one a person opens.
+async fn target_open(
+    State(live): State<Live>,
+    Json(asked): Json<OpenAsked>,
+) -> Result<(StatusCode, Json<Opened>), Refusal> {
+    settled(&live)?;
+    let target = live
+        .pages
+        .open_tab(&asked.url, None, asked.after)
+        .await
+        .map_err(Refusal::bad_request)?;
+    Ok((StatusCode::CREATED, Json(Opened { target })))
+}
+
+/// Closes a tab, whoever watches it.
+async fn target_close(
+    State(live): State<Live>,
+    RoutePath(id): RoutePath<String>,
+) -> Result<StatusCode, Refusal> {
+    settled(&live)?;
+    let target = live.target(Some(&id))?;
+    live.pages
+        .close(&target.id)
+        .await
+        .map_err(Refusal::failed)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refuses while the session is being given what its browser starts with.
+fn settled(live: &Live) -> Result<(), Refusal> {
+    if *live.restore.watch().borrow() == Restore::None {
+        return Ok(());
+    }
+    Err(Refusal(
+        StatusCode::CONFLICT,
+        "the session is being restored".to_owned(),
+    ))
 }
 
 #[derive(Deserialize)]

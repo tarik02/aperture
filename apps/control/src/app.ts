@@ -13,6 +13,8 @@ import * as Layer from "effect/Layer";
 import * as FirstAdmin from "./accounts/first-admin.ts";
 import * as Accounts from "./accounts/layer.ts";
 import * as AccountsStoreSql from "./accounts/store-sql.ts";
+import * as AtHands from "./at-hand/layer.ts";
+import * as AtHandStoreSql from "./at-hand/store-sql.ts";
 import * as Database from "./database.ts";
 import * as EventsForgetting from "./events/forgetting.ts";
 import * as Events from "./events/layer.ts";
@@ -61,6 +63,7 @@ import * as WorkspacesStoreSql from "./workspaces/store-sql.ts";
 /** The stores on the database the settings name, migrated before anything is asked of it. */
 export const stores = Layer.mergeAll(
   AccountsStoreSql.layer,
+  AtHandStoreSql.layer,
   EventsStoreSql.layer,
   GrantsStoreSql.layer,
   NodesStoreSql.layer,
@@ -76,6 +79,7 @@ export const stores = Layer.mergeAll(
 
 /** What the control plane knows and does, whoever asks: over HTTP, or by itself. */
 export const services = Layer.mergeAll(
+  AtHands.layer,
   Search.layer,
   Snapshots.layer,
   Routing.layer,

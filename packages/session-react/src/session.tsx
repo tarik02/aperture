@@ -22,6 +22,8 @@ import {
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import { pageActivity, type PagePause } from "@aperture-browser/ui/hooks/use-page-lifecycle";
 
+import { keepResting, takeResting } from "./resting.ts";
+
 /** How long a hidden tab stays connected before disconnecting to free presence and video. */
 const HIDDEN_DISCONNECT_AFTER = "30 seconds";
 
@@ -39,6 +41,11 @@ export interface SessionConnection {
 export interface ConnectedSessionOptions extends ConnectOptions {
   /** Hears of the session's client when it connects, and of none when it closes. */
   readonly onSession?: ((session: Session | null) => void) | undefined;
+  /**
+   * Leaves the session connected for a few minutes once the component is gone, looking at
+   * nothing, so that coming back to it is at once.
+   */
+  readonly rests?: boolean | undefined;
 }
 
 /**
@@ -53,6 +60,7 @@ export function useConnectedSession({
   pixels,
   tab,
   onSession,
+  rests = false,
 }: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
   const [paused, setPaused] = useState<PauseReason | null>(() =>
@@ -61,6 +69,9 @@ export function useConnectedSession({
   const [attempt, setAttempt] = useState(0);
   const firstTab = useRef(tab);
   firstTab.current = tab;
+  // What the page is at as a connection is given up: one it paused, or makes anew, ends.
+  const now = useRef({ paused, attempt });
+  now.current = { paused, attempt };
   const notifySession = useEffectEvent((connected: Session | null) => onSession?.(connected));
 
   useStream(
@@ -93,15 +104,22 @@ export function useConnectedSession({
       notifySession(null);
       return;
     }
-    const connected = connect({ url, token, name, pixels, tab: firstTab.current });
+    const key = JSON.stringify([url, token, name, pixels]);
+    const connected =
+      (rests ? takeResting(key, firstTab.current) : undefined) ??
+      connect({ url, token, name, pixels, tab: firstTab.current });
     setSession(connected);
     notifySession(connected);
     return () => {
       setSession(null);
       notifySession(null);
-      connected.close();
+      if (rests && now.current.paused === null && now.current.attempt === attempt) {
+        keepResting(key, connected);
+      } else {
+        connected.close();
+      }
     };
-  }, [url, token, name, pixels, attempt, paused]);
+  }, [url, token, name, pixels, attempt, paused, rests]);
 
   return useMemo(
     () => ({

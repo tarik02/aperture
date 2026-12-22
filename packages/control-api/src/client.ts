@@ -13,6 +13,7 @@ export {
   USER_AGENT,
 } from "./client/operation.ts";
 export * as About from "./client/about.ts";
+export * as AtHands from "./client/at-hand.ts";
 export * as Accounts from "./client/accounts.ts";
 export * as Events from "./client/events.ts";
 export * as FirstAdmin from "./client/first-admin.ts";

@@ -236,7 +236,9 @@ impl Presence {
         }
     }
 
-    fn leave(&self, id: MemberId) {
+    /// The member is in the session no more, and lets go of all it held. One that comes back
+    /// joins anew.
+    pub fn leave(&self, id: MemberId) {
         let mut state = self.state.lock().expect("not poisoned");
         self.let_go(&mut state, id);
         state.hands.remove(&id);

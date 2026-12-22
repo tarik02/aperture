@@ -26,6 +26,7 @@ import { useAccess } from "#/features/auth/access.ts";
 import { openPalette } from "#/features/command/command-palette.tsx";
 import { InstanceSettingsDialog } from "#/features/settings/level-settings-dialogs.tsx";
 import { RecentSessionsSidebarGroup } from "#/features/session/recent-sessions-sidebar-group.tsx";
+import { SessionTree } from "#/features/session/session-tree.tsx";
 import { WorkspaceSwitcher } from "#/features/workspace/workspace-switcher.tsx";
 import { type NavItem, primaryNavItems, resolveNavItem } from "#/lib/navigation.ts";
 
@@ -34,6 +35,7 @@ import { type NavItem, primaryNavItems, resolveNavItem } from "#/lib/navigation.
  * edge, so a full-width page can still reach it.
  */
 export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" }) {
+  const besideSession = collapsible === "offcanvas";
   const router = useRouter();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const access = useAccess();
@@ -112,6 +114,8 @@ export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" 
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
+        {/* Beside a session the others come first; on a page, where to go in the console. */}
+        {besideSession ? <SessionTree pathname={pathname} /> : null}
         <NavGroup
           label="Workspace"
           items={primaryNavItems.filter(
@@ -130,6 +134,7 @@ export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" 
           </NavGroup>
         ) : null}
         <RecentSessionsSidebarGroup pathname={pathname} />
+        {besideSession ? null : <SessionTree pathname={pathname} />}
       </SidebarContent>
       <SidebarFooter className="aperture:gap-2">
         <ThemeToggle />

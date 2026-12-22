@@ -17,6 +17,7 @@ import { useFinger, useShortWindow } from "../hooks/use-media.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
+import { useTabsOnSide } from "../tabs-placement.ts";
 import { BrowserTabStrip } from "./browser-tab-strip.tsx";
 import { SessionPresence } from "./session-presence.tsx";
 
@@ -65,11 +66,12 @@ const COMPACT_BELOW = 520;
 /**
  * Whether the workbench has the one row of the toolbar, which then has what the title
  * bar has besides the tabs: in a window too short for two, and where there is no strip of
- * tabs, as for one who sees one tab alone.
+ * tabs, as for one who sees one tab alone, or with the tabs on the side.
  */
 function useOneRow(): boolean {
   const { features } = useWorkbench();
-  return useShortWindow() || !features.tabs;
+  const side = useTabsOnSide();
+  return useShortWindow() || side || !features.tabs;
 }
 
 /**

@@ -57,8 +57,14 @@ message ClientMessage {
     MoveTab move_tab = 25;
     Drag drag = 26;
     SetAutoClose set_auto_close = 27;
+    Rest rest = 28;
   }
 }
+
+// The client is not looking for now, and may be again soon: it watches and holds no tab, is
+// none of the session's members, and is sent no picture and no sound. It is still told of
+// the targets. The next `hello` ends that, and names the tab it watches then.
+message Rest {}
 
 message ServerMessage {
   oneof message {

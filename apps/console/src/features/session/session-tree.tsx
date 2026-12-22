@@ -1,0 +1,680 @@
+import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { DragDropProvider, useDraggable } from "@dnd-kit/react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@aperture-browser/ui/components/context-menu";
+import {
+  createHoverCardHandle,
+  HoverCard,
+  HoverCardContent,
+  type HoverCardHandle,
+  HoverCardTrigger,
+} from "@aperture-browser/ui/components/hover-card";
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  useSidebarVisible,
+} from "@aperture-browser/ui/components/sidebar";
+import { useStored } from "@aperture-browser/ui/hooks/use-stored";
+import { cn } from "@aperture-browser/ui/utils";
+import { useTabsOnSide } from "@aperture-browser/session-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { AppWindow, ChevronRight, Globe2, Pin, PinOff, Plus, X } from "lucide-react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import {
+  type AtHand,
+  atHandKey,
+  useAtHandQuery,
+  useKeepAtHand,
+} from "#/features/at-hand/at-hand.queries.ts";
+import { dragAt, dropAt, useDropping } from "#/features/at-hand/dropping.ts";
+import { useMay } from "#/features/auth/access.ts";
+import {
+  SessionPicture,
+  type ShownTab,
+  TabIcon,
+  useSessionPicture,
+} from "#/features/session/session-picture.tsx";
+import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
+import { useOnlooks, useWorkspacesQuery } from "#/features/workspace/workspace.queries.ts";
+import { consoleRuntime } from "#/lib/api.ts";
+import { useCloseDrawer } from "#/lib/drawer.ts";
+import { toastMutationError } from "#/lib/mutation-toast.ts";
+import { queryKeys } from "#/lib/query-keys.ts";
+
+/** Takes the element the open session's workbench lists its tabs in. */
+export const SideTabsInto = createContext<((element: HTMLElement | null) => void) | null>(null);
+
+/** How many sessions a workspace shows before the rest is asked for. */
+const SHOWN_MOST = 8;
+const PERSONAL = "personal";
+
+type Previewed = { readonly session: Session; readonly tab: number | null };
+
+const Previews = createContext<HoverCardHandle<Previewed> | null>(null);
+
+const SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event) =>
+      !(event.target instanceof Element) || event.target.closest("button") !== null,
+  }),
+];
+
+const isFlags = (value: unknown): value is Record<string, boolean> =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.values(value).every((one) => typeof one === "boolean");
+const NOTHING: Record<string, boolean> = {};
+
+/** What of the tree this browser has open or closed, besides how it is at first. */
+function useOpened(key: string, first: boolean) {
+  const [flags, setFlags] = useStored("aperture.console.tree", NOTHING, isFlags);
+  return [flags[key] ?? first, (open: boolean) => setFlags({ ...flags, [key]: open })] as const;
+}
+
+const runs = (session: Session) =>
+  session.unreachableSince === null &&
+  (session.observedState === "running" || session.observedState === "restoring");
+
+/** Opens and closes tabs of a session nobody here is connected to. */
+function useTabActions(session: Session) {
+  const queries = useQueryClient();
+  const onlooks = useOnlooks()(session.workspaceId);
+  const may = useMay("sessions:write") && !onlooks && session.observedState === "running";
+  const ask = (request: HttpClientRequest.HttpClientRequest, failed: string) => {
+    void consoleRuntime
+      .runPromise(
+        HttpClient.execute(request).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk)),
+      )
+      .catch((error: unknown) => toastMutationError(error, failed))
+      .finally(() =>
+        queries.invalidateQueries({ queryKey: queryKeys.tabs(session.id, "running") }),
+      );
+  };
+  return {
+    may,
+    close: (tab: number) =>
+      ask(HttpClientRequest.delete(`${session.path}/targets/${tab}`), "The tab was not closed"),
+    open: () =>
+      ask(
+        HttpClientRequest.post(`${session.path}/targets`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({}),
+        ),
+        "No tab was opened",
+      ),
+  };
+}
+
+/** A small button at a row's end, there while the pointer is on the row. */
+function RowButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="aperture:hidden aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/60 aperture:group-focus-within/row:flex aperture:group-hover/row:flex aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:flex aperture:pointer-coarse:size-9 aperture:[&>svg]:size-3.5"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** One line of the tree: a session or a tab, dragged and right-clicked as a whole. */
+function Row({
+  place,
+  one,
+  session,
+  active = false,
+  dimmed = false,
+  before,
+  icon,
+  label,
+  after,
+  menu,
+  data,
+}: {
+  /** The part of the tree it is in: one thing may be in several. */
+  place: string;
+  one: AtHand;
+  session: Session;
+  active?: boolean;
+  dimmed?: boolean;
+  before?: ReactNode;
+  icon: ReactNode;
+  label: string;
+  after?: ReactNode;
+  menu?: ReactNode;
+  data?: Record<`data-${string}`, string>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeDrawer = useCloseDrawer();
+  const previews = useContext(Previews);
+  const keep = useKeepAtHand();
+  const kept = (useAtHandQuery().data ?? []).some((other) => atHandKey(other) === atHandKey(one));
+  const { isDragSource } = useDraggable({
+    id: `${place}:${atHandKey(one)}`,
+    element: ref,
+    data: { one },
+  });
+
+  const row = (
+    <div
+      ref={ref}
+      {...data}
+      data-active={active ? "" : undefined}
+      className={cn(
+        "aperture:group/row aperture:flex aperture:h-7 aperture:w-full aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:rounded-md aperture:pr-1 aperture:text-sm aperture:select-none aperture:hover:bg-sidebar-accent aperture:pointer-coarse:h-10",
+        active && "aperture:bg-sidebar-accent aperture:font-medium",
+        dimmed && "aperture:text-sidebar-foreground/55",
+        isDragSource && "aperture:cursor-grabbing aperture:bg-sidebar-accent aperture:shadow-md",
+      )}
+    />
+  );
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          // The whole row, so that the preview stands clear of the buttons at its end.
+          <HoverCardTrigger
+            handle={previews ?? undefined}
+            payload={{ session, tab: one.tab }}
+            delay={250}
+            closeDelay={80}
+            render={row}
+          />
+        }
+      >
+        {before}
+        <Link
+          to="/-/sessions/$sessionId"
+          params={{ sessionId: session.id }}
+          search={one.tab === null ? {} : { tab: one.tab }}
+          draggable={false}
+          onClick={() => {
+            previews?.close();
+            closeDrawer();
+          }}
+          className={cn(
+            "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-2 aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:focus-visible:ring-2",
+            before === undefined && "aperture:pl-2",
+          )}
+        >
+          {icon}
+          <span className="aperture:truncate">{label}</span>
+        </Link>
+        {after}
+      </ContextMenuTrigger>
+      <ContextMenuContent className="aperture:min-w-48">
+        <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
+          {kept ? <PinOff /> : <Pin />}
+          {kept ? "Stop keeping at hand" : "Keep at hand"}
+        </ContextMenuItem>
+        {menu}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+const tabTitle = (tab: ShownTab) => tab.title || tab.url || `Tab ${tab.tab}`;
+
+function TabRow({
+  place,
+  session,
+  tab,
+  data,
+}: {
+  place: string;
+  session: Session;
+  tab: ShownTab;
+  data?: Record<`data-${string}`, string>;
+}) {
+  const actions = useTabActions(session);
+  return (
+    <Row
+      place={place}
+      one={{ sessionId: session.id, tab: tab.tab }}
+      session={session}
+      dimmed={!runs(session)}
+      data={{ "data-console-tree-tab": String(tab.tab), ...data }}
+      icon={
+        tab.icon === undefined ? (
+          <Globe2 className="aperture:size-4 aperture:shrink-0 aperture:opacity-60" />
+        ) : (
+          <TabIcon source={tab.icon} />
+        )
+      }
+      label={tabTitle(tab)}
+      after={
+        actions.may ? (
+          <RowButton label="Close tab" onClick={() => actions.close(tab.tab)}>
+            <X />
+          </RowButton>
+        ) : null
+      }
+      menu={
+        actions.may ? (
+          <ContextMenuItem onClick={() => actions.close(tab.tab)}>
+            <X />
+            Close tab
+          </ContextMenuItem>
+        ) : null
+      }
+    />
+  );
+}
+
+/** The tabs of a session that is not the one open here. */
+function SessionTabs({ session }: { session: Session }) {
+  const { tabs } = useSessionPicture(session, useSidebarVisible());
+  return (
+    <>
+      {tabs.map((tab) => (
+        <TabRow key={tab.tab} place="tree" session={session} tab={tab} />
+      ))}
+    </>
+  );
+}
+
+const DOT: Partial<Record<Session["observedState"], string>> = {
+  running: "aperture:bg-emerald-500",
+  restoring: "aperture:bg-amber-500 aperture:animate-pulse",
+  starting: "aperture:bg-amber-500 aperture:animate-pulse",
+  failed: "aperture:bg-destructive",
+};
+
+const Dot = ({ session }: { session: Session }) => (
+  <span
+    title={session.unreachableSince === null ? session.observedState : "out of reach"}
+    className={cn(
+      "aperture:size-1.5 aperture:shrink-0 aperture:rounded-full",
+      (session.unreachableSince === null ? DOT[session.observedState] : undefined) ??
+        "aperture:bg-sidebar-foreground/25",
+    )}
+  />
+);
+
+/** A session, with its tabs below it while tabs are on the side. */
+function SessionBranch({ session, active }: { session: Session; active: boolean }) {
+  const side = useTabsOnSide();
+  const into = useContext(SideTabsInto);
+  const actions = useTabActions(session);
+  const [open, setOpen] = useOpened(`session:${session.id}`, active);
+  const shows = side && open;
+  const label = session.label ?? "Unnamed session";
+  return (
+    <li>
+      <Row
+        place="tree"
+        one={{ sessionId: session.id, tab: null }}
+        session={session}
+        active={active}
+        dimmed={!runs(session)}
+        data={{ "data-console-tree-session": session.id }}
+        before={
+          side ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`Tabs of ${label}`}
+              onClick={() => setOpen(!open)}
+              className="aperture:flex aperture:h-full aperture:w-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:text-sidebar-foreground/50 aperture:hover:text-sidebar-foreground"
+            >
+              <ChevronRight
+                className={cn(
+                  "aperture:size-3.5 aperture:transition-transform",
+                  open && "aperture:rotate-90",
+                )}
+              />
+            </button>
+          ) : undefined
+        }
+        icon={<Dot session={session} />}
+        label={label}
+        after={
+          side && actions.may && !active ? (
+            <RowButton
+              label="New tab"
+              onClick={() => {
+                setOpen(true);
+                actions.open();
+              }}
+            >
+              <Plus />
+            </RowButton>
+          ) : null
+        }
+      />
+      {shows ? (
+        <div className="aperture:ml-2.5 aperture:border-l aperture:border-sidebar-border aperture:py-0.5 aperture:pl-1.5">
+          {active && into !== null ? (
+            <div ref={into} data-console-side-tabs />
+          ) : (
+            <SessionTabs session={session} />
+          )}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** Those that run first, the starred before the others, and by name. */
+const inOrder = (one: Session, other: Session) =>
+  Number(runs(other)) - Number(runs(one)) ||
+  (one.starPosition ?? Number.POSITIVE_INFINITY) -
+    (other.starPosition ?? Number.POSITIVE_INFINITY) ||
+  (one.label ?? "\uffff").localeCompare(other.label ?? "\uffff") ||
+  one.id.localeCompare(other.id);
+
+function WorkspaceBranch({
+  id,
+  name,
+  sessions,
+  activeId,
+}: {
+  id: string;
+  name: string;
+  sessions: ReadonlyArray<Session>;
+  activeId: string | undefined;
+}) {
+  const [open, setOpen] = useOpened(`workspace:${id}`, true);
+  const [all, setAll] = useState(false);
+  const ordered = sessions.toSorted((one, other) => {
+    // Never comparing two infinities, whose difference is no number.
+    const order = inOrder(one, other);
+    return Number.isNaN(order)
+      ? (one.label ?? "\uffff").localeCompare(other.label ?? "\uffff")
+      : order;
+  });
+  const shown = ordered.filter(
+    (session, index) => all || index < SHOWN_MOST || session.id === activeId,
+  );
+  return (
+    <SidebarGroup data-console-tree-workspace={id} className="aperture:py-1">
+      <SidebarGroupLabel
+        className="aperture:gap-1 aperture:hover:text-sidebar-foreground"
+        render={<button type="button" aria-expanded={open} onClick={() => setOpen(!open)} />}
+      >
+        <ChevronRight
+          className={cn(
+            "aperture:size-3.5! aperture:transition-transform",
+            open && "aperture:rotate-90",
+          )}
+        />
+        <span className="aperture:truncate">{name}</span>
+        <span className="aperture:ml-auto aperture:tabular-nums aperture:opacity-60">
+          {sessions.length}
+        </span>
+      </SidebarGroupLabel>
+      {open ? (
+        <SidebarGroupContent>
+          <SidebarMenu className="aperture:gap-0.5">
+            {shown.map((session) => (
+              <SessionBranch key={session.id} session={session} active={session.id === activeId} />
+            ))}
+          </SidebarMenu>
+          {all || shown.length === ordered.length ? null : (
+            <button
+              type="button"
+              onClick={() => setAll(true)}
+              className="aperture:h-7 aperture:w-full aperture:rounded-md aperture:px-2 aperture:text-left aperture:text-xs aperture:text-sidebar-foreground/60 aperture:hover:bg-sidebar-accent"
+            >
+              Show {ordered.length - shown.length} more
+            </button>
+          )}
+        </SidebarGroupContent>
+      ) : null}
+    </SidebarGroup>
+  );
+}
+
+/** A tab kept at hand, for as long as it is open: one that closes is kept no longer. */
+function KeptTab({ one, session }: { one: AtHand; session: Session }) {
+  const { tabs } = useSessionPicture(session, useSidebarVisible());
+  const keep = useKeepAtHand();
+  const tab = tabs.find((other) => other.tab === one.tab);
+  const wasOpen = useRef(false);
+  const gone = tab === undefined && tabs.length > 0 && session.observedState === "running";
+  const letGo = useEffectEvent(() => keep({ one, kept: false }));
+  useEffect(() => {
+    if (tab !== undefined) {
+      wasOpen.current = true;
+    } else if (gone && wasOpen.current) {
+      // Seen open before: one that is not there yet may be on its way, as a session that
+      // resumes brings its tabs back one by one.
+      letGo();
+    }
+  }, [tab !== undefined, gone]);
+  return tab === undefined ? null : (
+    <TabRow
+      place="kept"
+      session={session}
+      tab={tab}
+      data={{ "data-console-at-hand-item": atHandKey(one) }}
+    />
+  );
+}
+
+/** Where something dragged would go. */
+const Line = () => (
+  <li
+    aria-hidden
+    data-console-at-hand-line
+    className="aperture:mx-1 aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary"
+  />
+);
+
+function KeptAtHand({
+  sessions,
+  activeId,
+}: {
+  sessions: ReadonlyArray<Session>;
+  activeId: string | undefined;
+}) {
+  const kept = useAtHandQuery(useSidebarVisible()).data ?? [];
+  const dropping = useDropping();
+  const shown = kept.flatMap((one) => {
+    const session = sessions.find((other) => other.id === one.sessionId);
+    return session === undefined ? [] : [{ one, session, key: atHandKey(one) }];
+  });
+  if (shown.length === 0 && dropping === undefined) {
+    return null;
+  }
+  return (
+    <SidebarGroup className="aperture:py-1">
+      <SidebarGroupLabel>
+        <Pin className="aperture:mr-1 aperture:size-3.5!" />
+        Kept at hand
+      </SidebarGroupLabel>
+      <SidebarGroupContent data-console-at-hand>
+        <SidebarMenu className="aperture:gap-0.5">
+          {shown.map(({ one, session, key }) => (
+            <li key={key}>
+              {dropping?.before === key ? (
+                <ul>
+                  <Line />
+                </ul>
+              ) : null}
+              {one.tab === null ? (
+                <Row
+                  place="kept"
+                  one={one}
+                  session={session}
+                  active={session.id === activeId}
+                  dimmed={!runs(session)}
+                  data={{ "data-console-at-hand-item": key }}
+                  icon={
+                    <AppWindow className="aperture:size-4 aperture:shrink-0 aperture:opacity-60" />
+                  }
+                  label={session.label ?? "Unnamed session"}
+                  after={<Dot session={session} />}
+                />
+              ) : (
+                <KeptTab one={one} session={session} />
+              )}
+            </li>
+          ))}
+          {dropping?.before === null ? <Line /> : null}
+        </SidebarMenu>
+        {dropping !== undefined && shown.length === 0 ? (
+          <p className="aperture:m-1 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/30 aperture:p-2 aperture:text-center aperture:text-xs aperture:text-sidebar-foreground/60">
+            Drop here to keep at hand
+          </p>
+        ) : null}
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+/** What a session or a tab shows, beside the sidebar. */
+function Preview({ session, tab }: Previewed) {
+  const shown = useSessionPicture(session);
+  const target = tab === null ? shown.target : shown.tabs.find((one) => one.tab === tab);
+  return (
+    <HoverCardContent
+      data-console-tree-preview
+      side="right"
+      align="start"
+      sideOffset={12}
+      collisionPadding={16}
+      positionerClassName="aperture:pointer-events-none"
+      className="aperture:flex aperture:w-80 aperture:max-w-[calc(100vw-2rem)] aperture:flex-col aperture:gap-1.5 aperture:p-2"
+    >
+      <div className="aperture:aspect-video aperture:w-full aperture:overflow-hidden aperture:rounded-md aperture:bg-muted">
+        <SessionPicture source={tab === null ? shown.source : target?.picture} />
+      </div>
+      <span className="aperture:truncate aperture:text-xs aperture:font-medium">
+        {target === undefined ? (session.label ?? "Unnamed session") : tabTitle(target)}
+      </span>
+      <span className="aperture:truncate aperture:font-mono aperture:text-xs aperture:text-muted-foreground">
+        {target?.url}
+      </span>
+      <span className="aperture:truncate aperture:text-xs aperture:text-muted-foreground">
+        {session.label ?? "Unnamed session"}
+        {shown.tabs.length > 1 ? ` · ${shown.tabs.length} tabs` : ""}
+      </span>
+    </HoverCardContent>
+  );
+}
+
+/**
+ * All the sessions there are to go to, by workspace, with their tabs while those are on the
+ * side; and above them what is kept at hand, of any workspace, which anything here is
+ * dragged into.
+ */
+export function SessionTree({ pathname }: { pathname: string }) {
+  const visible = useSidebarVisible();
+  const sessions = useSessionsQuery(visible).data ?? [];
+  const workspaces = useWorkspacesQuery().data ?? [];
+  const keep = useKeepAtHand();
+  const [previews] = useState(() => createHoverCardHandle<Previewed>());
+  const [dragging, setDragging] = useState(false);
+  const suppressClick = useRef(false);
+  const activeId = /^\/-\/sessions\/([^/]+)$/u.exec(pathname)?.[1];
+  const branches = [
+    { id: PERSONAL, name: "Personal", of: null },
+    ...workspaces
+      .filter((workspace) => workspace.role !== null)
+      .map(({ id, name }) => ({ id, name, of: id })),
+  ].flatMap((branch) => {
+    const own = sessions.filter((session) => session.workspaceId === branch.of);
+    return own.length === 0 ? [] : [{ ...branch, sessions: own }];
+  });
+
+  return (
+    <Previews.Provider value={previews}>
+      <DragDropProvider
+        sensors={SENSORS}
+        onDragStart={() => {
+          suppressClick.current = true;
+          setDragging(true);
+          previews.close();
+        }}
+        onDragMove={(event) => {
+          const { source, position } = event.operation;
+          if (source !== null) {
+            dragAt(source.data.one as AtHand, event.to ?? position.current);
+          }
+        }}
+        onDragEnd={(event) => {
+          setDragging(false);
+          requestAnimationFrame(() => {
+            suppressClick.current = false;
+          });
+          const { source, position } = event.operation;
+          if (source === null) {
+            return;
+          }
+          const one = source.data.one as AtHand;
+          if (event.canceled) {
+            dragAt(one, undefined);
+            return;
+          }
+          const before = dropAt(one, position.current);
+          if (before !== undefined) {
+            keep({ one, kept: true, before });
+          }
+        }}
+      >
+        <div
+          data-console-session-tree
+          className="aperture:group-data-[collapsible=icon]:hidden"
+          onClickCapture={(event) => {
+            if (suppressClick.current) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+        >
+          <KeptAtHand sessions={sessions} activeId={activeId} />
+          {branches.map((branch) => (
+            <WorkspaceBranch
+              key={branch.id}
+              id={branch.id}
+              name={branch.name}
+              sessions={branch.sessions}
+              activeId={activeId}
+            />
+          ))}
+        </div>
+      </DragDropProvider>
+      <HoverCard handle={previews}>
+        {({ payload }) =>
+          dragging || payload === undefined ? null : (
+            <Preview key={`${payload.session.id}/${payload.tab}`} {...payload} />
+          )
+        }
+      </HoverCard>
+    </Previews.Provider>
+  );
+}

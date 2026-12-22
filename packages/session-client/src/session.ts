@@ -146,6 +146,13 @@ export interface SessionService {
    */
   readonly follow: (member?: number) => Effect.Effect<void>;
   /**
+   * Stops looking at the session and stays connected: no picture and no sound come, and
+   * this member is out of the session, until `wake`. The targets are still told of.
+   */
+  readonly rest: Effect.Effect<void>;
+  /** Looks again, at `tab`, or at the tab watched before the rest. */
+  readonly wake: (tab?: number) => Effect.Effect<void>;
+  /**
    * Shows the others a point of a stroke over the watched tab, in the tab's logical
    * pixels. The client numbers its strokes.
    */
@@ -458,6 +465,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   let decoder: VideoDecoder | undefined;
   let decodes: VideoFormat | undefined;
   let wayScope: Scope.Closeable | undefined;
+  /** The tab a hello says it watches first. */
+  let firstTab = options.tab;
+  /** Nobody looks for now: see `rest`. */
+  let resting = false;
   // Counts the times the picture was started, for what was awaited to tell it is stale.
   let turns = 0;
 
@@ -487,11 +498,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   /** Says how the picture is to come: again whenever something changes that. */
   const hello = Effect.fn("Session.hello")(function* () {
+    // A hello ends the rest, which `wake` alone is to do.
+    if (resting) {
+      return;
+    }
     const asked = way;
     const decoded = yield* Effect.tryPromise(() => decodable(asked)).pipe(
       Effect.orElseSucceed((): VideoFormat[] => []),
     );
-    if (closed || asked !== way) {
+    if (closed || resting || asked !== way) {
       return;
     }
     if (settings.format !== undefined && !decoded.includes(settings.format)) {
@@ -511,7 +526,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         // With a WebRTC connection the sound comes on a track of that.
         audio: sounds && asked !== "video",
         // Taken while the client watches nothing yet, as it does once.
-        tab: options.tab,
+        tab: firstTab,
       },
     });
   });
@@ -630,7 +645,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const start: () => Effect.Effect<void> = Effect.fn("Session.start")(function* () {
     yield* stop();
     const turn = turns;
-    if (closed) {
+    if (closed || resting) {
       return;
     }
     const within = yield* Scope.fork(pictureScope);
@@ -1278,6 +1293,26 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     onDragged: dragged.listen,
     onPointer: pointer.listen,
     onStroke: stroke.listen,
+    rest: Effect.gen(function* () {
+      if (closed || resting) {
+        return;
+      }
+      resting = true;
+      keyboard.releaseAll();
+      sound.turn(false);
+      yield* stop();
+      send({ case: "rest", value: {} });
+    }),
+    wake: (tab) =>
+      Effect.suspend(() => {
+        if (closed || !resting) {
+          return Effect.void;
+        }
+        resting = false;
+        firstTab = tab ?? snapshot.selected;
+        sound.turn(sounds);
+        return start();
+      }),
     follow: (member) =>
       Effect.sync(() =>
         send({

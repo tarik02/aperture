@@ -1,6 +1,8 @@
 export * from "./headless.ts";
 export * from "./aperture-session.tsx";
+export * from "./components/browser-tab-list.tsx";
 export * from "./components/browser-tab-strip.tsx";
+export { setTabsOnSide, useTabsOnSide } from "./tabs-placement.ts";
 export * from "./components/browser-toolbar.tsx";
 export * from "./components/toolbar-actions.tsx";
 export * from "./components/tab-menu.tsx";
