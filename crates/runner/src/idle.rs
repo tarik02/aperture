@@ -86,7 +86,6 @@ impl Countdown {
 pub struct Closed {
     pub tab: u32,
     pub url: String,
-    pub title: String,
     /// How long it sat unused.
     pub after: Duration,
 }
@@ -343,12 +342,6 @@ impl IdleTabs {
             .cloned()
     }
 
-    /// The tabs that closed by themselves lately, the latest last.
-    pub fn recently_closed(&self) -> Vec<Closed> {
-        let state = self.0.state.lock().expect("not poisoned");
-        state.closed.iter().cloned().collect()
-    }
-
     /// Keeps the clocks as they are now, for the session's next run: the session is
     /// ending. The pages of the tabs that have them are named in the profile once the
     /// browser closed, with `mark`.
@@ -524,7 +517,6 @@ impl IdleTabs {
                 closed.push_back(Closed {
                     tab: *tab,
                     url: target.url.clone(),
-                    title: target.title.clone(),
                     after: timer.after,
                 });
                 if closed.len() > CLOSED_KEPT {

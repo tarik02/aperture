@@ -39,8 +39,7 @@ impl TabsTool {
                 whether its viewport is `own_size`, and `auto_close`: how many seconds the \
                 tab may sit unused before it closes by itself (`after`), how many are left \
                 (`left`), and whether its time runs now (`running`), which it does unless \
-                a person watches or holds the tab; none for a tab that stays open. Tabs \
-                that closed by themselves lately are listed after, as `closed`. \
+                a person watches or holds the tab; none for a tab that stays open. \
                 `new` opens one, at `url` when given, and returns it; `close` closes `tab`. \
                 A tab you open closes by itself once it sat unused for the session's own \
                 time, or for `autoCloseAfter` seconds; `keepOpen` keeps it open. \
@@ -137,27 +136,7 @@ impl Tool for TabsTool {
         }
         let asked: Asked = serde_json::from_value(args.clone()).context("invalid arguments")?;
         match asked.action.as_deref().unwrap_or("list") {
-            "list" => {
-                let mut listed = targets(ctx.browser.tabs().await?);
-                let closed: Vec<Value> = self
-                    .idle
-                    .recently_closed()
-                    .into_iter()
-                    .map(|closed| {
-                        json!({
-                            "tab": closed.tab,
-                            "url": closed.url,
-                            "title": closed.title,
-                            "unused_for": closed.after.as_secs(),
-                        })
-                    })
-                    .collect();
-                if !closed.is_empty() {
-                    let closed = json!({ "closed": closed }).to_string();
-                    listed.content.push(Content::Text { text: closed });
-                }
-                Ok(listed)
-            }
+            "list" => Ok(targets(ctx.browser.tabs().await?)),
             "new" => {
                 let options = TabOptions::from_args(&args)?;
                 let tab = ctx.browser.open_tab(asked.url.as_deref(), &options).await?;
