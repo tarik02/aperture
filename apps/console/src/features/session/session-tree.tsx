@@ -493,7 +493,7 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
           />
         }
       />
-      <Unfolding open={shows}>
+      <Unfolding grows open={shows}>
         <Branch place="tree" session={session} live={active && !above} />
       </Unfolding>
     </li>
@@ -590,7 +590,7 @@ function KeptSession({ one, session, active }: { one: AtHand; session: Session; 
         label={label}
         after={<NewTab session={session} active={active} onOpen={() => setOpen(true)} />}
       />
-      <Unfolding open={side && open}>
+      <Unfolding grows open={side && open}>
         <Branch place="kept-tabs" session={session} live={active} />
       </Unfolding>
     </>
