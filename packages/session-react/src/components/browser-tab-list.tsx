@@ -30,7 +30,13 @@ export interface SideTabs {
 }
 
 /** The session's tabs one below the other, draggable to reorder. */
-export function BrowserTabList({ onDrag }: Pick<SideTabs, "onDrag">) {
+export function BrowserTabList({
+  onDrag,
+  adds = true,
+}: Pick<SideTabs, "onDrag"> & {
+  /** Ends with the way to a new tab; without, whoever has the list has one of its own. */
+  readonly adds?: boolean;
+}) {
   const session = useSession();
   const { targets, selected, presence, fileRequests } = useSessionSnapshot();
   const { features, recordings, targetFaviconUrl } = useWorkbench();
@@ -110,16 +116,18 @@ export function BrowserTabList({ onDrag }: Pick<SideTabs, "onDrag">) {
           />
         ))}
       </DragDropProvider>
-      <button
-        type="button"
-        data-browser-tab-list-new=""
-        disabled={!changes}
-        onClick={() => session.newTab()}
-        className="aperture:flex aperture:h-7 aperture:items-center aperture:gap-1.5 aperture:rounded-md aperture:px-2 aperture:text-xs aperture:text-muted-foreground aperture:hover:bg-muted aperture:hover:text-foreground aperture:disabled:pointer-events-none aperture:disabled:opacity-50 aperture:pointer-coarse:h-10"
-      >
-        <Plus className="aperture:size-3.5" />
-        New tab
-      </button>
+      {adds ? (
+        <button
+          type="button"
+          data-browser-tab-list-new=""
+          disabled={!changes}
+          onClick={() => session.newTab()}
+          className="aperture:flex aperture:h-7 aperture:items-center aperture:gap-1.5 aperture:rounded-md aperture:px-2 aperture:text-xs aperture:text-muted-foreground aperture:hover:bg-muted aperture:hover:text-foreground aperture:disabled:pointer-events-none aperture:disabled:opacity-50 aperture:pointer-coarse:h-10"
+        >
+          <Plus className="aperture:size-3.5" />
+          New tab
+        </button>
+      ) : null}
       <HoverCard handle={previewHandle}>
         {({ payload }) => {
           const target = targets.find((current) => current.tab === payload);
@@ -145,7 +153,7 @@ export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined
     const told = targets.length > 0 || presence !== undefined;
     return sideTabs.into === null || !told
       ? null
-      : createPortal(<BrowserTabList onDrag={sideTabs.onDrag} />, sideTabs.into);
+      : createPortal(<BrowserTabList adds={false} onDrag={sideTabs.onDrag} />, sideTabs.into);
   }
   return (
     <aside

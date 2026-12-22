@@ -260,7 +260,17 @@ const DRAWN_WITHIN_MS = 15_000;
  * One session, opened: its workbench, connected at the session's path. The browser
  * carries what lets it in, and the proxy before the nodes turns that into a ticket.
  */
-export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: number }) {
+export function SessionWorkbench({
+  sessionId,
+  tab,
+  opensNew = false,
+}: {
+  sessionId: string;
+  tab?: number;
+  /** Asks for one more tab, which is opened once the session can be asked. */
+  opensNew?: boolean;
+}) {
+  const [awaitsNew, setAwaitsNew] = useState(false);
   const session = useSessionQuery(sessionId);
   // The tab asked for is the one watched first, and no more: the address says it no
   // longer, and the session's own choice is what a reload comes back to.
@@ -280,6 +290,12 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
       void navigate({ to: ".", search: {}, replace: true });
     }
   }, [tab, navigate]);
+  useEffect(() => {
+    if (opensNew) {
+      setAwaitsNew(true);
+      void navigate({ to: ".", search: {}, replace: true });
+    }
+  }, [opensNew, navigate]);
   const resume = useSessionActionMutation("resume");
   const account = useAccountQuery();
   const onlooks = useOnlooks()(session.data?.workspaceId ?? null);
@@ -310,6 +326,17 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
   if (selected !== undefined && firstTab !== undefined) {
     setFirstTab(undefined);
   }
+  // The session tells its tabs, and then who is in it: from there on it takes what is asked.
+  const listens = useSyncExternalStore(
+    client?.subscribe ?? idle,
+    () => client?.getSnapshot().presence !== undefined,
+  );
+  useEffect(() => {
+    if (awaitsNew && listens && client !== null) {
+      setAwaitsNew(false);
+      client.newTab();
+    }
+  }, [awaitsNew, listens, client]);
   const unanswered = useUnanswered(session);
 
   useEffect(() => {

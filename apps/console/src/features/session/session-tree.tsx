@@ -24,7 +24,7 @@ import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
 import { useTabsOnSide } from "@aperture-browser/session-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -99,7 +99,7 @@ const runs = (session: Session) =>
   session.unreachableSince === null &&
   (session.observedState === "running" || session.observedState === "restoring");
 
-/** Opens and closes tabs of a session nobody here is connected to. */
+/** Closes tabs of a session nobody here is connected to. */
 function useTabActions(session: Session) {
   const queries = useQueryClient();
   const onlooks = useOnlooks()(session.workspaceId);
@@ -118,23 +118,19 @@ function useTabActions(session: Session) {
     may,
     close: (tab: number) =>
       ask(HttpClientRequest.delete(`${session.path}/targets/${tab}`), "The tab was not closed"),
-    open: () =>
-      ask(
-        HttpClientRequest.post(`${session.path}/targets`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({}),
-        ),
-        "No tab was opened",
-      ),
   };
 }
 
 /** A small button at a row's end, there while the pointer is on the row. */
 function RowButton({
   label,
+  always = false,
   onClick,
   children,
 }: {
   label: string;
+  /** It is there without the pointer too. */
+  always?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -144,11 +140,59 @@ function RowButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="aperture:hidden aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/60 aperture:group-focus-within/row:flex aperture:group-hover/row:flex aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:flex aperture:pointer-coarse:size-9 aperture:[&>svg]:size-3.5"
+      className={cn(
+        "aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/60 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:flex aperture:pointer-coarse:size-9 aperture:[&>svg]:size-3.5",
+        always
+          ? "aperture:flex"
+          : "aperture:hidden aperture:group-focus-within/row:flex aperture:group-hover/row:flex",
+      )}
     >
       {children}
     </button>
   );
+}
+
+/**
+ * Opens a new tab in a session and goes there, whether it is the one that is open, another
+ * that runs, or one that rests and wakes for it.
+ */
+function NewTab({
+  session,
+  active,
+  onOpen,
+}: {
+  session: Session;
+  active: boolean;
+  onOpen: () => void;
+}) {
+  const navigate = useNavigate();
+  const closeDrawer = useCloseDrawer();
+  const previews = useContext(Previews);
+  const onlooks = useOnlooks()(session.workspaceId);
+  const may = useMay("sessions:write") && !onlooks;
+  const reached =
+    session.path !== null &&
+    session.unreachableSince === null &&
+    session.observedState !== "gone" &&
+    session.observedState !== "failed";
+  return may && reached ? (
+    <RowButton
+      label="New tab"
+      always={active}
+      onClick={() => {
+        previews?.close();
+        closeDrawer();
+        onOpen();
+        void navigate({
+          to: "/-/sessions/$sessionId",
+          params: { sessionId: session.id },
+          search: { new: true },
+        });
+      }}
+    >
+      <Plus />
+    </RowButton>
+  ) : null;
 }
 
 /** One line of the tree: a session or a tab, dragged and right-clicked as a whole. */
@@ -383,7 +427,6 @@ const Dot = ({ session }: { session: Session }) => (
 /** A session, with its tabs below it while tabs are on the side. */
 function SessionBranch({ session, active }: { session: Session; active: boolean }) {
   const side = useTabsOnSide();
-  const actions = useTabActions(session);
   const kept = (useAtHandQuery().data ?? []).some(
     (one) => one.sessionId === session.id && one.tab === null,
   );
@@ -407,17 +450,15 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
         icon={<Dot session={session} />}
         label={label}
         after={
-          side && actions.may && !active ? (
-            <RowButton
-              label="New tab"
-              onClick={() => {
+          <NewTab
+            session={session}
+            active={active}
+            onOpen={() => {
+              if (!above) {
                 setOpen(true);
-                actions.open();
-              }}
-            >
-              <Plus />
-            </RowButton>
-          ) : null
+              }
+            }}
+          />
         }
       />
       <Unfolding open={shows}>
@@ -515,6 +556,7 @@ function KeptSession({ one, session, active }: { one: AtHand; session: Session; 
         before={side ? <Fold label={label} open={open} onFold={() => setOpen(!open)} /> : undefined}
         icon={<Dot session={session} />}
         label={label}
+        after={<NewTab session={session} active={active} onOpen={() => setOpen(true)} />}
       />
       <Unfolding open={side && open}>
         {/* As it folds, the open session's tabs are the list's below again. */}
@@ -583,17 +625,13 @@ function KeptAtHand({
     // not to have the ground move under it, nor the list be covered. It stays in reach as
     // the list scrolls.
     <SidebarGroup
+      role="group"
+      aria-label="Kept at hand"
       className={cn(
         "aperture:sticky aperture:top-0 aperture:z-20 aperture:border-b aperture:border-sidebar-border aperture:bg-sidebar aperture:py-1",
         dropping !== undefined && "aperture:bg-sidebar-accent",
       )}
     >
-      {empty ? null : (
-        <SidebarGroupLabel className="aperture:h-6">
-          <Pin className="aperture:mr-1 aperture:size-3.5!" />
-          Kept at hand
-        </SidebarGroupLabel>
-      )}
       <SidebarGroupContent
         data-console-at-hand
         className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-0.5"

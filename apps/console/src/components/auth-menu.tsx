@@ -134,7 +134,10 @@ export function AuthMenu({ icons, compact = false }: { icons: boolean; compact?:
           <DropdownMenuContent
             side={compact ? "top" : "right"}
             align={compact ? "start" : "end"}
-            className="aperture:w-auto aperture:min-w-44"
+            className={cn(
+              "aperture:w-auto",
+              compact ? "aperture:min-w-(--anchor-width)" : "aperture:min-w-44",
+            )}
           >
             {compact ? (
               <PageItems />
