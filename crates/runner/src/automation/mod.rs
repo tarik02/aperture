@@ -433,16 +433,17 @@ impl Automation {
                 .borrow()
                 .iter()
                 .any(|target| target.tab == tab);
-            match self.session.idle.closed(tab) {
-                Some(closed) if !open => {
-                    return ToolOutput::error(format!(
-                        "tab {tab} closed by itself after it sat unused for {}: it was at {}; \
-                         open it again with `navigate`",
-                        idle::spoken(closed.after),
-                        closed.url
-                    ));
-                }
-                _ => self.session.idle.used(tab),
+            // A tab is used once a tool reaches it, which it does only where this caller
+            // may: a call refused it leaves its clock as it was.
+            if let Some(closed) = self.session.idle.closed(tab)
+                && !open
+            {
+                return ToolOutput::error(format!(
+                    "tab {tab} closed by itself after it sat unused for {}: it was at {}; \
+                     open it again with `navigate`",
+                    idle::spoken(closed.after),
+                    closed.url
+                ));
             }
         }
         let changes_view =

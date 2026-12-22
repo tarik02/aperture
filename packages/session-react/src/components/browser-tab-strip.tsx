@@ -395,6 +395,7 @@ function BrowserTab({
           <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate">
             {tabLabel(target)}
           </span>
+          <TabAutoCloseBadge target={target} />
         </button>
         {askedOfYou ? (
           <span
@@ -402,7 +403,6 @@ function BrowserTab({
             className="aperture:size-2 aperture:shrink-0 aperture:animate-pulse aperture:rounded-full aperture:bg-amber-500"
           />
         ) : null}
-        <TabAutoCloseBadge target={target} />
         <TabSoundButton target={target} />
         {watchers.length > 0 ? <TabWatchers watchers={watchers} holder={held?.holder} /> : null}
         <Button
