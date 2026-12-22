@@ -98,12 +98,12 @@ const SPARE_AFTER_FAILURE_MS = 10_000;
 let spareAgainAt = 0;
 // Gives the spare window to `tabId`, or nothing where there is none, or the session
 // refuses it to the tab.
-const takeSpare = async (tabId) => {
+const takeSpare = async (tabId, openerTabId) => {
   const taken = spare;
   spare = null;
   if (taken === null) return null;
   try {
-    await request({ type: "window.claim", windowId: taken.window, tabId });
+    await request({ type: "window.claim", windowId: taken.window, tabId, openerTabId });
     return taken;
   } catch (error) {
     console.error("the window kept ready was refused", error);
@@ -114,7 +114,10 @@ const takeSpare = async (tabId) => {
 
 // Moves a tab into a window of its own.
 const give = async (tab, windows) => {
-  const { window, first: marker } = (await takeSpare(tab.id)) ?? (await bound(MARKER, tab.id));
+  // The browser still tells which tab opened one that has no `window.opener`, as one a
+  // link opened with Ctrl held in a page `links.js` is not in.
+  const { window, first: marker } =
+    (await takeSpare(tab.id, tab.openerTabId)) ?? (await bound(MARKER, tab.id, tab.openerTabId));
   const dropMarker = () => quietly(chrome.tabs.remove(marker));
   try {
     await chrome.tabs.move(tab.id, { windowId: window, index: -1 });

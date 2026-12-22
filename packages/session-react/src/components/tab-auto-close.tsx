@@ -11,7 +11,6 @@ import {
   ContextMenuSubTrigger,
 } from "@aperture-browser/ui/components/context-menu";
 import { Input } from "@aperture-browser/ui/components/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
 import { useNow } from "@aperture-browser/ui/hooks/use-now";
 import { cn } from "@aperture-browser/ui/utils";
 import { useInputState } from "../hooks/use-actions.ts";
@@ -64,28 +63,37 @@ export function TabAutoCloseBadge({ target }: { target: Target }) {
   const left = leftAt(autoClose, running ? now : Date.now());
   const soon = running && left <= CLOSING_SOON_MS;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            data-browser-tab-auto-close={running ? "running" : "paused"}
-            className={cn(
-              "aperture:flex aperture:shrink-0 aperture:items-center aperture:gap-0.5 aperture:rounded-sm aperture:px-0.5 aperture:text-[0.625rem] aperture:tabular-nums aperture:text-muted-foreground",
-              soon &&
-                "aperture:animate-pulse aperture:bg-destructive/10 aperture:font-medium aperture:text-destructive",
-            )}
-          />
-        }
-      >
-        <Timer aria-hidden className="aperture:size-3" />
-        {shortLeft(left)}
-        <span className="aperture:sr-only">left before the tab closes</span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        Closes once unused for {spokenTime(autoClose.after)}
-        {running ? "" : " · waits while someone watches"}
-      </TooltipContent>
-    </Tooltip>
+    <span
+      data-browser-tab-auto-close={running ? "running" : "paused"}
+      className={cn(
+        "aperture:flex aperture:shrink-0 aperture:items-center aperture:gap-0.5 aperture:rounded-sm aperture:px-0.5 aperture:text-[0.625rem] aperture:tabular-nums aperture:text-muted-foreground",
+        soon &&
+          "aperture:animate-pulse aperture:bg-destructive/10 aperture:font-medium aperture:text-destructive",
+      )}
+    >
+      <Timer aria-hidden className="aperture:size-3" />
+      {shortLeft(left)}
+      <span className="aperture:sr-only">left before the tab closes</span>
+    </span>
+  );
+}
+
+/** What a tab's preview says of the time it closes after. */
+export function TabAutoCloseNote({ target }: { target: Target }) {
+  const autoClose = target.autoClose;
+  if (autoClose === undefined) {
+    return null;
+  }
+  const running = autoClose.closesAt !== undefined;
+  return (
+    <span
+      data-browser-tab-preview-auto-close=""
+      className="aperture:flex aperture:items-center aperture:gap-1 aperture:text-xs aperture:text-muted-foreground"
+    >
+      <Timer aria-hidden className="aperture:size-3 aperture:shrink-0" />
+      Closes once unused for {spokenTime(autoClose.after)}
+      {running ? "" : " · waits while someone watches"}
+    </span>
   );
 }
 
