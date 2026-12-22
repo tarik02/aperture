@@ -507,9 +507,9 @@ function WorkspaceBranch({
     (session, index) => all || index < SHOWN_MOST || session.id === activeId,
   );
   return (
-    <SidebarGroup data-console-tree-workspace={id} className="aperture:py-1">
+    <SidebarGroup data-console-tree-workspace={id} className="aperture:py-0">
       <SidebarGroupLabel
-        className="aperture:gap-1 aperture:hover:text-sidebar-foreground"
+        className="aperture:h-7 aperture:gap-1 aperture:hover:text-sidebar-foreground aperture:pointer-coarse:h-10"
         render={<button type="button" aria-expanded={open} onClick={() => setOpen(!open)} />}
       >
         <ChevronRight
@@ -524,7 +524,7 @@ function WorkspaceBranch({
         </span>
       </SidebarGroupLabel>
       <Unfolding open={open}>
-        <SidebarGroupContent>
+        <SidebarGroupContent className="aperture:pb-2">
           <SidebarMenu className="aperture:gap-0.5">
             {shown.map((session) => (
               <SessionBranch key={session.id} session={session} active={session.id === activeId} />
@@ -776,6 +776,7 @@ export function SessionTree({ pathname }: { pathname: string }) {
           }}
         >
           <KeptAtHand sessions={sessions} activeId={activeId} />
+          <div aria-hidden className="aperture:h-1" />
           {branches.map((branch) => (
             <WorkspaceBranch
               key={branch.id}
