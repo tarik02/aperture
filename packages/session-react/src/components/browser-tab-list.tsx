@@ -135,11 +135,15 @@ export function BrowserTabList({ onDrag }: Pick<SideTabs, "onDrag">) {
 /** The tabs on the side: where the embedding page has them, or in a column of their own. */
 export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined }) {
   const { features } = useWorkbench();
+  const { targets, presence } = useSessionSnapshot();
   if (!useTabsOnSide() || !features.tabs) {
     return null;
   }
   if (sideTabs !== undefined) {
-    return sideTabs.into === null
+    // Nothing before the session told its tabs, which it does before who is in it: the page
+    // may have them from elsewhere to show until then.
+    const told = targets.length > 0 || presence !== undefined;
+    return sideTabs.into === null || !told
       ? null
       : createPortal(<BrowserTabList onDrag={sideTabs.onDrag} />, sideTabs.into);
   }

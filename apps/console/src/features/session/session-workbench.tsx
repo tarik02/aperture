@@ -143,6 +143,19 @@ function KeepTabItem({ target }: WorkbenchSlotProps) {
   );
 }
 
+/** Tells on a tab that it is kept at hand. */
+function KeptMark({ target }: WorkbenchSlotProps) {
+  const sessionId = useContext(OpenSession);
+  const kept = useAtHandQuery().data ?? [];
+  return kept.some((one) => one.sessionId === sessionId && one.tab === target?.tab) ? (
+    <Pin
+      aria-label="Kept at hand"
+      data-console-kept-mark
+      className="aperture:size-3 aperture:shrink-0 aperture:opacity-60"
+    />
+  ) : null;
+}
+
 function SessionItems() {
   return <SessionActionsSubmenu actions={useContext(Actions)} />;
 }
@@ -179,6 +192,7 @@ const CONTRIBUTIONS: ReadonlyArray<WorkbenchContribution> = [
       );
     },
   },
+  { id: "console.kept-mark", slot: "tab.marks", component: KeptMark },
   {
     id: "console.keep-tab",
     slot: "menu.tab",

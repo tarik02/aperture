@@ -31,7 +31,7 @@ import { useInputState, useTabSound } from "../hooks/use-actions.ts";
 import { recordingRuns } from "../hooks/use-recordings.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
-import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
+import { WorkbenchMenuSlot, WorkbenchSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
 import { TabAutoCloseBadge, TabAutoCloseNote } from "./tab-auto-close.tsx";
 
@@ -404,6 +404,7 @@ export function BrowserTab({
           <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate">
             {tabLabel(target)}
           </span>
+          <WorkbenchSlot name="tab.marks" target={target} />
           <TabAutoCloseBadge target={target} />
         </button>
         {askedOfYou ? (

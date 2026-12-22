@@ -29,7 +29,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { AppWindow, ChevronRight, Globe2, Pin, PinOff, Plus, X } from "lucide-react";
+import { ChevronRight, Globe2, Pin, PinOff, Plus, X } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -56,6 +56,7 @@ import {
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { useOnlooks, useWorkspacesQuery } from "#/features/workspace/workspace.queries.ts";
 import { consoleRuntime } from "#/lib/api.ts";
+import { Unfolding } from "#/components/unfolding.tsx";
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
@@ -241,6 +242,18 @@ function Row({
           <span className="aperture:truncate">{label}</span>
         </Link>
         {after}
+        {kept ? (
+          <button
+            type="button"
+            data-console-kept-mark
+            aria-label="Stop keeping at hand"
+            title="Kept at hand: press to stop"
+            onClick={() => keep({ one, kept: false })}
+            className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
+          >
+            <Pin className="aperture:size-3" />
+          </button>
+        ) : null}
       </ContextMenuTrigger>
       <ContextMenuContent className="aperture:min-w-48">
         <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
@@ -301,17 +314,53 @@ function TabRow({
   );
 }
 
-/** The tabs of a session that is not the one open here. */
-function SessionTabs({ session }: { session: Session }) {
-  const { tabs } = useSessionPicture(session, useSidebarVisible());
+/** The tabs of a session as its node tells of them, which takes no connection to it. */
+function SessionTabs({ place, session }: { place: string; session: Session }) {
+  const { strip } = useSessionPicture(session, useSidebarVisible());
+  return strip.map((tab) => <TabRow key={tab.tab} place={place} session={session} tab={tab} />);
+}
+
+/**
+ * The tabs below a session. Of the one that is open, `live`, its workbench lists them here
+ * itself; until it is connected they are as its node tells, so that they do not go and
+ * come back.
+ */
+function Branch({ place, session, live }: { place: string; session: Session; live: boolean }) {
+  const into = useContext(SideTabsInto);
   return (
-    <>
-      {tabs.map((tab) => (
-        <TabRow key={tab.tab} place="tree" session={session} tab={tab} />
-      ))}
-    </>
+    <div className="aperture:ml-2.5 aperture:border-l aperture:border-sidebar-border aperture:py-0.5 aperture:pl-1.5">
+      {live && into !== null ? (
+        <div ref={into} data-console-side-tabs className="aperture:peer" />
+      ) : null}
+      <div className="aperture:flex aperture:flex-col aperture:gap-0.5 aperture:text-xs aperture:peer-[:not(:empty)]:hidden aperture:[&_[data-console-tree-tab]]:text-xs">
+        <SessionTabs place={place} session={session} />
+      </div>
+    </div>
   );
 }
+
+/** Folds and unfolds the tabs of a session. */
+function Fold({ label, open, onFold }: { label: string; open: boolean; onFold: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`Tabs of ${label}`}
+      onClick={onFold}
+      className="aperture:flex aperture:h-full aperture:w-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:text-sidebar-foreground/50 aperture:hover:text-sidebar-foreground"
+    >
+      <ChevronRight
+        className={cn(
+          "aperture:size-3.5 aperture:transition-transform",
+          open && "aperture:rotate-90",
+        )}
+      />
+    </button>
+  );
+}
+
+/** Whether a session kept at hand has its tabs unfolded there. */
+const useKeptOpened = (session: Session) => useOpened(`kept:${session.id}`, false);
 
 const DOT: Partial<Record<Session["observedState"], string>> = {
   running: "aperture:bg-emerald-500",
@@ -334,9 +383,13 @@ const Dot = ({ session }: { session: Session }) => (
 /** A session, with its tabs below it while tabs are on the side. */
 function SessionBranch({ session, active }: { session: Session; active: boolean }) {
   const side = useTabsOnSide();
-  const into = useContext(SideTabsInto);
   const actions = useTabActions(session);
-  const [open, setOpen] = useOpened(`session:${session.id}`, active);
+  const kept = (useAtHandQuery().data ?? []).some(
+    (one) => one.sessionId === session.id && one.tab === null,
+  );
+  // Unfolded where it is kept at hand, it has its tabs there and need not have them twice.
+  const above = useKeptOpened(session)[0] && kept;
+  const [open, setOpen] = useOpened(`session:${session.id}`, active && !above);
   const shows = side && open;
   const label = session.label ?? "Unnamed session";
   return (
@@ -350,24 +403,7 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
         data={{ "data-console-tree-session": session.id }}
         // The one that is open is there already: pressed again it folds, as a branch does.
         onOpen={() => setOpen(!active || !open)}
-        before={
-          side ? (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-label={`Tabs of ${label}`}
-              onClick={() => setOpen(!open)}
-              className="aperture:flex aperture:h-full aperture:w-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:text-sidebar-foreground/50 aperture:hover:text-sidebar-foreground"
-            >
-              <ChevronRight
-                className={cn(
-                  "aperture:size-3.5 aperture:transition-transform",
-                  open && "aperture:rotate-90",
-                )}
-              />
-            </button>
-          ) : undefined
-        }
+        before={side ? <Fold label={label} open={open} onFold={() => setOpen(!open)} /> : undefined}
         icon={<Dot session={session} />}
         label={label}
         after={
@@ -384,15 +420,9 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
           ) : null
         }
       />
-      {shows ? (
-        <div className="aperture:ml-2.5 aperture:border-l aperture:border-sidebar-border aperture:py-0.5 aperture:pl-1.5">
-          {active && into !== null ? (
-            <div ref={into} data-console-side-tabs />
-          ) : (
-            <SessionTabs session={session} />
-          )}
-        </div>
-      ) : null}
+      <Unfolding open={shows}>
+        <Branch place="tree" session={session} live={active && shows && !above} />
+      </Unfolding>
     </li>
   );
 }
@@ -445,7 +475,7 @@ function WorkspaceBranch({
           {sessions.length}
         </span>
       </SidebarGroupLabel>
-      {open ? (
+      <Unfolding open={open}>
         <SidebarGroupContent>
           <SidebarMenu className="aperture:gap-0.5">
             {shown.map((session) => (
@@ -462,8 +492,35 @@ function WorkspaceBranch({
             </button>
           )}
         </SidebarGroupContent>
-      ) : null}
+      </Unfolding>
     </SidebarGroup>
+  );
+}
+
+/** A session kept at hand, with its tabs below it as in the list. */
+function KeptSession({ one, session, active }: { one: AtHand; session: Session; active: boolean }) {
+  const side = useTabsOnSide();
+  const [open, setOpen] = useKeptOpened(session);
+  const label = session.label ?? "Unnamed session";
+  return (
+    <>
+      <Row
+        place="kept"
+        one={one}
+        session={session}
+        active={active}
+        dimmed={!runs(session)}
+        data={{ "data-console-at-hand-item": atHandKey(one) }}
+        onOpen={() => setOpen(!active || !open)}
+        before={side ? <Fold label={label} open={open} onFold={() => setOpen(!open)} /> : undefined}
+        icon={<Dot session={session} />}
+        label={label}
+      />
+      <Unfolding open={side && open}>
+        {/* As it folds, the open session's tabs are the list's below again. */}
+        <Branch place="kept-tabs" session={session} live={active && open} />
+      </Unfolding>
+    </>
   );
 }
 
@@ -519,70 +576,57 @@ function KeptAtHand({
     const session = sessions.find((other) => other.id === one.sessionId);
     return session === undefined ? [] : [{ one, session, key: atHandKey(one) }];
   });
-  if (shown.length === 0 && dropping === undefined) {
-    return null;
-  }
   const empty = shown.length === 0;
-  const group = (
+  const last = shown.length - 1;
+  return (
+    // In a place of its own at the top, there before anything is dragged: what is dragged is
+    // not to have the ground move under it, nor the list be covered. It stays in reach as
+    // the list scrolls.
     <SidebarGroup
       className={cn(
-        "aperture:py-1",
-        // In reach from wherever in the list something is dragged.
-        dropping !== undefined && "aperture:z-20 aperture:bg-sidebar aperture:shadow-md",
-        dropping !== undefined && !empty && "aperture:sticky aperture:top-0",
-        empty && "aperture:absolute aperture:inset-x-0",
+        "aperture:sticky aperture:top-0 aperture:z-20 aperture:border-b aperture:border-sidebar-border aperture:bg-sidebar aperture:py-1",
+        dropping !== undefined && "aperture:bg-sidebar-accent",
       )}
     >
-      <SidebarGroupLabel>
-        <Pin className="aperture:mr-1 aperture:size-3.5!" />
-        Kept at hand
-      </SidebarGroupLabel>
-      <SidebarGroupContent data-console-at-hand>
-        <SidebarMenu className="aperture:gap-0.5">
-          {shown.map(({ one, session, key }, index) => (
-            <li key={key} className="aperture:relative">
-              {dropping?.before === key ? <Line at="above" /> : null}
-              {dropping?.before === null && index === shown.length - 1 ? <Line at="below" /> : null}
-              {one.tab === null ? (
-                <Row
-                  place="kept"
-                  one={one}
-                  session={session}
-                  active={session.id === activeId}
-                  dimmed={!runs(session)}
-                  data={{ "data-console-at-hand-item": key }}
-                  icon={
-                    <AppWindow className="aperture:size-4 aperture:shrink-0 aperture:opacity-60" />
-                  }
-                  label={session.label ?? "Unnamed session"}
-                  after={<Dot session={session} />}
-                />
-              ) : (
-                <KeptTab one={one} session={session} />
-              )}
-            </li>
-          ))}
-        </SidebarMenu>
+      {empty ? null : (
+        <SidebarGroupLabel className="aperture:h-6">
+          <Pin className="aperture:mr-1 aperture:size-3.5!" />
+          Kept at hand
+        </SidebarGroupLabel>
+      )}
+      <SidebarGroupContent
+        data-console-at-hand
+        className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-0.5"
+      >
         {empty ? (
           <p
             className={cn(
-              "aperture:m-1 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/30 aperture:p-2 aperture:text-center aperture:text-xs aperture:text-sidebar-foreground/60",
-              dropping?.before === null &&
-                "aperture:border-sidebar-primary aperture:bg-sidebar-accent aperture:text-sidebar-foreground",
+              "aperture:flex aperture:h-7 aperture:items-center aperture:justify-center aperture:gap-1.5 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/20 aperture:text-xs aperture:text-sidebar-foreground/50",
+              dropping !== undefined &&
+                "aperture:border-sidebar-foreground/50 aperture:text-sidebar-foreground",
+              dropping?.before === null && "aperture:border-solid aperture:bg-sidebar",
             )}
           >
-            Drop here to keep at hand
+            <Pin className="aperture:size-3" />
+            Drag here to keep at hand
           </p>
-        ) : null}
+        ) : (
+          <SidebarMenu className="aperture:gap-0.5">
+            {shown.map(({ one, session, key }, index) => (
+              <li key={key} className="aperture:relative">
+                {dropping?.before === key ? <Line at="above" /> : null}
+                {dropping?.before === null && index === last ? <Line at="below" /> : null}
+                {one.tab === null ? (
+                  <KeptSession one={one} session={session} active={session.id === activeId} />
+                ) : (
+                  <KeptTab one={one} session={session} />
+                )}
+              </li>
+            ))}
+          </SidebarMenu>
+        )}
       </SidebarGroupContent>
     </SidebarGroup>
-  );
-  // With nothing in it yet it lies over the list, which goes on where it was: what is
-  // dragged is not to have the ground move under it.
-  return empty ? (
-    <div className="aperture:sticky aperture:top-0 aperture:z-20 aperture:h-0">{group}</div>
-  ) : (
-    group
   );
 }
 
