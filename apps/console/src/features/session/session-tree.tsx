@@ -56,6 +56,7 @@ import {
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
 import { useOnlooks, useWorkspacesQuery } from "#/features/workspace/workspace.queries.ts";
 import { consoleRuntime } from "#/lib/api.ts";
+import { useIsWatched } from "#/features/session/side-tabs.ts";
 import { Unfolding } from "#/components/unfolding.tsx";
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { toastMutationError } from "#/lib/mutation-toast.ts";
@@ -243,7 +244,11 @@ function Row({
       data-active={active ? "" : undefined}
       className={cn(
         "aperture:group/row aperture:flex aperture:h-7 aperture:w-full aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:rounded-md aperture:pr-1 aperture:text-sm aperture:select-none aperture:hover:bg-sidebar-accent aperture:pointer-coarse:h-10",
-        active && "aperture:bg-sidebar-accent aperture:font-medium",
+        active &&
+          (one.tab === null
+            ? "aperture:bg-sidebar-accent aperture:font-medium"
+            : // As the workbench's own list has it.
+              "aperture:bg-background aperture:ring-1 aperture:ring-border aperture:ring-inset aperture:hover:bg-background"),
         dimmed && "aperture:text-sidebar-foreground/55",
         isDragSource && "aperture:cursor-grabbing aperture:bg-sidebar-accent aperture:shadow-md",
       )}
@@ -324,11 +329,13 @@ function TabRow({
   data?: Record<`data-${string}`, string>;
 }) {
   const actions = useTabActions(session);
+  const watched = useIsWatched(session.id, tab.tab);
   return (
     <Row
       place={place}
       one={{ sessionId: session.id, tab: tab.tab }}
       session={session}
+      active={watched}
       dimmed={!runs(session)}
       data={{ "data-console-tree-tab": String(tab.tab), ...data }}
       icon={

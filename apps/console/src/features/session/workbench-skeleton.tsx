@@ -59,7 +59,10 @@ export function WorkbenchSkeleton({
           <Skeleton className="aperture:size-5 aperture:rounded-full" />
         </div>
       )}
-      <div className="aperture:flex aperture:h-9 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-2">
+      <div
+        data-workbench-titlebar-skeleton={side ? "" : undefined}
+        className="aperture:flex aperture:h-9 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-2"
+      >
         {side ? trigger : null}
         <Skeleton className="aperture:size-5 aperture:rounded-md" />
         <Skeleton className="aperture:size-5 aperture:rounded-md" />

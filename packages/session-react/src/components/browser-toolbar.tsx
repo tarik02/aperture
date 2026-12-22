@@ -107,6 +107,8 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
       <div
         ref={toolbarRef}
         data-workbench-toolbar=""
+        // The workbench's first row, which is what an app's window is moved by.
+        data-topmost={oneRow ? "" : undefined}
         data-compact={compact ? "" : undefined}
         data-short={short ? "" : undefined}
         // What stands at the title bar's start stands at the window's edge here too.

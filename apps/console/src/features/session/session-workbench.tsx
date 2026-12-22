@@ -10,6 +10,7 @@ import { ContextMenuItem } from "@aperture-browser/ui/components/context-menu";
 import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { PanelLeft, Pin, PinOff } from "lucide-react";
@@ -31,7 +32,7 @@ import {
 } from "#/features/session/session-actions-menu.tsx";
 import { atHandKey, useAtHandQuery, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
 import { dragAt, dropAt } from "#/features/at-hand/dropping.ts";
-import { SideTabsElement } from "#/features/session/side-tabs.ts";
+import { noteWatched, SideTabsElement } from "#/features/session/side-tabs.ts";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
 import { useOfferCommands } from "#/features/command/page-commands.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
@@ -47,6 +48,7 @@ import {
 import { NotAnsweringNote, TryNow } from "#/components/not-answering.tsx";
 import { notAnswering, useUnanswered } from "#/lib/answering.ts";
 import { told } from "#/lib/api.ts";
+import { queryKeys } from "#/lib/query-keys.ts";
 import { useMay } from "#/features/auth/access.ts";
 import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { useOnlooks } from "#/features/workspace/workspace.queries.ts";
@@ -323,6 +325,26 @@ export function SessionWorkbench({
     client?.subscribe ?? idle,
     () => client?.getSnapshot().selected,
   );
+  useEffect(() => {
+    if (selected === undefined) {
+      return undefined;
+    }
+    noteWatched({ sessionId, tab: selected });
+    return () => noteWatched(undefined);
+  }, [sessionId, selected]);
+  // Where else its tabs are listed they are as its node tells: asked again as they change.
+  const queries = useQueryClient();
+  const order = useSyncExternalStore(client?.subscribe ?? idle, () =>
+    client
+      ?.getSnapshot()
+      .targets.map((target) => target.tab)
+      .join(),
+  );
+  useEffect(() => {
+    if (order) {
+      void queries.invalidateQueries({ queryKey: queryKeys.tabs(sessionId, "running") });
+    }
+  }, [queries, sessionId, order]);
   if (selected !== undefined && firstTab !== undefined) {
     setFirstTab(undefined);
   }
