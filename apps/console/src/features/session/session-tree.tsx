@@ -32,7 +32,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { ChevronRight, Globe2, Pin, PinOff, Plus, X } from "lucide-react";
 import {
   createContext,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
+  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -63,7 +66,9 @@ import { toastMutationError } from "#/lib/mutation-toast.ts";
 import { queryKeys } from "#/lib/query-keys.ts";
 
 /** Takes the element the open session's workbench lists its tabs in. */
-export const SideTabsInto = createContext<((element: HTMLElement | null) => void) | null>(null);
+export const SideTabsInto = createContext<Dispatch<SetStateAction<HTMLElement | null>> | null>(
+  null,
+);
 
 /** How many sessions a workspace shows before the rest is asked for. */
 const SHOWN_MOST = 8;
@@ -237,6 +242,8 @@ function Row({
     data: { one },
   });
 
+  /** A tab below its session, which looks as the workbench's own list has it. */
+  const nested = one.tab !== null && place !== "kept";
   const row = (
     <div
       ref={ref}
@@ -249,6 +256,8 @@ function Row({
             ? "aperture:bg-sidebar-accent aperture:font-medium"
             : // As the workbench's own list has it.
               "aperture:bg-background aperture:ring-1 aperture:ring-border aperture:ring-inset aperture:hover:bg-background"),
+        nested && "aperture:text-xs",
+        nested && !active && "aperture:text-muted-foreground",
         dimmed && "aperture:text-sidebar-foreground/55",
         isDragSource && "aperture:cursor-grabbing aperture:bg-sidebar-accent aperture:shadow-md",
       )}
@@ -283,8 +292,9 @@ function Row({
             }
           }}
           className={cn(
-            "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:gap-2 aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:focus-visible:ring-2",
-            before === undefined && "aperture:pl-2",
+            "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:focus-visible:ring-2",
+            before === undefined && (nested ? "aperture:pl-[9px]" : "aperture:pl-2"),
+            nested ? "aperture:gap-1.5" : "aperture:gap-2",
           )}
         >
           {icon}
@@ -340,7 +350,7 @@ function TabRow({
       data={{ "data-console-tree-tab": String(tab.tab), ...data }}
       icon={
         tab.icon === undefined ? (
-          <Globe2 className="aperture:size-4 aperture:shrink-0 aperture:opacity-60" />
+          <Globe2 className="aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground" />
         ) : (
           <TabIcon source={tab.icon} />
         )
@@ -348,7 +358,11 @@ function TabRow({
       label={tabTitle(tab)}
       after={
         actions.may ? (
-          <RowButton label="Close tab" onClick={() => actions.close(tab.tab)}>
+          <RowButton
+            label="Close tab"
+            always={place !== "kept"}
+            onClick={() => actions.close(tab.tab)}
+          >
             <X />
           </RowButton>
         ) : null
@@ -378,12 +392,23 @@ function SessionTabs({ place, session }: { place: string; session: Session }) {
  */
 function Branch({ place, session, live }: { place: string; session: Session; live: boolean }) {
   const into = useContext(SideTabsInto);
+  const takes = useCallback(
+    (element: HTMLElement | null) => {
+      if (element === null) {
+        return undefined;
+      }
+      into?.(element);
+      // Another branch may have them by now: only its own is given up.
+      return () => into?.((now) => (now === element ? null : now));
+    },
+    [into],
+  );
   return (
     <div className="aperture:ml-2.5 aperture:border-l aperture:border-sidebar-border aperture:py-0.5 aperture:pl-1.5">
       {live && into !== null ? (
-        <div ref={into} data-console-side-tabs className="aperture:peer" />
+        <div ref={takes} data-console-side-tabs className="aperture:peer" />
       ) : null}
-      <div className="aperture:flex aperture:flex-col aperture:gap-0.5 aperture:text-xs aperture:peer-[:not(:empty)]:hidden aperture:[&_[data-console-tree-tab]]:text-xs">
+      <div className="aperture:flex aperture:flex-col aperture:gap-0.5 aperture:peer-[:not(:empty)]:hidden">
         <SessionTabs place={place} session={session} />
       </div>
     </div>
@@ -437,9 +462,9 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
   const kept = (useAtHandQuery().data ?? []).some(
     (one) => one.sessionId === session.id && one.tab === null,
   );
-  // Unfolded where it is kept at hand, it has its tabs there and need not have them twice.
+  // One that is kept at hand unfolds there, and here only as it is asked to.
   const above = useKeptOpened(session)[0] && kept;
-  const [open, setOpen] = useOpened(`session:${session.id}`, active && !above);
+  const [open, setOpen] = useOpened(`session:${session.id}`, active && !kept);
   const shows = side && open;
   const label = session.label ?? "Unnamed session";
   return (
@@ -469,7 +494,7 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
         }
       />
       <Unfolding open={shows}>
-        <Branch place="tree" session={session} live={active && shows && !above} />
+        <Branch place="tree" session={session} live={active && !above} />
       </Unfolding>
     </li>
   );
@@ -566,8 +591,7 @@ function KeptSession({ one, session, active }: { one: AtHand; session: Session; 
         after={<NewTab session={session} active={active} onOpen={() => setOpen(true)} />}
       />
       <Unfolding open={side && open}>
-        {/* As it folds, the open session's tabs are the list's below again. */}
-        <Branch place="kept-tabs" session={session} live={active && open} />
+        <Branch place="kept-tabs" session={session} live={active} />
       </Unfolding>
     </>
   );
