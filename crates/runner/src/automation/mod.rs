@@ -54,6 +54,7 @@ use self::{
 use crate::{
     cdp,
     files::Downloads,
+    idle::{self, Ask, IdleTabs},
     live::record::Recordings,
     pace::{Pace, Paced},
     pages::Pages,
@@ -124,6 +125,7 @@ fn theirs() -> impl Iterator<Item = Arc<dyn Tool>> {
                 "scroll" => Arc::new(amend::Scroll(tool)),
                 "snapshot" => Arc::new(amend::Snapshot(tool)),
                 "eval" => Arc::new(shown::Eval(tool)),
+                "navigate" => Arc::new(amend::Navigate(tool)),
                 "type" => Arc::new(amend::Type {
                     typed: tool,
                     press: press.clone(),
@@ -214,6 +216,7 @@ impl Automation {
         downloads: Downloads,
         pages: Pages,
         presence: &Arc<Presence>,
+        idle: IdleTabs,
     ) -> Self {
         let session = Arc::new(Session {
             browser,
@@ -223,11 +226,13 @@ impl Automation {
             pace: pace.clone(),
             tabs: Mutex::default(),
             presence: presence.clone(),
+            idle: idle.clone(),
         });
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
                 targets: targets.clone(),
                 shown: shown.clone(),
+                idle: idle.clone(),
             }),
             Arc::new(RecordingTool(recordings.clone())),
             Arc::new(PaceTool(pace)),
@@ -391,6 +396,10 @@ impl Automation {
             && (arguments["action"] == "attention"
                 || (arguments["action"] == "focus" && arguments["selector"].is_string()));
         let acts = !READS_ONLY.contains(&name) || annotation_moves_pointer;
+        let close_after = match close_after(name, &mut arguments) {
+            Ok(asked) => asked,
+            Err(err) => return ToolOutput::error(format!("{err:#}")),
+        };
         let (member, acting) = self.member(caller);
         let _lets_go = acts.then(|| LetsGo::new(&self.session.presence, member.id, acting));
         let browser = Arc::new(Acting {
@@ -398,6 +407,8 @@ impl Automation {
             member,
             acts,
             held: tokio::sync::Mutex::new(None),
+            close_after,
+            notes: Mutex::default(),
         });
         let context = ToolContext {
             browser: browser.clone(),
@@ -411,6 +422,30 @@ impl Automation {
             }
         }
         let tab = arguments.get("tab").cloned();
+        if let Some(tab) = tab
+            .as_ref()
+            .and_then(Value::as_u64)
+            .and_then(|tab| u32::try_from(tab).ok())
+        {
+            let open = self
+                .session
+                .targets
+                .borrow()
+                .iter()
+                .any(|target| target.tab == tab);
+            // A tab is used once a tool reaches it, which it does only where this caller
+            // may: a call refused it leaves its clock as it was.
+            if let Some(closed) = self.session.idle.closed(tab)
+                && !open
+            {
+                return ToolOutput::error(format!(
+                    "tab {tab} closed by itself after it sat unused for {}: it was at {}; \
+                     open it again with `navigate`",
+                    idle::spoken(closed.after),
+                    closed.url
+                ));
+            }
+        }
         let changes_view =
             name == "tabs" && matches!(arguments["action"].as_str(), Some("mode" | "viewport"));
         if annotation_moves_pointer {
@@ -466,6 +501,12 @@ impl Automation {
             Some(watch) => watch.changes().await,
             None => Vec::new(),
         };
+        let notes = std::mem::take(&mut *browser.notes.lock().expect("not poisoned"));
+        for note in notes {
+            output
+                .content
+                .push(browse_core::Content::Text { text: note });
+        }
         self.secrets.mask(&mut output);
         // What moved through files stays out even of a result revealed.
         let mut output = if revealed {
@@ -486,6 +527,29 @@ impl Automation {
             self.recordings.note(None, "call", started, fields);
         }
         output
+    }
+}
+
+/// How long a tab a call opens may sit unused, as its arguments ask, in seconds: `navigate`
+/// takes it besides what `browse` does, which it is no argument of, and `tabs` with what
+/// else it takes.
+fn close_after(name: &str, arguments: &mut Value) -> anyhow::Result<Ask> {
+    let asked = match name {
+        "navigate" => arguments
+            .as_object_mut()
+            .and_then(|arguments| arguments.remove(amend::AUTO_CLOSE_AFTER)),
+        "tabs" => arguments.get(amend::AUTO_CLOSE_AFTER).cloned(),
+        _ => None,
+    };
+    match asked {
+        None | Some(Value::Null) => Ok(Ask::Default),
+        Some(asked) => match asked.as_u64() {
+            Some(seconds) if seconds > 0 => Ok(Ask::After(Duration::from_secs(seconds))),
+            _ => bail!(
+                "{} is a whole number of seconds, 1 or more",
+                amend::AUTO_CLOSE_AFTER
+            ),
+        },
     }
 }
 
@@ -555,6 +619,7 @@ struct Session {
     pace: Paced,
     tabs: Mutex<Tabs>,
     presence: Arc<Presence>,
+    idle: IdleTabs,
 }
 
 /// The session as one of the automation's callers has it: what they do in a tab is theirs
@@ -564,6 +629,10 @@ struct Acting {
     member: Arc<Membership>,
     acts: bool,
     held: tokio::sync::Mutex<Option<(Arc<TabSession>, OwnedMutexGuard<()>)>>,
+    /// How long a tab the call opens may sit unused, as the caller asks.
+    close_after: Ask,
+    /// What the caller is told besides the call's result.
+    notes: Mutex<Vec<String>>,
 }
 
 impl Acting {
@@ -631,6 +700,7 @@ impl Session {
     /// in the tab, as the page tools keep what they know of the page with it.
     async fn attached(&self, tab: TabId) -> anyhow::Result<Arc<TabSession>> {
         let target = self.target_of(tab)?;
+        self.idle.used(target.tab);
         let attached = self
             .tabs
             .lock()
@@ -765,6 +835,9 @@ impl Browser for Session {
     }
 
     async fn state(&self, tab: TabId) -> anyhow::Result<Arc<TabState>> {
+        if let Ok(tab) = u32::try_from(tab) {
+            self.idle.used(tab);
+        }
         self.tabs
             .lock()
             .expect("not poisoned")
@@ -815,6 +888,14 @@ impl Browser for Acting {
         let opened = self.session.open_tab(url, options).await?;
         if let Ok(tab) = u32::try_from(opened.tab) {
             self.watch(tab);
+            let asked = if options.keep_open {
+                Ask::Never
+            } else {
+                self.close_after
+            };
+            if let Some(note) = self.session.idle.ask(tab, asked) {
+                self.notes.lock().expect("not poisoned").push(note);
+            }
         }
         Ok(opened)
     }

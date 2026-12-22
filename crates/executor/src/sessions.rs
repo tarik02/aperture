@@ -465,9 +465,15 @@ impl Sessions {
             shared.put_session(&self.store.session(id)?).await?;
         }
         if let Ok(live) = self.running_live(id) {
-            let most = limits.over(self.config.limits).upload_bytes;
-            let body = serde_json::to_vec(&serde_json::json!({ "upload_most": most }))
-                .expect("limits are serializable");
+            let held = limits.over(self.config.limits);
+            let body = serde_json::to_vec(&serde_json::json!({
+                "upload_most": held.upload_bytes,
+                "tab_close": aperture_runner::TabClose {
+                    after_ms: held.tab_close_after_ms,
+                    most_ms: held.tab_close_most_ms,
+                },
+            }))
+            .expect("limits are serializable");
             // Its runner is told again when it next starts.
             if let Err(reason) = aperture_gateway::put(&live.socket, "/limits", body).await {
                 warn!(session = %id, "the session's runner was not told its limits: {reason:#}");
@@ -999,6 +1005,10 @@ impl Sessions {
                 .spec(id, runtime.clone(), directories, proxy, features, network);
         spec.restoring = restoring;
         spec.upload_most = limits.upload_bytes;
+        spec.tab_close = aperture_runner::TabClose {
+            after_ms: limits.tab_close_after_ms,
+            most_ms: limits.tab_close_most_ms,
+        };
         spec.browser = asked.browser;
         fs::write(
             aperture_runner::spec_path(&runtime),

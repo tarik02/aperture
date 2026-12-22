@@ -11,8 +11,8 @@ use anyhow::Context;
 use clap::ValueEnum;
 
 use crate::{
-    Feature, Features, Network, PortRange, Profile, Spec, Tcp, Tools, Udp, Viewport, downloaded,
-    proxy,
+    Feature, Features, Network, PortRange, Profile, Spec, TabClose, Tcp, Tools, Udp, Viewport,
+    downloaded, proxy,
 };
 
 /// What a session's windows fill until a client asks for another size.
@@ -239,6 +239,7 @@ impl Setup {
             browser: Default::default(),
             features,
             upload_most: self.upload_most,
+            tab_close: TabClose::default(),
             restoring: false,
         }
     }

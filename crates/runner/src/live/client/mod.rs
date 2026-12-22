@@ -5,7 +5,7 @@ mod picture;
 mod tell;
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -33,6 +33,7 @@ use super::{
 };
 use crate::{
     files::{self, Download},
+    idle::Countdown,
     pace::Pace,
     pages::{self, Along, History},
     presence::{Identity, Mark, Membership, Phase, Present, Shown},
@@ -91,6 +92,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         pointed: Instant::now(),
         drawn: (Instant::now(), 0),
         sounding: live.sound.sounding(),
+        countdowns: live.idle.countdowns(),
         sound: None,
         access,
         only,
@@ -155,6 +157,8 @@ struct Client {
     sound: Option<sound::Listener>,
     /// The browser's tabs that play something now.
     sounding: watch::Receiver<BTreeSet<i64>>,
+    /// The tabs' clocks, for those that close by themselves.
+    countdowns: watch::Receiver<BTreeMap<u32, Countdown>>,
     /// The client as one of those in the session.
     member: Membership,
     socket: WebSocket,
@@ -300,6 +304,12 @@ impl Client {
                     self.tell_targets().await?;
                 }
                 changed = self.sounding.changed() => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    self.tell_targets().await?;
+                }
+                changed = self.countdowns.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
@@ -451,6 +461,10 @@ impl Client {
                     Err(held) => Err(held),
                 };
                 self.answer(pb::Asked::ASKED_CLOSE, closed).await
+            }
+            Message::SetAutoClose(set) => {
+                let set = self.set_auto_close(set.tab, set.after);
+                self.answer(pb::Asked::ASKED_SET_AUTO_CLOSE, set).await
             }
             Message::MoveTab(moved) => {
                 let moved = match self.restored() {
@@ -750,6 +764,23 @@ impl Client {
             return Ok(());
         };
         self.live.pages.close(&target).await
+    }
+
+    fn set_auto_close(&self, tab: u32, after: Option<u32>) -> anyhow::Result<()> {
+        ensure!(self.grant(Area::Tabs).write, NOT_ALLOWED);
+        ensure!(self.only.is_none_or(|only| only == tab), ONE_TAB);
+        ensure!(after != Some(0), "a tab sits unused for a second at least");
+        let open = self
+            .live
+            .targets
+            .borrow()
+            .iter()
+            .any(|target| target.tab == tab);
+        ensure!(open, "no such tab");
+        self.live
+            .idle
+            .set(tab, after.map(|after| Duration::from_secs(after.into())));
+        Ok(())
     }
 
     fn move_tab(&self, tab: u32, before: Option<u32>) -> anyhow::Result<()> {
@@ -1076,12 +1107,15 @@ impl Client {
             | Message::CopyPicture(_)
             | Message::Close(_)
             | Message::MoveTab(_)
+            | Message::SetAutoClose(_)
             | Message::Follow(_)
             | Message::Draw(_)
             | Message::Pointing(_)
             | Message::FilesChosen(_) => return,
         };
-        self.live.presence.input(self.member.id, tab, input);
+        if self.live.presence.input(self.member.id, tab, input) {
+            self.live.idle.used(tab);
+        }
     }
 
     fn watches(&self, target: &str) -> bool {

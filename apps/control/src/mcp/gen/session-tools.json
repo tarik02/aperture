@@ -1,7 +1,7 @@
 [
   {
     "name": "tabs",
-    "description": "The session's tabs. `list` (the default) gives each tab's number, DevTools target id, url, title, viewport, and how its pages are shown: its `mode` (`auto`, `desktop` or `mobile`), whether that is `mobile` now, and whether its viewport is `own_size`. `new` opens one, at `url` when given, and returns it; `close` closes `tab`. `viewport` gives `tab` a size of its own: `width` x `height` CSS px, at `scale` device pixels to one (kept when left out). A tab otherwise takes the size of the window of whoever holds it; one with its own size keeps it while people only watch, until someone holds the tab and sizes it. Tabs its pages open come at the same size. `viewport` without `width` and `height` gives the size back: the tab gets the session's first size, and whoever holds or watches it sizes it from there. `mode` sets `tab`'s `mode`: `mobile` shows its pages as on a phone (a phone's user agent and client hints, touch, a phone's viewport), `desktop` as on a desktop, and either stays until it is set again. With `auto`, the default, the tab is shown as on whatever device the person who last took it over uses, and nothing changes while people only watch: set `desktop` or `mobile` for a tab that has to stay one. The page loads again when its tab comes to be shown another way, unless `reload` is false.",
+    "description": "The session's tabs. `list` (the default) gives each tab's number, DevTools target id, url, title, viewport, and how its pages are shown: its `mode` (`auto`, `desktop` or `mobile`), whether that is `mobile` now, and whether its viewport is `own_size`, and `auto_close`: how many seconds the tab may sit unused before it closes by itself (`after`), how many are left (`left`), and whether its time runs now (`running`), which it does unless a person watches or holds the tab; none for a tab that stays open. `new` opens one, at `url` when given, and returns it; `close` closes `tab`. A tab you open closes by itself once it sat unused for the session's own time, or for `autoCloseAfter` seconds; `keepOpen` keeps it open. `auto_close` gives `tab` such a time, from now: `autoCloseAfter`, `keepOpen`, or neither for the session's own. Ask for more only where a task waits on a tab longer. `viewport` gives `tab` a size of its own: `width` x `height` CSS px, at `scale` device pixels to one (kept when left out). A tab otherwise takes the size of the window of whoever holds it; one with its own size keeps it while people only watch, until someone holds the tab and sizes it. Tabs its pages open come at the same size. `viewport` without `width` and `height` gives the size back: the tab gets the session's first size, and whoever holds or watches it sizes it from there. `mode` sets `tab`'s `mode`: `mobile` shows its pages as on a phone (a phone's user agent and client hints, touch, a phone's viewport), `desktop` as on a desktop, and either stays until it is set again. With `auto`, the default, the tab is shown as on whatever device the person who last took it over uses, and nothing changes while people only watch: set `desktop` or `mobile` for a tab that has to stay one. The page loads again when its tab comes to be shown another way, unless `reload` is false.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -12,7 +12,8 @@
             "new",
             "close",
             "mode",
-            "viewport"
+            "viewport",
+            "auto_close"
           ]
         },
         "url": {
@@ -24,7 +25,16 @@
             "integer",
             "string"
           ],
-          "description": "close, mode, viewport: the tab's number or target id."
+          "description": "close, mode, viewport, auto_close: the tab's number or target id."
+        },
+        "autoCloseAfter": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "When opening a tab: how many seconds it may sit unused before it closes by itself; the session's own time when left out, which `tabs` tells for each tab. Every call on the tab, reads included, and a person's input start its time again, and it stands while a person watches or holds the tab. Ask for more only where a task waits on the tab longer, and `keepOpen` only for one a person is to keep. Where the session allows less, the tab gets that, and the result says so."
+        },
+        "keepOpen": {
+          "type": "boolean",
+          "description": "When opening a tab: never close it as unused; it stays open until an agent closes it or a person does. Where the session allows a tab no more than a time, it gets that time, and the result says so."
         },
         "width": {
           "type": "integer",
@@ -335,7 +345,7 @@
         },
         "keepOpen": {
           "type": "boolean",
-          "description": "When opening a tab: never close it as idle; it stays open until an agent closes it or the user does. Off by default."
+          "description": "When opening a tab: never close it as unused; it stays open until an agent closes it or a person does. Where the session allows a tab no more than a time, it gets that time, and the result says so."
         },
         "browser": {
           "type": "string",
@@ -383,6 +393,11 @@
             "string"
           ],
           "description": "The tab to navigate: its id (from an earlier navigate or tabs) or a chosen id like `work-mail`. Leave it out to open a new tab."
+        },
+        "autoCloseAfter": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "When opening a tab: how many seconds it may sit unused before it closes by itself; the session's own time when left out, which `tabs` tells for each tab. Every call on the tab, reads included, and a person's input start its time again, and it stands while a person watches or holds the tab. Ask for more only where a task waits on the tab longer, and `keepOpen` only for one a person is to keep. Where the session allows less, the tab gets that, and the result says so."
         }
       },
       "required": [],

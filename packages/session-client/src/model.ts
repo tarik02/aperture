@@ -52,6 +52,21 @@ export interface Target {
   /** The page's history has somewhere to go back to, and forward. */
   readonly goesBack: boolean;
   readonly goesForward: boolean;
+  /** How long the tab may sit unused before it closes by itself; none for one that stays. */
+  readonly autoClose: AutoClose | undefined;
+}
+
+/**
+ * How long a tab may sit unused before it closes by itself. Whatever is done in it starts
+ * its time again, and the time stands while someone watches or holds the tab.
+ */
+export interface AutoClose {
+  /** Seconds it may sit unused. */
+  readonly after: number;
+  /** When it closes, as `Date.now()` tells time here, while its time runs. */
+  readonly closesAt: number | undefined;
+  /** Milliseconds left of its time, while its time stands. */
+  readonly left: number;
 }
 
 /** What this client may do in one area of the session. */
@@ -299,6 +314,7 @@ export interface Failure {
     | "chooseFiles"
     | "follow"
     | "setMode"
+    | "setAutoClose"
     | undefined;
   /** Why, as the session says it. */
   readonly reason: string;
@@ -434,6 +450,7 @@ const ASKED: Partial<Record<pb.Asked, NonNullable<Failure["asked"]>>> = {
   [pb.Asked.FILES_CHOSEN]: "chooseFiles",
   [pb.Asked.FOLLOW]: "follow",
   [pb.Asked.SET_MODE]: "setMode",
+  [pb.Asked.SET_AUTO_CLOSE]: "setAutoClose",
 };
 
 const STROKE_PHASES: Partial<Record<pb.StrokePhase, StrokePhase>> = {
@@ -499,7 +516,20 @@ export const targetOf = (target: pb.Target): Target => ({
   sounds: target.sounds,
   goesBack: target.goesBack,
   goesForward: target.goesForward,
+  autoClose: autoCloseOf(target),
 });
+
+const autoCloseOf = (target: pb.Target): AutoClose | undefined => {
+  if (target.autoCloseAfter === undefined) {
+    return undefined;
+  }
+  const left = Number(target.autoCloseLeftMs);
+  return {
+    after: target.autoCloseAfter,
+    closesAt: target.autoCloseRunning ? Date.now() + left : undefined,
+    left,
+  };
+};
 
 export const presenceOf = (presence: pb.Presence): Presence => ({
   you: Number(presence.you),

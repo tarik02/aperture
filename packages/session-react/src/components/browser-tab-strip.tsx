@@ -33,6 +33,7 @@ import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
+import { TabAutoCloseBadge, TabAutoCloseNote } from "./tab-auto-close.tsx";
 
 const VISIBLE_WATCHERS = 3;
 const FADE_PX = 20;
@@ -394,6 +395,7 @@ function BrowserTab({
           <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate">
             {tabLabel(target)}
           </span>
+          <TabAutoCloseBadge target={target} />
         </button>
         {askedOfYou ? (
           <span
@@ -580,6 +582,7 @@ function TabPreview({ target }: { target: Target }) {
       <span className="aperture:truncate aperture:font-mono aperture:text-xs aperture:text-muted-foreground">
         {target.url || "about:blank"}
       </span>
+      <TabAutoCloseNote target={target} />
     </HoverCardContent>
   );
 }

@@ -56,6 +56,7 @@ message ClientMessage {
     Touch touch = 24;
     MoveTab move_tab = 25;
     Drag drag = 26;
+    SetAutoClose set_auto_close = 27;
   }
 }
 
@@ -575,6 +576,14 @@ message MoveTab {
   optional uint32 before = 2;
 }
 
+// Gives a tab a time to sit unused before it closes by itself, from now: `after` seconds,
+// or none, which keeps it open until it is closed. Whatever is done in a tab starts its
+// time again, and it stands while someone watches or holds the tab.
+message SetAutoClose {
+  uint32 tab = 1;
+  optional uint32 after = 2;
+}
+
 // Something a client asked for was not done. What is done is not answered: it shows in
 // what the session tells anyway.
 message Failed {
@@ -592,6 +601,7 @@ enum Asked {
   ASKED_FOLLOW = 5;
   ASKED_SET_MODE = 6;
   ASKED_MOVE_TAB = 7;
+  ASKED_SET_AUTO_CLOSE = 8;
 }
 
 // What the client is used from. A client says so after `hello`, and again when it changes.
@@ -752,6 +762,14 @@ message Target {
   // Whether the page's current document loaded as on a phone: differs from `mobile` when
   // an auto-mode tab switched devices without reloading.
   bool loaded_mobile = 14;
+  // How long the tab may sit unused before it closes by itself, in seconds: the session's
+  // automation gives the tabs it opens such a time, and anyone who may change the tabs
+  // gives one to any tab. None for a tab that stays open until it is closed.
+  optional uint32 auto_close_after = 15;
+  // What is left of that time as this is sent, in milliseconds.
+  uint64 auto_close_left_ms = 16;
+  // The time runs now: nobody watches or holds the tab. It stands while someone does.
+  bool auto_close_running = 17;
 }
 
 // Every target of the session, in the tab strip's order. Sent after `hello` and whenever

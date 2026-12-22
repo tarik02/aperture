@@ -176,6 +176,8 @@ impl Client {
 
     pub(super) async fn send_targets(&mut self) -> Result<(), axum::Error> {
         let sounding = self.sounding.borrow_and_update().clone();
+        let countdowns = self.countdowns.borrow_and_update().clone();
+        let now = tokio::time::Instant::now();
         let history = self.history.borrow_and_update().clone();
         let targets = self
             .live
@@ -204,6 +206,15 @@ impl Client {
                 loaded_mobile: target.loaded_mobile,
                 own_size: target.own,
                 sounds: sounding.contains(&target.browser_tab),
+                auto_close_after: countdowns
+                    .get(&target.tab)
+                    .map(|countdown| countdown.after.as_secs() as u32),
+                auto_close_left_ms: countdowns
+                    .get(&target.tab)
+                    .map_or(0, |countdown| countdown.left_at(now).as_millis() as u64),
+                auto_close_running: countdowns
+                    .get(&target.tab)
+                    .is_some_and(|countdown| countdown.closes_at.is_some()),
                 ..Default::default()
             })
             .collect();

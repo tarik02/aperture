@@ -238,6 +238,7 @@ const NOT_DONE = {
   chooseFiles: "The page did not get the files",
   follow: "That member is not followed",
   setMode: "The tab is shown as it was",
+  setAutoClose: "The tab closes as it would have",
 } as const;
 
 function useDropUploadNotices() {

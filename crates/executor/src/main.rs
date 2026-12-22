@@ -131,6 +131,15 @@ struct Arguments {
     /// left running without one.
     #[arg(long, env = "APERTURE_SUSPEND_IDLE_AFTER", value_parser = limits::stretch)]
     suspend_idle_after: Option<Duration>,
+    /// How long a tab a session's automation opens may sit unused before it is closed,
+    /// unless the session has a time of its own or the automation asks for another; `0s`
+    /// for never.
+    #[arg(long, env = "APERTURE_TAB_CLOSE_AFTER", default_value = "15m", value_parser = limits::stretch)]
+    tab_close_after: Duration,
+    /// The longest a session's automation may ask a tab to sit unused before it is closed,
+    /// unless the session has a time of its own. No limit without.
+    #[arg(long, env = "APERTURE_TAB_CLOSE_MOST", value_parser = limits::stretch)]
+    tab_close_most: Option<Duration>,
     /// How often sessions at rest are looked at for recordings and screenshots kept longer
     /// than their sessions keep them, which are removed.
     #[arg(long, env = "APERTURE_RECORDINGS_CHECK", default_value = "10m", value_parser = limits::stretch)]
@@ -225,6 +234,8 @@ async fn main() -> anyhow::Result<()> {
             .map(|after| after.as_millis() as u64),
         keep_recordings_ms: None,
         upload_bytes: setup.upload_most(),
+        tab_close_after_ms: Some(arguments.tab_close_after.as_millis() as u64),
+        tab_close_most_ms: arguments.tab_close_most.map(|most| most.as_millis() as u64),
     }
     .over(Limits::default());
     limits.check().map_err(anyhow::Error::msg)?;

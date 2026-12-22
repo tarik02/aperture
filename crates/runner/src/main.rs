@@ -11,6 +11,7 @@ mod certificates;
 mod egress;
 mod extension;
 mod files;
+mod idle;
 mod live;
 mod names;
 mod pace;
@@ -41,6 +42,9 @@ use tracing::{info, warn};
 use crate::{alone::Front, live::record::Recordings};
 
 const TARGET_READY_WITHIN: Duration = Duration::from_secs(30);
+/// How long the browser has to bring back a page of the session's last run, or to open one,
+/// before the session asks itself whether it has any to bring.
+const FIRST_PAGE_WITHIN: Duration = Duration::from_secs(5);
 /// How long the last pictures of the session's tabs may take, all of them: stopping does
 /// not wait on them for long.
 const PREVIEW_WITHIN: Duration = Duration::from_secs(2);
@@ -180,6 +184,8 @@ struct Session {
     /// The icons of the tabs' pages, and the pages to ask for them, from then too.
     icons: Option<(Arc<live::icons::Icons>, pages::Pages)>,
     recordings: Option<Recordings>,
+    /// The tabs' clocks, from when the browser serves DevTools.
+    idle: Option<idle::IdleTabs>,
     /// Of a session that runs on its own.
     served: Option<JoinHandle<()>>,
 }
@@ -322,6 +328,7 @@ async fn run(
         live: None,
         icons: None,
         recordings: None,
+        idle: None,
         served: None,
     };
     let outcome = session
@@ -359,7 +366,28 @@ impl Session {
 
         // A session is running once there is a page to show.
         let mut ready = self.registry.targets();
-        let first_target = ready.wait_for(|targets| !targets.is_empty());
+        let pages = self.icons.as_ref().map(|(_, pages)| pages.clone());
+        let first_target = async {
+            // A session whose last tab closed comes back with none, and the browser opens
+            // none by itself: it is given an empty one, as a person opens.
+            let some = timeout(
+                FIRST_PAGE_WITHIN,
+                ready.wait_for(|targets| !targets.is_empty()),
+            );
+            if some.await.is_err()
+                && let Some(pages) = &pages
+                && !pages.any().await.unwrap_or(true)
+            {
+                info!(session = %spec.session_id, "the browser brought back no page; opening one");
+                if let Err(err) = pages.open_tab("", None, None).await {
+                    warn!(session = %spec.session_id, "no page was opened: {err:#}");
+                }
+            }
+            ready
+                .wait_for(|targets| !targets.is_empty())
+                .await
+                .map(|_| ())
+        };
         tokio::select! {
             shown = timeout(TARGET_READY_WITHIN, first_target) => {
                 shown
@@ -402,12 +430,18 @@ impl Session {
         write_status(&spec.runtime_dir, status)?;
         // The tabs are kept as they are now, not as the browser takes them down.
         self.registry.freeze();
+        if let Some(idle) = &self.idle {
+            idle.freeze(&self.registry.targets().borrow());
+        }
         self.keep_previews(spec).await;
         // While the browser still shows what they record.
         if let Some(recordings) = &self.recordings {
             recordings.stop_all().await;
         }
         browser::close(&cdp, browser).await;
+        if let Some(idle) = &self.idle {
+            idle.mark();
+        }
         Ok(())
     }
 
@@ -545,6 +579,14 @@ impl Session {
         );
         let presence = presence::Presence::new(self.compositor.clone());
         let pace = pace::Paced::restore(spec.state_dir.join("pace.json"));
+        let idle = idle::IdleTabs::restore(
+            &spec.state_dir,
+            &spec.profile.upper,
+            &spec.profile.lowers,
+            spec.tab_close,
+        );
+        idle.run(targets(), presence.present(), pages.clone());
+        self.idle = Some(idle.clone());
         let automation = Arc::new(automation::Automation::new(
             devtools.clone(),
             targets(),
@@ -555,6 +597,7 @@ impl Session {
             downloads.clone(),
             pages.clone(),
             &presence,
+            idle.clone(),
         ));
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
@@ -579,6 +622,7 @@ impl Session {
             files: spec.files_dir.clone(),
             features: spec.features,
             uploads: Arc::new(live::uploads::Uploads::new(spec.upload_most)),
+            idle,
         };
         self.recordings = Some(recordings);
         let socket = spec.runtime_dir.join("live.sock");

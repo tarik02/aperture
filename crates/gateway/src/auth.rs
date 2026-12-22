@@ -336,7 +336,11 @@ fn needs(method: &Method, rest: &str) -> Needs {
         ("preview.png", None) if reads => Needs::Watching,
         // And what each of its tabs showed then.
         ("previews", _) if reads => Needs::Watching,
-        ("targets", Some(_)) if rest.ends_with("/viewport") || rest.ends_with("/mode") => {
+        ("targets", Some(_))
+            if rest.ends_with("/viewport")
+                || rest.ends_with("/mode")
+                || rest.ends_with("/auto-close") =>
+        {
             Needs::Writing(Area::Tabs)
         }
         ("recordings" | "screenshots", _) => either(Area::Recordings),

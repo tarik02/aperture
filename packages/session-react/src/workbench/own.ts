@@ -34,6 +34,7 @@ import {
   TabMuteItem,
   TabReloadItem,
 } from "../components/tab-menu.tsx";
+import { TabAutoCloseItem } from "../components/tab-auto-close.tsx";
 import {
   AppearanceItem,
   BrowserMenuAction,
@@ -247,6 +248,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "tab.duplicate", slot: "menu.tab", group: "tab", order: 200, component: TabDuplicateItem },
   { id: "tab.copy-url", slot: "menu.tab", group: "tab", order: 300, component: TabCopyUrlItem },
   { id: "tab.mute", slot: "menu.tab", group: "tab", order: 400, component: TabMuteItem },
+  {
+    id: "tab.auto-close",
+    slot: "menu.tab",
+    group: "tab",
+    order: 450,
+    component: TabAutoCloseItem,
+  },
   { id: "tab.close", slot: "menu.tab", group: "close", order: 500, component: TabCloseItem },
   {
     id: "tab.close-others",

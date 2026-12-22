@@ -455,6 +455,8 @@ fn limits_message(limits: Limits) -> pb::Limits {
         suspend_idle_after: limits.idle().map(Duration::from).into(),
         keep_recordings: limits.keep_recordings().map(Duration::from).into(),
         upload_bytes: limits.upload_bytes,
+        tab_close_after: limits.tab_close_after().map(Duration::from).into(),
+        tab_close_most: limits.tab_close_most().map(Duration::from).into(),
         ..Default::default()
     }
 }
@@ -520,6 +522,13 @@ fn limits(limits: &pb::Limits) -> Limits {
             .as_option()
             .map(|kept| Every::try_from(kept.clone()).map_or(0, |kept| kept.as_millis() as u64)),
         upload_bytes: limits.upload_bytes,
+        tab_close_after_ms: limits.tab_close_after.as_option().map(|after| {
+            Every::try_from(after.clone()).map_or(0, |after| after.as_millis() as u64)
+        }),
+        tab_close_most_ms: limits
+            .tab_close_most
+            .as_option()
+            .map(|most| Every::try_from(most.clone()).map_or(0, |most| most.as_millis() as u64)),
     }
 }
 
