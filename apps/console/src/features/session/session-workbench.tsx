@@ -348,11 +348,12 @@ export function SessionWorkbench({
   if (selected !== undefined && firstTab !== undefined) {
     setFirstTab(undefined);
   }
-  // The session tells its tabs, and then who is in it: from there on it takes what is asked.
-  const listens = useSyncExternalStore(
-    client?.subscribe ?? idle,
-    () => client?.getSnapshot().presence !== undefined,
-  );
+  // The session tells whether it is being restored and its tabs, and then who is in it: from
+  // there on it takes what is asked, but for a new tab while it is being restored.
+  const listens = useSyncExternalStore(client?.subscribe ?? idle, () => {
+    const snapshot = client?.getSnapshot();
+    return snapshot?.presence !== undefined && snapshot.restoring === undefined;
+  });
   useEffect(() => {
     if (awaitsNew && listens && client !== null) {
       setAwaitsNew(false);

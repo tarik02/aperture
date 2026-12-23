@@ -75,10 +75,15 @@ export function useKeepAtHand() {
   return (asked: KeepAsked) => {
     mutate(asked);
     if (asked.kept && asked.one.tab !== null) {
-      const session = queries
-        .getQueryData<ReadonlyArray<Session>>(queryKeys.sessions)
-        ?.find((one) => one.id === asked.one.sessionId);
-      if (session !== undefined && session.path !== null && session.observedState === "running") {
+      const { sessionId } = asked.one;
+      // The list is not asked for while the sidebar is closed: the open session is known by itself.
+      const session = [
+        queries.getQueryData<Session>(queryKeys.session(sessionId)),
+        queries
+          .getQueryData<ReadonlyArray<Session>>(queryKeys.sessions)
+          ?.find((one) => one.id === sessionId),
+      ].find((one) => one?.observedState === "running" && one.path !== null);
+      if (session !== undefined) {
         // One that is kept is not to close by itself. A tab that is gone meanwhile has
         // nothing to be told.
         void consoleRuntime.runPromise(
