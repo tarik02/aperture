@@ -32,6 +32,7 @@ import type { Session } from "../sessions/schemas.ts";
 import { Search } from "../search/service.ts";
 import { Sessions } from "../sessions/service.ts";
 import { Settings } from "../settings/service.ts";
+import { AtHands } from "../at-hand/service.ts";
 import { Shares } from "../shares/service.ts";
 import { version } from "../version.ts";
 import type { Snapshot } from "../snapshots/schemas.ts";
@@ -829,9 +830,25 @@ const health = HttpApiBuilder.group(Api, "health", (handlers) =>
   handlers.handle("check", () => Effect.succeed({ status: "ok" as const })),
 );
 
+const atHand = HttpApiBuilder.group(
+  Api,
+  "atHand",
+  Effect.fn(function* (handlers) {
+    const atHands = yield* AtHands;
+    return handlers
+      .handle("list", () => Effect.flatMap(scoped("sessions:read"), atHands.list))
+      .handle("keep", ({ payload: { sessionId, tab, kept, before } }) =>
+        Effect.flatMap(scoped("sessions:write"), (caller) =>
+          atHands.keep(caller, { sessionId, tab }, kept, before),
+        ),
+      );
+  }),
+);
+
 export const layer = Layer.mergeAll(
   about,
   accounts,
+  atHand,
   events,
   firstAdmin,
   grants,

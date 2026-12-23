@@ -54,7 +54,14 @@ export function useSessionPicture(session: Session, enabled = true) {
         // Where no tab has one, as of a session suspended before its tabs were kept: what
         // it showed as it last rested.
         `${path}/preview.png?at=${at}`);
-  return { source, target, tabs, more: tabs.length - 1 };
+  return {
+    source,
+    target,
+    tabs,
+    /** The tabs as they stand in the session's strip, where whoever is in it orders them. */
+    strip: listed,
+    more: tabs.length - 1,
+  };
 }
 
 type SessionPictureProps = {

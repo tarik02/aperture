@@ -1,6 +1,16 @@
 import { createContext, useContext, useRef, type ComponentProps, type ReactNode } from "react";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
-import { ArrowLeft, ArrowRight, Check, Layers2, Loader2, Plus, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Layers2,
+  Loader2,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   DropdownMenu,
@@ -17,6 +27,7 @@ import { useFinger, useShortWindow } from "../hooks/use-media.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
+import { setSideTabsHidden, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";
 import { BrowserTabStrip } from "./browser-tab-strip.tsx";
 import { SessionPresence } from "./session-presence.tsx";
 
@@ -65,18 +76,26 @@ const COMPACT_BELOW = 520;
 /**
  * Whether the workbench has the one row of the toolbar, which then has what the title
  * bar has besides the tabs: in a window too short for two, and where there is no strip of
- * tabs, as for one who sees one tab alone.
+ * tabs, as for one who sees one tab alone, or with the tabs on the side.
  */
 function useOneRow(): boolean {
   const { features } = useWorkbench();
-  return useShortWindow() || !features.tabs;
+  const side = useTabsOnSide();
+  return useShortWindow() || side || !features.tabs;
 }
 
 /**
  * The workbench's second row: navigation, the address, and the buttons at its end. Without
  * children it is the usual arrangement of its parts.
  */
-export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }) {
+export function WorkbenchToolbar({
+  children,
+  hidesSideTabs = false,
+}: {
+  readonly children?: ReactNode;
+  /** Has the button that hides the workbench's own list of tabs, while they are on the side. */
+  readonly hidesSideTabs?: boolean;
+}) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const { width: toolbarWidth } = useElementSize(toolbarRef);
   const compact = toolbarWidth > 0 && toolbarWidth < COMPACT_BELOW;
@@ -85,8 +104,11 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
   const connecting = useSessionSnapshot().connection.state === "connecting";
   const short = useShortWindow();
   const oneRow = useOneRow();
+  const side = useTabsOnSide();
+  const togglesList = hidesSideTabs && side && features.tabs;
   const shows =
     children !== undefined ||
+    togglesList ||
     features.navigation ||
     features.addressBar ||
     features.menus ||
@@ -105,6 +127,8 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
       <div
         ref={toolbarRef}
         data-workbench-toolbar=""
+        // The workbench's first row, which is what an app's window is moved by.
+        data-topmost={oneRow ? "" : undefined}
         data-compact={compact ? "" : undefined}
         data-short={short ? "" : undefined}
         // What stands at the title bar's start stands at the window's edge here too.
@@ -116,6 +140,7 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
         {children ?? (
           <>
             {oneRow ? <WorkbenchSlot name="titlebar.start" /> : null}
+            {togglesList ? <SideTabsToggle /> : null}
             {short && features.tabs ? <TabsMenu /> : null}
             <WorkbenchSlot name="toolbar.start" />
             {features.navigation ? <NavigationButtons /> : null}
@@ -135,6 +160,19 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
         )}
       </div>
     </CompactContext.Provider>
+  );
+}
+
+function SideTabsToggle() {
+  const hidden = useSideTabsHidden();
+  return (
+    <ToolbarButton
+      label={hidden ? "Show the tabs" : "Hide the tabs"}
+      data-workbench-side-tabs-toggle=""
+      onClick={() => setSideTabsHidden(!hidden)}
+    >
+      <PanelLeft />
+    </ToolbarButton>
   );
 }
 

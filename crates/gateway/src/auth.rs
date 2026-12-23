@@ -336,6 +336,11 @@ fn needs(method: &Method, rest: &str) -> Needs {
         ("preview.png", None) if reads => Needs::Watching,
         // And what each of its tabs showed then.
         ("previews", _) if reads => Needs::Watching,
+        // A tab is opened and closed by whoever may give it input.
+        ("targets", None) if *method == Method::POST => Needs::Writing(Area::Tabs),
+        ("targets", Some(_)) if *method == Method::DELETE && parts.next().is_none() => {
+            Needs::Writing(Area::Tabs)
+        }
         ("targets", Some(_))
             if rest.ends_with("/viewport")
                 || rest.ends_with("/mode")
@@ -543,8 +548,9 @@ mod tests {
             (&put, "/previews/7", Operator),
             (&put, "/targets/7/viewport", Writing(Tabs)),
             (&put, "/targets/7/mode", Writing(Tabs)),
-            (&post, "/targets", Operator),
-            (&delete, "/targets/7", Operator),
+            (&post, "/targets", Writing(Tabs)),
+            (&delete, "/targets/7", Writing(Tabs)),
+            (&delete, "/targets/7/other", Operator),
             (&put, "/targets/7/other", Operator),
             (&get, "/recordings", Reading(Recordings)),
             (&post, "/recordings", Writing(Recordings)),

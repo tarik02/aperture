@@ -9,6 +9,7 @@ import type { Target } from "@aperture-browser/session-client";
  * - `toolbar.actions`: the buttons at the toolbar's end.
  * - `menu.browser`, `menu.picture`, `menu.recording`: the menus of those buttons.
  * - `menu.phone`: the menu of a phone's bar, in place of `menu.browser`.
+ * - `tab.marks`: on a tab, after its title, which is given as `target`.
  * - `menu.tab`: the menu of a right click on a tab, which is given as `target`.
  * - `menu.page`: the menu of a right click in the session.
  * - `viewport`: laid over the picture.
@@ -28,12 +29,13 @@ export type WorkbenchSlotName =
   | "menu.phone"
   | "menu.picture"
   | "menu.recording"
+  | "tab.marks"
   | "menu.tab"
   | "menu.page"
   | "viewport";
 
 export interface WorkbenchSlotProps {
-  /** The tab the menu is of, in `menu.tab`. */
+  /** The tab it is of, in `menu.tab` and `tab.marks`. */
   readonly target?: Target | undefined;
 }
 

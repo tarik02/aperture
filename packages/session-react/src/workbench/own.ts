@@ -25,6 +25,7 @@ import {
   ScreenshotItem,
 } from "../components/recording-menu.tsx";
 import { SessionFilesButton } from "../components/session-files.tsx";
+import { TabsOnSideItem } from "../components/browser-tab-list.tsx";
 import {
   TabCloseItem,
   TabCloseOthersItem,
@@ -99,6 +100,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     group: "tab",
     order: 780,
     component: DevToolsItem,
+  },
+  {
+    id: "browser.side-tabs",
+    slot: "menu.browser",
+    group: "layout",
+    order: 850,
+    component: TabsOnSideItem,
   },
   { id: "browser.mute", slot: "menu.browser", group: "tab", order: 600, component: MuteItem },
   {

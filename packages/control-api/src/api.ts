@@ -779,6 +779,42 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
     }),
   ) {}
 
+/** A session kept at hand, or one tab of it by the tab's number. */
+export const AtHand = Schema.Struct({
+  sessionId: Schema.String,
+  /** The session itself, with none. */
+  tab: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }))),
+});
+export type AtHand = typeof AtHand.Type;
+
+export class AtHandGroup extends HttpApiGroup.make("atHand")
+  .add(
+    HttpApiEndpoint.get("list", "/account/at-hand", {
+      success: data(Schema.Array(AtHand)),
+      error: Forbidden,
+    }),
+    HttpApiEndpoint.put("keep", "/account/at-hand", {
+      payload: Schema.Struct({
+        ...AtHand.fields,
+        kept: Schema.Boolean,
+        /**
+         * What it is put before, or `null` for the end. Left out, what is kept already
+         * stays where it is, and what is not goes at the end.
+         */
+        before: Schema.optional(Schema.NullOr(AtHand)),
+      }),
+      success: data(Schema.Array(AtHand)),
+      error: [Forbidden, SessionNotFound],
+    }),
+  )
+  .annotateMerge(
+    OpenApi.annotations({
+      title: "Kept at hand",
+      description:
+        "Sessions and single tabs an account keeps at the top of its sidebar, in an order of its own, whatever workspace they are of. Nobody else sees them, and keeping one says nothing of how long it stays.",
+    }),
+  ) {}
+
 export class SharesGroup extends HttpApiGroup.make("shares")
   .add(
     HttpApiEndpoint.get("list", "/sessions/:id/shares", {
@@ -1279,6 +1315,7 @@ export class Api extends HttpApi.make("control")
   .add(
     AboutGroup,
     AccountsGroup,
+    AtHandGroup,
     EventsGroup,
     GrantsGroup,
     NodesGroup,

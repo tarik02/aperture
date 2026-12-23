@@ -31,7 +31,7 @@ import { useInputState, useTabSound } from "../hooks/use-actions.ts";
 import { recordingRuns } from "../hooks/use-recordings.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
-import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
+import { WorkbenchMenuSlot, WorkbenchSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
 import { TabAutoCloseBadge, TabAutoCloseNote } from "./tab-auto-close.tsx";
 
@@ -43,7 +43,7 @@ const TAB_TRANSITION = {
   idle: true,
 } as const;
 
-const TAB_SENSORS = [
+export const TAB_SENSORS = [
   PointerSensor.configure({
     activationConstraints: (event) =>
       event.pointerType === "touch"
@@ -265,8 +265,9 @@ export function BrowserTabStrip() {
   );
 }
 
-function BrowserTab({
+export function BrowserTab({
   target,
+  vertical = false,
   index,
   active,
   recording,
@@ -280,6 +281,8 @@ function BrowserTab({
   onPreviewClose,
 }: {
   target: Target;
+  /** It is one of a list, and not of the strip. */
+  vertical?: boolean;
   index: number;
   active: boolean;
   recording: boolean;
@@ -317,10 +320,16 @@ function BrowserTab({
       data-active={active ? "" : undefined}
       data-dragging={isDragSource ? "" : undefined}
       className={cn(
-        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:max-w-[min(13rem,38vw)] aperture:min-w-28 aperture:flex-[1_1_13rem] aperture:items-center aperture:gap-1.5 aperture:rounded-t-lg aperture:border aperture:border-b-0 aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none aperture:pointer-coarse:h-full",
+        "aperture:group aperture:relative aperture:flex aperture:h-7 aperture:items-center aperture:gap-1.5 aperture:border aperture:px-2 aperture:text-left aperture:text-xs aperture:transition-[background-color,border-color,color] aperture:select-none",
+        vertical
+          ? "aperture:w-full aperture:min-w-0 aperture:rounded-md aperture:pointer-coarse:h-10"
+          : "aperture:max-w-[min(13rem,38vw)] aperture:min-w-28 aperture:flex-[1_1_13rem] aperture:rounded-t-lg aperture:border-b-0 aperture:pointer-coarse:h-full",
         active
           ? "aperture:border-border aperture:bg-background aperture:text-foreground"
-          : "aperture:border-transparent aperture:bg-muted/55 aperture:text-muted-foreground aperture:hover:bg-muted",
+          : cn(
+              "aperture:border-transparent aperture:text-muted-foreground aperture:hover:bg-muted",
+              !vertical && "aperture:bg-muted/55",
+            ),
         isDragSource &&
           "aperture:cursor-grabbing aperture:border-border aperture:bg-background aperture:shadow-md",
       )}
@@ -395,6 +404,7 @@ function BrowserTab({
           <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate">
             {tabLabel(target)}
           </span>
+          <WorkbenchSlot name="tab.marks" target={target} />
           <TabAutoCloseBadge target={target} />
         </button>
         {askedOfYou ? (
@@ -543,34 +553,50 @@ function TabSoundButton({ target }: { target: Target }) {
 /** How wide a tab's preview is asked for: twice the popup's width, for sharp screens. */
 const PREVIEW_WIDTH = 640;
 const MAX_PREVIEWS = 64;
+/** How long a preview that opens takes to be in its place and in full view. */
+const PREVIEW_SETTLES_MS = 200;
 
 /** The preview each tab was last shown with, which is there at once the next time. */
 const lastPreviews = new Map<string, string>();
 
 /**
  * A tab's preview. One popup serves every tab: it fades in for the first one the pointer
- * is over, and moves along to the next.
+ * is over, and moves along the strip to the next.
  */
-function TabPreview({ target }: { target: Target }) {
+export function TabPreview({
+  target,
+  side = "bottom",
+}: {
+  target: Target;
+  side?: "bottom" | "right";
+}) {
   // The popup is put in its place when it opens, and moves only from there on: a move
-  // from where it was before it had a place is not one to show.
+  // from where it was before it had a place is not one to show. It is told by the popup
+  // itself, which goes as it closes while this stays.
   const [placed, setPlaced] = useState(false);
-  useEffect(() => {
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setPlaced(true));
-    });
-    return () => cancelAnimationFrame(frame);
+  const settle = useCallback((popup: HTMLElement | null) => {
+    if (popup === null) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setPlaced(true), PREVIEW_SETTLES_MS);
+    return () => {
+      clearTimeout(timer);
+      setPlaced(false);
+    };
   }, []);
 
   return (
     <HoverCardContent
+      ref={settle}
       data-browser-tab-preview=""
+      side={side}
       align="start"
-      sideOffset={8}
+      sideOffset={side === "right" ? 12 : 8}
       collisionPadding={16}
       positionerClassName={cn(
         "aperture:pointer-events-none",
         placed &&
+          side === "bottom" &&
           "aperture:transition-[top,left,right,bottom,transform] aperture:duration-200 aperture:ease-out",
       )}
       className="aperture:pointer-events-none aperture:flex aperture:w-80 aperture:max-w-[calc(100vw-2rem)] aperture:flex-col aperture:gap-2 aperture:p-2 aperture:transition-opacity aperture:duration-150 aperture:data-ending-style:opacity-0 aperture:data-starting-style:opacity-0"

@@ -3,20 +3,24 @@ import {
   ApertureSession,
   type ApertureTheme,
   type WorkbenchContribution,
+  type WorkbenchSlotProps,
 } from "@aperture-browser/session-react";
 import { Button } from "@aperture-browser/ui/components/button";
+import { ContextMenuItem } from "@aperture-browser/ui/components/context-menu";
 import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { PanelLeft } from "lucide-react";
+import { PanelLeft, Pin, PinOff } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -26,6 +30,9 @@ import {
   SessionActionsSubmenu,
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
+import { atHandKey, useAtHandQuery, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
+import { dragAt, dropAt } from "#/features/at-hand/dropping.ts";
+import { noteWatched, SideTabsElement } from "#/features/session/side-tabs.ts";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
 import { useOfferCommands } from "#/features/command/page-commands.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
@@ -41,6 +48,7 @@ import {
 import { NotAnsweringNote, TryNow } from "#/components/not-answering.tsx";
 import { notAnswering, useUnanswered } from "#/lib/answering.ts";
 import { told } from "#/lib/api.ts";
+import { queryKeys } from "#/lib/query-keys.ts";
 import { useMay } from "#/features/auth/access.ts";
 import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { useOnlooks } from "#/features/workspace/workspace.queries.ts";
@@ -117,6 +125,39 @@ const expose = (session: Session | null) => {
 /** What is done with the session that is open, for the workbench's own menu. */
 const Actions = createContext<ReadonlyArray<SessionAction>>([]);
 
+/** The session that is open, for what is done with its tabs. */
+const OpenSession = createContext<string | undefined>(undefined);
+
+function KeepTabItem({ target }: WorkbenchSlotProps) {
+  const sessionId = useContext(OpenSession);
+  const kept = useAtHandQuery().data ?? [];
+  const keep = useKeepAtHand();
+  if (target === undefined || sessionId === undefined) {
+    return null;
+  }
+  const one = { sessionId, tab: target.tab };
+  const has = kept.some((other) => atHandKey(other) === atHandKey(one));
+  return (
+    <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !has })}>
+      {has ? <PinOff /> : <Pin />}
+      {has ? "Stop keeping at hand" : "Keep at hand"}
+    </ContextMenuItem>
+  );
+}
+
+/** Tells on a tab that it is kept at hand. */
+function KeptMark({ target }: WorkbenchSlotProps) {
+  const sessionId = useContext(OpenSession);
+  const kept = useAtHandQuery().data ?? [];
+  return kept.some((one) => one.sessionId === sessionId && one.tab === target?.tab) ? (
+    <Pin
+      aria-label="Kept at hand"
+      data-console-kept-mark
+      className="aperture:size-3 aperture:shrink-0 aperture:opacity-60"
+    />
+  ) : null;
+}
+
 function SessionItems() {
   return <SessionActionsSubmenu actions={useContext(Actions)} />;
 }
@@ -152,6 +193,14 @@ const CONTRIBUTIONS: ReadonlyArray<WorkbenchContribution> = [
         </DropdownMenuItem>
       );
     },
+  },
+  { id: "console.kept-mark", slot: "tab.marks", component: KeptMark },
+  {
+    id: "console.keep-tab",
+    slot: "menu.tab",
+    group: "tab",
+    order: 440,
+    component: KeepTabItem,
   },
   {
     id: "console.session",
@@ -213,17 +262,42 @@ const DRAWN_WITHIN_MS = 15_000;
  * One session, opened: its workbench, connected at the session's path. The browser
  * carries what lets it in, and the proxy before the nodes turns that into a ticket.
  */
-export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: number }) {
+export function SessionWorkbench({
+  sessionId,
+  tab,
+  opensNew = false,
+}: {
+  sessionId: string;
+  tab?: number;
+  /** Asks for one more tab, which is opened once the session can be asked. */
+  opensNew?: boolean;
+}) {
+  const [awaitsNew, setAwaitsNew] = useState(false);
   const session = useSessionQuery(sessionId);
   // The tab asked for is the one watched first, and no more: the address says it no
   // longer, and the session's own choice is what a reload comes back to.
   const [firstTab, setFirstTab] = useState(tab);
   const navigate = useNavigate();
+  const goTo = useEffectEvent((asked: number) => {
+    // Gone to from the sidebar while the session is open already.
+    if (client === null) {
+      setFirstTab(asked);
+    } else {
+      client.select(asked);
+    }
+  });
   useEffect(() => {
     if (tab !== undefined) {
+      goTo(tab);
       void navigate({ to: ".", search: {}, replace: true });
     }
   }, [tab, navigate]);
+  useEffect(() => {
+    if (opensNew) {
+      setAwaitsNew(true);
+      void navigate({ to: ".", search: {}, replace: true });
+    }
+  }, [opensNew, navigate]);
   const resume = useSessionActionMutation("resume");
   const account = useAccountQuery();
   const onlooks = useOnlooks()(session.data?.workspaceId ?? null);
@@ -251,9 +325,41 @@ export function SessionWorkbench({ sessionId, tab }: { sessionId: string; tab?: 
     client?.subscribe ?? idle,
     () => client?.getSnapshot().selected,
   );
+  useEffect(() => {
+    if (selected === undefined) {
+      return undefined;
+    }
+    noteWatched({ sessionId, tab: selected });
+    return () => noteWatched(undefined);
+  }, [sessionId, selected]);
+  // Where else its tabs are listed they are as its node tells: asked again as they change.
+  const queries = useQueryClient();
+  const order = useSyncExternalStore(client?.subscribe ?? idle, () =>
+    client
+      ?.getSnapshot()
+      .targets.map((target) => target.tab)
+      .join(),
+  );
+  useEffect(() => {
+    if (order) {
+      void queries.invalidateQueries({ queryKey: queryKeys.tabs(sessionId, "running") });
+    }
+  }, [queries, sessionId, order]);
   if (selected !== undefined && firstTab !== undefined) {
     setFirstTab(undefined);
   }
+  // The session tells whether it is being restored and its tabs, and then who is in it: from
+  // there on it takes what is asked, but for a new tab while it is being restored.
+  const listens = useSyncExternalStore(client?.subscribe ?? idle, () => {
+    const snapshot = client?.getSnapshot();
+    return snapshot?.presence !== undefined && snapshot.restoring === undefined;
+  });
+  useEffect(() => {
+    if (awaitsNew && listens && client !== null) {
+      setAwaitsNew(false);
+      client.newTab();
+    }
+  }, [awaitsNew, listens, client]);
   const unanswered = useUnanswered(session);
 
   useEffect(() => {
@@ -426,6 +532,8 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const drawn = drawnPath === session.path;
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const into = useContext(SideTabsElement);
+  const keep = useKeepAtHand();
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
@@ -453,17 +561,36 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   return (
     <div className="aperture:relative aperture:flex aperture:min-h-0 aperture:flex-1 aperture:flex-col">
       <Actions.Provider value={actions}>
-        <ApertureSession
-          key={session.path}
-          url={session.path}
-          tab={tab}
-          theme={isTheme(theme) ? theme : "system"}
-          onThemeChange={setTheme}
-          onSession={watch}
-          onDrawn={() => setDrawnPath(session.path)}
-          features={{ toaster: false }}
-          contributions={CONTRIBUTIONS}
-        />
+        <OpenSession.Provider value={session.id}>
+          <ApertureSession
+            rests
+            sideTabs={{
+              into,
+              onDrag: (dragged, at, dropped) => {
+                const one = { sessionId: session.id, tab: dragged };
+                if (!dropped || at === undefined) {
+                  dragAt(one, at);
+                  return false;
+                }
+                const before = dropAt(one, at);
+                if (before === undefined) {
+                  return false;
+                }
+                keep({ one, kept: true, before });
+                return true;
+              },
+            }}
+            key={session.path}
+            url={session.path}
+            tab={tab}
+            theme={isTheme(theme) ? theme : "system"}
+            onThemeChange={setTheme}
+            onSession={watch}
+            onDrawn={() => setDrawnPath(session.path)}
+            features={{ toaster: false }}
+            contributions={CONTRIBUTIONS}
+          />
+        </OpenSession.Provider>
       </Actions.Provider>
       {/* Until the session draws itself: no empty picture between the two. */}
       {drawn ? null : <WorkbenchSkeleton over note="connecting" picture={kept} />}

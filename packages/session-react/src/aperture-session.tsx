@@ -15,6 +15,11 @@ export interface ApertureSessionProps
   readonly className?: string | undefined;
   /** Hears of the session's client when there is one, and of none when it is closed. */
   readonly onSession?: ((session: Session | null) => void) | undefined;
+  /**
+   * Leaves the session connected for a few minutes once this is unmounted, looking at
+   * nothing, so that coming back to it is at once.
+   */
+  readonly rests?: boolean | undefined;
 }
 
 /**
@@ -32,6 +37,7 @@ export function ApertureSession({
   onThemeChange,
   className,
   onSession,
+  rests,
   ...workbench
 }: ApertureSessionProps) {
   const { session, paused, reconnect } = useConnectedSession({
@@ -41,6 +47,7 @@ export function ApertureSession({
     pixels,
     tab,
     onSession,
+    rests,
   });
 
   return (
