@@ -2,6 +2,7 @@ import { useMediaQuery } from "@aperture-browser/ui/hooks/use-media-query";
 import { createStoredString } from "@aperture-browser/ui/hooks/use-stored";
 
 const SIDE = "side";
+const SIDE_HIDDEN = "side-hidden";
 const stored = createStoredString("aperture.workbench.tabs");
 
 /**
@@ -15,7 +16,13 @@ export const setTabsOnSide = (side: boolean) => stored.set(side ? SIDE : undefin
 
 /** Whether the tabs are listed on the side: as was chosen, in a window with room for that. */
 export function useTabsOnSide(): boolean {
-  const chosen = stored.use() === SIDE;
+  const chosen = stored.use();
   const roomy = useMediaQuery(ROOMY);
-  return chosen && roomy;
+  return (chosen === SIDE || chosen === SIDE_HIDDEN) && roomy;
 }
+
+/** Has this browser hide the workbench's own list on the side, or show it again. */
+export const setSideTabsHidden = (hidden: boolean) => stored.set(hidden ? SIDE_HIDDEN : SIDE);
+
+/** Whether the workbench's own list on the side is hidden. A list the page has is the page's to hide. */
+export const useSideTabsHidden = (): boolean => stored.use() === SIDE_HIDDEN;

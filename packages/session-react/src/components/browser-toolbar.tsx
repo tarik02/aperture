@@ -1,6 +1,16 @@
 import { createContext, useContext, useRef, type ComponentProps, type ReactNode } from "react";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
-import { ArrowLeft, ArrowRight, Check, Layers2, Loader2, Plus, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Layers2,
+  Loader2,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   DropdownMenu,
@@ -17,7 +27,7 @@ import { useFinger, useShortWindow } from "../hooks/use-media.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
-import { useTabsOnSide } from "../tabs-placement.ts";
+import { setSideTabsHidden, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";
 import { BrowserTabStrip } from "./browser-tab-strip.tsx";
 import { SessionPresence } from "./session-presence.tsx";
 
@@ -78,7 +88,14 @@ function useOneRow(): boolean {
  * The workbench's second row: navigation, the address, and the buttons at its end. Without
  * children it is the usual arrangement of its parts.
  */
-export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }) {
+export function WorkbenchToolbar({
+  children,
+  hidesSideTabs = false,
+}: {
+  readonly children?: ReactNode;
+  /** Has the button that hides the workbench's own list of tabs, while they are on the side. */
+  readonly hidesSideTabs?: boolean;
+}) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const { width: toolbarWidth } = useElementSize(toolbarRef);
   const compact = toolbarWidth > 0 && toolbarWidth < COMPACT_BELOW;
@@ -87,8 +104,11 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
   const connecting = useSessionSnapshot().connection.state === "connecting";
   const short = useShortWindow();
   const oneRow = useOneRow();
+  const side = useTabsOnSide();
+  const togglesList = hidesSideTabs && side && features.tabs;
   const shows =
     children !== undefined ||
+    togglesList ||
     features.navigation ||
     features.addressBar ||
     features.menus ||
@@ -120,6 +140,7 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
         {children ?? (
           <>
             {oneRow ? <WorkbenchSlot name="titlebar.start" /> : null}
+            {togglesList ? <SideTabsToggle /> : null}
             {short && features.tabs ? <TabsMenu /> : null}
             <WorkbenchSlot name="toolbar.start" />
             {features.navigation ? <NavigationButtons /> : null}
@@ -139,6 +160,19 @@ export function WorkbenchToolbar({ children }: { readonly children?: ReactNode }
         )}
       </div>
     </CompactContext.Provider>
+  );
+}
+
+function SideTabsToggle() {
+  const hidden = useSideTabsHidden();
+  return (
+    <ToolbarButton
+      label={hidden ? "Show the tabs" : "Hide the tabs"}
+      data-workbench-side-tabs-toggle=""
+      onClick={() => setSideTabsHidden(!hidden)}
+    >
+      <PanelLeft />
+    </ToolbarButton>
   );
 }
 

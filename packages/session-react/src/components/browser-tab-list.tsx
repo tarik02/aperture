@@ -8,7 +8,7 @@ import { createHoverCardHandle, HoverCard } from "@aperture-browser/ui/component
 import { useInputState } from "../hooks/use-actions.ts";
 import { recordingRuns } from "../hooks/use-recordings.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
-import { setTabsOnSide, useTabsOnSide } from "../tabs-placement.ts";
+import { setTabsOnSide, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { BrowserTab, TAB_SENSORS, TabPreview } from "./browser-tab-strip.tsx";
 
@@ -144,6 +144,7 @@ export function BrowserTabList({
 export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined }) {
   const { features } = useWorkbench();
   const { targets, presence } = useSessionSnapshot();
+  const hidden = useSideTabsHidden();
   if (!useTabsOnSide() || !features.tabs) {
     return null;
   }
@@ -158,10 +159,15 @@ export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined
   return (
     <aside
       data-workbench-side-tabs=""
+      data-hidden={hidden ? "" : undefined}
       aria-label="Tabs"
-      className="aperture:w-60 aperture:shrink-0 aperture:overflow-y-auto aperture:border-r aperture:bg-muted/35 aperture:p-1.5"
+      inert={hidden}
+      className="aperture:flex aperture:w-60 aperture:shrink-0 aperture:justify-end aperture:overflow-hidden aperture:transition-[width] aperture:duration-200 aperture:ease-out aperture:data-hidden:w-0"
     >
-      <BrowserTabList />
+      {/* As wide as ever while the column narrows: it slides out, and its tabs do not shrink. */}
+      <div className="aperture:w-60 aperture:shrink-0 aperture:overflow-y-auto aperture:border-r aperture:bg-muted/35 aperture:p-1.5">
+        <BrowserTabList />
+      </div>
     </aside>
   );
 }

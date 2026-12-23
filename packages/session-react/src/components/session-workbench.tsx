@@ -123,7 +123,7 @@ function WorkbenchParts({ sideTabs }: { readonly sideTabs: SideTabs | undefined 
         <WorkbenchSideTabs sideTabs={sideTabs} />
         <div className="aperture:flex aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col">
           <WorkbenchTitlebar />
-          <WorkbenchToolbar />
+          <WorkbenchToolbar hidesSideTabs={sideTabs === undefined} />
           <BrowserDevTools>
             <BrowserViewport />
           </BrowserDevTools>
