@@ -1,5 +1,6 @@
 import {
   type Caller,
+  type Credential,
   covers,
   type Scope,
   type TokenResources,
@@ -498,8 +499,11 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     }
     const held = yield* store.findByTokenHash(hashed, yield* now);
     if (Option.isSome(held)) {
-      const { account, scopes, resources, expiresAt } = held.value;
-      return yield* inUse(account, scopes, resources, expiresAt);
+      const { account, tokenId, scopes, resources, expiresAt } = held.value;
+      return {
+        ...(yield* inUse(account, scopes, resources, expiresAt)),
+        credential: { kind: "token", id: tokenId },
+      } satisfies Caller;
     }
     // A token an app has of a grant is its account's as an API token is, held to what
     // the grant says.
@@ -511,8 +515,31 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
       return yield* new Unauthorized({ message: "that is no token of an account" });
     }
     const { scopes, resources, expiresAt } = granted.value;
-    return yield* inUse(account.value, scopes, resources, expiresAt);
+    return {
+      ...(yield* inUse(account.value, scopes, resources, expiresAt)),
+      credential: { kind: "grant", id: granted.value.id },
+    } satisfies Caller;
   }, Effect.provide(crypto));
+
+  // Only for identities obtained from identify. No bearer secret is retained or
+  // replayed; the grant, not any one access token, owns the subscription.
+  const revalidate = Effect.fn("Accounts.revalidate")(function* (credential: Credential) {
+    const at = yield* now;
+    const found =
+      credential.kind === "grant"
+        ? yield* grants.activeGrant(credential.id, at)
+        : yield* store.findToken(credential.id);
+    const invalid = () => new Unauthorized({ message: "The credential is no longer active" });
+    if (found._tag === "None") return yield* invalid();
+    const held = found.value;
+    if ("revokedAt" in held && held.revokedAt !== null) return yield* invalid();
+    if (held.expiresAt !== null && DateTime.toEpochMillis(held.expiresAt) <= at.getTime())
+      return yield* invalid();
+    const account = yield* store.find(held.accountId);
+    if (Option.isNone(account)) return yield* invalid();
+    const caller = yield* inUse(account.value, held.scopes, held.resources, held.expiresAt);
+    return { ...caller, credential };
+  });
 
   const tokens = Effect.fn("Accounts.tokens")(function* (caller: Caller) {
     const account = yield* accountOf(caller);
@@ -578,6 +605,7 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     tokensOf,
     revokeTokenOf,
     identify,
+    revalidate,
   });
 });
 

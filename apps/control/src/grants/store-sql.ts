@@ -20,7 +20,7 @@ const Code = Schema.Struct({
   codeChallenge: Schema.String,
 });
 
-/** A grant with the end of the access token it was found by. */
+/** A grant and the limit on the authority it confers. */
 const Held = Schema.Struct({ ...Grant.fields, expiresAt: Schema.DateTimeUtcFromDate });
 
 const Spent = Schema.Struct({ id: Schema.String, spentAt: Schema.NullOr(Schema.Date) });
@@ -171,8 +171,8 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
     return Option.map(yield* findGrant(taken.value.id), (grant) => ({ grant, spentAt }));
   });
 
-  const findByAccessToken = Effect.fn("GrantsStore.findByAccessToken")(function* (
-    tokenHash: string,
+  const access = Effect.fn("GrantsStore.access")(function* (
+    by: { hash: string } | { grantId: string },
     now: Date,
   ) {
     return yield* sql`
@@ -180,9 +180,10 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
       FROM live_oauth_grants AS oauth_grants
       JOIN live_oauth_clients AS oauth_clients ON oauth_clients.id = oauth_grants.client_id
       JOIN oauth_tokens ON oauth_tokens.grant_id = oauth_grants.id
-      WHERE oauth_tokens.token_hash = ${tokenHash}
-        AND oauth_tokens.kind = 'access'
+      WHERE ${"hash" in by ? sql`oauth_tokens.token_hash = ${by.hash} AND oauth_tokens.kind = 'access'` : sql`oauth_tokens.grant_id = ${by.grantId}`}
+        AND oauth_tokens.spent_at IS NULL
         AND oauth_tokens.expires_at > ${now}
+      ORDER BY oauth_tokens.expires_at DESC LIMIT 1
     `.pipe(first(Held));
   });
 
@@ -215,7 +216,8 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
     takeCode,
     insertToken,
     takeRefreshToken,
-    findByAccessToken,
+    findByAccessToken: (hash, now) => access({ hash }, now),
+    activeGrant: (grantId, now) => access({ grantId }, now),
     findByToken,
     deleteExpired,
   });

@@ -10,6 +10,7 @@ import { AccountsStore, type NewAccount, type NewApiToken } from "./store.ts";
 
 const Held = Schema.Struct({
   ...Account.fields,
+  tokenId: Schema.String,
   scopes: Schema.Array(Scope),
   resources: Schema.NullOr(TokenResources),
   expiresAt: Schema.NullOr(Schema.DateTimeUtcFromDate),
@@ -191,14 +192,15 @@ export const makeAccountsStore = Effect.fn("AccountsStore.make")(function* () {
     now: Date,
   ) {
     const found = yield* sql`
-      SELECT accounts.*, api_tokens.scopes, api_tokens.resources, api_tokens.expires_at
+      SELECT accounts.*, api_tokens.id AS token_id, api_tokens.scopes, api_tokens.resources, api_tokens.expires_at
       FROM live_accounts AS accounts
       JOIN live_api_tokens AS api_tokens ON api_tokens.account_id = accounts.id
       WHERE api_tokens.token_hash = ${tokenHash}
         AND api_tokens.revoked_at IS NULL
         AND (api_tokens.expires_at IS NULL OR api_tokens.expires_at > ${now})
     `.pipe(first(Held));
-    return Option.map(found, ({ scopes, resources, expiresAt, ...account }) => ({
+    return Option.map(found, ({ tokenId, scopes, resources, expiresAt, ...account }) => ({
+      tokenId,
       account,
       scopes,
       resources,

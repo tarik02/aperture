@@ -438,6 +438,7 @@ struct Inner {
     /// One pass at a time: passes read the browser's targets and then change the state.
     reconciling: tokio::sync::Mutex<()>,
     targets: watch::Sender<Vec<Target>>,
+    events: crate::events::Events,
     /// Where the tabs are kept between runs.
     kept: PathBuf,
     /// What the extension tells of the tabs' sound goes here.
@@ -469,6 +470,10 @@ impl Drop for Opening<'_> {
 pub struct Tabs(Arc<Inner>);
 
 impl Tabs {
+    pub fn events(&self) -> &crate::events::Events {
+        &self.0.events
+    }
+
     /// Gives the target's page a viewport, as near to the one asked for as it can be
     /// given; it keeps its scale when none is named. With `own` the size is the page's
     /// own, which watching it does not change; without, it is that of whoever holds the
@@ -669,6 +674,7 @@ impl Registry {
             state: Mutex::new(state),
             reconciling: tokio::sync::Mutex::default(),
             targets: watch::Sender::new(Vec::new()),
+            events: Default::default(),
             kept,
             sound,
             viewport,
@@ -1226,6 +1232,7 @@ impl Inner {
         self.targets.send_if_modified(|published| {
             let changed = *published != targets;
             if changed {
+                self.events.tabs(published, &targets);
                 *published = targets;
             }
             changed

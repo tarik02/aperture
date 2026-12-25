@@ -80,6 +80,11 @@ export interface GrantsStoreShape {
     clientId: string,
     now: Date,
   ) => Effect.Effect<Option.Option<Presented>>;
+  /** A known grant until the last live token (including a refresh token) expires. */
+  readonly activeGrant: (
+    id: string,
+    now: Date,
+  ) => Effect.Effect<Option.Option<Grant & { readonly expiresAt: DateTime.Utc }>>;
   /** The grant of an access token that is still good. */
   readonly findByAccessToken: (
     tokenHash: string,

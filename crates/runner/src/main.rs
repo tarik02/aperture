@@ -9,6 +9,7 @@ mod browser;
 mod cdp;
 mod certificates;
 mod egress;
+mod events;
 mod extension;
 mod files;
 mod idle;
@@ -548,10 +549,14 @@ impl Session {
             .await
             .context("failed to connect to the browser")?;
         self.registry.attach(devtools.clone());
-        let downloads =
-            files::follow_downloads(devtools.clone(), &spec.files_dir, spec.features.downloads)
-                .await
-                .context("failed to follow the browser's downloads")?;
+        let downloads = files::follow_downloads(
+            self.registry.tabs().events().clone(),
+            devtools.clone(),
+            &spec.files_dir,
+            spec.features.downloads,
+        )
+        .await
+        .context("failed to follow the browser's downloads")?;
         let targets = || self.registry.targets();
         let tabs = self.registry.tabs();
         let pages = pages::Pages::follow(
@@ -577,7 +582,7 @@ impl Session {
             },
             spec.features.recordings,
         );
-        let presence = presence::Presence::new(self.compositor.clone());
+        let presence = presence::Presence::new(self.compositor.clone(), tabs.events().clone());
         let pace = pace::Paced::restore(spec.state_dir.join("pace.json"));
         let idle = idle::IdleTabs::restore(
             &spec.state_dir,

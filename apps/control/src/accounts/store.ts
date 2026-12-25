@@ -79,6 +79,7 @@ export interface AccountsStoreShape {
   ) => Effect.Effect<
     Option.Option<{
       readonly account: Account;
+      readonly tokenId: string;
       readonly scopes: ReadonlyArray<Scope>;
       readonly resources: TokenResources | null;
       readonly expiresAt: DateTime.Utc | null;

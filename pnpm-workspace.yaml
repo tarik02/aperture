@@ -103,3 +103,6 @@ allowBuilds:
   "@parcel/watcher": false
   vue-demi: false
   esbuild: true
+
+patchedDependencies:
+  effect@4.2.0: patches/effect@4.2.0.patch

@@ -16,6 +16,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { Accounts } from "../accounts/service.ts";
 import { Forbidden, SettingInvalid } from "../errors.ts";
+import { Authenticate, browserEvents } from "../mcp/browser-events.ts";
+import { webhooks } from "../mcp/webhooks.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
 import sessionTools from "../mcp/gen/session-tools.json" with { type: "json" };
 import { ControlTools } from "../mcp/toolkit.ts";
@@ -416,6 +418,7 @@ export const layer = Layer.unwrap(
     const accounts = yield* Accounts;
     const settings = yield* Settings;
     const tools = yield* SessionTools;
+    const eventSessions = yield* Sessions;
     // Every part of a release is of one version, so what a session of this build has is
     // what the sessions of the nodes this control plane drives have.
     const built = yield* Schema.decodeUnknownEffect(Schema.Array(McpSchema.Tool))(
@@ -450,12 +453,13 @@ export const layer = Layer.unwrap(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const origin = request.headers["origin"];
         const own = origin === undefined || origin === originOf(settings, request);
-        const caller = yield* Effect.result(
+        const authenticate = Effect.suspend(() =>
           callerOf(
             accounts,
             own ? request : request.modify({ headers: Headers.remove(request.headers, "cookie") }),
           ),
         );
+        const caller = yield* Effect.result(authenticate);
         if (caller._tag === "Failure") {
           return HttpServerResponse.jsonUnsafe(caller.failure, {
             status: UNAUTHORIZED,
@@ -465,12 +469,24 @@ export const layer = Layer.unwrap(
             },
           });
         }
-        // Which origins may call is decided above, and the server below would refuse
-        // every one it is not told by name: it is not told where the request is from.
+        // A webhook belongs to the grant across OAuth refreshes. Ordinary streams
+        // still end with the bearer that opened the HTTP request.
+        const credential = caller.success.credential;
+        const revalidate =
+          request.headers["mcp-method"] === "events/subscribe" && credential
+            ? accounts.revalidate(credential)
+            : authenticate;
         return yield* handled.pipe(
           Effect.provideService(CurrentCaller, caller.success),
+          Effect.provideService(
+            Authenticate,
+            revalidate.pipe(
+              Effect.mapError(() => new McpSchema.Forbidden({ message: "Authentication expired" })),
+            ),
+          ),
           Effect.provideService(Doer, doing(settings, request, actorOf(caller.success))),
           Effect.provideService(
+            // Origins were checked above, before accepting any browser cookies.
             HttpServerRequest.HttpServerRequest,
             request.modify({ headers: Headers.remove(request.headers, "origin") }),
           ),
@@ -544,6 +560,7 @@ export const layer = Layer.unwrap(
         Layer.mergeAll(
           McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)),
           forwarded,
+          browserEvents(tools.events, eventSessions).pipe(Layer.provide(webhooks)),
           // A skill without its SKILL.md is refused when the server starts.
           McpServer.skill({ uri: SKILL, files: { "SKILL.md": "", ...skillFiles } }),
         ),

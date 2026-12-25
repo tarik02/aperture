@@ -1,4 +1,4 @@
-import type { Caller, Scope, TokenResources } from "@aperture-browser/control-api";
+import type { Caller, Credential, Scope, TokenResources } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -150,6 +150,8 @@ export interface AccountsShape {
   ) => Effect.Effect<void, AccountNotFound | ApiTokenNotFound>;
   /** Whose a bearer token is. */
   readonly identify: (bearer: string) => Effect.Effect<Caller, Unauthorized>;
+  /** Recheck a previously authenticated subscription, including membership changes. */
+  readonly revalidate: (credential: Credential) => Effect.Effect<Caller, Unauthorized>;
 }
 
 export class Accounts extends Context.Service<Accounts, AccountsShape>()(

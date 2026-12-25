@@ -11,6 +11,7 @@ import { NodeRefused, NodeUnreachable } from "../errors.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Sessions } from "../sessions/service.ts";
 import { Tickets } from "../tickets/service.ts";
+import { runnerEvents } from "./runner-events.ts";
 import { SessionTools } from "./service.ts";
 
 const PROTOCOL = "2025-06-18";
@@ -189,7 +190,42 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
     );
   });
 
-  return SessionTools.of({ of, call });
+  // Events use stateless MCP. In particular a stream occupies its own response, not
+  // the stateful connection shared by calls to the session's tools.
+  const events = runnerEvents(
+    Effect.fn("SessionTools.events")(function* (caller, sessionId, method, params) {
+      const at = yield* reached(caller, sessionId);
+      const url = UrlPath.make`${UrlPath.raw(at.node.internalUrl)}/sessions/${sessionId}/mcp`;
+      const version = "2026-07-28";
+      const request = HttpClientRequest.post(url).pipe(
+        HttpClientRequest.bearerToken(at.bearer),
+        HttpClientRequest.setHeaders({
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": version,
+          "mcp-method": method,
+          "mcp-name": params.name,
+        }),
+        HttpClientRequest.bodyJsonUnsafe({
+          jsonrpc: "2.0",
+          id: next(),
+          method,
+          params: {
+            ...params,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": version,
+              "io.modelcontextprotocol/clientCapabilities": {},
+              "io.modelcontextprotocol/clientInfo": { name: "aperture-control", version: "0" },
+            },
+          },
+        }),
+      );
+      const response = yield* client
+        .execute(request)
+        .pipe(Effect.mapError((error) => refused(at, "events", error.message)));
+      return response;
+    }),
+  );
+  return SessionTools.of({ of, call, events });
 });
 
 export const layer = Layer.effect(SessionTools, makeSessionTools());
