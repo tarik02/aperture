@@ -232,28 +232,26 @@ export const makeGrants = Effect.fn("Grants.make")(function* () {
     readonly refreshToken: string;
   }) {
     const at = yield* now;
-    const presented = yield* store.takeRefreshToken(
+    const rotation = yield* store.rotate(
       yield* Secrets.hash(asked.refreshToken),
       asked.clientId,
       at,
+      issue,
     );
-    if (Option.isNone(presented)) {
-      return yield* new GrantRefused({ message: "the refresh token is none that is good" });
+    switch (rotation._tag) {
+      case "Invalid":
+        return yield* new GrantRefused({ message: "the refresh token is none that is good" });
+      case "Issued":
+        return rotation.tokens;
+      case "Reused":
+        // Two processes may refresh at once. After the grace period someone else
+        // must have the token, so the person has to grant access again.
+        if (at.getTime() - rotation.spentAt.getTime() > Duration.toMillis(REUSE_GRACE)) {
+          yield* store.deleteGrant(rotation.grant.id, at);
+          yield* taken(rotation.grant, "token_reused");
+        }
+        return yield* new GrantRefused({ message: "the refresh token was used before" });
     }
-    const { grant, spentAt } = presented.value;
-    if (spentAt !== null) {
-      // A token that got the next ones already is with someone it was not given to, and so
-      // may the ones after it be: the grant ends, and the person is asked again.
-      if (at.getTime() - spentAt.getTime() > Duration.toMillis(REUSE_GRACE)) {
-        yield* store.deleteGrant(grant.id, yield* now);
-        yield* taken(grant, "token_reused");
-      }
-      return yield* new GrantRefused({ message: "the refresh token was used before" });
-    }
-    if (grant.clientId !== asked.clientId) {
-      return yield* new GrantRefused({ message: "the refresh token is none that is good" });
-    }
-    return yield* issue(grant);
   }, Effect.provide(crypto));
 
   const giveBack = Effect.fn("Grants.giveBack")(function* (given: {

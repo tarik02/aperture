@@ -11,6 +11,7 @@ import {
   type NewCode,
   type NewGrant,
   type NewToken,
+  type Rotation,
 } from "./store.ts";
 
 const Code = Schema.Struct({
@@ -20,10 +21,10 @@ const Code = Schema.Struct({
   codeChallenge: Schema.String,
 });
 
-/** A grant with the end of the access token it was found by. */
+/** A grant and the limit on the authority it confers. */
 const Held = Schema.Struct({ ...Grant.fields, expiresAt: Schema.DateTimeUtcFromDate });
 
-const Spent = Schema.Struct({ id: Schema.String, spentAt: Schema.NullOr(Schema.Date) });
+const Refresh = Schema.Struct({ ...Grant.fields, spentAt: Schema.NullOr(Schema.Date) });
 
 /** Grants in the SQL database. */
 export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
@@ -137,52 +138,61 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
     `.pipe(done);
   });
 
-  const takeRefreshToken = Effect.fn("GrantsStore.takeRefreshToken")(function* (
+  const rotate = <A, R>(
     tokenHash: string,
     clientId: string,
     now: Date,
-  ) {
-    // Lock the token row before marking spent_at so concurrent presentations serialize and
-    // a token belonging to another client is never burned.
-    const taken = yield* sql`
-      WITH prior AS (
-        SELECT oauth_tokens.token_hash, oauth_tokens.grant_id, oauth_tokens.spent_at
+    issue: (grant: Grant) => Effect.Effect<A, never, R>,
+  ): Effect.Effect<Rotation<A>, never, R> =>
+    Effect.gen(function* () {
+      // Concurrent exchanges serialize on this token. An exchange by a different
+      // client must neither spend it nor be treated as reuse.
+      const token = yield* sql`
+        SELECT oauth_grants.*, oauth_clients.name AS client_name, oauth_tokens.spent_at
         FROM oauth_tokens
         JOIN live_oauth_grants AS oauth_grants ON oauth_grants.id = oauth_tokens.grant_id
+        JOIN live_oauth_clients AS oauth_clients ON oauth_clients.id = oauth_grants.client_id
         WHERE oauth_tokens.token_hash = ${tokenHash}
           AND oauth_tokens.kind = 'refresh'
           AND oauth_tokens.expires_at > ${now}
           AND oauth_grants.client_id::text = ${clientId}
         FOR UPDATE OF oauth_tokens
-      ),
-      marked AS (
-        UPDATE oauth_tokens
-        SET spent_at = COALESCE(oauth_tokens.spent_at, ${now})
-        FROM prior
-        WHERE oauth_tokens.token_hash = prior.token_hash
-          AND oauth_tokens.spent_at IS NULL
-      )
-      SELECT grant_id AS id, spent_at FROM prior
-    `.pipe(first(Spent));
-    if (Option.isNone(taken)) {
-      return Option.none();
-    }
-    const { spentAt } = taken.value;
-    return Option.map(yield* findGrant(taken.value.id), (grant) => ({ grant, spentAt }));
-  });
+      `.pipe(first(Refresh));
+      if (Option.isNone(token)) {
+        return { _tag: "Invalid" } as const;
+      }
+      const { spentAt, ...grant } = token.value;
+      if (spentAt !== null) {
+        return { _tag: "Reused", grant, spentAt } as const;
+      }
+      yield* sql`
+        UPDATE oauth_tokens SET spent_at = ${now} WHERE token_hash = ${tokenHash}
+      `.pipe(done);
+      return { _tag: "Issued", tokens: yield* issue(grant) } as const;
+    }).pipe(sql.withTransaction, Effect.orDie, Effect.withSpan("GrantsStore.rotate"));
+
+  const active = (now: Date) => sql`
+    SELECT oauth_grants.*, oauth_clients.name AS client_name, oauth_tokens.expires_at
+    FROM live_oauth_grants AS oauth_grants
+    JOIN live_oauth_clients AS oauth_clients ON oauth_clients.id = oauth_grants.client_id
+    JOIN oauth_tokens ON oauth_tokens.grant_id = oauth_grants.id
+    WHERE oauth_tokens.spent_at IS NULL AND oauth_tokens.expires_at > ${now}
+  `;
 
   const findByAccessToken = Effect.fn("GrantsStore.findByAccessToken")(function* (
-    tokenHash: string,
+    hash: string,
     now: Date,
   ) {
     return yield* sql`
-      SELECT oauth_grants.*, oauth_clients.name AS client_name, oauth_tokens.expires_at
-      FROM live_oauth_grants AS oauth_grants
-      JOIN live_oauth_clients AS oauth_clients ON oauth_clients.id = oauth_grants.client_id
-      JOIN oauth_tokens ON oauth_tokens.grant_id = oauth_grants.id
-      WHERE oauth_tokens.token_hash = ${tokenHash}
-        AND oauth_tokens.kind = 'access'
-        AND oauth_tokens.expires_at > ${now}
+      ${active(now)} AND oauth_tokens.token_hash = ${hash} AND oauth_tokens.kind = 'access'
+    `.pipe(first(Held));
+  });
+
+  // A webhook belongs to the grant while the client can still renew its access.
+  const activeGrant = Effect.fn("GrantsStore.activeGrant")(function* (id: string, now: Date) {
+    return yield* sql`
+      ${active(now)} AND oauth_tokens.grant_id = ${id}
+      ORDER BY oauth_tokens.expires_at DESC LIMIT 1
     `.pipe(first(Held));
   });
 
@@ -214,8 +224,9 @@ export const makeGrantsStore = Effect.fn("GrantsStore.make")(function* () {
     deleteGrant,
     takeCode,
     insertToken,
-    takeRefreshToken,
+    rotate,
     findByAccessToken,
+    activeGrant,
     findByToken,
     deleteExpired,
   });

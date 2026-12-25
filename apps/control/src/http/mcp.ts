@@ -1,4 +1,4 @@
-import { covers, CurrentCaller, type Scope } from "@aperture-browser/control-api";
+import { CurrentCaller } from "@aperture-browser/control-api";
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -16,6 +16,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { Accounts } from "../accounts/service.ts";
 import { Forbidden, SettingInvalid } from "../errors.ts";
+import { browserEvents } from "../mcp/browser-events.ts";
+import { anyone, calling, EventAccess } from "../mcp/caller.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
 import sessionTools from "../mcp/gen/session-tools.json" with { type: "json" };
 import { ControlTools } from "../mcp/toolkit.ts";
@@ -29,7 +31,7 @@ import { fullVersion } from "../version.ts";
 import { type Joined, Workspaces } from "../workspaces/service.ts";
 import { actorOf, Doer } from "../events/doer.ts";
 import { Events } from "../events/service.ts";
-import { callerOf } from "./caller.ts";
+import { bearerOf, callerOf } from "./caller.ts";
 import { doing } from "./doer.ts";
 import {
   sessionsAsked,
@@ -69,33 +71,6 @@ const INSTRUCTIONS = `Aperture runs isolated browser sessions that people and ag
 Create a session with sessions.create, or find one with sessions.list. The browser, recording and file tools act in the session named by their session_id; sessions.tools lists what a session has, and sessions.call calls a tool of it by name. A session created from a snapshot starts with that snapshot's profile: signed in where it was. To let a person see a session or act in it, give them the url of sessions.ticket, or of shares.create for someone with no account. To get a recording, a screenshot or a download out of a session, list its files with the files tool and fetch one at the url of sessions.file_link. To put a file over ~100 MB into a session, pass the write url of sessions.file_link to aperture upload --url "<url>" <file>, which is chunked and resumable. To move a secret such as a token or a password out of a page without reading it, save it with the download tool and fetch the file; to type one in, upload it and fill with value_file. Suspend a session you are done with for now, and delete one nobody needs. account.get tells what this token is for.
 
 How to use all of it, and the control API beside it, is the aperture skill at ${SKILL}: read it with resources/read, and the references it links beside it.`;
-
-/**
- * Who calls a tool, where their token covers the scope. Every request to the server is
- * told its caller before a tool is called, so one without is a fault of this program.
- */
-const calling = (scope: Scope) =>
-  Effect.serviceOption(CurrentCaller).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.die("a tool was called by nobody"),
-        onSome: (caller) =>
-          covers(caller.scopes, scope)
-            ? Effect.succeed(caller)
-            : Effect.fail(new Forbidden({ message: `this token is not for ${scope}` })),
-      }),
-    ),
-  );
-
-/** Who calls a tool, whatever their token is for. */
-const anyone = Effect.serviceOption(CurrentCaller).pipe(
-  Effect.flatMap(
-    Option.match({
-      onNone: () => Effect.die("a tool was called by nobody"),
-      onSome: Effect.succeed,
-    }),
-  ),
-);
 
 /** The level a settings tool names, with what it names it by. */
 const settingTarget = (where: {
@@ -416,6 +391,7 @@ export const layer = Layer.unwrap(
     const accounts = yield* Accounts;
     const settings = yield* Settings;
     const tools = yield* SessionTools;
+    const sessions = yield* Sessions;
     // Every part of a release is of one version, so what a session of this build has is
     // what the sessions of the nodes this control plane drives have.
     const built = yield* Schema.decodeUnknownEffect(Schema.Array(McpSchema.Tool))(
@@ -450,12 +426,11 @@ export const layer = Layer.unwrap(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const origin = request.headers["origin"];
         const own = origin === undefined || origin === originOf(settings, request);
-        const caller = yield* Effect.result(
-          callerOf(
-            accounts,
-            own ? request : request.modify({ headers: Headers.remove(request.headers, "cookie") }),
-          ),
+        const authenticate = callerOf(
+          accounts,
+          own ? request : request.modify({ headers: Headers.remove(request.headers, "cookie") }),
         );
+        const caller = yield* Effect.result(authenticate);
         if (caller._tag === "Failure") {
           return HttpServerResponse.jsonUnsafe(caller.failure, {
             status: UNAUTHORIZED,
@@ -465,12 +440,19 @@ export const layer = Layer.unwrap(
             },
           });
         }
-        // Which origins may call is decided above, and the server below would refuse
-        // every one it is not told by name: it is not told where the request is from.
+        // MCP verifies the method header against the body before dispatch. Only
+        // webhook subscriptions outlive the access token that opened the request.
+        const bearer = Option.isSome(bearerOf(request)) ? caller.success.credential : undefined;
+        const revalidate =
+          request.headers["mcp-method"] === "events/subscribe" && bearer
+            ? accounts.revalidate(bearer)
+            : authenticate;
         return yield* handled.pipe(
           Effect.provideService(CurrentCaller, caller.success),
+          Effect.provideService(EventAccess, { revalidate, bearer }),
           Effect.provideService(Doer, doing(settings, request, actorOf(caller.success))),
           Effect.provideService(
+            // Origins were checked above, before accepting any browser cookies.
             HttpServerRequest.HttpServerRequest,
             request.modify({ headers: Headers.remove(request.headers, "origin") }),
           ),
@@ -544,6 +526,7 @@ export const layer = Layer.unwrap(
         Layer.mergeAll(
           McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)),
           forwarded,
+          browserEvents(tools.events, sessions, settings.mcpWebhooks),
           // A skill without its SKILL.md is refused when the server starts.
           McpServer.skill({ uri: SKILL, files: { "SKILL.md": "", ...skillFiles } }),
         ),

@@ -40,6 +40,27 @@ The server also serves [`skills/aperture`](../skills/aperture/SKILL.md) itself, 
 
 Secrets a page shows, such as API tokens, come back masked from the browser tools, and `download` saves one to a session file by the `sha` its mask shows; `reveal: true` returns a result unmasked: see [Secrets in what tools return](redaction.md).
 
+### Live browser events
+
+On MCP revision `2026-07-28`, `events/list` advertises `aperture.browser` under `io.modelcontextprotocol/events` (SEP-3415). It watches one running session, not the control plane's audit log. As for browser automation, use an account with `sessions:write` and access to the session, on a node with `mcp` enabled.
+
+For example, send these params to `events/poll` or `events/stream` to follow changes of address in tab 2:
+
+```json
+{
+  "name": "aperture.browser",
+  "arguments": { "session_id": "<session id>", "tab": 2, "kind": "tab.navigated" }
+}
+```
+
+Leave out `tab` for the whole session or `kind` for all changes. The kinds are `tab.opened`, `tab.closed`, `tab.navigated` (a change of URL, not a reload at the same address), `tab.title_changed`, `lease.acquired`, `lease.released` and `download.completed` (session-wide, with `tab: null`; omit the tab filter). A notice identifies the session, kind and tab, not a person, URL or title. Read the tab for its current state. The agent's own actions can produce notices too.
+
+Start without a cursor, then check the current state: the first poll returns a cursor for future changes only. Pass it as `cursor` beside `arguments` to resume with the same filters. Poll accepts `maxEvents`; both methods accept `maxAgeMs`. The runner keeps the latest 512 notices across the session in memory. An unknown cursor, including one from before a restart, starts at the head with `truncated` set. On a gap, check the current state again. The runner pushes changes on the open MCP response. The control plane relays that stream without polling. A direct runner client uses the same event name and filters at `/mcp`, omitting `session_id`. Only the control plane delivers webhooks.
+
+Watching for events does not wake the browser or keep it from suspending. Resume a suspended session explicitly and subscribe again. On a broken connection the control plane tries to resume from the last cursor after 250 ms, 1 s and 4 s. A revoked credential ends the feed instead.
+
+With [webhooks configured](configuration.md), bearer clients can also use `events/subscribe` and `events/unsubscribe`. Subscriptions belong to the API token or OAuth grant. A refreshed access token for the same grant can renew or remove a subscription. They live in the control plane process; renew before expiry and subscribe again after restart. A callback must implement the extension's verification challenge and check delivery signatures.
+
 ## The REST API
 
 ```sh
