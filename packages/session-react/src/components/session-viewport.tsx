@@ -107,7 +107,7 @@ export function SessionViewport({ className, style, children }: SessionViewportP
     outline: "none",
     // A touch that drags is the session's pointer, not a scroll of this page.
     touchAction: "none",
-    cursor: snapshot.cursor,
+    cursor: snapshot.picking ? "crosshair" : snapshot.cursor,
     // While its room changes and until the picture of the new size is there, what is
     // drawn is stretched or stale: softened, it reads as settling and not as broken.
     filter: resizing || !settled ? `blur(${SETTLING_BLUR_PX}px)` : "none",

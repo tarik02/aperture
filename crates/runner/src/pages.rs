@@ -3,9 +3,15 @@
 //! click. The runner keeps a DevTools session of its own with each page to hear of them,
 //! and to take a page elsewhere.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use anyhow::{Context, ensure};
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
@@ -60,6 +66,55 @@ pub struct DragTarget {
     pub accepted: bool,
 }
 
+/// Something of the picking in a page.
+#[derive(Debug, Clone)]
+pub struct Picked {
+    pub target: String,
+    pub what: Pick,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pick {
+    Element(PickedElement),
+    /// The element picked under this id was taken back in the page.
+    Removed(String),
+    Ended,
+}
+
+/// An element as its document tells of it. Its place is in the document's viewport.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedElement {
+    pub id: String,
+    pub selector: String,
+    pub tag: String,
+    pub name: String,
+    pub text: String,
+    pub html: String,
+    /// The address of the frame it is in, where that is not the page itself.
+    pub frame: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Where it was pressed.
+    pub pressed_x: f64,
+    pub pressed_y: f64,
+}
+
+/// What picking asks of a page.
+#[derive(Debug, Clone, Copy)]
+pub enum Picking<'a> {
+    Start,
+    /// Ends it, and takes back what is picked.
+    Stop,
+    /// Marks what is picked again: a page takes its marks off to be pictured as it tells
+    /// of an element.
+    Show,
+    Remove(&'a str),
+}
+
 /// Where to take a page along its history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Along {
@@ -80,7 +135,15 @@ const CALL: &str = "apertureMenu";
 const TYPING: &str = "apertureTyping";
 /// The name pages tell by whether they accepted a live drag (`dragover` prevented default).
 const DRAG_TARGET: &str = "apertureDragTarget";
+/// The name pages tell by what was picked in them.
+const PICKED: &str = "aperturePicked";
 const WORLD: &str = "aperture";
+
+/// Picks elements where it is told to, see [`Pages::pick`].
+const PICK: &str = include_str!("pick.js");
+
+/// How long a frame gets to do what picking asks of it before it is left out.
+const FRAME_PICKS_WITHIN: Duration = Duration::from_secs(1);
 
 /// Tells of a right click the page made nothing of: pages with a menu of their own keep
 /// theirs. What was under the pointer is looked at when the click comes, and whether the
@@ -312,8 +375,12 @@ pub struct Pages {
     menus: broadcast::Sender<Menu>,
     typing: broadcast::Sender<Typing>,
     drag_target: broadcast::Sender<DragTarget>,
+    picked: broadcast::Sender<Picked>,
     /// The targets' pages by the DevTools session each is attached as.
     attached: Arc<watch::Sender<Vec<(String, String)>>>,
+    /// The frames of the targets' pages that are pages of their own to the browser, each
+    /// by the target it is in and the DevTools session it is attached as.
+    frames: Arc<Mutex<Vec<(String, String)>>>,
     /// Which ways the history of each target's page goes.
     history: Arc<watch::Sender<HashMap<String, History>>>,
 }
@@ -349,7 +416,9 @@ impl Pages {
             menus: broadcast::Sender::new(16),
             typing: broadcast::Sender::new(16),
             drag_target: broadcast::Sender::new(16),
+            picked: broadcast::Sender::new(16),
             attached: Arc::new(watch::Sender::new(Vec::new())),
+            frames: Arc::default(),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
         let mut follower = Follower {
@@ -357,7 +426,6 @@ impl Pages {
             events: browser.events(),
             pages: pages.clone(),
             asked: 0,
-            frames: Vec::new(),
             agent: None,
             shown: HashMap::new(),
             says: HashMap::new(),
@@ -430,6 +498,42 @@ impl Pages {
         self.drag_target.subscribe()
     }
 
+    /// What is picked in the pages.
+    pub fn picked(&self) -> broadcast::Receiver<Picked> {
+        self.picked.subscribe()
+    }
+
+    /// Asks something of the picking in every frame of the target's page. A frame that
+    /// does not answer is left out.
+    pub async fn pick(&self, target: &str, asked: Picking<'_>) -> anyhow::Result<()> {
+        let expression = match asked {
+            Picking::Start => "globalThis.aperturePick?.start()".to_owned(),
+            Picking::Stop => "globalThis.aperturePick?.stop()".to_owned(),
+            Picking::Show => "globalThis.aperturePick?.show()".to_owned(),
+            Picking::Remove(id) => format!("globalThis.aperturePick?.remove({})", json!(id)),
+        };
+        let page = self.session(target).await?;
+        let mut sessions = vec![page];
+        sessions.extend({
+            let frames = self.frames.lock().expect("not poisoned");
+            let own = frames.iter().filter(|(of, _)| of == target);
+            own.map(|(_, session)| session.clone()).collect::<Vec<_>>()
+        });
+        let asked = sessions.iter().map(|session| async {
+            let told = timeout(
+                FRAME_PICKS_WITHIN,
+                in_worlds(&self.browser, session, &expression),
+            );
+            match told.await {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => debug!(page = target, "a frame does not pick: {err:#}"),
+                Err(_) => debug!(page = target, "a frame does not answer to pick"),
+            }
+        });
+        join_all(asked).await;
+        Ok(())
+    }
+
     /// Answers a request with files, or with none, which leaves the page without. False
     /// where the request was answered already, or its page has gone.
     pub async fn answer(&self, id: u64, files: Vec<PathBuf>) -> Result<bool, cdp::Error> {
@@ -487,6 +591,12 @@ impl Pages {
     }
 
     async fn call(&self, target: &str, method: &str, params: Value) -> anyhow::Result<Value> {
+        let session = self.session(target).await?;
+        Ok(self.browser.call_in(Some(&session), method, params).await?)
+    }
+
+    /// The DevTools session the target's page is attached as.
+    async fn session(&self, target: &str) -> anyhow::Result<String> {
         // A page is told of as a target a moment before it is attached here: what is
         // asked of it right then waits that moment.
         let mut attached = self.attached.subscribe();
@@ -502,12 +612,11 @@ impl Pages {
                 attached.changed().await.ok()?;
             }
         });
-        let session = session
+        session
             .await
             .ok()
             .flatten()
-            .context("the page is not attached")?;
-        Ok(self.browser.call_in(Some(&session), method, params).await?)
+            .context("the page is not attached")
     }
 
     /// Which ways the history of each target's page goes, as it changes.
@@ -822,9 +931,6 @@ struct Follower {
     events: cdp::Events,
     /// How many requests for files there were, which numbers them.
     asked: u64,
-    /// The frames of the targets' pages that are pages of their own to the browser, each
-    /// by the target it is in and the DevTools session it is attached as.
-    frames: Vec<(String, String)>,
     /// A phone's user agent of this browser's make, once it was asked what it is.
     agent: Option<String>,
     /// How each target's page is shown, and how many times it was told to load again.
@@ -859,7 +965,9 @@ impl Follower {
             history.retain(|target, _| pages.contains(target));
             history.len() != before
         });
-        self.frames.retain(|(target, _)| pages.contains(target));
+        let mut frames = self.pages.frames.lock().expect("not poisoned");
+        frames.retain(|(target, _)| pages.contains(target));
+        drop(frames);
         open.send_if_modified(|open| {
             let before = open.len();
             open.retain(|asked| pages.contains(&asked.request.target));
@@ -949,7 +1057,7 @@ impl Follower {
             .attached
             .borrow()
             .iter()
-            .chain(&self.frames)
+            .chain(self.pages.frames.lock().expect("not poisoned").iter())
             .find(|(_, session)| Some(session) == event.session.as_ref())
             .cloned();
         let Some((target, session)) = from else {
@@ -983,6 +1091,11 @@ impl Follower {
                     && event.params["frame"]["parentId"].is_null();
                 if page && came {
                     self.pages.tabs.loaded(&target, phone_shown);
+                    // What was picked went with the document it was in.
+                    drop(self.pages.picked.send(Picked {
+                        target: target.clone(),
+                        what: Pick::Ended,
+                    }));
                 }
                 if page
                     && came
@@ -1007,7 +1120,10 @@ impl Follower {
                     return;
                 };
                 match attach_frame(&self.pages.browser, frame).await {
-                    Ok(()) => self.frames.push((target, frame.to_owned())),
+                    Ok(()) => {
+                        let mut frames = self.pages.frames.lock().expect("not poisoned");
+                        frames.push((target, frame.to_owned()));
+                    }
                     Err(err) => warn!(
                         page = target,
                         "a frame asks the browser, not the session: {err:#}"
@@ -1016,8 +1132,8 @@ impl Follower {
             }
             "Target.detachedFromTarget" => {
                 let gone = event.params["sessionId"].as_str();
-                self.frames
-                    .retain(|(_, frame)| Some(frame.as_str()) != gone);
+                let mut frames = self.pages.frames.lock().expect("not poisoned");
+                frames.retain(|(_, frame)| Some(frame.as_str()) != gone);
             }
             "Page.fileChooserOpened" => {
                 let Some(node) = event.params["backendNodeId"].as_i64() else {
@@ -1066,6 +1182,13 @@ impl Follower {
                 let accepted = event.params["payload"] == "1";
                 drop(self.pages.drag_target.send(DragTarget { target, accepted }));
             }
+            "Runtime.bindingCalled" if event.params["name"] == PICKED => {
+                let said = event.params["payload"].as_str().unwrap_or_default();
+                match serde_json::from_str::<Pick>(said) {
+                    Ok(what) => drop(self.pages.picked.send(Picked { target, what })),
+                    Err(err) => warn!(page = target, %err, "what was picked is not read"),
+                }
+            }
             _ => {}
         }
     }
@@ -1101,7 +1224,8 @@ async fn attach(browser: &cdp::Client, page: &str) -> anyhow::Result<String> {
 /// them.
 async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
     let call = |method: &'static str, params: Value| browser.call_in(Some(session), method, params);
-    for name in [CALL, TYPING, DRAG_TARGET] {
+    let script = format!("{SCRIPT};\n{PICK}");
+    for name in [CALL, TYPING, DRAG_TARGET, PICKED] {
         call(
             "Runtime.addBinding",
             json!({ "name": name, "executionContextName": WORLD }),
@@ -1110,9 +1234,16 @@ async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
     }
     call(
         "Page.addScriptToEvaluateOnNewDocument",
-        json!({ "source": SCRIPT, "worldName": WORLD }),
+        json!({ "source": script, "worldName": WORLD }),
     )
     .await?;
+    in_worlds(browser, session, &script).await
+}
+
+/// Evaluates an expression in the runner's world of each document there is in a page, or in
+/// a frame that is a page of its own.
+async fn in_worlds(browser: &cdp::Client, session: &str, expression: &str) -> anyhow::Result<()> {
+    let call = |method: &'static str, params: Value| browser.call_in(Some(session), method, params);
     let tree = call("Page.getFrameTree", json!({})).await?;
     let mut frames = vec![&tree["frameTree"]];
     while let Some(frame) = frames.pop() {
@@ -1131,7 +1262,7 @@ async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
                 let context = world["executionContextId"].clone();
                 call(
                     "Runtime.evaluate",
-                    json!({ "expression": SCRIPT, "contextId": context }),
+                    json!({ "expression": expression, "contextId": context }),
                 )
                 .await
             }
@@ -1140,7 +1271,7 @@ async fn listen(browser: &cdp::Client, session: &str) -> anyhow::Result<()> {
         if let Err(err) = told {
             debug!(
                 frame = id,
-                "a frame there is does not tell of a right click: {err:#}"
+                "a frame there is does not run what it is told: {err:#}"
             );
         }
     }

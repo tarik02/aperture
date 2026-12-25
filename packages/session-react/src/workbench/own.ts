@@ -6,6 +6,7 @@ import {
   PagePictureItems,
   PageTextItems,
 } from "../components/page-menu.tsx";
+import { PickAction } from "../components/element-picker.tsx";
 import { PageModeItem } from "../components/page-mode.tsx";
 import {
   PhoneClipboardItem,
@@ -64,6 +65,7 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "action.keyboard", slot: "toolbar.actions", order: 100, component: KeyboardAction },
   { id: "action.files", slot: "toolbar.actions", order: 200, component: SessionFilesButton },
   { id: "action.draw", slot: "toolbar.actions", order: 250, component: DrawAction },
+  { id: "action.pick", slot: "toolbar.actions", order: 270, component: PickAction },
   { id: "action.recording", slot: "toolbar.actions", order: 300, component: RecordingAction },
   { id: "action.picture", slot: "toolbar.actions", order: 400, component: PictureAction },
   { id: "action.devtools", slot: "toolbar.actions", order: 450, component: DevToolsAction },

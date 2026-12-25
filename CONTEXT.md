@@ -165,6 +165,10 @@ A member watching whichever tab another member watches, until it selects a tab i
 Something a member shows the others who watch the same tab, and nothing the session keeps: where its pointer is, also while it draws, and the strokes it draws over the picture, which fade once they end. Pointers are shown unless whoever watches chose not to see them. Anyone in the session makes marks, also who may only watch. A mark is no input to the page.
 _Avoid_: Annotation, cursor (the browser's own)
 
+**Pick**:
+An element of a page a person pointed out by pressing it, told as what finds it, what it says and how it looked. Whoever picks holds the tab, and their presses do not reach the page meanwhile. It lasts as long as the picking does and the session keeps nothing of it. With a note it is an _annotation_, which is the client's and goes to whoever embeds the workbench.
+_Avoid_: Selection (the page's own), mark, inspect
+
 **Tunnel**:
 A route a client attaches to a session so that connections the rules send `via: local` are made from the client's machine.
 

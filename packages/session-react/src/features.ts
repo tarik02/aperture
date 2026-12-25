@@ -20,6 +20,8 @@ export interface SessionFeatures {
   readonly recordings?: boolean;
   /** The browser's DevTools for the watched tab. */
   readonly devtools?: boolean;
+  /** Picking elements of the page, and writing about them. */
+  readonly picker?: boolean;
   /** The menu shown for a right click in the session. */
   readonly pageMenu?: boolean;
   /** Which tabs sound, and muting them. */
@@ -61,6 +63,7 @@ export function resolveSessionFeatures(
     menus: true,
     pageMenu: true,
     ...features,
+    picker: (features?.picker ?? true) && access.input.write,
     devtools: (features?.devtools ?? true) && access.devtools.write,
     recordings: (features?.recordings ?? true) && any(access.recordings),
     clipboard: (features?.clipboard ?? true) && any(access.clipboard),

@@ -16,6 +16,7 @@ import type { Restoring } from "@aperture-browser/session-client";
 import { useLease, useReconnect, useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
+import { ElementPicker } from "./element-picker.tsx";
 import { MemberMarks } from "./member-marks.tsx";
 import { LeaseOverlay } from "./session-presence.tsx";
 import { SessionViewport } from "./session-viewport.tsx";
@@ -123,6 +124,7 @@ export function BrowserViewport({ className }: BrowserViewportProps) {
           </Badge>
         </div>
       ) : null}
+      {open ? <ElementPicker /> : null}
       <WorkbenchSlot name="viewport" />
     </SessionViewport>
   );

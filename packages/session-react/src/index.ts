@@ -6,6 +6,7 @@ export * from "./components/toolbar-actions.tsx";
 export * from "./components/tab-menu.tsx";
 export * from "./components/menu-parts.tsx";
 export * from "./components/browser-viewport.tsx";
+export * from "./components/element-picker.tsx";
 export * from "./components/kept-gallery.tsx";
 export * from "./components/page-menu.tsx";
 export {

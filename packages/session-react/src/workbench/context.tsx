@@ -11,7 +11,12 @@ import {
 } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
-import type { Recording, Session, Target } from "@aperture-browser/session-client";
+import type {
+  ElementAnnotation,
+  Recording,
+  Session,
+  Target,
+} from "@aperture-browser/session-client";
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import {
   resolveSessionFeatures,
@@ -58,9 +63,13 @@ export interface Workbench {
   /** Whether this member draws over the picture, which then takes no input from it. */
   readonly drawing: boolean;
   readonly setDrawing: (drawing: boolean) => void;
+  readonly onAnnotate: OnAnnotate | undefined;
   readonly appearance: Appearance | undefined;
   readonly targetFaviconUrl: (target: Target) => string | undefined;
 }
+
+/** Takes the elements a person picked and what they wrote about them. */
+export type OnAnnotate = (annotations: readonly ElementAnnotation[]) => void | Promise<void>;
 
 const WorkbenchContext = createContext<Workbench | null>(null);
 
@@ -73,6 +82,11 @@ export interface WorkbenchProviderProps {
    * False leaves them the size they have until the person chooses another.
    */
   readonly fit?: boolean | undefined;
+  /**
+   * Takes the elements a person picked in the page, with their notes. Without it they are
+   * copied as text for an agent. Where it rejects, the person is told and may try again.
+   */
+  readonly onAnnotate?: OnAnnotate | undefined;
   /** Lets the browser menu change the theme. */
   readonly appearance?: Appearance | undefined;
   /**
@@ -91,6 +105,7 @@ export function WorkbenchProvider({
   features: given,
   contributions,
   fit = true,
+  onAnnotate,
   appearance,
   targetFaviconUrl,
   children,
@@ -122,7 +137,9 @@ export function WorkbenchProvider({
     [target],
   );
   const [drawing, setDrawing] = useState(false);
-  useEscapeEndsDrawing(drawing, setDrawing);
+  const endDrawing = useCallback(() => setDrawing(false), []);
+  useEscapeEnds(drawing, endDrawing);
+  useEscapeEnds(useSessionSnapshot().picking, session.stopPicking);
 
   const value = useMemo(
     () => ({
@@ -137,6 +154,7 @@ export function WorkbenchProvider({
       setDevtools,
       drawing,
       setDrawing,
+      onAnnotate,
       appearance,
       targetFaviconUrl: faviconUrl,
     }),
@@ -149,6 +167,7 @@ export function WorkbenchProvider({
       inspectors,
       setDevtools,
       drawing,
+      onAnnotate,
       appearance,
       faviconUrl,
     ],
@@ -157,27 +176,30 @@ export function WorkbenchProvider({
 }
 
 /**
- * Escape puts the pencil down. It is heard before the session's keyboard is, so the page
- * gets none of it; a menu or dialog that is open keeps its own Escape.
+ * Escape puts down what is used in place of input, as the pencil. It is heard before the
+ * session's keyboard is, so the page gets none of it; a menu or dialog that is open keeps
+ * its own Escape, and so does a note that is being written.
  */
-function useEscapeEndsDrawing(drawing: boolean, setDrawing: (drawing: boolean) => void) {
+function useEscapeEnds(active: boolean, end: () => void) {
   useHotkey(
     "Escape",
     (event) => {
       if (
         event.target instanceof Element &&
-        event.target.closest("[role=menu], [role=dialog], [role=listbox]") !== null
+        event.target.closest(
+          "[role=menu], [role=dialog], [role=listbox], textarea[aria-label^='Note on']",
+        ) !== null
       ) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      setDrawing(false);
+      end();
     },
     {
-      enabled: drawing,
+      enabled: active,
       capture: true,
-      // Taken only where it puts the pencil down, as above.
+      // Taken only where it ends something, as above.
       preventDefault: false,
       stopPropagation: false,
       // The sidebar beside a session has Escape as well, while it is open.
@@ -239,6 +261,7 @@ const NOT_DONE = {
   follow: "That member is not followed",
   setMode: "The tab is shown as it was",
   setAutoClose: "The tab closes as it would have",
+  pick: "No elements can be picked here",
 } as const;
 
 function useDropUploadNotices() {

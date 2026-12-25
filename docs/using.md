@@ -200,6 +200,19 @@ Things to know:
 - **Another origin than Aperture's** gets the picture, input, tabs and sound. What the workbench fetches from the session over HTTP, such as its files and recordings, is held to [the origins the node names](configuration.md#origins-cors-and-embedding), and through the proxy is not open to other origins yet: leave `files` and `recordings` out, as above, or serve the page from Aperture's origin.
 - `features` leaves parts of the workbench out, and `contributions` adds to its menus and toolbar. [`@aperture-browser/session-client`](../packages/session-client) is the client under both, for a page that draws everything itself.
 
+### Elements a person points out
+
+**Pick elements** in the toolbar marks what is under the pointer; a click picks it, and a note can be written on each. By itself the workbench copies them as text for an agent. A page that embeds it takes them instead:
+
+```ts
+element.onAnnotate = async (annotations) => {
+  // Each has `selector`, `name`, `text`, `html`, `page`, `frame`, `box`, `picture` and `note`.
+  await sendToAgent(annotations);
+};
+```
+
+In React it is the `onAnnotate` prop, and `features={{ picker: false }}` leaves picking out. A page with an interface of its own has `startPicking`, `stopPicking`, `unpick` and `pickElement` of the session's client. The marks are in the page, so everyone who watches sees them, and so does a recording; the pictures of the elements are without them.
+
 ## Share links
 
 A share link lets someone with no account into one session, to watch or to control, until it runs out or is taken back. In the console it is **Share** on a session; over the API:

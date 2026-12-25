@@ -1,4 +1,5 @@
 import * as pb from "./gen/aperture/live/v1/live_pb.ts";
+import type { PickedElement } from "./pick.ts";
 
 /** How the picture of the watched target reaches the client. */
 export type PictureWay = "video" | "frames" | "tiles";
@@ -315,6 +316,7 @@ export interface Failure {
     | "follow"
     | "setMode"
     | "setAutoClose"
+    | "pick"
     | undefined;
   /** Why, as the session says it. */
   readonly reason: string;
@@ -387,6 +389,14 @@ export interface Snapshot {
    * on `dragover`); `undefined` outside a live drag or before the page reports.
    */
   readonly dragTargetAccepted: boolean | undefined;
+  /**
+   * This client picks elements of the watched page: a press on one picks it and does not
+   * reach the page. It ends by itself where the page goes elsewhere, another tab is
+   * watched, someone else takes the tab, or Escape is pressed in the page.
+   */
+  readonly picking: boolean;
+  /** What is picked, in the order it was; nothing once the picking ended. */
+  readonly picked: readonly PickedElement[];
   /** The watched target's viewport follows the attached stage's size. */
   readonly fit: boolean;
   /**
@@ -451,6 +461,7 @@ const ASKED: Partial<Record<pb.Asked, NonNullable<Failure["asked"]>>> = {
   [pb.Asked.FOLLOW]: "follow",
   [pb.Asked.SET_MODE]: "setMode",
   [pb.Asked.SET_AUTO_CLOSE]: "setAutoClose",
+  [pb.Asked.PICK]: "pick",
 };
 
 const STROKE_PHASES: Partial<Record<pb.StrokePhase, StrokePhase>> = {

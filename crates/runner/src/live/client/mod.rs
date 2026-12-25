@@ -1,6 +1,7 @@
 //! One client of the session: the session socket it speaks the live protocol on, the
 //! target it watches, and the way that target's pixels reach it.
 
+mod pick;
 mod picture;
 mod tell;
 
@@ -70,6 +71,9 @@ const SILENT_FOR: Duration = Duration::from_secs(50);
 /// What a client's WebRTC connection has to tell that waits for its session socket's turn.
 const CHANNEL_MESSAGES: usize = 256;
 
+/// How many picked elements wait for the session socket's turn.
+const PICKS: usize = 16;
+
 /// Serves the client until its socket closes or the session ends.
 pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
     let access = identity.access;
@@ -87,6 +91,10 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         menus: live.pages.menus(),
         typing: live.pages.typing(),
         drag_target: live.pages.drag_target(),
+        picked: live.pages.picked(),
+        picking: None,
+        pressed: (0.0, 0.0),
+        pictured: mpsc::channel(PICKS),
         present: live.presence.present(),
         marks: live.presence.marks(),
         pointed: Instant::now(),
@@ -141,6 +149,16 @@ struct Client {
     menus: broadcast::Receiver<pages::Menu>,
     typing: broadcast::Receiver<pages::Typing>,
     drag_target: broadcast::Receiver<pages::DragTarget>,
+    picked: broadcast::Receiver<pages::Picked>,
+    /// The target the client picks elements of.
+    picking: Option<String>,
+    /// Where the client last pressed, in the logical pixels of the tab it watches.
+    pressed: (f64, f64),
+    /// The elements the client picked, each once it is pictured.
+    pictured: (
+        mpsc::Sender<pb::PickedElement>,
+        mpsc::Receiver<pb::PickedElement>,
+    ),
     present: watch::Receiver<Present>,
     /// What the members show each other.
     marks: broadcast::Receiver<Mark>,
@@ -208,6 +226,7 @@ struct Client {
 impl Drop for Client {
     fn drop(&mut self) {
         self.clear_drag_preview();
+        self.leave_picking();
     }
 }
 
@@ -290,6 +309,13 @@ impl Client {
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },
+                picked = self.picked.recv() => match picked {
+                    Ok(picked) => self.take_picked(picked).await?,
+                    // What was missed is picked again with another press.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                },
+                Some(element) = self.pictured.1.recv() => self.send_element(element).await?,
                 // What ends with the session ends the client.
                 changed = self.live.targets.changed() => {
                     if changed.is_err() {
@@ -327,6 +353,7 @@ impl Client {
                     }
                     self.send_presence().await?;
                     self.drive();
+                    self.keep_picking().await?;
                     self.keep_up().await?;
                 }
                 mark = self.marks.recv() => match mark {
@@ -480,6 +507,10 @@ impl Client {
                 }
                 Err(err) => self.answer(pb::Asked::ASKED_COPY_PICTURE, Err(err)).await,
             },
+            Message::Pick(pick) => {
+                let picks = self.pick(*pick).await;
+                self.answer(pb::Asked::ASKED_PICK, picks).await
+            }
             Message::Follow(follow) => {
                 // Whom it follows goes to other tabs.
                 let followed = match self.only {
@@ -516,6 +547,14 @@ impl Client {
             | Message::Drag(_) => {
                 match &message {
                     Message::PointerMotion(motion) => self.point(Some((motion.x, motion.y))),
+                    Message::PointerButton(button) if button.pressed => {
+                        self.pressed = (button.x, button.y);
+                    }
+                    Message::Touch(touch)
+                        if touch.phase.as_known() == Some(pb::TouchPhase::TOUCH_PHASE_DOWN) =>
+                    {
+                        self.pressed = (touch.x, touch.y);
+                    }
                     Message::PointerLeave(_) => self.point(None),
                     Message::Drag(drag) => match drag.phase.as_known() {
                         Some(pb::DragPhase::DRAG_PHASE_LEAVE) => self.point(None),
@@ -1108,6 +1147,7 @@ impl Client {
             | Message::Close(_)
             | Message::MoveTab(_)
             | Message::SetAutoClose(_)
+            | Message::Pick(_)
             | Message::Follow(_)
             | Message::Draw(_)
             | Message::Pointing(_)
@@ -1207,6 +1247,7 @@ impl Client {
         // Tell the client the new tab before awaiting stream setup so its UI updates at
         // once and frames of the new tab never arrive before `Selected`.
         self.send_selected().await?;
+        self.keep_picking().await?;
         self.show().await?;
         Ok(true)
     }

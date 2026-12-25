@@ -3,6 +3,7 @@ import {
   ApertureSession,
   type ApertureSessionFeatures,
   type ApertureTheme,
+  type OnAnnotate,
   type PictureWay,
   type Session,
   type WorkbenchContributions,
@@ -41,6 +42,7 @@ const hideableFeatures = {
   files: "files",
   recordings: "recordings",
   devtools: "devtools",
+  picker: "picker",
   "page-menu": "pageMenu",
   sound: "sound",
   toaster: "toaster",
@@ -101,6 +103,21 @@ export class ApertureSessionElement extends HTMLElement {
     this.#render();
   }
 
+  #onAnnotate: OnAnnotate | undefined;
+
+  /**
+   * Takes the elements a person picked in the page, with their notes; without it they are
+   * copied as text for an agent. From script only.
+   */
+  get onAnnotate(): OnAnnotate | undefined {
+    return this.#onAnnotate;
+  }
+
+  set onAnnotate(onAnnotate: OnAnnotate | undefined) {
+    this.#onAnnotate = onAnnotate;
+    this.#render();
+  }
+
   /** The session's client, while the element is connected to its session. */
   get session(): Session | null {
     return this.#session;
@@ -147,6 +164,7 @@ export class ApertureSessionElement extends HTMLElement {
           theme={isTheme(theme) ? theme : "system"}
           features={{ ...hiddenFeatures(this.getAttribute("hide")), ...this.#features }}
           contributions={this.#contributions}
+          onAnnotate={this.#onAnnotate}
           onSession={this.#heard}
         />
       ),

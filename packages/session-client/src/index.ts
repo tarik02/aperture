@@ -13,6 +13,7 @@ import type {
   UploadProgress,
   ViewportSize,
 } from "./http.ts";
+import type { PickedElement } from "./pick.ts";
 import type { Surfaces } from "./input.ts";
 import type {
   ClipboardEvent,
@@ -91,6 +92,7 @@ export type {
   VideoQuality,
   VideoStatus,
 } from "./model.ts";
+export { annotationsText, type ElementAnnotation, type PickedElement } from "./pick.ts";
 export type {
   ConnectOptions,
   Destination,
@@ -155,6 +157,17 @@ export interface Session {
   /** Gives the keyboard to the session, as a click on the picture does. */
   readonly focus: () => void;
   readonly dismissMenu: () => void;
+  /**
+   * Has this client pick elements of the watched page, which takes the tab as input does.
+   * What it picks is in the snapshot's `picked`.
+   */
+  readonly startPicking: () => void;
+  /** Ends the picking and lets go of what is picked. */
+  readonly stopPicking: () => void;
+  /** Takes back one picked element, by its id. */
+  readonly unpick: (id: string) => void;
+  /** Picks one element and ends the picking; none where it ended before. */
+  readonly pickElement: () => Promise<PickedElement | undefined>;
   /** Asks for a picture the watched page shows; it comes as what the session copied. */
   readonly copyPicture: (url: string) => void;
   /** Puts content on the session's clipboard, for a paste there to take. */
@@ -302,6 +315,10 @@ export const connect = (options: ConnectOptions): Session => {
     },
     focus: () => Effect.runSync(session.focus),
     dismissMenu: () => Effect.runSync(session.dismissMenu),
+    startPicking: () => Effect.runSync(session.startPicking),
+    stopPicking: () => Effect.runSync(session.stopPicking),
+    unpick: (id) => Effect.runSync(session.unpick(id)),
+    pickElement: () => promised(session.pickElement),
     copyPicture: (url) => Effect.runSync(session.copyPicture(url)),
     writeClipboard: (forms) => Effect.runSync(session.writeClipboard(forms)),
     onClipboard: session.onClipboard,

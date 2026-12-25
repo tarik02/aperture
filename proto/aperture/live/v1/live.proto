@@ -57,6 +57,7 @@ message ClientMessage {
     MoveTab move_tab = 25;
     Drag drag = 26;
     SetAutoClose set_auto_close = 27;
+    Pick pick = 28;
   }
 }
 
@@ -85,6 +86,7 @@ message ServerMessage {
     Restoring restoring = 20;
     Typing typing = 21;
     DragTarget drag_target = 22;
+    Picked picked = 23;
   }
 }
 
@@ -602,6 +604,7 @@ enum Asked {
   ASKED_SET_MODE = 6;
   ASKED_MOVE_TAB = 7;
   ASKED_SET_AUTO_CLOSE = 8;
+  ASKED_PICK = 9;
 }
 
 // What the client is used from. A client says so after `hello`, and again when it changes.
@@ -630,6 +633,54 @@ enum PageMode {
 // changes how the tab's pages are shown, the page is loaded again, as it is then.
 message SetMode {
   PageMode mode = 1;
+}
+
+// Has the client pick elements of the watched target's page, which takes the tab as input
+// does. While it picks, the element under the pointer is marked in the page, for everyone
+// who watches, and a press on it is told as `picked` and does not reach the page; the
+// wheel still scrolls. A press on a picked element takes it back.
+message Pick {
+  oneof ask {
+    // Starts picking, or ends it, which takes back all that is picked.
+    bool on = 1;
+    // Takes back the element picked under this id.
+    string remove = 2;
+  }
+}
+
+// What became of the client's picking.
+message Picked {
+  oneof what {
+    PickedElement element = 1;
+    // The element picked under this id was taken back.
+    string removed = 2;
+    // Picking ended, and nothing is picked any more: Escape was pressed in the page, the
+    // page went elsewhere, the client watches another tab, or someone else took this one.
+    bool ended = 3;
+  }
+}
+
+message PickedElement {
+  string id = 1;
+  // A CSS selector that finds it alone in its document, through the shadow trees it is in.
+  string selector = 2;
+  string tag = 3;
+  // What it is called: its label, or else the text it shows.
+  string name = 4;
+  // The text it shows, cut short.
+  string text = 5;
+  // Its opening tag, cut short.
+  string html = 6;
+  // The address of the frame it is in, where that is not the page itself.
+  optional string frame = 7;
+  // Where it was in the tab as it was picked, in the target's logical pixels.
+  double x = 8;
+  double y = 9;
+  double width = 10;
+  double height = 11;
+  // The part of it that was in sight, without its mark, as a PNG picture. None where it
+  // could not be pictured.
+  bytes picture = 12;
 }
 
 // Asks for a picture the watched target's page shows. The session answers with

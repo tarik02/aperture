@@ -65,6 +65,7 @@ import {
   targetOf,
   type VideoFormat,
 } from "./model.ts";
+import { pickedElementOf, type PickedElement } from "./pick.ts";
 import * as Socket from "./socket.ts";
 import * as Sound from "./sound.ts";
 import { makeSurface } from "./surface.ts";
@@ -198,6 +199,17 @@ export interface SessionService {
   /** Gives the keyboard to the session, as a click on the picture does. */
   readonly focus: Effect.Effect<void>;
   readonly dismissMenu: Effect.Effect<void>;
+  /**
+   * Has this client pick elements of the watched page, which takes the tab as input does.
+   * What it picks is in the snapshot's `picked`.
+   */
+  readonly startPicking: Effect.Effect<void>;
+  /** Ends the picking and lets go of what is picked. */
+  readonly stopPicking: Effect.Effect<void>;
+  /** Takes back one picked element, by its id. */
+  readonly unpick: (id: string) => Effect.Effect<void>;
+  /** Picks one element and ends the picking; none where it ended before. */
+  readonly pickElement: Effect.Effect<PickedElement | undefined>;
   /** Asks for a picture the watched page shows; it comes as what the session copied. */
   readonly copyPicture: (url: string) => Effect.Effect<void>;
   /** Puts content on the session's clipboard, for a paste there to take. */
@@ -293,6 +305,8 @@ const RTC_CONNECTS_WITHIN = "8 seconds";
  */
 const BEST_FRAMES: readonly VideoFormat[] = ["full-chroma", "h264"];
 
+const NOT_PICKING = { picking: false, picked: [] } as const satisfies Partial<Snapshot>;
+
 /** How long sound that was sent before a tab was to be heard keeps arriving. */
 const SOUND_SETTLES_MS = 300;
 
@@ -350,6 +364,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     menu: undefined,
     typing: false,
     dragTargetAccepted: undefined,
+    picking: false,
+    picked: [],
     fit: false,
     phone: onPhone(),
   };
@@ -433,6 +449,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       pendingSelect = undefined;
       update({
         connection: reason === undefined ? { state: "closed" } : { state: "closed", reason },
+        ...NOT_PICKING,
       });
       // The session lets go of the keys this client held as the socket goes.
       keyboard.releaseAll();
@@ -782,7 +799,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "failed": {
-        failures.emit(failureOf(message.value));
+        const failure = failureOf(message.value);
+        if (failure.asked === "pick") {
+          update(NOT_PICKING);
+        }
+        failures.emit(failure);
         break;
       }
       case "pointer": {
@@ -822,6 +843,22 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       case "dragTarget": {
         update({ dragTargetAccepted: message.value.accepted });
+        break;
+      }
+      case "picked": {
+        const { what } = message.value;
+        // What is still told of a picking that this client ended is of no use.
+        if (!snapshot.picking) {
+          break;
+        }
+        if (what.case === "element") {
+          const element = pickedElementOf(what.value, watched()?.url ?? "");
+          update({ picked: [...snapshot.picked, element] });
+        } else if (what.case === "removed") {
+          update({ picked: snapshot.picked.filter((one) => one.id !== what.value) });
+        } else if (what.case === "ended") {
+          update(NOT_PICKING);
+        }
         break;
       }
       case "clipboard": {
@@ -1181,6 +1218,21 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return true;
   });
 
+  const startPicking = () => {
+    if (snapshot.picking || !socket.isOpen()) {
+      return;
+    }
+    update({ picking: true, picked: [] });
+    send({ case: "pick", value: { ask: { case: "on", value: true } } });
+  };
+  const stopPicking = () => {
+    if (!snapshot.picking) {
+      return;
+    }
+    update(NOT_PICKING);
+    send({ case: "pick", value: { ask: { case: "on", value: false } } });
+  };
+
   const setPicture = (change: PictureChange) => {
     const { way: asked, ...changed } = change;
     settings = { ...settings, ...changed };
@@ -1417,6 +1469,30 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     attach,
     focus: Effect.sync(() => attached?.keys.focus({ preventScroll: true })),
     dismissMenu: Effect.sync(() => update({ menu: undefined })),
+    startPicking: Effect.sync(startPicking),
+    stopPicking: Effect.sync(stopPicking),
+    unpick: (id) =>
+      Effect.sync(() => {
+        update({ picked: snapshot.picked.filter((one) => one.id !== id) });
+        send({ case: "pick", value: { ask: { case: "remove", value: id } } });
+      }),
+    pickElement: Effect.callback<PickedElement | undefined>((resume) => {
+      stopPicking();
+      startPicking();
+      const unsubscribe = subscribe(() => {
+        const [element] = snapshot.picked;
+        if (element === undefined && snapshot.picking) {
+          return;
+        }
+        unsubscribe();
+        stopPicking();
+        resume(Effect.succeed(element));
+      });
+      return Effect.sync(() => {
+        unsubscribe();
+        stopPicking();
+      });
+    }),
     copyPicture: (url) => Effect.sync(() => send({ case: "copyPicture", value: { url } })),
     writeClipboard: (forms) =>
       Effect.sync(() => send({ case: "clipboard", value: { forms: [...forms] } })),
