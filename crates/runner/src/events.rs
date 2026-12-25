@@ -3,6 +3,8 @@
 
 use crate::{presence::Lease, targets::Target};
 use chrono::{DateTime, Utc};
+use rmcp::schemars;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -27,11 +29,30 @@ impl Default for Events {
     }
 }
 
+// Publication, filters and the MCP descriptor use the same wire names.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum Kind {
+    #[serde(rename = "tab.opened")]
+    TabOpened,
+    #[serde(rename = "tab.closed")]
+    TabClosed,
+    #[serde(rename = "tab.navigated")]
+    TabNavigated,
+    #[serde(rename = "tab.title_changed")]
+    TabTitleChanged,
+    #[serde(rename = "lease.acquired")]
+    LeaseAcquired,
+    #[serde(rename = "lease.released")]
+    LeaseReleased,
+    #[serde(rename = "download.completed")]
+    DownloadCompleted,
+}
+
 #[derive(Clone, Copy)]
 pub struct Event {
     pub timestamp: DateTime<Utc>,
     pub id: Uuid,
-    pub kind: &'static str,
+    pub kind: Kind,
     pub tab: Option<u32>,
 }
 
@@ -46,7 +67,7 @@ impl Log {
         self.entries.back().map_or(self.before, |event| event.id)
     }
 
-    fn push(&mut self, kind: &'static str, tab: impl Into<Option<u32>>) {
+    fn push(&mut self, kind: Kind, tab: impl Into<Option<u32>>) {
         if self.entries.len() == CAPACITY {
             self.before = self.entries.pop_front().unwrap().id;
         }
@@ -97,26 +118,26 @@ impl Events {
 
     /// Chromium reports download completion for the whole browser, not a tab.
     pub fn downloaded(&self) {
-        self.record(|log| log.push("download.completed", None));
+        self.record(|log| log.push(Kind::DownloadCompleted, None));
     }
 
     pub fn tabs(&self, old: &[Target], new: &[Target]) {
         self.record(|log| {
             for previous in old {
                 if !new.iter().any(|target| target.tab == previous.tab) {
-                    log.push("tab.closed", previous.tab);
+                    log.push(Kind::TabClosed, previous.tab);
                 }
             }
             for target in new {
                 let Some(previous) = old.iter().find(|t| t.tab == target.tab) else {
-                    log.push("tab.opened", target.tab);
+                    log.push(Kind::TabOpened, target.tab);
                     continue;
                 };
                 if previous.url != target.url {
-                    log.push("tab.navigated", target.tab);
+                    log.push(Kind::TabNavigated, target.tab);
                 }
                 if previous.title != target.title {
-                    log.push("tab.title_changed", target.tab);
+                    log.push(Kind::TabTitleChanged, target.tab);
                 }
             }
         });
@@ -131,12 +152,12 @@ impl Events {
             };
             for lease in old {
                 if !held(new, lease) {
-                    log.push("lease.released", lease.tab);
+                    log.push(Kind::LeaseReleased, lease.tab);
                 }
             }
             for lease in new {
                 if !held(old, lease) {
-                    log.push("lease.acquired", lease.tab);
+                    log.push(Kind::LeaseAcquired, lease.tab);
                 }
             }
         });

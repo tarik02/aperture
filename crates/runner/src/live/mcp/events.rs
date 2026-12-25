@@ -1,7 +1,7 @@
 //! SEP-3415 over stateless MCP (2026-07-28). Route by MCP-Method before rmcp:
 //! push notifications belong on this POST's response, not a session-wide SSE channel.
 
-use crate::events::{Batch, Event, Events, Log};
+use crate::events::{Batch, Event, Events, Kind, Log};
 use axum::{
     Json,
     extract::{FromRequest, Request, State},
@@ -17,6 +17,7 @@ use rmcp::{
         ErrorCode, Implementation, JsonRpcError, JsonRpcResponse, JsonRpcVersion2_0,
         ProtocolVersion, RequestId, SubscriptionsListenResult,
     },
+    schemars::JsonSchema,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,25 +33,27 @@ const VERSION: ProtocolVersion = ProtocolVersion::V_2026_07_28;
 // SEP-3415's NotFound has no named constant in rmcp 3.11.
 const EVENT_NOT_FOUND: ErrorCode = ErrorCode(-32023);
 const NAME: &str = "aperture.browser";
-const KINDS: &[&str] = &[
-    "tab.opened",
-    "tab.closed",
-    "tab.navigated",
-    "tab.title_changed",
-    "lease.acquired",
-    "lease.released",
-    "download.completed",
-];
 
 fn descriptor() -> Value {
-    let kind = json!({"type":"string","enum":KINDS});
-    let tab = json!({"type":"integer","minimum":1,"maximum":u32::MAX});
+    let kind = Kind::json_schema(&mut Default::default());
+    let tab = json!({ "type": "integer", "minimum": 1, "maximum": u32::MAX });
     json!({
         "name": NAME,
-        "description":"Live changes in this browser. Omit the cursor for future changes only. Read the tab for current content; notices carry no URLs or titles.",
-        "delivery":["poll","push"],
-        "inputSchema":{"type":"object","properties":{"kind":kind,"tab":tab},"additionalProperties":false},
-        "payloadSchema":{"type":"object","required":["kind","tab"],"properties":{"kind":kind,"tab":{"anyOf":[tab,{"type":"null"}]}}}
+        "description": "Live changes in this browser. Omit the cursor for future changes only. Read the tab for current content; notices carry no URLs or titles.",
+        "delivery": ["poll", "push"],
+        "inputSchema": {
+            "type": "object",
+            "properties": { "kind": kind, "tab": tab },
+            "additionalProperties": false
+        },
+        "payloadSchema": {
+            "type": "object",
+            "required": ["kind", "tab"],
+            "properties": {
+                "kind": kind,
+                "tab": { "anyOf": [tab, { "type": "null" }] }
+            }
+        }
     })
 }
 
@@ -58,7 +61,7 @@ fn descriptor() -> Value {
 #[serde(deny_unknown_fields)]
 struct Filter {
     tab: Option<NonZeroU32>,
-    kind: Option<String>,
+    kind: Option<Kind>,
 }
 
 #[derive(Deserialize)]
@@ -78,7 +81,7 @@ impl Filter {
         let now = Utc::now().timestamp_millis();
         batch.events.retain(|event| {
             if self.tab.is_some_and(|tab| event.tab != Some(tab.get()))
-                || self.kind.as_ref().is_some_and(|kind| kind != event.kind)
+                || self.kind.is_some_and(|kind| kind != event.kind)
             {
                 return false;
             }
@@ -94,9 +97,10 @@ impl Filter {
 
 fn occurrence(event: Event) -> Value {
     json!({
-        "name":NAME,"eventId":event.id.to_string(),
-        "timestamp":event.timestamp.to_rfc3339_opts(SecondsFormat::Millis,true),
-        "data":{"kind":event.kind,"tab":event.tab}
+        "name": NAME,
+        "eventId": event.id.to_string(),
+        "timestamp": event.timestamp.to_rfc3339_opts(SecondsFormat::Millis, true),
+        "data": { "kind": event.kind, "tab": event.tab }
     })
 }
 
@@ -162,7 +166,7 @@ pub(in crate::live) async fn dispatch(
     };
     let complete = |mut result: Value| {
         result["resultType"] = json!("complete");
-        result["_meta"] = json!({"io.modelcontextprotocol/serverInfo":server_info()});
+        result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
         Json(JsonRpcResponse {
             jsonrpc: JsonRpcVersion2_0,
             id: id.clone(),
@@ -202,7 +206,7 @@ pub(in crate::live) async fn dispatch(
             if !body["params"]["cursor"].is_null() {
                 return invalid("Unexpected list cursor");
             }
-            return complete(json!({"events":[descriptor()]}));
+            return complete(json!({ "events": [descriptor()] }));
         }
         "events/poll" | "events/stream" => {}
         _ => {
@@ -226,18 +230,11 @@ pub(in crate::live) async fn dispatch(
             ErrorData::new(
                 EVENT_NOT_FOUND,
                 "Unknown event",
-                Some(json!({"kind":"event"})),
+                Some(json!({ "kind": "event" })),
             ),
         );
     }
     let filter = params.arguments;
-    if filter
-        .kind
-        .as_ref()
-        .is_some_and(|kind| !KINDS.contains(&kind.as_str()))
-    {
-        return invalid("Unknown browser event kind");
-    }
     // An unrecognized cursor, including one issued before a restart, signals a gap.
     let cursor = params
         .cursor
@@ -264,9 +261,11 @@ pub(in crate::live) async fn dispatch(
         batch.cursor = batch.events.back().unwrap().id;
     }
     complete(json!({
-        "events":batch.events.into_iter().map(occurrence).collect::<Vec<_>>(),
-        "cursor":batch.cursor.to_string(), "truncated":batch.reset, "hasMore":more,
-        "nextPollMs":if more {0} else {2000}
+        "events": batch.events.into_iter().map(occurrence).collect::<Vec<_>>(),
+        "cursor": batch.cursor.to_string(),
+        "truncated": batch.reset,
+        "hasMore": more,
+        "nextPollMs": if more { 0 } else { 2000 }
     }))
 }
 
@@ -280,8 +279,12 @@ struct Push {
 
 impl Push {
     fn notification(&self, method: &str, mut params: Value) -> Message {
-        params["_meta"] = json!({"io.modelcontextprotocol/subscriptionId":self.id});
-        let rpc = json!({"jsonrpc":"2.0","method":format!("notifications/events/{method}"),"params":params});
+        params["_meta"] = json!({ "io.modelcontextprotocol/subscriptionId": self.id });
+        let rpc = json!({
+            "jsonrpc": "2.0",
+            "method": format!("notifications/events/{method}"),
+            "params": params
+        });
         Message::default().event("message").data(rpc.to_string())
     }
 
@@ -343,7 +346,7 @@ impl Push {
             tokio::select! {
                 biased;
                 _ = tokio::time::sleep_until(deadline) => {
-                    let position = json!({"cursor": self.batch.cursor.to_string()});
+                    let position = json!({ "cursor": self.batch.cursor.to_string() });
                     return Some(self.notification("heartbeat", position));
                 }
                 changed = self.log.changed() => changed.ok()?,

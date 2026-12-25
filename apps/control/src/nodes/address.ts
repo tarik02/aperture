@@ -1,29 +1,5 @@
-import * as IpNetwork from "effect/net/IpNetwork";
-import * as NetAddress from "effect/net/NetAddress";
-import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-
-/** This machine, as an address names it. */
-const HERE = ["127.0.0.0/8", "::1/128"].map(IpNetwork.fromStringUnsafe);
-
-/**
- * Where no node is: the addresses a machine has for its own link alone, where clouds
- * answer a machine about itself, and the ones that are no address of anything.
- */
-const NOWHERE = ["169.254.0.0/16", "fe80::/10", "0.0.0.0/8", "::/128"].map(
-  IpNetwork.fromStringUnsafe,
-);
-
-const ipOf = (host: string) =>
-  Option.map(Result.getSuccess(NetAddress.ipFromString(host.replace(/^\[|\]$/gu, ""))), (address) =>
-    NetAddress.toCanonical(address),
-  );
-
-const within = (networks: ReadonlyArray<IpNetwork.IpNetwork>, host: string) =>
-  Option.exists(ipOf(host), (address) => networks.some(IpNetwork.contains(address)));
-
-const here = (host: string) =>
-  within(HERE, host) || host === "localhost" || host.endsWith(".localhost");
+import { here, nowhere } from "../http/destination.ts";
 
 export interface Asked {
   /** What the address is of, for telling why it is refused. */
@@ -60,7 +36,7 @@ export const address = (given: string, asked: Asked): Result.Result<string, stri
   if (path !== "" && asked.path !== true) {
     return refused("has a path, and a node is reached at a scheme and a host");
   }
-  if (within(NOWHERE, url.hostname)) {
+  if (nowhere(url.hostname)) {
     return refused("is where no node is");
   }
   if (here(url.hostname) && (asked.from === null || !here(asked.from))) {

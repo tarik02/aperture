@@ -1,8 +1,10 @@
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -16,7 +18,8 @@ import {
   TrustedProxiesUnusable,
 } from "../errors.ts";
 import { network } from "../http/client-address.ts";
-import { type Provider, Settings } from "./service.ts";
+import { publicIpv4 } from "../http/destination.ts";
+import { type Provider, Settings, type WebhookDestinations } from "./service.ts";
 
 const listed = (list: string) =>
   list
@@ -42,7 +45,9 @@ const Providers = Schema.fromJsonString(
   ),
 );
 
+const WEBHOOKS = "APERTURE_CONTROL_MCP_WEBHOOKS";
 const given = Config.all({
+  mcpWebhooks: Config.String(WEBHOOKS).pipe(Config.withDefault(""), Config.map(listed)),
   databaseUrl: Config.Redacted("APERTURE_CONTROL_DATABASE_URL"),
   listenHost: Config.String("APERTURE_CONTROL_LISTEN_HOST").pipe(Config.withDefault("127.0.0.1")),
   listenPort: Config.Port("APERTURE_CONTROL_LISTEN_PORT").pipe(Config.withDefault(7800)),
@@ -107,6 +112,46 @@ const addressIn = (named: string) => {
     ? Effect.fail(new MetricsListenUnusable({ named }))
     : Effect.succeed({ host, port });
 };
+
+/** Each entry binds a canonical HTTPS URL to one public address. Never fall back to DNS. */
+const webhooksIn = Effect.fn("Settings.webhooksIn")(function* (entries: ReadonlyArray<string>) {
+  const urls = new Set<string>();
+  const pins = new Map<string, NetAddress.Ipv4Address>();
+  for (const [index, entry] of entries.entries()) {
+    const invalid = (reason: string) =>
+      new SettingDefaultUnusable({
+        variable: WEBHOOKS,
+        reason: `entry ${index + 1} ${reason}`,
+      });
+    const [href, address, extra] = entry.split("=");
+    const url = URL.parse(href);
+    if (
+      !url ||
+      url.protocol !== "https:" ||
+      // A literal IP bypasses the HTTP client's pinned hostname lookup.
+      !/^[a-z0-9.-]+$/u.test(url.hostname) ||
+      Result.isSuccess(NetAddress.ipv4FromString(url.hostname)) ||
+      url.origin + url.pathname !== href ||
+      address === undefined ||
+      extra !== undefined
+    ) {
+      return yield* invalid(
+        "must be https://host/path=IPv4, without credentials, query or fragment",
+      );
+    }
+    const pin = NetAddress.ipv4FromString(address);
+    if (Result.isFailure(pin) || !publicIpv4(pin.success)) {
+      return yield* invalid("must name a public IPv4 address");
+    }
+    const previous = pins.get(url.hostname);
+    if (previous && !Equal.equals(previous, pin.success)) {
+      return yield* invalid("conflicts with another address for the same host");
+    }
+    urls.add(href);
+    pins.set(url.hostname, pin.success);
+  }
+  return { urls, pins } satisfies WebhookDestinations;
+});
 
 /** The secret a file holds, less the space around it. */
 const secretIn = Effect.fn("Settings.secretIn")(function* (file: string) {
@@ -232,6 +277,7 @@ export const makeSettings = Effect.fn("Settings.make")(function* () {
     registrationTokenFile,
     providers,
     trustedProxies,
+    mcpWebhooks,
     metricsListen,
     ...settings
   } = yield* given;
@@ -255,6 +301,7 @@ export const makeSettings = Effect.fn("Settings.make")(function* () {
     ...settings,
     settingDefaults: yield* settingDefaults(),
     trustedProxies: trusted,
+    mcpWebhooks: yield* webhooksIn(mcpWebhooks),
     metricsListen: Option.isNone(metricsListen)
       ? Option.none()
       : Option.some(yield* addressIn(metricsListen.value)),

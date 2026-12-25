@@ -19,7 +19,10 @@ Only the final `terminated` notification bypasses event authorization, including
 after access is revoked. It contains a fixed, sanitized error with no event,
 source error details, cursor or session data. The verified endpoint, URL guard
 and signing rules still apply. Unexpected EOF and stream defects also trigger
-this terminal notification.
+this terminal notification. Only `Forbidden`, `Unsupported` and `NotFound` retain
+their codes; other errors are mapped to `InternalError`. Authorization defects
+log a warning with the attempt number and stream defects log an error. Neither
+log includes the defect, callback URL or event payload.
 
 ## Updating
 

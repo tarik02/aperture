@@ -15,7 +15,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { accountOf } from "../accounts/caller.ts";
+import { accountOf, withScope } from "../accounts/caller.ts";
 import { Accounts } from "../accounts/service.ts";
 import { Forbidden } from "../errors.ts";
 import { Doer } from "../events/doer.ts";
@@ -53,14 +53,7 @@ const admin = Effect.gen(function* () {
 });
 
 /** Goes on for a caller whose token covers the scope, with the caller. */
-const scoped = (scope: Scope) =>
-  Effect.gen(function* () {
-    const caller = yield* CurrentCaller;
-    if (!covers(caller.scopes, scope)) {
-      return yield* new Forbidden({ message: `this token is not for ${scope}` });
-    }
-    return caller;
-  });
+const scoped = (scope: Scope) => Effect.flatMap(CurrentCaller, withScope(scope));
 
 /** Where the request says it came to, for the addresses that are told in answer to it. */
 const origin = Effect.gen(function* () {

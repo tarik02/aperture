@@ -1,6 +1,5 @@
 import {
   type Caller,
-  type Credential,
   covers,
   type Scope,
   type TokenResources,
@@ -25,7 +24,7 @@ import {
   Unauthorized,
 } from "../errors.ts";
 import { Events } from "../events/service.ts";
-import { GrantsStore } from "../grants/store.ts";
+import { GrantsStore, type ActiveGrant } from "../grants/store.ts";
 import { Identity } from "../identity/service.ts";
 import { Nodes } from "../nodes/service.ts";
 import { SessionsStore } from "../sessions/store.ts";
@@ -40,8 +39,8 @@ import { Vault } from "../vault/service.ts";
 import { after, ends, now } from "../time.ts";
 import { accountOf, administers } from "./caller.ts";
 import type { Account, AccountKind, ApiToken } from "./schemas.ts";
-import { Accounts, type Brought } from "./service.ts";
-import { AccountsStore } from "./store.ts";
+import { Accounts, type Brought, type Credential, type Identified } from "./service.ts";
+import { AccountsStore, type ActiveToken } from "./store.ts";
 import { WorkspacesStore } from "../workspaces/store.ts";
 
 /** How long a node gets to put someone out of a session before it is left to their ticket running out. */
@@ -483,6 +482,29 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
     return { token, secret };
   }, Effect.provide(crypto));
 
+  const byToken = Effect.fn(function* (token: ActiveToken) {
+    const { account, tokenId, scopes, resources, expiresAt } = token;
+    return {
+      ...(yield* inUse(account, scopes, resources, expiresAt)),
+      credential: { kind: "token", id: tokenId },
+    } satisfies Identified;
+  });
+
+  const byGrant = Effect.fn(function* (found: Option.Option<ActiveGrant>) {
+    if (Option.isNone(found)) {
+      return yield* new Unauthorized({ message: "that is no token of an account" });
+    }
+    const { id, accountId, scopes, resources, expiresAt } = found.value;
+    const account = yield* store.find(accountId);
+    if (Option.isNone(account)) {
+      return yield* new Unauthorized({ message: "that is no token of an account" });
+    }
+    return {
+      ...(yield* inUse(account.value, scopes, resources, expiresAt)),
+      credential: { kind: "grant", id },
+    } satisfies Identified;
+  });
+
   const identify = Effect.fn("Accounts.identify")(function* (bearer: string) {
     yield* v1.convertToken(bearer);
     const hashed = yield* Secrets.hash(bearer);
@@ -497,48 +519,24 @@ export const makeAccounts = Effect.fn("Accounts.make")(function* () {
         workspaces: [],
       } satisfies Caller;
     }
-    const held = yield* store.findByTokenHash(hashed, yield* now);
-    if (Option.isSome(held)) {
-      const { account, tokenId, scopes, resources, expiresAt } = held.value;
-      return {
-        ...(yield* inUse(account, scopes, resources, expiresAt)),
-        credential: { kind: "token", id: tokenId },
-      } satisfies Caller;
+    const at = yield* now;
+    const token = yield* store.findByTokenHash(hashed, at);
+    if (Option.isSome(token)) {
+      return yield* byToken(token.value);
     }
-    // A token an app has of a grant is its account's as an API token is, held to what
-    // the grant says.
-    const granted = yield* grants.findByAccessToken(hashed, yield* now);
-    const account = Option.isNone(granted)
-      ? Option.none<Account>()
-      : yield* store.find(granted.value.accountId);
-    if (Option.isNone(granted) || Option.isNone(account)) {
-      return yield* new Unauthorized({ message: "that is no token of an account" });
-    }
-    const { scopes, resources, expiresAt } = granted.value;
-    return {
-      ...(yield* inUse(account.value, scopes, resources, expiresAt)),
-      credential: { kind: "grant", id: granted.value.id },
-    } satisfies Caller;
+    return yield* byGrant(yield* grants.findByAccessToken(hashed, at));
   }, Effect.provide(crypto));
 
-  // Only for identities obtained from identify. No bearer secret is retained or
-  // replayed; the grant, not any one access token, owns the subscription.
   const revalidate = Effect.fn("Accounts.revalidate")(function* (credential: Credential) {
     const at = yield* now;
-    const found =
-      credential.kind === "grant"
-        ? yield* grants.activeGrant(credential.id, at)
-        : yield* store.findToken(credential.id);
-    const invalid = () => new Unauthorized({ message: "The credential is no longer active" });
-    if (found._tag === "None") return yield* invalid();
-    const held = found.value;
-    if ("revokedAt" in held && held.revokedAt !== null) return yield* invalid();
-    if (held.expiresAt !== null && DateTime.toEpochMillis(held.expiresAt) <= at.getTime())
-      return yield* invalid();
-    const account = yield* store.find(held.accountId);
-    if (Option.isNone(account)) return yield* invalid();
-    const caller = yield* inUse(account.value, held.scopes, held.resources, held.expiresAt);
-    return { ...caller, credential };
+    if (credential.kind === "grant") {
+      return yield* byGrant(yield* grants.activeGrant(credential.id, at));
+    }
+    const token = yield* store.activeToken(credential.id, at);
+    if (Option.isNone(token)) {
+      return yield* new Unauthorized({ message: "The token is no longer active" });
+    }
+    return yield* byToken(token.value);
   });
 
   const tokens = Effect.fn("Accounts.tokens")(function* (caller: Caller) {

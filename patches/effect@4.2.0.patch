@@ -1,5 +1,5 @@
 diff --git a/dist/ai/McpSchema.d.ts b/dist/ai/McpSchema.d.ts
-index dd71126..82587bf 100644
+index dd711260253a85955765b60c22f31df551cd618e..82587bf8f9046cf4d0f45e9ecaf40bcf34e1b174 100644
 --- a/dist/ai/McpSchema.d.ts
 +++ b/dist/ai/McpSchema.d.ts
 @@ -941,6 +941,52 @@ export declare const HEADER_MISMATCH_ERROR_CODE: -32020;
@@ -205,7 +205,7 @@ index dd71126..82587bf 100644
      /**
       * The name of the argument.
 diff --git a/dist/ai/McpSchema.js b/dist/ai/McpSchema.js
-index 1683844..3817cca 100644
+index 168384440d1bcd8750a497ef3c3e4e2d80b5cde0..3817cca0100618376455412eb05a5da37576c0b7 100644
 --- a/dist/ai/McpSchema.js
 +++ b/dist/ai/McpSchema.js
 @@ -586,6 +586,52 @@ export const HEADER_MISMATCH_ERROR_CODE = -32020;
@@ -381,7 +381,7 @@ index 1683844..3817cca 100644
  // =============================================================================
  /**
 diff --git a/dist/ai/McpServer.d.ts b/dist/ai/McpServer.d.ts
-index 9c393a2..cdae870 100644
+index 9c393a28c077cb189a554c9217f53164c285a239..cdae8706663823dffe00d89e48dc4edad7810fac 100644
 --- a/dist/ai/McpServer.d.ts
 +++ b/dist/ai/McpServer.d.ts
 @@ -17,6 +17,7 @@ import * as Context from "../Context.ts";
@@ -678,7 +678,7 @@ index 9c393a2..cdae870 100644
   * Registers an MCP prompt from an Effect program.
   *
 diff --git a/dist/ai/McpServer.js b/dist/ai/McpServer.js
-index 0af0081..1381d0d 100644
+index 0af0081f662a0cb8c58d8aaa1c0c7cd5c11f0626..1381d0d57909dd24611d168a72f71fe791bb258e 100644
 --- a/dist/ai/McpServer.js
 +++ b/dist/ai/McpServer.js
 @@ -16,6 +16,8 @@ import * as Cause from "../Cause.js";
@@ -874,7 +874,7 @@ index 0af0081..1381d0d 100644
   * Registers an MCP prompt from an Effect program.
   *
 diff --git a/dist/ai/internal/mcpCore.js b/dist/ai/internal/mcpCore.js
-index 707b99c..7c53a64 100644
+index 707b99ce381148ba4df27e3db834546ca11a0d71..7c53a644ae61bff7f0850771c2202d60fb3d168a 100644
 --- a/dist/ai/internal/mcpCore.js
 +++ b/dist/ai/internal/mcpCore.js
 @@ -75,6 +75,15 @@ export const ClientNotification = /*#__PURE__*/Data.taggedEnum();
@@ -935,14 +935,14 @@ index 707b99c..7c53a64 100644
  });
 diff --git a/dist/ai/internal/mcpEvents.d.ts b/dist/ai/internal/mcpEvents.d.ts
 new file mode 100644
-index 0000000..cb0ff5c
+index 0000000000000000000000000000000000000000..cb0ff5c3b541f646105198ee23ac0fc3d805023e
 --- /dev/null
 +++ b/dist/ai/internal/mcpEvents.d.ts
 @@ -0,0 +1 @@
 +export {};
 diff --git a/dist/ai/internal/mcpEvents.js b/dist/ai/internal/mcpEvents.js
 new file mode 100644
-index 0000000..1fa97dd
+index 0000000000000000000000000000000000000000..1fa97dd60288a42869828718a7256b2f17ee2c6d
 --- /dev/null
 +++ b/dist/ai/internal/mcpEvents.js
 @@ -0,0 +1,266 @@
@@ -1213,7 +1213,7 @@ index 0000000..1fa97dd
 +    }
 +}, Effect.scoped);
 diff --git a/dist/ai/internal/mcpProtocol/v2026_07_28.js b/dist/ai/internal/mcpProtocol/v2026_07_28.js
-index 6bbcdad..0e6ac42 100644
+index 6bbcdadbf59a3bcb18dfbc49d5d28861c4217f27..0e6ac42fca4d8f9c4f8f68696b1f5df61425073d 100644
 --- a/dist/ai/internal/mcpProtocol/v2026_07_28.js
 +++ b/dist/ai/internal/mcpProtocol/v2026_07_28.js
 @@ -17,6 +17,7 @@ import * as Schema from "../../../Schema.js";
@@ -1392,7 +1392,7 @@ index 6bbcdad..0e6ac42 100644
    makeHandlers,
    toReverseClient: () => ({
 diff --git a/dist/ai/internal/mcpRuntime.js b/dist/ai/internal/mcpRuntime.js
-index dbcee29..96a5989 100644
+index dbcee296ac122ea8e5814c6bef638dd867e16a0a..96a598972a9140fae6f3a2a30172585560559d76 100644
 --- a/dist/ai/internal/mcpRuntime.js
 +++ b/dist/ai/internal/mcpRuntime.js
 @@ -41,6 +41,10 @@ const routingNameKey = method => {
@@ -1418,17 +1418,17 @@ index dbcee29..96a5989 100644
      disconnect: clientId => stateful?.disconnect(clientId),
 diff --git a/dist/ai/internal/mcpWebhooks.d.ts b/dist/ai/internal/mcpWebhooks.d.ts
 new file mode 100644
-index 0000000..cb0ff5c
+index 0000000000000000000000000000000000000000..cb0ff5c3b541f646105198ee23ac0fc3d805023e
 --- /dev/null
 +++ b/dist/ai/internal/mcpWebhooks.d.ts
 @@ -0,0 +1 @@
 +export {};
 diff --git a/dist/ai/internal/mcpWebhooks.js b/dist/ai/internal/mcpWebhooks.js
 new file mode 100644
-index 0000000..3467054
+index 0000000000000000000000000000000000000000..6ec21c39ad0d336a8a565bbf5d3cead3cb5a6c1b
 --- /dev/null
 +++ b/dist/ai/internal/mcpWebhooks.js
-@@ -0,0 +1,521 @@
+@@ -0,0 +1,532 @@
 +// SEP-3415 port for Aperture. See patches/README.md for provenance.
 +/**
 + * Webhook delivery for the Events extension (SEP-3415): `events/subscribe`
@@ -1671,14 +1671,25 @@ index 0000000..3467054
 +        Effect.provideService(HttpClient.TracerPropagationEnabled, false), Effect.catch((error) => Effect.succeed(Option.some({ _tag: "Failed", category: transportCategory(error), retryable: true }))));
 +        return Option.getOrElse(outcome, () => ({ _tag: "Failed", category: "timeout", retryable: true }));
 +    });
++    const terminalError = (code) => {
++        switch (code) {
++            case PublicMcpSchema.FORBIDDEN_ERROR_CODE:
++                return new PublicMcpSchema.Forbidden({ message: "Access revoked" });
++            case PublicMcpSchema.UNSUPPORTED_ERROR_CODE:
++                return new PublicMcpSchema.Unsupported({ message: "Event stream unavailable" });
++            case PublicMcpSchema.NOT_FOUND_ERROR_CODE:
++                return new PublicMcpSchema.NotFound({ message: "Event source not found" });
++            default:
++                return new PublicMcpSchema.InternalError({ message: "The event stream ended" });
++        }
++    };
++    // Retries with backoff; gives up after a 410, a 413 or the last attempt. True once delivered.
 +    const deliver = Effect.fnUntraced(function* (subscription, delivery, webhookId) {
 +        // Only this fixed envelope may outlive access. Never forward a failure's message or data.
 +        // send still applies the URL guard and signs every attempt at the verified endpoint.
 +        const body = delivery.type === "notice" ? delivery.body : JSON.stringify({
 +            type: "terminated",
-+            error: wireError(delivery.forbidden
-+                ? new PublicMcpSchema.Forbidden({ message: "Access revoked" })
-+                : new PublicMcpSchema.InternalError({ message: "The event stream ended" }))
++            error: wireError(terminalError(delivery.code))
 +        });
 +        for (let attempt = 1;; attempt++) {
 +            // A subscription that ended may have been replaced under its id; this one speaks no longer.
@@ -1688,7 +1699,7 @@ index 0000000..3467054
 +            const startedAt = yield* Clock.currentTimeMillis;
 +            // A typed denial ends delivery immediately. A defect (e.g. unavailable storage)
 +            // consumes the same bounded retry budget as a transport failure, without a POST.
-+            const permitted = delivery.type === "terminated" || (yield* subscription.authorize.pipe(Effect.as(true), Effect.catchDefect(() => Effect.succeed(false))));
++            const permitted = delivery.type === "terminated" || (yield* subscription.authorize.pipe(Effect.as(true), Effect.catchDefect(() => Effect.as(Effect.logWarning("MCP webhook authorization defect", { attempt }), false))));
 +            if (permitted) {
 +                const outcome = yield* send(subscription, body, webhookId, false);
 +                if (outcome._tag === "Delivered") {
@@ -1742,12 +1753,12 @@ index 0000000..3467054
 +        }
 +    }),
 +    // A runner can disconnect with a clean EOF or fail outside the typed error channel.
-+    Effect.andThen(Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream ended" }))), Effect.catchDefect(() => Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream failed" }))),
++    Effect.andThen(Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream ended" }))), Effect.catchDefect(() => Effect.andThen(Effect.logError("MCP webhook stream defect"), Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream failed" })))),
 +    // Ended before it says so, so a refresh meanwhile starts afresh instead of reporting it live.
 +    Effect.catch((failure) => Effect.suspend(() => {
 +        forget(subscription);
 +        return messageId("msg_terminated").pipe(Effect.flatMap((id) => deliver(subscription, {
-+            type: "terminated", forbidden: failure.code === PublicMcpSchema.FORBIDDEN_ERROR_CODE
++            type: "terminated", code: failure.code
 +        }, id)), Effect.ignore);
 +    })));
 +    const expiry = (subscription) => Effect.gen(function* () {
@@ -1951,7 +1962,7 @@ index 0000000..3467054
 +    };
 +});
 diff --git a/src/ai/McpSchema.ts b/src/ai/McpSchema.ts
-index 79f496c..d550485 100644
+index 79f496ca310cc4c5967edc8a1f79d5adc9ab5b3c..d55048518ab7e96affe854479e358137be8e8b20 100644
 --- a/src/ai/McpSchema.ts
 +++ b/src/ai/McpSchema.ts
 @@ -740,6 +740,57 @@ export const HEADER_MISMATCH_ERROR_CODE = -32020 as const
@@ -2165,7 +2176,7 @@ index 79f496c..d550485 100644
  // Prompts
  // =============================================================================
 diff --git a/src/ai/McpServer.ts b/src/ai/McpServer.ts
-index 4ceeaae..db108cc 100644
+index 4ceeaae5ff1dab46b4a947305e1e84eaa8c802c2..db108ccaec1f3b8d55ac6ce709bdb64089fc3696 100644
 --- a/src/ai/McpServer.ts
 +++ b/src/ai/McpServer.ts
 @@ -16,6 +16,8 @@ import * as Cause from "../Cause.ts"
@@ -2647,7 +2658,7 @@ index 4ceeaae..db108cc 100644
   * Registers an MCP prompt from an Effect program.
   *
 diff --git a/src/ai/internal/mcpCore.ts b/src/ai/internal/mcpCore.ts
-index 869129c..569406d 100644
+index 869129c97443289e99f6f255caf2e5a1e1c84278..569406db01b0733e3929670a07e015b5864ce212 100644
 --- a/src/ai/internal/mcpCore.ts
 +++ b/src/ai/internal/mcpCore.ts
 @@ -8,6 +8,8 @@ import * as Data from "../../Data.ts"
@@ -2851,7 +2862,7 @@ index 869129c..569406d 100644
  })
 diff --git a/src/ai/internal/mcpEvents.ts b/src/ai/internal/mcpEvents.ts
 new file mode 100644
-index 0000000..dcd3b0c
+index 0000000000000000000000000000000000000000..dcd3b0c18c9deae7703c49e4866849f0d65a12c9
 --- /dev/null
 +++ b/src/ai/internal/mcpEvents.ts
 @@ -0,0 +1,316 @@
@@ -3172,7 +3183,7 @@ index 0000000..dcd3b0c
 +  }
 +}, Effect.scoped)
 diff --git a/src/ai/internal/mcpProtocol/v2026_07_28.ts b/src/ai/internal/mcpProtocol/v2026_07_28.ts
-index 71c736d..0f4e093 100644
+index 71c736d53405692a42e5431bfba2394f42b1ca12..0f4e09308988e0247b2d53f511a2743e04d31a96 100644
 --- a/src/ai/internal/mcpProtocol/v2026_07_28.ts
 +++ b/src/ai/internal/mcpProtocol/v2026_07_28.ts
 @@ -22,6 +22,7 @@ import type * as Types from "../../../Types.ts"
@@ -3386,7 +3397,7 @@ index 71c736d..0f4e093 100644
    makeHandlers,
    toReverseClient: () => ({
 diff --git a/src/ai/internal/mcpProtocol.ts b/src/ai/internal/mcpProtocol.ts
-index 92303da..cf7e2d2 100644
+index 92303da5a575aa71fba418dc1f21ce624a8b28ef..cf7e2d23e781932d0f9ab1f237bb6a9ee662bb2e 100644
 --- a/src/ai/internal/mcpProtocol.ts
 +++ b/src/ai/internal/mcpProtocol.ts
 @@ -523,6 +523,7 @@ export interface HandlerInstallationContext {
@@ -3398,7 +3409,7 @@ index 92303da..cf7e2d2 100644
  }
  
 diff --git a/src/ai/internal/mcpRuntime.ts b/src/ai/internal/mcpRuntime.ts
-index 434cd12..b851190 100644
+index 434cd1281826a0dd87eee0b8ec4b214281d9265f..b85119094fd7c81c9234d7e1ba85ef053564e050 100644
 --- a/src/ai/internal/mcpRuntime.ts
 +++ b/src/ai/internal/mcpRuntime.ts
 @@ -54,6 +54,10 @@ const routingNameKey = (method: string): "name" | "uri" | undefined => {
@@ -3425,10 +3436,10 @@ index 434cd12..b851190 100644
            )
 diff --git a/src/ai/internal/mcpWebhooks.ts b/src/ai/internal/mcpWebhooks.ts
 new file mode 100644
-index 0000000..20743db
+index 0000000000000000000000000000000000000000..cd3d0c4f73cb527869a8915e8ae4ce04319bf955
 --- /dev/null
 +++ b/src/ai/internal/mcpWebhooks.ts
-@@ -0,0 +1,724 @@
+@@ -0,0 +1,737 @@
 +// SEP-3415 port for Aperture. See patches/README.md for provenance.
 +/**
 + * Webhook delivery for the Events extension (SEP-3415): `events/subscribe`
@@ -3831,16 +3842,26 @@ index 0000000..20743db
 +    return Option.getOrElse(outcome, (): Outcome => ({ _tag: "Failed", category: "timeout", retryable: true }))
 +  })
 +
++  const terminalError = (code: number) => {
++    switch (code) {
++      case PublicMcpSchema.FORBIDDEN_ERROR_CODE:
++        return new PublicMcpSchema.Forbidden({ message: "Access revoked" })
++      case PublicMcpSchema.UNSUPPORTED_ERROR_CODE:
++        return new PublicMcpSchema.Unsupported({ message: "Event stream unavailable" })
++      case PublicMcpSchema.NOT_FOUND_ERROR_CODE:
++        return new PublicMcpSchema.NotFound({ message: "Event source not found" })
++      default:
++        return new PublicMcpSchema.InternalError({ message: "The event stream ended" })
++    }
++  }
++  type Delivery = { type: "notice"; body: string } | { type: "terminated"; code: number }
 +  // Retries with backoff; gives up after a 410, a 413 or the last attempt. True once delivered.
-+  type Delivery = { type: "notice"; body: string } | { type: "terminated"; forbidden: boolean }
 +  const deliver = Effect.fnUntraced(function*(subscription: Subscription, delivery: Delivery, webhookId: string) {
 +    // Only this fixed envelope may outlive access. Never forward a failure's message or data.
 +    // send still applies the URL guard and signs every attempt at the verified endpoint.
 +    const body = delivery.type === "notice" ? delivery.body : JSON.stringify({
 +      type: "terminated",
-+      error: wireError(delivery.forbidden
-+        ? new PublicMcpSchema.Forbidden({ message: "Access revoked" })
-+        : new PublicMcpSchema.InternalError({ message: "The event stream ended" }))
++      error: wireError(terminalError(delivery.code))
 +    })
 +    for (let attempt = 1;; attempt++) {
 +      // A subscription that ended may have been replaced under its id; this one speaks no longer.
@@ -3851,7 +3872,7 @@ index 0000000..20743db
 +      // consumes the same bounded retry budget as a transport failure, without a POST.
 +      const permitted = delivery.type === "terminated" || (yield* subscription.authorize.pipe(
 +        Effect.as(true),
-+        Effect.catchDefect(() => Effect.succeed(false))
++        Effect.catchDefect(() => Effect.as(Effect.logWarning("MCP webhook authorization defect", { attempt }), false))
 +      ))
 +      if (permitted) {
 +        const outcome = yield* send(subscription, body, webhookId, false)
@@ -3909,14 +3930,17 @@ index 0000000..20743db
 +      }),
 +      // A runner can disconnect with a clean EOF or fail outside the typed error channel.
 +      Effect.andThen(Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream ended" }))),
-+      Effect.catchDefect(() => Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream failed" }))),
++      Effect.catchDefect(() => Effect.andThen(
++        Effect.logError("MCP webhook stream defect"),
++        Effect.fail(new PublicMcpSchema.InternalError({ message: "The event stream failed" }))
++      )),
 +      // Ended before it says so, so a refresh meanwhile starts afresh instead of reporting it live.
 +      Effect.catch((failure) =>
 +        Effect.suspend(() => {
 +          forget(subscription)
 +          return messageId("msg_terminated").pipe(
 +            Effect.flatMap((id) => deliver(subscription, {
-+              type: "terminated", forbidden: failure.code === PublicMcpSchema.FORBIDDEN_ERROR_CODE
++              type: "terminated", code: failure.code
 +            }, id)),
 +            Effect.ignore
 +          )

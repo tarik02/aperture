@@ -199,7 +199,7 @@ overrides:
 packageExtensionsChecksum: sha256-szM874KBbSxTYSFw7iIzEUKof84HNiD4esRjMM2jF0w=
 
 patchedDependencies:
-  effect@4.2.0: 5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc
+  effect@4.2.0: 15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146
 
 importers:
 
@@ -264,7 +264,7 @@ importers:
         version: 1.7.25(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.10)(vue@3.5.46(typescript@6.0.3))
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       lucide-react:
         specifier: 'catalog:'
         version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
@@ -325,10 +325,10 @@ importers:
         version: 2.17.0
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       bcryptjs:
         specifier: 'catalog:'
         version: 3.0.3
@@ -337,7 +337,7 @@ importers:
         version: 1.7.25(@tanstack/react-start@1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.10)(vue@3.5.46(typescript@5.4.5))
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       jose:
         specifier: 'catalog:'
         version: 6.2.18
@@ -353,7 +353,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -383,7 +383,7 @@ importers:
         version: 1.169.7(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       fumadocs-core:
         specifier: 'catalog:'
         version: 16.19.7(@mdx-js/mdx@3.1.1)(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.0)(lucide-react@1.75.0(@types/react@19.3.0)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
@@ -447,7 +447,7 @@ importers:
         version: 5.3.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -493,16 +493,16 @@ importers:
         version: link:../packages/shared
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       jose:
         specifier: 'catalog:'
         version: 6.2.18
@@ -535,7 +535,7 @@ importers:
         version: 0.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       lucide-react:
         specifier: 'catalog:'
         version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
@@ -551,7 +551,7 @@ importers:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       '@resvg/resvg-js':
         specifier: 'catalog:'
         version: 2.6.2
@@ -593,7 +593,7 @@ importers:
     devDependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -618,7 +618,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -643,7 +643,7 @@ importers:
         version: 2.17.0(@bufbuild/protobuf@2.17.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -667,7 +667,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -740,7 +740,7 @@ importers:
         version: link:../ui
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       '@tailwindcss/cli':
         specifier: 'catalog:'
         version: 4.3.5
@@ -755,7 +755,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       publint:
         specifier: 'catalog:'
         version: 0.3.24
@@ -827,7 +827,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -842,10 +842,10 @@ importers:
         version: link:../packages/shared
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
+        version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
       effect:
         specifier: 'catalog:'
-        version: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -5978,27 +5978,27 @@ snapshots:
       '@preact/signals-core': 1.14.5
       tslib: 2.9.1
 
-  '@effect/platform-node-shared@4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))':
+  '@effect/platform-node-shared@4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+      effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))':
+  '@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))':
     dependencies:
-      '@effect/platform-node-shared': 4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))
-      effect: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+      '@effect/platform-node-shared': 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
+      effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       undici: 8.14.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))':
+  '@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))':
     dependencies:
-      effect: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+      effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
 
   '@effect/tsgo-darwin-arm64@0.74.3':
     optional: true
@@ -6031,14 +6031,14 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.74.3
       '@effect/tsgo-win32-x64': 0.74.3
 
-  '@effect/vitest@4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))':
+  '@effect/vitest@4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1)))':
     dependencies:
-      effect: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+      effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       vitest: 4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@5.4.5)(yaml@2.9.1))
 
-  '@effect/vitest@4.2.0(effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))':
+  '@effect/vitest@4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))(vitest@4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1)))':
     dependencies:
-      effect: 4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc)
+      effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       vitest: 4.1.10(@types/node@26.6.6)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.4(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.24)(typescript@6.0.3)(yaml@2.9.1))
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -9009,7 +9009,7 @@ snapshots:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
-  effect@4.2.0(patch_hash=5be0de7f74bf4648f7e6eba6dc337176b61a295caaa627cecf2b3b49b556ecdc): {}
+  effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146): {}
 
   electron-to-chromium@1.5.492: {}
 

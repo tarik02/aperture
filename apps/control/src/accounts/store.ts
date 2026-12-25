@@ -26,6 +26,15 @@ export interface NewApiToken {
   readonly resources: TokenResources | null;
 }
 
+/** The authority a live API token confers on its account. */
+export interface ActiveToken {
+  readonly account: Account;
+  readonly tokenId: string;
+  readonly scopes: ReadonlyArray<Scope>;
+  readonly resources: TokenResources | null;
+  readonly expiresAt: DateTime.Utc | null;
+}
+
 /** Where accounts and their API tokens are kept. */
 export interface AccountsStoreShape {
   readonly insert: (account: NewAccount) => Effect.Effect<Account>;
@@ -76,15 +85,9 @@ export interface AccountsStoreShape {
   readonly findByTokenHash: (
     tokenHash: string,
     now: Date,
-  ) => Effect.Effect<
-    Option.Option<{
-      readonly account: Account;
-      readonly tokenId: string;
-      readonly scopes: ReadonlyArray<Scope>;
-      readonly resources: TokenResources | null;
-      readonly expiresAt: DateTime.Utc | null;
-    }>
-  >;
+  ) => Effect.Effect<Option.Option<ActiveToken>>;
+  /** Recheck a token already identified, without retaining its secret. */
+  readonly activeToken: (id: string, now: Date) => Effect.Effect<Option.Option<ActiveToken>>;
 }
 
 export class AccountsStore extends Context.Service<AccountsStore, AccountsStoreShape>()(

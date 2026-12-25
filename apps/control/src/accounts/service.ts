@@ -1,4 +1,4 @@
-import type { Caller, Credential, Scope, TokenResources } from "@aperture-browser/control-api";
+import type { Caller, Scope, TokenResources } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -24,6 +24,18 @@ import type { Account, AccountKind, ApiToken } from "./schemas.ts";
 export interface Brought {
   readonly id: string;
   readonly createdAt: Date;
+}
+
+/** A server-side reference, never a secret or proof of access. An OAuth grant
+ * survives the rotation of the access token we identified it by. */
+export interface Credential {
+  readonly kind: "token" | "grant";
+  readonly id: string;
+}
+
+/** A bootstrap token or a browser login has no account credential to renew. */
+export interface Identified extends Caller {
+  readonly credential?: Credential;
 }
 
 /** Accounts, their API tokens, and whose a token is. */
@@ -149,7 +161,7 @@ export interface AccountsShape {
     id: string,
   ) => Effect.Effect<void, AccountNotFound | ApiTokenNotFound>;
   /** Whose a bearer token is. */
-  readonly identify: (bearer: string) => Effect.Effect<Caller, Unauthorized>;
+  readonly identify: (bearer: string) => Effect.Effect<Identified, Unauthorized>;
   /** Recheck a previously authenticated subscription, including membership changes. */
   readonly revalidate: (credential: Credential) => Effect.Effect<Caller, Unauthorized>;
 }
