@@ -37,7 +37,6 @@ const Page = Schema.Struct({
   hasMore: Schema.Boolean,
   nextPollMs: Schema.Natural,
 });
-const Problem = Schema.Struct({ error: McpSchema.McpErrorBase });
 const Frame = Schema.Union([
   // The final response completes the POST; only notifications have a method.
   Schema.Struct({
@@ -55,10 +54,6 @@ const Frame = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("notifications/events/heartbeat"),
     params: Schema.Struct({ cursor: Cursor }),
-  }),
-  Schema.Struct({
-    method: Schema.Literals(["notifications/events/error", "notifications/events/terminated"]),
-    params: Problem,
   }),
 ]);
 
@@ -106,10 +101,6 @@ const relay = (
         _tag: frame.params.truncated ? "Gap" : "Position",
         cursor: frame.params.cursor,
       });
-    case "notifications/events/error":
-      return Effect.succeed({ _tag: "Error", error: refusal(frame.params.error.code) });
-    case "notifications/events/terminated":
-      return Effect.fail(refusal(frame.params.error.code));
   }
 };
 
@@ -129,22 +120,17 @@ function refusal(code: number): McpServer.EventError {
       return new McpSchema.InvalidParams({ message: "Invalid browser event parameters" });
     case 401:
     case 403:
-    case McpSchema.FORBIDDEN_ERROR_CODE:
       return new McpSchema.Forbidden({ message: "Session access ended" });
     case 409:
       return new McpSchema.Unsupported({
         message: "Resume the session before following live events",
       });
     case 404:
-    case McpSchema.UNSUPPORTED_ERROR_CODE:
     case McpSchema.METHOD_NOT_FOUND_ERROR_CODE:
     case McpSchema.UNSUPPORTED_PROTOCOL_VERSION_ERROR_CODE:
       return new McpSchema.Unsupported({ message: "This runner does not offer browser events" });
     case McpSchema.NOT_FOUND_ERROR_CODE:
       return new McpSchema.NotFound({ message: "No such browser event" });
-    case 429:
-    case McpSchema.RESOURCE_EXHAUSTED_ERROR_CODE:
-      return new McpSchema.ResourceExhausted({ message: "Browser event limit reached" });
     default:
       return failed();
   }

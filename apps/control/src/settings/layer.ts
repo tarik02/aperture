@@ -18,7 +18,6 @@ import {
   TrustedProxiesUnusable,
 } from "../errors.ts";
 import { network } from "../http/client-address.ts";
-import { publicIpv4 } from "../http/destination.ts";
 import { type Provider, Settings, type WebhookDestinations } from "./service.ts";
 
 const listed = (list: string) =>
@@ -113,7 +112,7 @@ const addressIn = (named: string) => {
     : Effect.succeed({ host, port });
 };
 
-/** Each entry binds a canonical HTTPS URL to one public address. Never fall back to DNS. */
+/** Each entry binds a canonical HTTPS URL to one address. Never fall back to DNS. */
 const webhooksIn = Effect.fn("Settings.webhooksIn")(function* (entries: ReadonlyArray<string>) {
   const urls = new Set<string>();
   const pins = new Map<string, NetAddress.Ipv4Address>();
@@ -140,8 +139,8 @@ const webhooksIn = Effect.fn("Settings.webhooksIn")(function* (entries: Readonly
       );
     }
     const pin = NetAddress.ipv4FromString(address);
-    if (Result.isFailure(pin) || !publicIpv4(pin.success)) {
-      return yield* invalid("must name a public IPv4 address");
+    if (Result.isFailure(pin)) {
+      return yield* invalid("must name an IPv4 address");
     }
     const previous = pins.get(url.hostname);
     if (previous && !Equal.equals(previous, pin.success)) {
