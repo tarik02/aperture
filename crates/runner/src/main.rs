@@ -559,6 +559,12 @@ impl Session {
         .context("failed to follow the browser's downloads")?;
         let targets = || self.registry.targets();
         let tabs = self.registry.tabs();
+        if spec.features.mcp {
+            tokio::spawn(events::keep_head(
+                tabs.events().subscribe(),
+                spec.runtime_dir.clone(),
+            ));
+        }
         let pages = pages::Pages::follow(
             devtools.clone(),
             tabs.clone(),

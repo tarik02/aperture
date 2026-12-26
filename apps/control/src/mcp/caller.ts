@@ -35,8 +35,8 @@ const access = Effect.gen(function* () {
 });
 
 /** A poll uses the authenticated request. A long-lived stream checks again on
- * reconnect and before each notice. */
-const watching = (who: Effect.Effect<Caller, Unauthorized>) =>
+ * reconnect and before each notice, and a webhook whenever it is sent something. */
+export const watching = (who: Effect.Effect<Caller, Unauthorized>) =>
   who.pipe(
     Effect.flatMap(withScope("sessions:write")),
     Effect.catchTags({

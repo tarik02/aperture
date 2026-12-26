@@ -26,6 +26,18 @@ export interface Brought {
   readonly createdAt: Date;
 }
 
+/** A server-side reference, never a secret or proof of access. An OAuth grant
+ * survives the rotation of the access token we identified it by. */
+export interface Credential {
+  readonly kind: "token" | "grant";
+  readonly id: string;
+}
+
+/** A bootstrap token or a browser login has no account credential to renew. */
+export interface Identified extends Caller {
+  readonly credential?: Credential;
+}
+
 /** Accounts, their API tokens, and whose a token is. */
 export interface AccountsShape {
   readonly create: (account: {
@@ -149,7 +161,9 @@ export interface AccountsShape {
     id: string,
   ) => Effect.Effect<void, AccountNotFound | ApiTokenNotFound>;
   /** Whose a bearer token is. */
-  readonly identify: (bearer: string) => Effect.Effect<Caller, Unauthorized>;
+  readonly identify: (bearer: string) => Effect.Effect<Identified, Unauthorized>;
+  /** Recheck a previously authenticated subscription, including membership changes. */
+  readonly revalidate: (credential: Credential) => Effect.Effect<Caller, Unauthorized>;
 }
 
 export class Accounts extends Context.Service<Accounts, AccountsShape>()(

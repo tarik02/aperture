@@ -44,10 +44,15 @@ export interface NewToken {
   readonly expiresAt: Date;
 }
 
-/** A refresh token as it was presented: its grant, and when it was used before, if it was. */
-export interface Presented {
-  readonly grant: Grant;
-  readonly spentAt: Date | null;
+/** A reused refresh token is distinct from one the client never held. */
+export type Rotation<A> =
+  | { readonly _tag: "Invalid" }
+  | { readonly _tag: "Reused"; readonly grant: Grant; readonly spentAt: Date }
+  | { readonly _tag: "Issued"; readonly tokens: A };
+
+/** A grant and the expiry of the token by which it is still active. */
+export interface ActiveGrant extends Grant {
+  readonly expiresAt: DateTime.Utc;
 }
 
 /** Where the apps that registered, people's grants to them and the grants' tokens are kept. */
@@ -71,20 +76,21 @@ export interface GrantsStoreShape {
   /** A code that is still good, by its digest. It is gone from then on: a code is used once. */
   readonly takeCode: (codeHash: string, now: Date) => Effect.Effect<Option.Option<Code>>;
   readonly insertToken: (token: NewToken) => Effect.Effect<void>;
-  /**
-   * The grant of a refresh token that has not run out. The token is spent from then on,
-   * and kept: one that comes again is told from one nobody ever had.
-   */
-  readonly takeRefreshToken: (
+  /** Spend a refresh token and issue its successors in one transaction. A reader
+   * of activeGrant must see either the old token or its replacements. */
+  readonly rotate: <A, R>(
     tokenHash: string,
     clientId: string,
     now: Date,
-  ) => Effect.Effect<Option.Option<Presented>>;
+    issue: (grant: Grant) => Effect.Effect<A, never, R>,
+  ) => Effect.Effect<Rotation<A>, never, R>;
+  /** A known grant until the last live token (including a refresh token) expires. */
+  readonly activeGrant: (id: string, now: Date) => Effect.Effect<Option.Option<ActiveGrant>>;
   /** The grant of an access token that is still good. */
   readonly findByAccessToken: (
     tokenHash: string,
     now: Date,
-  ) => Effect.Effect<Option.Option<Grant & { readonly expiresAt: DateTime.Utc }>>;
+  ) => Effect.Effect<Option.Option<ActiveGrant>>;
   /** The grant of a token of either kind that is still good: not run out, and not spent. */
   readonly findByToken: (tokenHash: string, now: Date) => Effect.Effect<Option.Option<Grant>>;
   /** Removes the codes and tokens that ran out: they are good for nothing. */
