@@ -34,6 +34,11 @@ export const Subscription = Schema.Struct({
   expiresAt: Schema.Date,
   /** The code of what ended it, once all that is left is to say so. */
   ended: Schema.NullOr(Schema.Int),
+  /** The endpoint failed so often that nothing is sent until somebody renews it. */
+  suspended: Schema.Boolean,
+  /** What was last begun to be sent, and the id it has each time it is sent again. */
+  messageAbout: Schema.NullOr(Schema.String),
+  messageId: Schema.NullOr(Schema.String),
   lastDeliveryAt: Schema.NullOr(Schema.Date),
   lastError: Schema.NullOr(EndpointProblem),
 });

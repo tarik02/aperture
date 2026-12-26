@@ -29,7 +29,7 @@ export interface SubscriptionsStoreShape {
   readonly count: (credential: Credential, now: Date) => Effect.Effect<number>;
   /** Adds it, due at once. False, where a live one has its id. */
   readonly insert: (subscription: NewSubscription, now: Date) => Effect.Effect<boolean>;
-  /** Keeps it for longer and tries it again at once. A new secret goes before the one it had. */
+  /** Keeps it for longer and tries it again at once, suspended or not. A new secret goes before the one it had. */
   readonly renew: (
     id: string,
     renewal: {
@@ -42,8 +42,8 @@ export interface SubscriptionsStoreShape {
   readonly remove: (id: string) => Effect.Effect<boolean>;
   readonly removeExpired: (now: Date) => Effect.Effect<void>;
   /**
-   * A session's events stand at the cursor: whatever stands elsewhere is due, unless it
-   * waits to be tried again. Whether any is.
+   * A session's events stand at the cursor: whatever stands elsewhere is due, unless it is
+   * suspended or waits to be tried again. Whether any is.
    */
   readonly heard: (sessionId: string, cursor: string, now: Date) => Effect.Effect<boolean>;
   /**
@@ -57,21 +57,35 @@ export interface SubscriptionsStoreShape {
     readonly until: Date;
     readonly most: number;
   }) => Effect.Effect<ReadonlyArray<Subscription>>;
-  /** Moves it past what the endpoint took, or what was not for it. False, if it was lost. */
+  /** Keeps the id of a message before it is first sent. False, if the lease was lost. */
+  readonly begin: (
+    id: string,
+    lease: string,
+    message: { readonly about: string; readonly id: string },
+  ) => Effect.Effect<boolean>;
+  /**
+   * Moves it past what the endpoint took or does not want, or what was not for it. False,
+   * if the lease was lost.
+   */
   readonly advance: (
     id: string,
     lease: string,
-    to: { readonly cursor: string | null; readonly deliveredAt: Date | null; readonly until: Date },
+    to: {
+      readonly cursor: string | null;
+      readonly deliveredAt: Date | null;
+      readonly problem: EndpointProblem | null;
+      readonly until: Date;
+    },
   ) => Effect.Effect<boolean>;
   /** Gives it back until something is heard of its session. */
   readonly release: (id: string, lease: string) => Effect.Effect<void>;
-  /** Gives it back for whoever comes next, as when this program stops. */
-  readonly handOver: (id: string, lease: string, now: Date) => Effect.Effect<void>;
-  /** Gives it back to be tried again: later each time, until something is taken. */
+  /** Gives it back for whoever comes next, from that moment on. */
+  readonly handOver: (id: string, lease: string, dueAt: Date) => Effect.Effect<void>;
+  /** The endpoint failed: it is tried again, later each time, and suspended in the end. */
   readonly retry: (
     id: string,
     lease: string,
-    problem: EndpointProblem | null,
+    problem: EndpointProblem,
     now: Date,
   ) => Effect.Effect<void>;
   /** Removes it, unless it was lost: another may have come in its place. */

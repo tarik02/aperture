@@ -87,7 +87,7 @@ export const makeSubscriptions = Effect.fn("Subscriptions.make")(function* () {
         // Whatever it missed is told to the endpoint, in its place among the events.
         truncated: false,
         deliveryStatus: {
-          active: true,
+          active: !live.value.suspended,
           lastDeliveryAt: lastDeliveryAt?.toISOString() ?? null,
           // Renewing tries again at once: what is told is how it went until now.
           lastError: live.value.lastError,

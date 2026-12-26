@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Secrets from "../secrets.ts";
 import type { WebhookDestinations } from "../settings/service.ts";
 import { now } from "../time.ts";
 import { EndpointProblem } from "./schemas.ts";
@@ -18,19 +19,20 @@ import { EndpointProblem } from "./schemas.ts";
 const ANSWERED_WITHIN = Duration.seconds(10);
 const SECRET_PREFIX = "whsec_";
 const CHALLENGE_BYTES = 32;
-const GONE = 410;
+/** What an endpoint says of a message that it is not to be sent again: gone, too large. */
+const UNWANTED: ReadonlyArray<number> = [410, 413];
 
-/** The endpoint did not take a message. One that is gone wants no more of them. */
+/** The endpoint did not take a message, or does not want this one. */
 export class EndpointFailed extends Schema.TaggedError<EndpointFailed>()("EndpointFailed", {
   problem: EndpointProblem,
-  gone: Schema.Boolean,
+  unwanted: Schema.Boolean,
 }) {
   override get message() {
     return `the callback endpoint did not take a message: ${this.problem}`;
   }
 }
 
-const failed = (problem: EndpointProblem) => new EndpointFailed({ problem, gone: false });
+const failed = (problem: EndpointProblem) => new EndpointFailed({ problem, unwanted: false });
 
 /** What Standard Webhooks signs with: 24 to 64 random bytes, written as base64. */
 const bytesOf = (secret: string) => Base64.decode(secret.slice(SECRET_PREFIX.length));
@@ -49,6 +51,10 @@ export const Secret = Schema.String.check(
     { message: "a secret is whsec_ and the base64 of 24 to 64 random bytes" },
   ),
 );
+
+/** A message's own, and of nothing it says: an endpoint knows by it what it had before. */
+export const messageId = (type: "event" | "gap" | "terminated" | "verification") =>
+  Secrets.make(`msg_${type}`);
 
 const Echo = Schema.Struct({ challenge: Schema.String });
 
@@ -103,7 +109,7 @@ export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
     if (response.status < 200 || response.status >= 300) {
       return yield* new EndpointFailed({
         problem: response.status >= 500 ? "http_5xx" : "http_4xx",
-        gone: response.status === GONE,
+        unwanted: UNWANTED.includes(response.status),
       });
     }
     return response;
@@ -123,7 +129,9 @@ export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
     const challenge = Base64Url.encode(yield* random.randomBytes(CHALLENGE_BYTES));
     const echo = yield* post({
       ...to,
-      id: `msg_${yield* random.uuidV7()}`,
+      id: yield* messageId("verification").pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random),
+      ),
       body: { type: "verification", challenge },
     }).pipe(
       Effect.flatMap(HttpClientResponse.schemaBodyJson(Echo)),
@@ -133,7 +141,7 @@ export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
       answered,
       Effect.scoped,
     );
-    if (echo.challenge !== challenge) {
+    if (!Secrets.same(echo.challenge, challenge)) {
       return yield* failed("challenge_failed");
     }
   });

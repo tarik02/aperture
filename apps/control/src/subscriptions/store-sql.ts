@@ -7,6 +7,9 @@ import { all, done, first, one } from "../store/rows.ts";
 import { Subscription } from "./schemas.ts";
 import { SubscriptionsStore } from "./store.ts";
 
+/** Waits of 30 seconds, then 1, 2 and 4 minutes: about 8 minutes in all. */
+const MOST_ATTEMPTS = 5;
+
 const Id = Schema.Struct({ id: Schema.String });
 const Count = Schema.Struct({ count: Schema.Int });
 
@@ -44,7 +47,8 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
         ON CONFLICT (id) DO UPDATE SET
           secret = EXCLUDED.secret, previous_secret = NULL, previous_until = NULL,
           since = EXCLUDED.since, cursor = EXCLUDED.cursor, expires_at = EXCLUDED.expires_at,
-          ended = NULL, attempts = 0, due_at = EXCLUDED.due_at, lease = NULL,
+          ended = NULL, attempts = 0, suspended = false, message_about = NULL,
+          message_id = NULL, due_at = EXCLUDED.due_at, lease = NULL,
           leased_until = NULL, last_delivery_at = NULL, last_error = NULL
         WHERE held.ended IS NOT NULL OR held.expires_at <= ${now}
         RETURNING id
@@ -59,7 +63,7 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
               secret = ${secret.sealed}`;
       return yield* sql`
         UPDATE event_subscriptions
-        SET expires_at = ${expiresAt}, attempts = 0, due_at = ${now} ${rotated}
+        SET expires_at = ${expiresAt}, attempts = 0, suspended = false, due_at = ${now} ${rotated}
         WHERE id = ${id} AND ended IS NULL AND expires_at > ${now}
         RETURNING *
       `.pipe(first(Subscription));
@@ -77,6 +81,7 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
       const due = yield* sql`
         UPDATE event_subscriptions SET due_at = ${now}
         WHERE session_id = ${sessionId} AND cursor IS DISTINCT FROM ${cursor} AND due_at IS NULL
+          AND NOT suspended
         RETURNING id
       `.pipe(all(Id));
       return due.length > 0;
@@ -96,11 +101,20 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
         RETURNING *
       `.pipe(all(Subscription));
     }),
+    begin: Effect.fn("SubscriptionsStore.begin")(function* (id, lease, message) {
+      const held = yield* sql`
+        UPDATE event_subscriptions
+        SET message_about = ${message.about}, message_id = ${message.id}
+        WHERE id = ${id} AND lease = ${lease}
+        RETURNING id
+      `.pipe(first(Id));
+      return Option.isSome(held);
+    }),
     advance: Effect.fn("SubscriptionsStore.advance")(function* (id, lease, to) {
       const held = yield* sql`
         UPDATE event_subscriptions
-        SET cursor = ${to.cursor}, leased_until = ${to.until}, attempts = 0, last_error = NULL,
-          last_delivery_at = COALESCE(${to.deliveredAt}, last_delivery_at)
+        SET cursor = ${to.cursor}, leased_until = ${to.until}, attempts = 0,
+          last_error = ${to.problem}, last_delivery_at = COALESCE(${to.deliveredAt}, last_delivery_at)
         WHERE id = ${id} AND lease = ${lease}
         RETURNING id
       `.pipe(first(Id));
@@ -112,9 +126,9 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
         WHERE id = ${id} AND lease = ${lease}
       `.pipe(done);
     }),
-    handOver: Effect.fn("SubscriptionsStore.handOver")(function* (id, lease, now) {
+    handOver: Effect.fn("SubscriptionsStore.handOver")(function* (id, lease, dueAt) {
       yield* sql`
-        UPDATE event_subscriptions SET lease = NULL, leased_until = NULL, due_at = ${now}
+        UPDATE event_subscriptions SET lease = NULL, leased_until = NULL, due_at = ${dueAt}
         WHERE id = ${id} AND lease = ${lease}
       `.pipe(done);
     }),
@@ -122,8 +136,9 @@ export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(funct
       yield* sql`
         UPDATE event_subscriptions
         SET lease = NULL, leased_until = NULL, attempts = attempts + 1, last_error = ${problem},
-          due_at = ${now}::timestamptz
-            + LEAST(interval '30 seconds' * power(2, LEAST(attempts, 4)), interval '5 minutes')
+          suspended = attempts + 1 >= ${MOST_ATTEMPTS},
+          due_at = CASE WHEN attempts + 1 < ${MOST_ATTEMPTS}
+            THEN ${now}::timestamptz + interval '30 seconds' * power(2, attempts) END
         WHERE id = ${id} AND lease = ${lease}
       `.pipe(done);
     }),

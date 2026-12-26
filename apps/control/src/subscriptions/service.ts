@@ -24,7 +24,8 @@ export interface Subscribed {
   readonly truncated: boolean;
   /** How it went so far, for one that was there already. */
   readonly deliveryStatus?: {
-    readonly active: true;
+    /** Not, where it was suspended until this renewed it. */
+    readonly active: boolean;
     readonly lastDeliveryAt: string | null;
     readonly lastError: EndpointProblem | null;
   };
