@@ -6,23 +6,12 @@ itself based on `pingdotgg/t3code`'s `patches/effect@4.2.0.patch`.
 It excludes Slack's SQL, stateful session ownership and legacy SSE changes.
 
 Aperture uses the extension and standard MCP routing headers, not legacy client
-bridges. Poll, stream and webhook payloads all keep the producer's `eventId`.
-Each webhook message has a separate random `webhook-id`, reused across retries.
-`EventWebhooksOptions.authorize` checks event access before the endpoint
-challenge and on every event or gap delivery attempt. Renewal replaces this
-check with one bound to the new request. An explicit denial stops delivery;
-a defect during authorization skips the POST and uses the same bounded backoff
-as transport failures. Exhausting the authorization retry budget fails with
-`InternalError` without advancing the cursor.
-
-Only the final `terminated` notification bypasses event authorization, including
-after access is revoked. It contains a fixed, sanitized error with no event,
-source error details, cursor or session data. The verified endpoint, URL guard
-and signing rules still apply. Unexpected EOF and stream defects also trigger
-this terminal notification. Only `Forbidden`, `Unsupported` and `NotFound` retain
-their codes; other errors are mapped to `InternalError`. Authorization defects
-log a warning with the attempt number and stream defects log an error. Neither
-log includes the defect, callback URL or event payload.
+bridges. Of webhooks it takes only that `events/list` offers them. The patch keeps
+subscriptions in the process; Aperture keeps them in its database and answers
+`events/subscribe` and `events/unsubscribe` before the MCP server, in
+`apps/control/src/subscriptions`. What `mcpWebhooks` has here over the original
+(`authorize`, the sanitized `terminated`) is not used, and need not be carried over
+to another version of the patch.
 
 ## Updating
 
@@ -55,5 +44,4 @@ pnpm --dir apps/control build
 Keep `patches` in both Nix source sets. The lockfile records the patch hash;
 `workspacePnpmDeps` hashes fetched packages, not edits to their sources.
 Remove this patch and its `patchedDependencies` entry when the installed Effect
-release supports SEP-3415 with equivalent identity, delivery authorization and
-callback safety guarantees, or after those hooks have been moved to the caller.
+release supports SEP-3415.

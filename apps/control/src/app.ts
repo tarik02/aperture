@@ -52,6 +52,8 @@ import * as Search from "./search/layer.ts";
 import * as SearchStoreSql from "./search/store-sql.ts";
 import * as Snapshots from "./snapshots/layer.ts";
 import * as SnapshotsStoreSql from "./snapshots/store-sql.ts";
+import * as Subscriptions from "./subscriptions/layer.ts";
+import * as SubscriptionsStoreSql from "./subscriptions/store-sql.ts";
 import * as Tickets from "./tickets/layer.ts";
 import * as V1Credentials from "./v1-credentials/layer.ts";
 import * as Vault from "./vault/layer.ts";
@@ -70,6 +72,7 @@ export const stores = Layer.mergeAll(
   SessionsStoreSql.layer,
   SharesStoreSql.layer,
   SnapshotsStoreSql.layer,
+  SubscriptionsStoreSql.layer,
   WorkspacesStoreSql.layer,
   V1Credentials.layer.pipe(Layer.provide(AccountsStoreSql.layer)),
 ).pipe(Layer.provide(Database.layer));
@@ -80,7 +83,11 @@ export const services = Layer.mergeAll(
   Snapshots.layer,
   Routing.layer,
   Workspaces.layer,
-  Layer.mergeAll(SessionTools.layer, Shares.layer).pipe(Layer.provide(NodeHttpClient.layerUndici)),
+  Subscriptions.layer.pipe(
+    Layer.provideMerge(SessionTools.layer),
+    Layer.merge(Shares.layer),
+    Layer.provide(NodeHttpClient.layerUndici),
+  ),
 ).pipe(
   Layer.provideMerge(Sessions.layer),
   Layer.provideMerge(

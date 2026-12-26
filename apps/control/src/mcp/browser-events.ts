@@ -2,17 +2,13 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import { isSqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
-import { pollCaller, principal, streamCaller } from "./caller.ts";
+import { pollCaller, reaching, streamCaller } from "./caller.ts";
 import type { SessionsShape } from "../sessions/service.ts";
-import type { WebhookDestinations } from "../settings/service.ts";
 import { BROWSER_EVENT, BrowserFilter, BrowserNotice } from "./schemas.ts";
 import type { BrowserSubscription, RunnerEvents } from "./service.ts";
-import { webhooks } from "./webhooks.ts";
 
 type Item = McpServer.EventStreamItem<BrowserNotice>;
 type Feed = Stream.Stream<Item, McpServer.EventError>;
@@ -88,29 +84,9 @@ const follow = (
   );
 };
 
-export const browserEvents = (
-  runner: RunnerEvents,
-  sessions: SessionsShape,
-  destinations: WebhookDestinations,
-) => {
-  // Ownership and token resources are checked by get. Only opening a runner
-  // connection needs to know which node the session is on.
+export const browserEvents = (runner: RunnerEvents, sessions: SessionsShape) => {
   const check = Effect.fn("BrowserEvents.check")(function* (sessionId: string) {
-    const caller = yield* streamCaller;
-    yield* sessions
-      .get(caller, sessionId)
-      .pipe(
-        Effect.catchTag("SessionNotFound", () =>
-          Effect.fail(new McpSchema.Forbidden({ message: "Session access ended" })),
-        ),
-      );
-  });
-  const callbacks = webhooks(destinations, {
-    principal,
-    authorize: (event, args) =>
-      event === BROWSER_EVENT && Schema.is(BrowserFilter)(args)
-        ? check(args.session_id)
-        : Effect.fail(new McpSchema.Forbidden({ message: "Browser event access denied" })),
+    yield* reaching(sessions, yield* streamCaller, sessionId);
   });
   return McpServer.event({
     name: BROWSER_EVENT,
@@ -128,5 +104,5 @@ export const browserEvents = (
       });
       return { ...first, items: follow(first, check(args.session_id), reconnect) };
     }),
-  }).pipe(Layer.provide(callbacks));
+  });
 };

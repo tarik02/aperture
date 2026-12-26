@@ -4,8 +4,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { withScope } from "../accounts/caller.ts";
-import type { Credential } from "../accounts/service.ts";
 import type { Unauthorized } from "../errors.ts";
+import type { SessionsShape } from "../sessions/service.ts";
 
 // Every request is told its caller before a tool or event runs.
 export const anyone = Effect.serviceOption(CurrentCaller).pipe(
@@ -23,8 +23,6 @@ export class EventAccess extends Context.Service<
   EventAccess,
   {
     readonly revalidate: Effect.Effect<Caller, Unauthorized>;
-    /** Only a bearer, never a browser cookie, can own a webhook. */
-    readonly bearer: Credential | undefined;
   }
 >()("@aperture-browser/control/EventAccess") {}
 
@@ -37,8 +35,8 @@ const access = Effect.gen(function* () {
 });
 
 /** A poll uses the authenticated request. A long-lived stream checks again on
- * reconnect and before each notice, including webhook retries. */
-const watching = (who: Effect.Effect<Caller, Unauthorized>) =>
+ * reconnect and before each notice, and a webhook whenever it is sent something. */
+export const watching = (who: Effect.Effect<Caller, Unauthorized>) =>
   who.pipe(
     Effect.flatMap(withScope("sessions:write")),
     Effect.catchTags({
@@ -51,10 +49,13 @@ const watching = (who: Effect.Effect<Caller, Unauthorized>) =>
 export const pollCaller = watching(anyone);
 export const streamCaller = watching(Effect.flatMap(access, ({ revalidate }) => revalidate));
 
-export const principal = Effect.gen(function* () {
-  const { bearer } = yield* access;
-  if (!bearer) {
-    return yield* new McpSchema.Forbidden({ message: "Webhooks require an account bearer token" });
-  }
-  return `${bearer.kind}:${bearer.id}`;
-});
+/** Ownership and token resources are checked by get. Only opening a runner connection
+ * needs to know which node the session is on. */
+export const reaching = (sessions: SessionsShape, caller: Caller, sessionId: string) =>
+  sessions
+    .get(caller, sessionId)
+    .pipe(
+      Effect.catchTag("SessionNotFound", () =>
+        Effect.fail(new McpSchema.Forbidden({ message: "Session access ended" })),
+      ),
+    );

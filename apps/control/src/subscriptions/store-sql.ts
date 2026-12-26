@@ -1,0 +1,143 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { all, done, first, one } from "../store/rows.ts";
+import { Subscription } from "./schemas.ts";
+import { SubscriptionsStore } from "./store.ts";
+
+const Id = Schema.Struct({ id: Schema.String });
+const Count = Schema.Struct({ count: Schema.Int });
+
+/** Webhook subscriptions in the SQL database. */
+export const makeSubscriptionsStore = Effect.fn("SubscriptionsStore.make")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return SubscriptionsStore.of({
+    find: Effect.fn("SubscriptionsStore.find")(function* (id, now) {
+      return yield* sql`
+        SELECT * FROM event_subscriptions
+        WHERE id = ${id} AND ended IS NULL AND expires_at > ${now}
+      `.pipe(first(Subscription));
+    }),
+    count: Effect.fn("SubscriptionsStore.count")(function* (credential, now) {
+      const { count } = yield* sql`
+        SELECT count(*)::int AS count FROM event_subscriptions
+        WHERE credential_kind = ${credential.kind} AND credential_id = ${credential.id}
+          AND expires_at > ${now}
+      `.pipe(one(Count));
+      return count;
+    }),
+    insert: Effect.fn("SubscriptionsStore.insert")(function* (added, now) {
+      // One that ran out or ended is in the way of its successor until it is removed.
+      const inserted = yield* sql`
+        INSERT INTO event_subscriptions AS held (
+          id, credential_kind, credential_id, session_id, filter, url, secret, since, cursor,
+          expires_at, due_at
+        )
+        VALUES (
+          ${added.id}, ${added.credentialKind}, ${added.credentialId}, ${added.sessionId},
+          ${JSON.stringify(added.filter)}::jsonb, ${added.url}, ${added.secret}, ${added.since},
+          ${added.cursor}, ${added.expiresAt}, ${now}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          secret = EXCLUDED.secret, previous_secret = NULL, previous_until = NULL,
+          since = EXCLUDED.since, cursor = EXCLUDED.cursor, expires_at = EXCLUDED.expires_at,
+          ended = NULL, attempts = 0, due_at = EXCLUDED.due_at, lease = NULL,
+          leased_until = NULL, last_delivery_at = NULL, last_error = NULL
+        WHERE held.ended IS NOT NULL OR held.expires_at <= ${now}
+        RETURNING id
+      `.pipe(first(Id));
+      return Option.isSome(inserted);
+    }),
+    renew: Effect.fn("SubscriptionsStore.renew")(function* (id, { expiresAt, secret }, now) {
+      const rotated =
+        secret === null
+          ? sql``
+          : sql`, previous_secret = secret, previous_until = ${secret.previousUntil},
+              secret = ${secret.sealed}`;
+      return yield* sql`
+        UPDATE event_subscriptions
+        SET expires_at = ${expiresAt}, attempts = 0, due_at = ${now} ${rotated}
+        WHERE id = ${id} AND ended IS NULL AND expires_at > ${now}
+        RETURNING *
+      `.pipe(first(Subscription));
+    }),
+    remove: Effect.fn("SubscriptionsStore.remove")(function* (id) {
+      const removed = yield* sql`
+        DELETE FROM event_subscriptions WHERE id = ${id} RETURNING id
+      `.pipe(first(Id));
+      return Option.isSome(removed);
+    }),
+    removeExpired: Effect.fn("SubscriptionsStore.removeExpired")(function* (now) {
+      yield* sql`DELETE FROM event_subscriptions WHERE expires_at <= ${now}`.pipe(done);
+    }),
+    heard: Effect.fn("SubscriptionsStore.heard")(function* (sessionId, cursor, now) {
+      const due = yield* sql`
+        UPDATE event_subscriptions SET due_at = ${now}
+        WHERE session_id = ${sessionId} AND cursor IS DISTINCT FROM ${cursor} AND due_at IS NULL
+        RETURNING id
+      `.pipe(all(Id));
+      return due.length > 0;
+    }),
+    take: Effect.fn("SubscriptionsStore.take")(function* ({ urls, lease, now, until, most }) {
+      // What is heard from here on makes it due again: the work may be past it already.
+      return yield* sql`
+        UPDATE event_subscriptions SET lease = ${lease}, leased_until = ${until}, due_at = NULL
+        WHERE id IN (
+          SELECT id FROM event_subscriptions
+          WHERE expires_at > ${now} AND ${sql.in("url", [...urls])}
+            AND (leased_until <= ${now} OR (leased_until IS NULL AND due_at <= ${now}))
+          ORDER BY due_at
+          LIMIT ${most}
+          FOR UPDATE SKIP LOCKED
+        )
+        RETURNING *
+      `.pipe(all(Subscription));
+    }),
+    advance: Effect.fn("SubscriptionsStore.advance")(function* (id, lease, to) {
+      const held = yield* sql`
+        UPDATE event_subscriptions
+        SET cursor = ${to.cursor}, leased_until = ${to.until}, attempts = 0, last_error = NULL,
+          last_delivery_at = COALESCE(${to.deliveredAt}, last_delivery_at)
+        WHERE id = ${id} AND lease = ${lease}
+        RETURNING id
+      `.pipe(first(Id));
+      return Option.isSome(held);
+    }),
+    release: Effect.fn("SubscriptionsStore.release")(function* (id, lease) {
+      yield* sql`
+        UPDATE event_subscriptions SET lease = NULL, leased_until = NULL
+        WHERE id = ${id} AND lease = ${lease}
+      `.pipe(done);
+    }),
+    handOver: Effect.fn("SubscriptionsStore.handOver")(function* (id, lease, now) {
+      yield* sql`
+        UPDATE event_subscriptions SET lease = NULL, leased_until = NULL, due_at = ${now}
+        WHERE id = ${id} AND lease = ${lease}
+      `.pipe(done);
+    }),
+    retry: Effect.fn("SubscriptionsStore.retry")(function* (id, lease, problem, now) {
+      yield* sql`
+        UPDATE event_subscriptions
+        SET lease = NULL, leased_until = NULL, attempts = attempts + 1, last_error = ${problem},
+          due_at = ${now}::timestamptz
+            + LEAST(interval '30 seconds' * power(2, LEAST(attempts, 4)), interval '5 minutes')
+        WHERE id = ${id} AND lease = ${lease}
+      `.pipe(done);
+    }),
+    drop: Effect.fn("SubscriptionsStore.drop")(function* (id, lease) {
+      yield* sql`DELETE FROM event_subscriptions WHERE id = ${id} AND lease = ${lease}`.pipe(done);
+    }),
+    end: Effect.fn("SubscriptionsStore.end")(function* (id, lease, code, now) {
+      yield* sql`
+        UPDATE event_subscriptions
+        SET lease = NULL, leased_until = NULL, attempts = 0, ended = ${code}, due_at = ${now}
+        WHERE id = ${id} AND lease = ${lease}
+      `.pipe(done);
+    }),
+  });
+});
+
+export const layer = Layer.effect(SubscriptionsStore, makeSubscriptionsStore());
