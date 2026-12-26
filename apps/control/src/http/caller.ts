@@ -1,8 +1,7 @@
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Option from "effect/Option";
-import type { Unauthorized } from "../errors.ts";
-import type { AccountsShape, Identified } from "../accounts/service.ts";
+import type { AccountsShape } from "../accounts/service.ts";
 
 const BEARER = /^Bearer\s+(.+)$/iu;
 
@@ -21,10 +20,7 @@ export const bearerOf = (request: HttpServerRequest.HttpServerRequest) =>
  * Who a request comes from: whoever its API token is of, as a caller of the API sends one
  * or as a browser was given one to carry, and otherwise whoever its cookies sign in.
  */
-export const callerOf = (
-  accounts: AccountsShape,
-  request: HttpServerRequest.HttpServerRequest,
-): Effect.Effect<Identified, Unauthorized> =>
+export const callerOf = (accounts: AccountsShape, request: HttpServerRequest.HttpServerRequest) =>
   bearerOf(request).pipe(
     Option.orElse(() => Option.fromUndefinedOr(request.cookies[TOKEN_COOKIE])),
     Option.match({

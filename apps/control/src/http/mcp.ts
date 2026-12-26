@@ -19,7 +19,6 @@ import { Forbidden, SettingInvalid } from "../errors.ts";
 import { browserEvents } from "../mcp/browser-events.ts";
 import { anyone, calling, EventAccess } from "../mcp/caller.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
-import { advertised } from "../mcp/webhooks.ts";
 import sessionTools from "../mcp/gen/session-tools.json" with { type: "json" };
 import { ControlTools } from "../mcp/toolkit.ts";
 import * as Metrics from "../metrics.ts";
@@ -28,14 +27,12 @@ import { Sessions } from "../sessions/service.ts";
 import { Settings } from "../settings/service.ts";
 import { Shares } from "../shares/service.ts";
 import { Snapshots } from "../snapshots/service.ts";
-import { Subscriptions } from "../subscriptions/service.ts";
 import { fullVersion } from "../version.ts";
 import { type Joined, Workspaces } from "../workspaces/service.ts";
 import { actorOf, Doer } from "../events/doer.ts";
 import { Events } from "../events/service.ts";
-import { bearerOf, callerOf } from "./caller.ts";
+import { callerOf } from "./caller.ts";
 import { doing } from "./doer.ts";
-import * as Subscribing from "./subscriptions.ts";
 import {
   sessionsAsked,
   settingScopes,
@@ -395,8 +392,6 @@ export const layer = Layer.unwrap(
     const settings = yield* Settings;
     const tools = yield* SessionTools;
     const sessions = yield* Sessions;
-    const subscriptions = yield* Subscriptions;
-    const sendsWebhooks = settings.mcpWebhooks.urls.size > 0;
     // Every part of a release is of one version, so what a session of this build has is
     // what the sessions of the nodes this control plane drives have.
     const built = yield* Schema.decodeUnknownEffect(Schema.Array(McpSchema.Tool))(
@@ -444,14 +439,6 @@ export const layer = Layer.unwrap(
               "www-authenticate": `Bearer resource_metadata="${originOf(settings, request)}${RESOURCE_METADATA_PATH}${PATH}"`,
             },
           });
-        }
-        if (sendsWebhooks && Subscribing.isSubscribing(request)) {
-          return yield* Subscribing.answer(
-            subscriptions,
-            Option.isSome(bearerOf(request)) ? caller.success.credential : undefined,
-            request,
-            fullVersion(settings.commit),
-          );
         }
         return yield* handled.pipe(
           Effect.provideService(CurrentCaller, caller.success),
@@ -532,9 +519,7 @@ export const layer = Layer.unwrap(
         Layer.mergeAll(
           McpServer.toolkit(ControlTools).pipe(Layer.provide(handlers)),
           forwarded,
-          browserEvents(tools.events, sessions).pipe(
-            Layer.provide(sendsWebhooks ? advertised : Layer.empty),
-          ),
+          browserEvents(tools.events, sessions),
           // A skill without its SKILL.md is refused when the server starts.
           McpServer.skill({ uri: SKILL, files: { "SKILL.md": "", ...skillFiles } }),
         ),

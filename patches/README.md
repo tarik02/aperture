@@ -6,12 +6,9 @@ itself based on `pingdotgg/t3code`'s `patches/effect@4.2.0.patch`.
 It excludes Slack's SQL, stateful session ownership and legacy SSE changes.
 
 Aperture uses the extension and standard MCP routing headers, not legacy client
-bridges. Of webhooks it takes only that `events/list` offers them. The patch keeps
-subscriptions in the process; Aperture keeps them in its database and answers
-`events/subscribe` and `events/unsubscribe` before the MCP server, in
-`apps/control/src/subscriptions`. What `mcpWebhooks` has here over the original
-(`authorize`, the sanitized `terminated`) is not used, and need not be carried over
-to another version of the patch.
+bridges. It offers poll and push, and no webhooks: what `mcpWebhooks` has here over
+the original (`authorize`, the sanitized `terminated`) is not used, and need not be
+carried over to another version of the patch.
 
 ## Updating
 

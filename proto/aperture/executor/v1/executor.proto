@@ -36,9 +36,7 @@ service ExecutorService {
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
   // The node's sessions as they change: each as it is now, then each again when what
   // `GetSession` tells of it becomes another, and a word of each that is gone. What a
-  // session uses is not a change. Where the browser events of a running one stand is told
-  // beside it, for whoever asks its automation for them. It goes on until whoever watches
-  // leaves.
+  // session uses is not a change. It goes on until whoever watches leaves.
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
   // Drops this node's copy of a session that is at rest where nodes share sessions: the
   // session stays there, for whichever node resumes it. Refused for a session that runs,
@@ -420,16 +418,7 @@ message WatchSessionsResponse {
     Session session = 1;
     // The id of a session this node has no more: deleted, or evicted.
     string gone = 2;
-    // A running session has browser events that were not told of before.
-    EventsHead events_head = 3;
   }
-}
-
-message EventsHead {
-  string session_id = 1;
-  // The cursor after the newest event, as the session's `events/poll` takes it. Several
-  // events may come between two of these.
-  string cursor = 2;
 }
 
 message EvictSessionRequest {

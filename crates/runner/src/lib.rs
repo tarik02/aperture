@@ -339,11 +339,6 @@ pub fn status_path(runtime_dir: &Path) -> PathBuf {
     runtime_dir.join("status.json")
 }
 
-/// Where the newest browser event stands, as a cursor of the session's event log.
-pub fn events_head_path(runtime_dir: &Path) -> PathBuf {
-    runtime_dir.join("events-head")
-}
-
 pub fn lock_path(runtime_dir: &Path) -> PathBuf {
     runtime_dir.join("runner.lock")
 }
@@ -356,29 +351,11 @@ pub fn read_status(runtime_dir: &Path) -> io::Result<Option<Status>> {
     }
 }
 
+/// Through a rename, so a reader finds the old status or the new one.
 pub fn write_status(runtime_dir: &Path, status: &Status) -> io::Result<()> {
-    replace(
-        &status_path(runtime_dir),
-        &serde_json::to_vec_pretty(status)?,
-    )
-}
-
-pub fn read_events_head(runtime_dir: &Path) -> io::Result<Option<String>> {
-    match fs::read_to_string(events_head_path(runtime_dir)) {
-        Ok(head) => Ok(Some(head)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
-}
-
-pub fn write_events_head(runtime_dir: &Path, head: &str) -> io::Result<()> {
-    replace(&events_head_path(runtime_dir), head.as_bytes())
-}
-
-/// Through a rename, so a reader finds what was there or what is there now.
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let staged = path.with_added_extension("tmp");
-    fs::write(&staged, bytes)?;
+    let path = status_path(runtime_dir);
+    let staged = path.with_extension("json.tmp");
+    fs::write(&staged, serde_json::to_vec_pretty(status)?)?;
     fs::rename(staged, path)
 }
 

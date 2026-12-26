@@ -30,7 +30,6 @@ suite(database)("the database", (it) => {
         "policy",
         "starred",
         "search",
-        "event_subscriptions",
       ]);
 
       const tables = yield* sql`
@@ -41,7 +40,6 @@ suite(database)("the database", (it) => {
         "accounts",
         "api_tokens",
         "control_migrations",
-        "event_subscriptions",
         "events",
         "nodes",
         "oauth_clients",

@@ -23,7 +23,7 @@ use aperture_gateway::Refused;
 use aperture_runner::{
     Browser, Cdp, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
     options::{Directories, Setup},
-    proxy, read_events_head, read_status,
+    proxy, read_status,
 };
 use aperture_store::{SessionRecord, SnapshotRecord, Store, StoreError, remote::Remote};
 use axum::http::StatusCode;
@@ -833,15 +833,6 @@ impl Sessions {
             (State::Running | State::Restoring, Some(live)) => Ok(live),
             _ => Err(Error::NotRunning(id.to_owned())),
         }
-    }
-
-    /// Where the browser events of a session stand, while it runs and offers them.
-    pub fn events_head(&self, session: &Session) -> Result<Option<String>> {
-        if session.state != State::Running {
-            return Ok(None);
-        }
-        let runtime = self.runtime_dir(&session.record.id);
-        read_events_head(&runtime).map_err(|err| Error::Io(runtime, err))
     }
 
     fn observe(&self, record: SessionRecord) -> Result<Session> {

@@ -187,9 +187,8 @@ impl ExecutorService for Executor {
     ) -> ServiceResult<ServiceStream<pb::WatchSessionsResponse>> {
         let sessions = self.sessions.clone();
         let shutdown = self.shutdown.clone();
-        // What was last told of each session, with where its browser events stood, and what
-        // is yet to be told.
-        let told: HashMap<String, (pb::Session, Option<String>)> = HashMap::new();
+        // What was last told of each session, and what is yet to be told.
+        let told: HashMap<String, pb::Session> = HashMap::new();
         let waiting: VecDeque<pb::WatchSessionsResponse> = VecDeque::new();
         let state = (told, waiting, false, shutdown);
         let events = stream::unfold(
@@ -212,23 +211,21 @@ impl ExecutorService for Executor {
                             }
                         }
                         looked = true;
-                        let now = sessions.list().and_then(|now| {
-                            now.into_iter()
-                                .map(|session| {
-                                    let head = sessions.events_head(&session)?;
-                                    let mut session = pb::Session::from(session);
-                                    // What it uses is another number every time it is looked at.
-                                    session.usage = MessageField::none();
-                                    Ok((session.id.clone(), (session, head)))
-                                })
-                                .collect::<Result<HashMap<_, _>, Error>>()
-                        });
-                        let now = match now {
+                        let now = match sessions.list() {
                             Ok(now) => now,
                             Err(err) => {
                                 return Some((Err(err.into()), (told, waiting, looked, shutdown)));
                             }
                         };
+                        let now: HashMap<String, pb::Session> = now
+                            .into_iter()
+                            .map(|session| {
+                                let mut session = pb::Session::from(session);
+                                // What it uses is another number every time it is looked at.
+                                session.usage = MessageField::none();
+                                (session.id.clone(), session)
+                            })
+                            .collect();
                         let event = |event| pb::WatchSessionsResponse {
                             event: Some(event),
                             ..Default::default()
@@ -236,24 +233,13 @@ impl ExecutorService for Executor {
                         for id in told.keys().filter(|id| !now.contains_key(*id)) {
                             waiting.push_back(event(Event::Gone(id.clone())));
                         }
-                        let mut now_by_id: Vec<_> = now.iter().collect();
-                        now_by_id.sort_by_key(|(id, _)| *id);
-                        for (id, (session, head)) in now_by_id {
-                            let before = told.get(id);
-                            if before.map(|(session, _)| session) != Some(session) {
-                                waiting.push_back(event(Event::Session(Box::new(session.clone()))));
-                            }
-                            if let Some(cursor) = head
-                                && before.and_then(|(_, head)| head.as_ref()) != Some(cursor)
-                            {
-                                waiting.push_back(event(Event::EventsHead(Box::new(
-                                    pb::EventsHead {
-                                        session_id: id.clone(),
-                                        cursor: cursor.clone(),
-                                        ..Default::default()
-                                    },
-                                ))));
-                            }
+                        let mut changed: Vec<&pb::Session> = now
+                            .values()
+                            .filter(|session| told.get(&session.id) != Some(*session))
+                            .collect();
+                        changed.sort_by(|a, b| a.id.cmp(&b.id));
+                        for session in changed {
+                            waiting.push_back(event(Event::Session(Box::new(session.clone()))));
                         }
                         told = now;
                     }
