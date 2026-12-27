@@ -1,5 +1,7 @@
 import * as PgClient from "@effect/sql-pg/PgClient";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Sharding from "effect/cluster/Sharding";
+import * as TestRunner from "effect/cluster/TestRunner";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -51,7 +53,7 @@ export class Swept extends Context.Service<Swept, Queue.Queue<void>>()(
  */
 export const forgetting = <I, S extends { readonly forget: () => Effect.Effect<void> }, E, R>(
   service: Context.Service<I, S>,
-  looking: Layer.Layer<never, E, I | R>,
+  looking: Layer.Layer<never, E, I | R | Sharding.Sharding>,
 ) =>
   Layer.effectDiscard(Swept.use(Queue.take)).pipe(
     Layer.provideMerge(
@@ -65,7 +67,10 @@ export const forgetting = <I, S extends { readonly forget: () => Effect.Effect<v
           };
           return Layer.merge(
             Layer.succeed(Swept, swept),
-            Layer.provide(looking, Layer.succeed(service, telling)),
+            looking.pipe(
+              Layer.provide(Layer.succeed(service, telling)),
+              Layer.provide(TestRunner.layer),
+            ),
           );
         }),
       ),
