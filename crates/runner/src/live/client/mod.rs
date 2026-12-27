@@ -101,6 +101,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         live,
         socket,
         phone: false,
+        background: false,
         viewport: None,
         greeted: false,
         json: false,
@@ -164,6 +165,8 @@ struct Client {
     socket: WebSocket,
     /// The client is used from a phone, as it says.
     phone: bool,
+    /// Nobody looks at the client now, as it says.
+    background: bool,
     /// The viewport this client last asked for, so tabs it opens start at its size.
     viewport: Option<Viewport>,
     /// The client said hello.
@@ -425,6 +428,11 @@ impl Client {
             Message::Device(device) => {
                 self.phone = device.phone;
                 self.drive();
+                Ok(())
+            }
+            Message::Background(background) => {
+                self.background = background.on;
+                self.live.presence.watch(self.member.id, self.looked_at());
                 Ok(())
             }
             Message::SetMode(set) => {
@@ -1132,6 +1140,11 @@ impl Client {
             .map(|target| target.tab)
     }
 
+    /// The tab the client watches, as the others are told: none while nobody looks at it.
+    fn looked_at(&self) -> Option<u32> {
+        self.tab().filter(|_| !self.background)
+    }
+
     /// The browser's own id of the tab the client watches, which is whose sound it hears.
     fn heard(&self) -> Option<i64> {
         let (id, _) = self.selected.as_ref()?;
@@ -1199,9 +1212,8 @@ impl Client {
         self.clear_drag_preview();
         self.live.presence.cancel_drag(self.member.id);
         self.selected = selected;
-        let tab = self.tab();
-        self.live.presence.watch(self.member.id, tab);
-        if let Some(tab) = tab {
+        self.live.presence.watch(self.member.id, self.looked_at());
+        if let Some(tab) = self.tab() {
             self.live.tabs.watch(tab);
         }
         // Tell the client the new tab before awaiting stream setup so its UI updates at

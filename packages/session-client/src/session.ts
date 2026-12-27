@@ -189,6 +189,12 @@ export interface SessionService {
    * watched, once the browser lets a page play sound: after the first click or key.
    */
   readonly setMuted: (tab: number, muted: boolean) => Effect.Effect<void>;
+  /**
+   * Whether this client is only kept connected, with nobody looking at it. What the
+   * session copies meanwhile is not offered to this browser's clipboard, and to the other
+   * members this one watches no tab, so its page is theirs to size.
+   */
+  readonly setBackground: (background: boolean) => Effect.Effect<void>;
   readonly lease: (action: LeaseAction) => Effect.Effect<void>;
   /**
    * Shows the picture in the surfaces and takes their input, until the scope closes. One
@@ -421,11 +427,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     }
   };
   const watched = () => snapshot.targets.find((target) => target.tab === snapshot.selected);
+  let background = false;
 
   const socket = yield* Socket.open(socketUrl(address), {
     opened: () => {
       update({ connection: { state: "open" } });
       socket.send({ case: "device", value: { phone: snapshot.phone } });
+      if (background) {
+        socket.send({ case: "background", value: { on: true } });
+      }
       runFork(start());
     },
     message: (message) => receive(message),
@@ -727,7 +737,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   /** What the session copied goes to the clipboard here, where the browser lets it. */
   const copied = (forms: readonly ClipboardForm[]) => {
-    if (forms.length === 0) {
+    if (forms.length === 0 || background) {
       return;
     }
     runFork(
@@ -1406,6 +1416,13 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     setMode: (mode) =>
       Effect.sync(() => send({ case: "setMode", value: { mode: PAGE_MODES[mode] } })),
     setPicture: (change) => Effect.sync(() => setPicture(change)),
+    setBackground: (next) =>
+      Effect.sync(() => {
+        if (next !== background) {
+          background = next;
+          socket.send({ case: "background", value: { on: next } });
+        }
+      }),
     setMuted: (tab, muted) =>
       Effect.sync(() => {
         const others = snapshot.muted.filter((one) => one !== tab);

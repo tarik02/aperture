@@ -145,6 +145,13 @@ export interface Session {
    * watched, once the browser lets a page play sound: after the first click or key.
    */
   readonly setMuted: (tab: number, muted: boolean) => void;
+  /**
+   * Whether this client is only kept connected, with nobody looking at it. What the
+   * session copies meanwhile is not offered to this browser's clipboard, and to the other
+   * members this one watches no tab, so its page is theirs to size. A session of before
+   * `background` was known goes on taking it for one who watches.
+   */
+  readonly setBackground: (background: boolean) => void;
   readonly lease: (action: LeaseAction) => void;
   /**
    * Shows the picture in `video` or `canvas`, whichever `picture.way` needs, and takes
@@ -294,6 +301,7 @@ export const connect = (options: ConnectOptions): Session => {
     setMode: (mode) => Effect.runSync(session.setMode(mode)),
     setPicture: (change) => Effect.runSync(session.setPicture(change)),
     setMuted: (tab, muted) => Effect.runSync(session.setMuted(tab, muted)),
+    setBackground: (background) => Effect.runSync(session.setBackground(background)),
     lease: (action) => Effect.runSync(session.lease(action)),
     attach: (surfaces) => {
       const attached = Scope.forkUnsafe(scope);
