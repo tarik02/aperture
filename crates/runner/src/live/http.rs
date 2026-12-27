@@ -604,7 +604,11 @@ async fn target_open(
     Ok((StatusCode::CREATED, Json(Opened { target })))
 }
 
-/// Closes a tab, whoever watches it.
+/// How long a tab that closes is waited for: one that takes longer is on its way.
+const CLOSES_WITHIN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Closes a tab, whoever watches it, and answers once it is listed no more: whoever closes
+/// one asks for the others next.
 async fn target_close(
     State(live): State<Live>,
     RoutePath(id): RoutePath<String>,
@@ -615,6 +619,9 @@ async fn target_close(
         .close(&target.id)
         .await
         .map_err(Refusal::failed)?;
+    let mut targets = live.targets.clone();
+    let gone = targets.wait_for(|all| all.iter().all(|other| other.id != target.id));
+    let _ = tokio::time::timeout(CLOSES_WITHIN, gone).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

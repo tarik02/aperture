@@ -188,6 +188,33 @@ suite(node)("the targets of a session on a node", (it) => {
     }),
   );
 
+  it.effect("a tab is opened after another over HTTP, and listed no more once it is closed", () =>
+    Effect.gen(function* () {
+      const executor = yield* Executor;
+      const made = yield* executor.session(session, "POST", "/targets", { after: firstTab.tab });
+      expect(made.status).toBe(201);
+      const all = yield* Node.targetsOnce(
+        executor,
+        session,
+        "the new tab being a target",
+        (all) => all.length === 3,
+      );
+      expect([all[0]?.id, all[2]?.id]).toEqual([firstTab.id, opened.id]);
+
+      const closed = yield* executor.session(
+        session,
+        "DELETE",
+        UrlPath.make`/targets/${all[1]?.tab ?? ""}`,
+      );
+      expect(closed.status).toBe(204);
+      // Asked once, and at once.
+      expect((yield* Node.targets(executor, session)).map((target) => target.id)).toEqual([
+        firstTab.id,
+        opened.id,
+      ]);
+    }),
+  );
+
   it.effect(
     "how a tab's pages are shown stays the tab's when the session is suspended and resumed",
     () =>
