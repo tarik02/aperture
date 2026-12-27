@@ -1,8 +1,18 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@aperture-browser/ui/utils";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
-const TAKES_MS = 200;
-
-const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** How what unfolds moves, and what moves along with it. */
+export const pace = (): { duration: number; easing: string } => ({
+  duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200,
+  easing: "ease-out",
+});
 
 /**
  * What unfolds below a line and folds away again. It has its own height only while it
@@ -14,11 +24,21 @@ const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matche
  */
 export function Unfolding({
   open,
+  appears = false,
+  keeps = false,
   grows = false,
+  onFolded,
+  className,
   children,
 }: {
   open: boolean;
+  /** It unfolds as it is first drawn too, and is not there at once. */
+  appears?: boolean;
+  /** Folded it still has what is in it, out of sight. */
+  keeps?: boolean;
   grows?: boolean;
+  onFolded?: () => void;
+  className?: string;
   children: ReactNode;
 }) {
   // Folded it has nothing in it, once it is out of sight.
@@ -29,7 +49,14 @@ export function Unfolding({
   const box = useRef<HTMLDivElement>(null);
   const moving = useRef<Animation>(undefined);
   // What is there from the start is there at once.
-  const shown = useRef(open);
+  const shown = useRef(open && !appears);
+  const folded = useEffectEvent(() => {
+    if (!keeps) {
+      moving.current = undefined;
+      setThere(false);
+      onFolded?.();
+    }
+  });
 
   useLayoutEffect(() => {
     const element = box.current;
@@ -41,13 +68,14 @@ export function Unfolding({
     moving.current?.cancel();
     const move = element.animate(
       { height: [`${from}px`, open ? `${element.scrollHeight}px` : "0px"] },
-      { duration: still() ? 0 : TAKES_MS, easing: "ease-out", fill: open ? "none" : "forwards" },
+      { ...pace(), fill: open ? "none" : "forwards" },
     );
     moving.current = move;
     move.onfinish = () => {
-      moving.current = undefined;
-      if (!open) {
-        setThere(false);
+      if (open) {
+        moving.current = undefined;
+      } else {
+        folded();
       }
     };
   }, [open, there]);
@@ -67,10 +95,7 @@ export function Unfolding({
       const from = moving.current === undefined ? before : element.offsetHeight;
       before = now;
       moving.current?.cancel();
-      const move = element.animate(
-        { height: [`${from}px`, `${now}px`] },
-        { duration: still() ? 0 : TAKES_MS, easing: "ease-out" },
-      );
+      const move = element.animate({ height: [`${from}px`, `${now}px`] }, pace());
       moving.current = move;
       move.onfinish = () => {
         moving.current = undefined;
@@ -81,7 +106,12 @@ export function Unfolding({
   }, [grows, there]);
 
   return there ? (
-    <div ref={box} inert={!open} data-console-unfolding className="aperture:overflow-hidden">
+    <div
+      ref={box}
+      inert={!open}
+      data-console-unfolding
+      className={cn("aperture:overflow-hidden", className)}
+    >
       <div className="aperture:flow-root">{children}</div>
     </div>
   ) : null;

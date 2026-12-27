@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Target } from "@aperture-browser/session-client";
 import type { Data } from "@dnd-kit/abstract";
 import { DragDropProvider, useDragDropMonitor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
@@ -19,10 +20,11 @@ export interface SideTabs {
   readonly into: HTMLElement | null;
   /**
    * What a tab carries as it is dragged, for the page to take it. The tabs are then dragged
-   * in the page's own `DragDropProvider` of `@dnd-kit/react`, which has to be around this.
-   * One let go on something of the page stays where it was here.
+   * in the page's own `DragDropProvider` of `@dnd-kit/react`, which has to be around this and
+   * to have a `DragOverlay`: here they stay as they are dragged, and where they were once one
+   * is let go on something of the page.
    */
-  readonly dragData?: ((tab: number) => Data) | undefined;
+  readonly dragData?: ((target: Target, icon: string | undefined) => Data) | undefined;
 }
 
 interface BrowserTabListProps extends Pick<SideTabs, "dragData"> {
@@ -108,7 +110,7 @@ function TabList({ dragData, adds = true }: BrowserTabListProps) {
             disabled={!open}
             changes={changes}
             canReorder={open && changes && (targets.length > 1 || dragData !== undefined)}
-            dragData={dragData?.(target.tab)}
+            dragData={dragData?.(target, targetFaviconUrl(target))}
             previewHandle={previewHandle}
             onPreviewClose={closePreview}
           />

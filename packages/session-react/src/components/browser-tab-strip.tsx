@@ -297,7 +297,7 @@ export function BrowserTab({
   /** This member may open, move and close tabs. */
   changes: boolean;
   canReorder: boolean;
-  /** What it carries as it is dragged, for whoever takes it besides the other tabs. */
+  /** What it carries as it is dragged, for the page, which draws it under the pointer then. */
   dragData?: Data | undefined;
   previewHandle: HoverCardHandle<number>;
   onPreviewClose: () => void;
@@ -341,7 +341,9 @@ export function BrowserTab({
               !vertical && "aperture:bg-muted/55",
             ),
         isDragSource &&
-          "aperture:cursor-grabbing aperture:border-border aperture:bg-background aperture:shadow-md",
+          (dragData === undefined
+            ? "aperture:cursor-grabbing aperture:border-border aperture:bg-background aperture:shadow-md"
+            : "aperture:opacity-50"),
       )}
       onMouseDown={(event) => {
         // A middle click closes the tab and does not start the browser's scrolling.

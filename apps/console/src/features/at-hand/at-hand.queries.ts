@@ -29,7 +29,7 @@ export function useIsKept(one: AtHand) {
   return kept.some((other) => atHandKey(other) === atHandKey(one));
 }
 
-interface KeepAsked {
+export interface KeepAsked {
   readonly one: AtHand;
   readonly kept: boolean;
   /** What it goes before, or `null` for the end; left out, it stays where it is. */
@@ -37,7 +37,7 @@ interface KeepAsked {
 }
 
 /** What is kept once one is kept or let go, as the control plane has it. */
-const after = (all: ReadonlyArray<AtHand>, { one, kept, before }: KeepAsked) => {
+export const keptAfter = (all: ReadonlyArray<AtHand>, { one, kept, before }: KeepAsked) => {
   const key = atHandKey(one);
   if (kept && before === undefined && all.some((other) => atHandKey(other) === key)) {
     return all;
@@ -67,7 +67,7 @@ export function useKeepAtHand() {
     onMutate: async (asked) => {
       await queries.cancelQueries({ queryKey: queryKeys.atHand });
       queries.setQueryData<ReadonlyArray<AtHand>>(queryKeys.atHand, (all) =>
-        after(all ?? [], asked),
+        keptAfter(all ?? [], asked),
       );
     },
     onError: (error) => toastMutationError(error, "What is kept at hand was not changed"),

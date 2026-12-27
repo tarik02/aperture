@@ -1,7 +1,9 @@
-import type { Session } from "@aperture-browser/session-client";
+import type { Session, Target } from "@aperture-browser/session-client";
 import {
   ApertureSession,
   type ApertureTheme,
+  TabFavicon,
+  tabLabel,
   type WorkbenchContribution,
   type WorkbenchSlotProps,
 } from "@aperture-browser/session-react";
@@ -518,7 +520,11 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const into = useContext(SideTabsElement);
   const onlooks = useOnlooks()(session.workspaceId);
   const mayKeep = useKeepAtHand() !== undefined && !onlooks;
-  const dragData = (tab: number): Dragged => ({ one: { sessionId: session.id, tab } });
+  const dragData = (target: Target, icon: string | undefined): Dragged => ({
+    one: { sessionId: session.id, tab: target.tab },
+    icon: <TabFavicon src={icon} />,
+    label: tabLabel(target),
+  });
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),

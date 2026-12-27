@@ -18,11 +18,10 @@ import { Unfolding } from "#/components/unfolding.tsx";
 import {
   type AtHand,
   atHandKey,
-  useAtHandQuery,
   useIsKept,
   useKeepAtHand,
 } from "#/features/at-hand/at-hand.queries.ts";
-import { useIsDragging, usePlace } from "#/features/at-hand/keep-by-dragging.tsx";
+import { useIsHeld, useKept, usePlace } from "#/features/at-hand/keep-by-dragging.tsx";
 import { SessionPicture, useSessionPicture } from "#/features/session/session-picture.tsx";
 import {
   type Previewed,
@@ -179,6 +178,7 @@ function KeptTab({ one, session }: { one: AtHand; session: Session }) {
  */
 function Half({ of, one, before }: { of: "upper" | "lower"; one: AtHand; before: AtHand | null }) {
   const { ref, isDropTarget } = usePlace(`${atHandKey(one)}:${of}`, before);
+  const { isDragging } = useKept();
   return (
     <span
       ref={ref}
@@ -186,11 +186,11 @@ function Half({ of, one, before }: { of: "upper" | "lower"; one: AtHand; before:
       className={cn(
         "aperture:pointer-events-none aperture:absolute aperture:inset-x-1 aperture:z-10 aperture:flex aperture:flex-col",
         of === "upper"
-          ? "aperture:-top-0.5 aperture:bottom-1/2"
-          : "aperture:top-1/2 aperture:-bottom-0.5 aperture:justify-end",
+          ? "aperture:-top-px aperture:bottom-1/2"
+          : "aperture:top-1/2 aperture:-bottom-px aperture:justify-end",
       )}
     >
-      {isDropTarget ? (
+      {isDropTarget && isDragging ? (
         <span
           data-console-at-hand-line
           className="aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary"
@@ -225,6 +225,123 @@ function FirstPlace() {
   );
 }
 
+type KeptOne = { readonly one: AtHand; readonly session: Session };
+const keyOf = ({ one }: KeptOne) => atHandKey(one);
+
+/** What is kept, and what was let go of just now in the place it had, until it folded away. */
+function useFoldingAway(kept: ReadonlyArray<KeptOne>) {
+  const [drawn, setDrawn] = useState(kept);
+  const stays = new Set(kept.map(keyOf));
+  const all = [...kept];
+  for (const [index, item] of drawn.entries()) {
+    if (!stays.has(keyOf(item))) {
+      const before = drawn.slice(0, index).at(-1);
+      const place = all.findIndex(
+        (other) => before !== undefined && keyOf(other) === keyOf(before),
+      );
+      all.splice(place + 1, 0, item);
+    }
+  }
+  if (all.map(keyOf).join() !== drawn.map(keyOf).join()) {
+    setDrawn(all);
+  }
+  return {
+    all,
+    stays,
+    folded: (item: KeptOne) =>
+      setDrawn((now) => now.filter((other) => keyOf(other) !== keyOf(item))),
+  };
+}
+
+function KeptItem({
+  item: { one, session },
+  next,
+  stays,
+  appears,
+  active,
+  onFolded,
+}: {
+  item: KeptOne;
+  /** What is after it, but for what is dragged. */
+  next: AtHand | null;
+  /** It is kept, and not let go of just now. */
+  stays: boolean;
+  appears: boolean;
+  active: boolean;
+  onFolded: () => void;
+}) {
+  // It leaves its place as it is dragged, and unfolds where it is let go.
+  const { isDragging } = useKept();
+  const isTaken = useIsHeld(one) && isDragging;
+  return (
+    <li className="aperture:relative">
+      {stays && !isTaken ? (
+        <>
+          <Half of="upper" one={one} before={one} />
+          <Half of="lower" one={one} before={next} />
+        </>
+      ) : null}
+      <Unfolding
+        open={stays && !isTaken}
+        appears={appears}
+        keeps={isTaken}
+        grows={one.tab !== null}
+        onFolded={onFolded}
+      >
+        <div className="aperture:py-px">
+          {one.tab === null ? (
+            <KeptSession one={one} session={session} active={active && stays} />
+          ) : (
+            <KeptTab one={one} session={session} />
+          )}
+        </div>
+      </Unfolding>
+    </li>
+  );
+}
+
+function KeptList({
+  kept,
+  activeId,
+}: {
+  kept: ReadonlyArray<KeptOne>;
+  activeId: string | undefined;
+}) {
+  const { held, isDragging } = useKept();
+  const [first] = useState(() => new Set(kept.map(keyOf)));
+  const { all, stays, folded } = useFoldingAway(kept);
+  const others = kept.filter(({ one }) => !held || atHandKey(held) !== atHandKey(one));
+  return (
+    <SidebarGroup
+      role="group"
+      aria-label="Kept at hand"
+      className={cn(
+        "aperture:border-b aperture:border-sidebar-border aperture:bg-sidebar aperture:py-1 aperture:transition-colors",
+        isDragging && "aperture:bg-sidebar-accent",
+      )}
+    >
+      <SidebarGroupContent
+        data-console-at-hand
+        className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-px"
+      >
+        <SidebarMenu>
+          {all.map((item) => (
+            <KeptItem
+              key={keyOf(item)}
+              item={item}
+              next={others[others.indexOf(item) + 1]?.one ?? null}
+              stays={stays.has(keyOf(item))}
+              appears={!first.has(keyOf(item))}
+              active={item.session.id === activeId}
+              onFolded={() => folded(item)}
+            />
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
 function KeptAtHand({
   sessions,
   activeId,
@@ -232,44 +349,22 @@ function KeptAtHand({
   sessions: ReadonlyArray<Session>;
   activeId: string | undefined;
 }) {
-  const kept = useAtHandQuery().data ?? [];
-  const dragging = useIsDragging();
-  const shown = kept.flatMap((one) => {
+  const { kept: ones, isDragging } = useKept();
+  const kept = ones.flatMap((one) => {
     const session = sessions.find((other) => other.id === one.sessionId);
     return session === undefined ? [] : [{ one, session }];
   });
-  if (shown.length === 0) {
-    return dragging ? <FirstPlace /> : null;
-  }
   return (
-    // At the top, and in reach there as the list scrolls.
-    <SidebarGroup
-      role="group"
-      aria-label="Kept at hand"
-      className={cn(
-        "aperture:sticky aperture:top-0 aperture:z-20 aperture:border-b aperture:border-sidebar-border aperture:bg-sidebar aperture:py-1",
-        dragging && "aperture:bg-sidebar-accent",
-      )}
-    >
-      <SidebarGroupContent
-        data-console-at-hand
-        className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-0.5"
+    <>
+      {isDragging && kept.length === 0 ? <FirstPlace /> : null}
+      {/* At the top, and in reach there as the list scrolls. */}
+      <Unfolding
+        open={kept.length > 0}
+        className="aperture:sticky aperture:top-0 aperture:z-20 aperture:shrink-0"
       >
-        <SidebarMenu className="aperture:gap-0.5">
-          {shown.map(({ one, session }, index) => (
-            <li key={atHandKey(one)} className="aperture:relative">
-              <Half of="upper" one={one} before={one} />
-              <Half of="lower" one={one} before={shown[index + 1]?.one ?? null} />
-              {one.tab === null ? (
-                <KeptSession one={one} session={session} active={session.id === activeId} />
-              ) : (
-                <KeptTab one={one} session={session} />
-              )}
-            </li>
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
+        <KeptList kept={kept} activeId={activeId} />
+      </Unfolding>
+    </>
   );
 }
 
@@ -314,7 +409,7 @@ export function SessionTree({ pathname }: { pathname: string }) {
   const sessions = useSessionsQuery(visible).data ?? [];
   const workspaces = useWorkspacesQuery().data ?? [];
   const [previews] = useState(() => createHoverCardHandle<Previewed>());
-  const dragging = useIsDragging();
+  const { isDragging } = useKept();
   const suppressClick = useRef(false);
   useDragDropMonitor({
     onDragStart: () => {
@@ -364,7 +459,7 @@ export function SessionTree({ pathname }: { pathname: string }) {
       </div>
       <HoverCard handle={previews}>
         {({ payload }) =>
-          dragging || payload === undefined ? null : (
+          isDragging || payload === undefined ? null : (
             <Preview key={`${payload.session.id}/${payload.tab}`} {...payload} />
           )
         }

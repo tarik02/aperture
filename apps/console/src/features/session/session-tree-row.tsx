@@ -21,13 +21,8 @@ import * as Schema from "effect/Schema";
 import { Bookmark, ChevronRight, Plus, X } from "lucide-react";
 import { createContext, type ReactNode, useCallback, useContext, useRef } from "react";
 import { Unfolding } from "#/components/unfolding.tsx";
-import {
-  type AtHand,
-  atHandKey,
-  useIsKept,
-  useKeepAtHand,
-} from "#/features/at-hand/at-hand.queries.ts";
-import type { Dragged } from "#/features/at-hand/keep-by-dragging.tsx";
+import { type AtHand, useIsKept, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
+import { type Dragged, rowId, useIsHeld } from "#/features/at-hand/keep-by-dragging.tsx";
 import { KeepItem } from "#/features/at-hand/keep-item.tsx";
 import { useMay } from "#/features/auth/access.ts";
 import {
@@ -221,10 +216,11 @@ function Row({
   const previews = useContext(Previews);
   const keep = useKeepAtHand();
   const kept = useIsKept(one);
-  const { isDragSource } = useDraggable<Dragged>({
-    id: `${place}:${atHandKey(one)}`,
+  const held = useIsHeld(one);
+  useDraggable<Dragged>({
+    id: rowId(place, one),
     element: ref,
-    data: { one },
+    data: { one, icon, label },
     // For who keeps nothing at hand it is not disabled, which would tell whoever hears the
     // page that it cannot be opened either.
     sensors: keep === undefined ? [] : SENSORS,
@@ -260,7 +256,8 @@ function Row({
         nested && "aperture:text-xs",
         nested && !active && "aperture:text-muted-foreground",
         dimmed && "aperture:text-sidebar-foreground/55",
-        isDragSource && "aperture:cursor-grabbing aperture:bg-sidebar-accent aperture:shadow-md",
+        // What is kept moves, and leaves its room empty; of all else a copy is taken.
+        held && (place === "kept" ? "aperture:opacity-0" : "aperture:opacity-50"),
       )}
     />
   );
