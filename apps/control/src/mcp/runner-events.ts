@@ -3,7 +3,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import type * as McpServer from "effect/ai/McpServer";
 import * as Effect from "effect/Effect";
 import * as Sse from "effect/encoding/Sse";
-import type { HttpClientResponse } from "effect/http/HttpClientResponse";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -109,7 +109,7 @@ type Send = (
   sessionId: string,
   method: "events/poll" | "events/stream",
   params: BrowserRequest,
-) => Effect.Effect<HttpClientResponse, SessionToolError>;
+) => Effect.Effect<HttpClientResponse.HttpClientResponse, SessionToolError>;
 
 // A gateway refusal has an HTTP status; a runner refusal has a JSON-RPC code.
 // Relay the category without forwarding arbitrary error text from the node.
@@ -136,39 +136,33 @@ function refusal(code: number): McpServer.EventError {
   }
 }
 
-const decodeResponse = Schema.decodeUnknownEffect(McpSchema.JsonRpcResponse);
+const decodeAnswer = HttpClientResponse.schemaBodyJson(McpSchema.JsonRpcResponse);
 const decodePage = Schema.decodeUnknownEffect(Page);
-const result = Effect.fn(function* (response: HttpClientResponse, sessionId: string) {
-  // The gateway can refuse a session before the request reaches MCP. Its
-  // response is plain text, not a malformed JSON-RPC envelope.
-  if (
-    response.status !== 200 &&
-    !response.headers["content-type"]?.startsWith("application/json")
-  ) {
-    yield* Stream.runDrain(response.stream).pipe(Effect.mapError(failed));
-    return yield* refusal(response.status);
-  }
-  const answer: McpSchema.JsonRpcResponse = yield* response.json.pipe(
-    Effect.flatMap(decodeResponse),
+
+/** The runner refuses in JSON-RPC. The gateway does in plain text: its status is all there is. */
+const refused = Effect.fn(function* (response: HttpClientResponse.HttpClientResponse) {
+  const code = yield* decodeAnswer(response).pipe(
+    Effect.map(({ error }: McpSchema.JsonRpcResponse) => error?.code ?? response.status),
+    Effect.catchTag(["HttpClientError", "SchemaError"], () => Effect.succeed(response.status)),
+  );
+  return yield* refusal(code);
+});
+
+const resultOf = Effect.fn(function* (
+  response: HttpClientResponse.HttpClientResponse,
+  sessionId: string,
+) {
+  const answer: McpSchema.JsonRpcResponse = yield* decodeAnswer(response).pipe(
     Effect.tapError((error) =>
-      Effect.logWarning("Cannot decode browser event response", {
-        sessionId,
-        status: response.status,
-        reason: error._tag,
-      }),
+      Effect.logWarning("Cannot decode browser event response", { sessionId, reason: error._tag }),
     ),
-    Effect.mapError((error) => {
-      if (response.status !== 200) {
-        return refusal(response.status);
-      }
-      return error._tag === "SchemaError" ? incompatible() : failed();
+    Effect.catchTags({
+      HttpClientError: () => Effect.fail(failed()),
+      SchemaError: () => Effect.fail(incompatible()),
     }),
   );
   if (answer.error !== undefined) {
     return yield* refusal(answer.error.code);
-  }
-  if (response.status !== 200) {
-    return yield* refusal(response.status);
   }
   return answer.result;
 });
@@ -187,7 +181,7 @@ export const runnerEvents = (send: Send): RunnerEvents => {
         method,
         reason: error._tag,
       }).pipe(Effect.andThen(Effect.fail(failed())));
-    return yield* send(caller, session_id, method, {
+    const response = yield* send(caller, session_id, method, {
       name: BROWSER_EVENT,
       arguments: filters,
       ...request,
@@ -201,62 +195,70 @@ export const runnerEvents = (send: Send): RunnerEvents => {
         NodeRefused: report,
       }),
     );
+    return yield* HttpClientResponse.matchStatus(response, {
+      200: (accepted) => Effect.succeed(accepted),
+      orElse: refused,
+    });
   });
-  return {
-    poll: Effect.fn(function* (caller, args, request) {
-      const response = yield* open(caller, "events/poll", args, request);
-      const page = yield* decodePage(yield* result(response, args.session_id)).pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("Invalid event page", { sessionId: args.session_id }),
+
+  const poll = Effect.fn("RunnerEvents.poll")(function* (
+    caller: Caller,
+    args: BrowserFilter,
+    request: McpServer.EventPollRequest,
+  ) {
+    const response = yield* open(caller, "events/poll", args, request);
+    const page = yield* decodePage(yield* resultOf(response, args.session_id)).pipe(
+      Effect.catchTag("SchemaError", () =>
+        Effect.logWarning("Invalid event page", { sessionId: args.session_id }).pipe(
+          Effect.andThen(Effect.fail(incompatible())),
         ),
-        Effect.mapError(incompatible),
-      );
-      const events = page.events
-        .map((event) => identify(args.session_id, event))
-        .filter((event) => event !== undefined);
-      return { ...page, events };
-    }),
-    stream: Effect.fn(function* (caller, args, request) {
-      const response = yield* open(caller, "events/stream", args, request);
-      if (
-        response.status !== 200 ||
-        !response.headers["content-type"]?.startsWith("text/event-stream")
-      ) {
-        yield* result(response, args.session_id);
-        return yield* incompatible();
-      }
-      const frames = response.stream.pipe(
-        Stream.decodeText(),
-        Stream.pipeThroughChannel(Sse.decodeDataSchema(Frame)),
-        Stream.map((frame) => frame.data),
-        Stream.tapError((error) =>
-          Effect.logWarning("Cannot read browser event stream", {
-            sessionId: args.session_id,
-            reason: error._tag,
-          }),
-        ),
-        Stream.mapError((error) => {
-          switch (error._tag) {
-            case "SseError":
-            case "SchemaError":
-              return incompatible();
-            case "HttpClientError":
-            case "Retry":
-              return failed();
-          }
+      ),
+    );
+    const events = page.events
+      .map((event) => identify(args.session_id, event))
+      .filter((event) => event !== undefined);
+    return { ...page, events };
+  });
+
+  const stream = Effect.fn("RunnerEvents.stream")(function* (
+    caller: Caller,
+    args: BrowserFilter,
+    request: McpServer.EventStreamRequest,
+  ) {
+    const response = yield* open(caller, "events/stream", args, request);
+    if (!response.headers["content-type"]?.startsWith("text/event-stream")) {
+      yield* resultOf(response, args.session_id);
+      return yield* incompatible();
+    }
+    const frames = response.stream.pipe(
+      Stream.decodeText(),
+      Stream.pipeThroughChannel(Sse.decodeDataSchema(Frame)),
+      Stream.map((frame) => frame.data),
+      Stream.tapError((error) =>
+        Effect.logWarning("Cannot read browser event stream", {
+          sessionId: args.session_id,
+          reason: error._tag,
         }),
-      );
-      const [first, rest] = yield* Stream.peel(frames, Sink.head<typeof Frame.Type>());
-      if (Option.isNone(first)) {
-        return yield* failed();
-      }
-      if (first.value.method !== "notifications/events/active") {
-        return yield* incompatible();
-      }
-      return {
-        ...first.value.params,
-        items: rest.pipe(Stream.mapEffect((frame) => relay(args.session_id, frame))),
-      };
-    }),
-  };
+      ),
+      Stream.catchTags({
+        HttpClientError: () => Stream.fail(failed()),
+        Retry: () => Stream.fail(failed()),
+        SseError: () => Stream.fail(incompatible()),
+        SchemaError: () => Stream.fail(incompatible()),
+      }),
+    );
+    const [first, rest] = yield* Stream.peel(frames, Sink.head<typeof Frame.Type>());
+    if (Option.isNone(first)) {
+      return yield* failed();
+    }
+    if (first.value.method !== "notifications/events/active") {
+      return yield* incompatible();
+    }
+    return {
+      ...first.value.params,
+      items: rest.pipe(Stream.mapEffect((frame) => relay(args.session_id, frame))),
+    };
+  });
+
+  return { poll, stream };
 };
