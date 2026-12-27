@@ -47,8 +47,12 @@ const after = (all: ReadonlyArray<AtHand>, { one, kept, before }: KeepAsked) => 
 
 const KEEPING = ["at-hand", "keep"] as const;
 
-/** Keeps something at hand or lets go of it, shown at once and put back where it is refused. */
+/**
+ * Keeps something at hand or lets go of it, shown at once and put back where it is refused.
+ * None for who only reads sessions, and has nothing to change here.
+ */
 export function useKeepAtHand() {
+  const may = useMay("sessions:write");
   const queries = useQueryClient();
   const { mutate } = useMutation({
     mutationKey: KEEPING,
@@ -72,6 +76,9 @@ export function useKeepAtHand() {
       }
     },
   });
+  if (!may) {
+    return undefined;
+  }
   return (asked: KeepAsked) => {
     mutate(asked);
     if (asked.kept && asked.one.tab !== null) {

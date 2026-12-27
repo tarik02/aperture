@@ -124,14 +124,14 @@ const expose = (session: Session | null) => {
 /** What is done with the session that is open, for the workbench's own menu. */
 const Actions = createContext<ReadonlyArray<SessionAction>>([]);
 
-/** The session that is open, for what is done with its tabs. */
+/** The session that is open, for what is done with its tabs; none where they are only looked at. */
 const OpenSession = createContext<string | undefined>(undefined);
 
 function KeepTabItem({ target }: WorkbenchSlotProps) {
   const sessionId = useContext(OpenSession);
   const kept = useAtHandQuery().data ?? [];
   const keep = useKeepAtHand();
-  if (target === undefined || sessionId === undefined) {
+  if (target === undefined || sessionId === undefined || keep === undefined) {
     return null;
   }
   const one = { sessionId, tab: target.tab };
@@ -526,6 +526,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const into = useContext(SideTabsElement);
+  const onlooks = useOnlooks()(session.workspaceId);
   const keep = useKeepAtHand();
   const { actions, dialogs } = useSessionActions(
     session,
@@ -554,7 +555,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   return (
     <div className="aperture:relative aperture:flex aperture:min-h-0 aperture:flex-1 aperture:flex-col">
       <Actions.Provider value={actions}>
-        <OpenSession.Provider value={session.id}>
+        <OpenSession.Provider value={onlooks ? undefined : session.id}>
           <ApertureSession
             rests
             sideTabs={{
@@ -566,7 +567,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
                   return false;
                 }
                 const before = dropAt(one, at);
-                if (before === undefined) {
+                if (before === undefined || keep === undefined) {
                   return false;
                 }
                 keep({ one, kept: true, before });

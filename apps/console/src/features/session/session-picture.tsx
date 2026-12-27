@@ -57,6 +57,8 @@ export function useSessionPicture(session: Session, enabled = true) {
   return {
     source,
     target,
+    /** Its node told which tabs it has, if none. */
+    told: told !== null,
     tabs,
     /** The tabs as they stand in the session's strip, where whoever is in it orders them. */
     strip: listed,

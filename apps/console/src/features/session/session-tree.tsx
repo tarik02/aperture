@@ -93,6 +93,12 @@ const SENSORS = [
   }),
 ];
 
+/**
+ * For who keeps nothing at hand: no way to drag the rows, and not rows that are disabled,
+ * which tells whoever hears the page that they cannot be opened either.
+ */
+const NO_SENSORS: typeof SENSORS = [];
+
 const isFlags = (value: unknown): value is Record<string, boolean> =>
   typeof value === "object" &&
   value !== null &&
@@ -266,18 +272,19 @@ function Row({
 
   /** A tab below its session, which looks as the workbench's own list has it. */
   const nested = one.tab !== null && place !== "kept";
-  const mark = kept ? (
-    <button
-      type="button"
-      data-console-kept-mark
-      aria-label="Stop keeping at hand"
-      title="Kept at hand: press to stop"
-      onClick={() => keep({ one, kept: false })}
-      className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
-    >
-      <Bookmark className="aperture:size-3" />
-    </button>
-  ) : null;
+  const mark =
+    kept && keep !== undefined ? (
+      <button
+        type="button"
+        data-console-kept-mark
+        aria-label="Stop keeping at hand"
+        title="Kept at hand: press to stop"
+        onClick={() => keep({ one, kept: false })}
+        className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
+      >
+        <Bookmark className="aperture:size-3" />
+      </button>
+    ) : null;
   const row = (
     <div
       ref={ref}
@@ -298,7 +305,7 @@ function Row({
     />
   );
   return (
-    <ContextMenu>
+    <ContextMenu disabled={keep === undefined && !menu}>
       <ContextMenuTrigger
         render={
           // The whole row, so that the preview stands clear of the buttons at its end.
@@ -344,10 +351,15 @@ function Row({
         {nested ? after : mark}
       </ContextMenuTrigger>
       <ContextMenuContent className="aperture:min-w-48">
-        <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
-          {kept ? <BookmarkX /> : <Bookmark />}
-          {kept ? "Stop keeping at hand" : "Keep at hand"}
-        </ContextMenuItem>
+        {keep === undefined ? null : (
+          <>
+            <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
+              {kept ? <BookmarkX /> : <Bookmark />}
+              {kept ? "Stop keeping at hand" : "Keep at hand"}
+            </ContextMenuItem>
+            {one.tab === null ? <ContextMenuSeparator /> : null}
+          </>
+        )}
         {menu}
       </ContextMenuContent>
     </ContextMenu>
@@ -472,10 +484,7 @@ function useRowActions(session: Session, active: boolean) {
     }
   });
   const menu = (
-    <>
-      <ContextMenuSeparator />
-      <SessionContextItems actions={actions.filter(({ key }) => !active || key !== "open")} />
-    </>
+    <SessionContextItems actions={actions.filter(({ key }) => !active || key !== "open")} />
   );
   return { menu, dialogs };
 }
@@ -638,21 +647,24 @@ function KeptSession({ one, session, active }: { one: AtHand; session: Session; 
 
 /** A tab kept at hand, for as long as it is open: one that closes is kept no longer. */
 function KeptTab({ one, session }: { one: AtHand; session: Session }) {
-  const { tabs } = useSessionPicture(session, useSidebarVisible());
+  const { tabs, told } = useSessionPicture(session, useSidebarVisible());
   const keep = useKeepAtHand();
   const tab = tabs.find((other) => other.tab === one.tab);
+  const running = session.observedState === "running";
+  const isOpen = tab !== undefined;
   const wasOpen = useRef(false);
-  const gone = tab === undefined && tabs.length > 0 && session.observedState === "running";
-  const letGo = useEffectEvent(() => keep({ one, kept: false }));
+  const letGo = useEffectEvent(() => keep?.({ one, kept: false }));
   useEffect(() => {
-    if (tab !== undefined) {
+    if (!running) {
+      // What it rests with says nothing of what it runs with: one that resumes brings its
+      // tabs back one by one.
+      wasOpen.current = false;
+    } else if (isOpen) {
       wasOpen.current = true;
-    } else if (gone && wasOpen.current) {
-      // Seen open before: one that is not there yet may be on its way, as a session that
-      // resumes brings its tabs back one by one.
+    } else if (told && wasOpen.current) {
       letGo();
     }
-  }, [tab !== undefined, gone]);
+  }, [running, isOpen, told]);
   return tab === undefined ? null : (
     <TabRow
       place="kept"
@@ -690,6 +702,10 @@ function KeptAtHand({
   });
   const empty = shown.length === 0;
   const last = shown.length - 1;
+  const mayKeep = useKeepAtHand() !== undefined;
+  if (empty && !mayKeep) {
+    return null;
+  }
   return (
     // In a place of its own at the top, there before anything is dragged: what is dragged is
     // not to have the ground move under it, nor the list be covered. It stays in reach as
@@ -796,7 +812,7 @@ export function SessionTree({ pathname }: { pathname: string }) {
   return (
     <Previews.Provider value={previews}>
       <DragDropProvider
-        sensors={SENSORS}
+        sensors={keep === undefined ? NO_SENSORS : SENSORS}
         onDragStart={() => {
           suppressClick.current = true;
           setDragging(true);
@@ -824,7 +840,7 @@ export function SessionTree({ pathname }: { pathname: string }) {
           }
           const before = dropAt(one, position.current);
           if (before !== undefined) {
-            keep({ one, kept: true, before });
+            keep?.({ one, kept: true, before });
           }
         }}
       >
