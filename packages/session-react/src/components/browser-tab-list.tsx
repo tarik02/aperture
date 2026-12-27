@@ -43,6 +43,10 @@ export function BrowserTabList({
   const { open, changes } = useInputState();
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
   const [dragging, setDragging] = useState(false);
+  // How many of the drags were taken by the page. Dragging moves the tabs here at once, and
+  // they are moved back only where it is given up: after one that the page took, the list is
+  // drawn anew, in the session's own order.
+  const [takenDrags, setTakenDrags] = useState(0);
   const suppressClick = useRef(false);
   const recorded = new Set(
     recordings.recordings.filter(recordingRuns).map((recording) => recording.tab),
@@ -65,6 +69,7 @@ export function BrowserTabList({
       }}
     >
       <DragDropProvider
+        key={takenDrags}
         sensors={TAB_SENSORS}
         onDragStart={() => {
           suppressClick.current = true;
@@ -88,7 +93,11 @@ export function BrowserTabList({
           }
           const tab = Number(source.id);
           const taken = onDrag?.(tab, event.canceled ? undefined : position.current, true) ?? false;
-          if (event.canceled || taken || !isSortable(source)) {
+          if (taken) {
+            setTakenDrags((before) => before + 1);
+            return;
+          }
+          if (event.canceled || !isSortable(source)) {
             return;
           }
           if (source.initialIndex !== source.index) {
