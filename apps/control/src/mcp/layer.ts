@@ -69,28 +69,32 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
   const refused = (at: At, code: string, message: string) =>
     new NodeRefused({ node: at.node.name, code, message });
 
+  const unreachable =
+    (at: At) =>
+    ({ message }: HttpClientError) =>
+      Effect.fail(new NodeUnreachable({ node: at.node.name, message }));
+
   const post = (at: At, headers: Headers.Input, message: Message) => {
     const url = UrlPath.make`${UrlPath.raw(at.node.internalUrl)}/sessions/${at.sessionId}/mcp`;
-    return client.execute(
-      HttpClientRequest.post(url).pipe(
-        HttpClientRequest.bearerToken(at.bearer),
-        HttpClientRequest.accept("application/json, text/event-stream"),
-        HttpClientRequest.setHeaders(headers),
-        HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", ...message }),
-      ),
-    );
+    return client
+      .execute(
+        HttpClientRequest.post(url).pipe(
+          HttpClientRequest.bearerToken(at.bearer),
+          HttpClientRequest.accept("application/json, text/event-stream"),
+          HttpClientRequest.setHeaders(headers),
+          HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", ...message }),
+        ),
+      )
+      .pipe(Effect.catchTag("HttpClientError", unreachable(at)));
   };
-
-  const unreachable = (at: At) => (error: HttpClientError) =>
-    new NodeUnreachable({ node: at.node.name, message: error.message });
 
   const send = Effect.fn(function* (at: At, connection: string | undefined, message: Message) {
     const headers =
       connection === undefined
         ? {}
         : { [CONNECTION]: connection, "mcp-protocol-version": PROTOCOL };
-    const answered = yield* post(at, headers, message).pipe(Effect.mapError(unreachable(at)));
-    const body = yield* answered.text.pipe(Effect.mapError(unreachable(at)));
+    const answered = yield* post(at, headers, message);
+    const body = yield* answered.text.pipe(Effect.catchTag("HttpClientError", unreachable(at)));
     return { status: answered.status, connection: answered.headers[CONNECTION], body };
   });
 
@@ -214,7 +218,7 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
             },
           },
         },
-      ).pipe(Effect.mapError(unreachable(at)));
+      );
     }),
   );
   return SessionTools.of({ of, call, events });
