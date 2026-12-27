@@ -10,6 +10,7 @@ import { useSidebarVisible } from "@aperture-browser/ui/components/sidebar";
 import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
 import { TabFavicon, useTabsOnSide } from "@aperture-browser/session-react";
+import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { useDraggable } from "@dnd-kit/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -26,6 +27,7 @@ import {
   useIsKept,
   useKeepAtHand,
 } from "#/features/at-hand/at-hand.queries.ts";
+import type { Dragged } from "#/features/at-hand/keep-by-dragging.tsx";
 import { KeepItem } from "#/features/at-hand/keep-item.tsx";
 import { useMay } from "#/features/auth/access.ts";
 import {
@@ -174,6 +176,17 @@ function NewTab({
   ) : null;
 }
 
+const SENSORS = [
+  PointerSensor.configure({
+    activationConstraints: (event) =>
+      event.pointerType === "touch"
+        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
+        : [new PointerActivationConstraints.Distance({ value: 5 })],
+    preventActivation: (event) =>
+      !(event.target instanceof Element) || event.target.closest("button") !== null,
+  }),
+];
+
 /** One line of the tree: a session or a tab, dragged and right-clicked as a whole. */
 function Row({
   place,
@@ -208,10 +221,13 @@ function Row({
   const previews = useContext(Previews);
   const keep = useKeepAtHand();
   const kept = useIsKept(one);
-  const { isDragSource } = useDraggable({
+  const { isDragSource } = useDraggable<Dragged>({
     id: `${place}:${atHandKey(one)}`,
     element: ref,
     data: { one },
+    // For who keeps nothing at hand it is not disabled, which would tell whoever hears the
+    // page that it cannot be opened either.
+    sensors: keep === undefined ? [] : SENSORS,
   });
 
   /** A tab below its session, which looks as the workbench's own list has it. */

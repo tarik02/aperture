@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { DragDropProvider } from "@dnd-kit/react";
+import type { Data } from "@dnd-kit/abstract";
+import { DragDropProvider, useDragDropMonitor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { Columns2, Plus } from "lucide-react";
 import { DropdownMenuCheckboxItem } from "@aperture-browser/ui/components/dropdown-menu";
@@ -10,39 +11,41 @@ import { recordingRuns } from "../hooks/use-recordings.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { setTabsOnSide, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";
 import { useWorkbench } from "../workbench/context.tsx";
-import { BrowserTab, TAB_SENSORS, TabPreview } from "./browser-tab-strip.tsx";
+import { BrowserTab, TabPreview } from "./browser-tab-strip.tsx";
 
-/** Where in the window something is. */
-type Point = { readonly x: number; readonly y: number };
-
-/** Where the embedding page has the tabs listed, and takes them as they are dragged. */
+/** Where the embedding page has the tabs listed, and what they carry as they are dragged. */
 export interface SideTabs {
   /** What the list is put into; none while that is not there. */
   readonly into: HTMLElement | null;
-  /** Hears where in the window a dragged tab is, and of no place once the drag was given up. */
-  readonly onDrag?: ((tab: number, at: Point | undefined) => void) | undefined;
-  /** Tells whether the page took the tab let go there, which then stays where it was here. */
-  readonly onDrop?: ((tab: number, at: Point) => boolean) | undefined;
+  /**
+   * What a tab carries as it is dragged, for the page to take it. The tabs are then dragged
+   * in the page's own `DragDropProvider` of `@dnd-kit/react`, which has to be around this.
+   * One let go on something of the page stays where it was here.
+   */
+  readonly dragData?: ((tab: number) => Data) | undefined;
+}
+
+interface BrowserTabListProps extends Pick<SideTabs, "dragData"> {
+  /** Ends with the way to a new tab; without, whoever has the list has one of its own. */
+  readonly adds?: boolean;
 }
 
 /** The session's tabs one below the other, draggable to reorder. */
-export function BrowserTabList({
-  onDrag,
-  onDrop,
-  adds = true,
-}: Pick<SideTabs, "onDrag" | "onDrop"> & {
-  /** Ends with the way to a new tab; without, whoever has the list has one of its own. */
-  readonly adds?: boolean;
-}) {
+export function BrowserTabList(props: BrowserTabListProps) {
+  const list = <TabList {...props} />;
+  return props.dragData === undefined ? <DragDropProvider>{list}</DragDropProvider> : list;
+}
+
+function TabList({ dragData, adds = true }: BrowserTabListProps) {
   const session = useSession();
   const { targets, selected, presence, fileRequests } = useSessionSnapshot();
   const { features, recordings, targetFaviconUrl } = useWorkbench();
   const { open, changes } = useInputState();
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
   const [dragging, setDragging] = useState(false);
-  // How many of the drags were taken by the page. Dragging moves the tabs here at once, and
-  // they are moved back only where it is given up: after one that the page took, the list is
-  // drawn anew, in the session's own order.
+  // How many of the drags the page took. Dragging moves the tabs here at once, and they are
+  // moved back only where it is given up: after one that the page took, they are drawn anew,
+  // in the session's own order.
   const [takenDrags, setTakenDrags] = useState(0);
   const suppressClick = useRef(false);
   const recorded = new Set(
@@ -53,6 +56,31 @@ export function BrowserTabList({
       previewHandle.close();
     }
   }, [previewHandle]);
+  useDragDropMonitor({
+    onDragStart: () => {
+      suppressClick.current = true;
+      setDragging(true);
+      closePreview();
+    },
+    onDragEnd: ({ canceled, operation: { source, target } }) => {
+      setDragging(false);
+      requestAnimationFrame(() => {
+        suppressClick.current = false;
+      });
+      if (canceled || !isSortable(source)) {
+        return;
+      }
+      if (target !== null && !isSortable(target)) {
+        setTakenDrags((before) => before + 1);
+        return;
+      }
+      if (source.initialIndex !== source.index) {
+        const tab = Number(source.id);
+        const without = targets.filter((other) => other.tab !== tab);
+        session.moveTab(tab, without[source.index]?.tab);
+      }
+    },
+  });
 
   return (
     <div
@@ -65,44 +93,7 @@ export function BrowserTabList({
         }
       }}
     >
-      <DragDropProvider
-        key={takenDrags}
-        sensors={TAB_SENSORS}
-        onDragStart={() => {
-          suppressClick.current = true;
-          setDragging(true);
-          closePreview();
-        }}
-        onDragMove={(event) => {
-          const { source, position } = event.operation;
-          if (source !== null) {
-            onDrag?.(Number(source.id), event.to ?? position.current);
-          }
-        }}
-        onDragEnd={(event) => {
-          setDragging(false);
-          requestAnimationFrame(() => {
-            suppressClick.current = false;
-          });
-          const { source, position } = event.operation;
-          if (source === null) {
-            return;
-          }
-          const tab = Number(source.id);
-          if (event.canceled) {
-            onDrag?.(tab, undefined);
-            return;
-          }
-          if (onDrop?.(tab, position.current) === true) {
-            setTakenDrags((before) => before + 1);
-            return;
-          }
-          if (isSortable(source) && source.initialIndex !== source.index) {
-            const without = targets.filter((target) => target.tab !== tab);
-            session.moveTab(tab, without[source.index]?.tab);
-          }
-        }}
-      >
+      <Fragment key={takenDrags}>
         {targets.map((target, index) => (
           <BrowserTab
             key={target.tab}
@@ -116,12 +107,13 @@ export function BrowserTabList({
             faviconSrc={targetFaviconUrl(target)}
             disabled={!open}
             changes={changes}
-            canReorder={open && changes && (targets.length > 1 || onDrop !== undefined)}
+            canReorder={open && changes && (targets.length > 1 || dragData !== undefined)}
+            dragData={dragData?.(target.tab)}
             previewHandle={previewHandle}
             onPreviewClose={closePreview}
           />
         ))}
-      </DragDropProvider>
+      </Fragment>
       {adds ? (
         <button
           type="button"
@@ -160,10 +152,7 @@ export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined
     const told = targets.length > 0 || presence !== undefined;
     return sideTabs.into === null || !told
       ? null
-      : createPortal(
-          <BrowserTabList adds={false} onDrag={sideTabs.onDrag} onDrop={sideTabs.onDrop} />,
-          sideTabs.into,
-        );
+      : createPortal(<BrowserTabList adds={false} dragData={sideTabs.dragData} />, sideTabs.into);
   }
   return (
     <aside

@@ -1,5 +1,4 @@
-import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
-import { DragDropProvider } from "@dnd-kit/react";
+import { useDragDropMonitor } from "@dnd-kit/react";
 import {
   createHoverCardHandle,
   HoverCard,
@@ -23,7 +22,7 @@ import {
   useIsKept,
   useKeepAtHand,
 } from "#/features/at-hand/at-hand.queries.ts";
-import { dragAt, dropAt, useDropping } from "#/features/at-hand/dropping.ts";
+import { useIsDragging, usePlace } from "#/features/at-hand/keep-by-dragging.tsx";
 import { SessionPicture, useSessionPicture } from "#/features/session/session-picture.tsx";
 import {
   type Previewed,
@@ -41,23 +40,6 @@ import { useWorkspacesQuery } from "#/features/workspace/workspace.queries.ts";
 /** How many sessions a workspace shows before the rest is asked for. */
 const SHOWN_MOST = 8;
 const PERSONAL = "personal";
-
-const SENSORS = [
-  PointerSensor.configure({
-    activationConstraints: (event) =>
-      event.pointerType === "touch"
-        ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
-        : [new PointerActivationConstraints.Distance({ value: 5 })],
-    preventActivation: (event) =>
-      !(event.target instanceof Element) || event.target.closest("button") !== null,
-  }),
-];
-
-/**
- * For who keeps nothing at hand: no way to drag the rows, and not rows that are disabled,
- * which tells whoever hears the page that they cannot be opened either.
- */
-const NO_SENSORS: typeof SENSORS = [];
 
 /** Whether a session kept at hand has its tabs unfolded there, as the one that is open has. */
 const useKeptOpened = (session: Session, active: boolean) =>
@@ -191,17 +173,57 @@ function KeptTab({ one, session }: { one: AtHand; session: Session }) {
   );
 }
 
-/** Where something dragged would go, drawn between the rows and moving none. */
-const Line = ({ at }: { at: "above" | "below" }) => (
-  <span
-    aria-hidden
-    data-console-at-hand-line
-    className={cn(
-      "aperture:pointer-events-none aperture:absolute aperture:inset-x-1 aperture:z-10 aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary",
-      at === "above" ? "aperture:-top-0.5" : "aperture:-bottom-0.5",
-    )}
-  />
-);
+/**
+ * The upper or the lower half of what is kept, which something dragged is put before or after:
+ * a line tells where, and moves nothing.
+ */
+function Half({ of, one, before }: { of: "upper" | "lower"; one: AtHand; before: AtHand | null }) {
+  const { ref, isDropTarget } = usePlace(`${atHandKey(one)}:${of}`, before);
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      className={cn(
+        "aperture:pointer-events-none aperture:absolute aperture:inset-x-1 aperture:z-10 aperture:flex aperture:flex-col",
+        of === "upper"
+          ? "aperture:-top-0.5 aperture:bottom-1/2"
+          : "aperture:top-1/2 aperture:-bottom-0.5 aperture:justify-end",
+      )}
+    >
+      {isDropTarget ? (
+        <span
+          data-console-at-hand-line
+          className="aperture:h-0.5 aperture:rounded-full aperture:bg-sidebar-primary"
+        />
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * Where the first thing is dragged to. It lies over the name of the first workspace: what is
+ * dragged is not to have the ground move under it.
+ */
+function FirstPlace() {
+  const { ref, isDropTarget } = usePlace("first", null);
+  return (
+    <div className="aperture:sticky aperture:top-0 aperture:z-20 aperture:h-0">
+      <div className="aperture:absolute aperture:inset-x-0 aperture:top-0 aperture:bg-sidebar aperture:px-2 aperture:py-0.5">
+        <p
+          ref={ref}
+          data-console-at-hand
+          className={cn(
+            "aperture:flex aperture:h-7 aperture:items-center aperture:justify-center aperture:gap-1.5 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/50 aperture:text-xs aperture:text-sidebar-foreground",
+            isDropTarget && "aperture:border-solid aperture:bg-sidebar-accent",
+          )}
+        >
+          <Bookmark className="aperture:size-3" />
+          Drop here to keep at hand
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function KeptAtHand({
   sessions,
@@ -211,33 +233,13 @@ function KeptAtHand({
   activeId: string | undefined;
 }) {
   const kept = useAtHandQuery().data ?? [];
-  const dropping = useDropping();
+  const dragging = useIsDragging();
   const shown = kept.flatMap((one) => {
     const session = sessions.find((other) => other.id === one.sessionId);
-    return session === undefined ? [] : [{ one, session, key: atHandKey(one) }];
+    return session === undefined ? [] : [{ one, session }];
   });
-  const empty = shown.length === 0;
-  const last = shown.length - 1;
-  const mayKeep = useKeepAtHand() !== undefined;
-  if (empty) {
-    // Only while something is dragged, and over the name of the first workspace: what is
-    // dragged is not to have the ground move under it.
-    return mayKeep && dropping !== undefined ? (
-      <div className="aperture:sticky aperture:top-0 aperture:z-20 aperture:h-0">
-        <div className="aperture:absolute aperture:inset-x-0 aperture:top-0 aperture:bg-sidebar aperture:px-2 aperture:py-0.5">
-          <p
-            data-console-at-hand
-            className={cn(
-              "aperture:flex aperture:h-7 aperture:items-center aperture:justify-center aperture:gap-1.5 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/50 aperture:text-xs aperture:text-sidebar-foreground",
-              dropping.before === null && "aperture:border-solid aperture:bg-sidebar-accent",
-            )}
-          >
-            <Bookmark className="aperture:size-3" />
-            Drop here to keep at hand
-          </p>
-        </div>
-      </div>
-    ) : null;
+  if (shown.length === 0) {
+    return dragging ? <FirstPlace /> : null;
   }
   return (
     // At the top, and in reach there as the list scrolls.
@@ -246,7 +248,7 @@ function KeptAtHand({
       aria-label="Kept at hand"
       className={cn(
         "aperture:sticky aperture:top-0 aperture:z-20 aperture:border-b aperture:border-sidebar-border aperture:bg-sidebar aperture:py-1",
-        dropping !== undefined && "aperture:bg-sidebar-accent",
+        dragging && "aperture:bg-sidebar-accent",
       )}
     >
       <SidebarGroupContent
@@ -254,10 +256,10 @@ function KeptAtHand({
         className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-0.5"
       >
         <SidebarMenu className="aperture:gap-0.5">
-          {shown.map(({ one, session, key }, index) => (
-            <li key={key} className="aperture:relative">
-              {dropping?.before === key ? <Line at="above" /> : null}
-              {dropping?.before === null && index === last ? <Line at="below" /> : null}
+          {shown.map(({ one, session }, index) => (
+            <li key={atHandKey(one)} className="aperture:relative">
+              <Half of="upper" one={one} before={one} />
+              <Half of="lower" one={one} before={shown[index + 1]?.one ?? null} />
               {one.tab === null ? (
                 <KeptSession one={one} session={session} active={session.id === activeId} />
               ) : (
@@ -311,10 +313,20 @@ export function SessionTree({ pathname }: { pathname: string }) {
   const visible = useSidebarVisible();
   const sessions = useSessionsQuery(visible).data ?? [];
   const workspaces = useWorkspacesQuery().data ?? [];
-  const keep = useKeepAtHand();
   const [previews] = useState(() => createHoverCardHandle<Previewed>());
-  const [dragging, setDragging] = useState(false);
+  const dragging = useIsDragging();
   const suppressClick = useRef(false);
+  useDragDropMonitor({
+    onDragStart: () => {
+      suppressClick.current = true;
+      previews.close();
+    },
+    onDragEnd: () => {
+      requestAnimationFrame(() => {
+        suppressClick.current = false;
+      });
+    },
+  });
   const activeId = /^\/-\/sessions\/([^/]+)$/u.exec(pathname)?.[1];
   const branches = [
     { id: PERSONAL, name: "Personal", of: null },
@@ -328,62 +340,28 @@ export function SessionTree({ pathname }: { pathname: string }) {
 
   return (
     <Previews.Provider value={previews}>
-      <DragDropProvider<{ one: AtHand }>
-        sensors={keep === undefined ? NO_SENSORS : SENSORS}
-        onDragStart={() => {
-          suppressClick.current = true;
-          setDragging(true);
-          previews.close();
-        }}
-        onDragMove={(event) => {
-          const { source, position } = event.operation;
-          if (source !== null) {
-            dragAt(source.data.one, event.to ?? position.current);
-          }
-        }}
-        onDragEnd={(event) => {
-          setDragging(false);
-          requestAnimationFrame(() => {
-            suppressClick.current = false;
-          });
-          const { source, position } = event.operation;
-          if (source === null) {
-            return;
-          }
-          const { one } = source.data;
-          if (event.canceled) {
-            dragAt(one, undefined);
-            return;
-          }
-          const before = dropAt(one, position.current);
-          if (before !== undefined) {
-            keep?.({ one, kept: true, before });
+      <div
+        data-console-session-tree
+        className="aperture:group-data-[collapsible=icon]:hidden"
+        onClickCapture={(event) => {
+          if (suppressClick.current) {
+            event.preventDefault();
+            event.stopPropagation();
           }
         }}
       >
-        <div
-          data-console-session-tree
-          className="aperture:group-data-[collapsible=icon]:hidden"
-          onClickCapture={(event) => {
-            if (suppressClick.current) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-          }}
-        >
-          <KeptAtHand sessions={sessions} activeId={activeId} />
-          <div aria-hidden className="aperture:h-1" />
-          {branches.map((branch) => (
-            <WorkspaceBranch
-              key={branch.id}
-              id={branch.id}
-              name={branch.name}
-              sessions={branch.sessions}
-              activeId={activeId}
-            />
-          ))}
-        </div>
-      </DragDropProvider>
+        <KeptAtHand sessions={sessions} activeId={activeId} />
+        <div aria-hidden className="aperture:h-1" />
+        {branches.map((branch) => (
+          <WorkspaceBranch
+            key={branch.id}
+            id={branch.id}
+            name={branch.name}
+            sessions={branch.sessions}
+            activeId={activeId}
+          />
+        ))}
+      </div>
       <HoverCard handle={previews}>
         {({ payload }) =>
           dragging || payload === undefined ? null : (

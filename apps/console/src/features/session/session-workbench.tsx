@@ -2,7 +2,6 @@ import type { Session } from "@aperture-browser/session-client";
 import {
   ApertureSession,
   type ApertureTheme,
-  type SideTabs,
   type WorkbenchContribution,
   type WorkbenchSlotProps,
 } from "@aperture-browser/session-react";
@@ -31,7 +30,7 @@ import {
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
 import { useAtHandQuery, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
-import { dragAt, dropAt } from "#/features/at-hand/dropping.ts";
+import type { Dragged } from "#/features/at-hand/keep-by-dragging.tsx";
 import { KeepItem } from "#/features/at-hand/keep-item.tsx";
 import { noteWatched, SideTabsElement } from "#/features/session/side-tabs.ts";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
@@ -518,23 +517,8 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const navigate = useNavigate();
   const into = useContext(SideTabsElement);
   const onlooks = useOnlooks()(session.workspaceId);
-  const keep = useKeepAtHand();
-  /** Keeps at hand a tab that is dragged there. */
-  const takesTabs: Omit<SideTabs, "into"> | undefined =
-    keep === undefined || onlooks
-      ? undefined
-      : {
-          onDrag: (tab, at) => dragAt({ sessionId: session.id, tab }, at),
-          onDrop: (tab, at) => {
-            const one = { sessionId: session.id, tab };
-            const before = dropAt(one, at);
-            if (before === undefined) {
-              return false;
-            }
-            keep({ one, kept: true, before });
-            return true;
-          },
-        };
+  const mayKeep = useKeepAtHand() !== undefined && !onlooks;
+  const dragData = (tab: number): Dragged => ({ one: { sessionId: session.id, tab } });
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
@@ -565,7 +549,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
         <OpenSession.Provider value={onlooks ? undefined : session.id}>
           <ApertureSession
             rests
-            sideTabs={{ into, ...takesTabs }}
+            sideTabs={{ into, dragData: mayKeep ? dragData : undefined }}
             key={session.path}
             url={session.path}
             tab={tab}

@@ -18,6 +18,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { Fragment, useCallback, useState } from "react";
 import { AppSidebar } from "#/components/app-sidebar.tsx";
+import { KeepByDragging } from "#/features/at-hand/keep-by-dragging.tsx";
 import { CommandPalette } from "#/features/command/command-palette.tsx";
 import { SideTabsElement, SideTabsInto } from "#/features/session/side-tabs.ts";
 import { SidebarGoesAway } from "#/components/sidebar-goes-away.tsx";
@@ -76,14 +77,17 @@ function WorkbenchShell({ children }: { children: React.ReactNode }) {
       className={FILLS}
     >
       {side ? null : <SidebarGoesAway />}
-      <SideTabsInto.Provider value={setInto}>
-        <AppSidebar collapsible="offcanvas" />
-      </SideTabsInto.Provider>
       <CommandPalette />
-      <SidebarInset className={cn(INSET, "aperture:pt-[env(safe-area-inset-top)]")}>
-        <WindowTitlebar />
-        <SideTabsElement.Provider value={into}>{children}</SideTabsElement.Provider>
-      </SidebarInset>
+      {/* Around both: the workbench's tabs are dragged into the sidebar as its own rows are. */}
+      <KeepByDragging>
+        <SideTabsInto.Provider value={setInto}>
+          <AppSidebar collapsible="offcanvas" />
+        </SideTabsInto.Provider>
+        <SidebarInset className={cn(INSET, "aperture:pt-[env(safe-area-inset-top)]")}>
+          <WindowTitlebar />
+          <SideTabsElement.Provider value={into}>{children}</SideTabsElement.Provider>
+        </SidebarInset>
+      </KeepByDragging>
     </SidebarProvider>
   );
 }
@@ -109,7 +113,9 @@ export function AppShell({ layout, children }: AppShellProps) {
 
   return (
     <SidebarProvider key="page" className={FILLS}>
-      <AppSidebar collapsible="icon" />
+      <KeepByDragging>
+        <AppSidebar collapsible="icon" />
+      </KeepByDragging>
       <CommandPalette />
       <SidebarInset className={cn(INSET, "aperture:pb-[env(safe-area-inset-bottom)]")}>
         <header

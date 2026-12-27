@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { RestrictToHorizontalAxis } from "@dnd-kit/abstract/modifiers";
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
+import type { Data } from "@dnd-kit/abstract";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { Globe2, Paperclip, Plus, Volume2, VolumeX, X } from "lucide-react";
@@ -43,7 +44,10 @@ const TAB_TRANSITION = {
   idle: true,
 } as const;
 
-export const TAB_SENSORS = [
+/** What a tab is as it is dragged, and the only thing it makes room for. */
+const TAB = "tab";
+
+const TAB_SENSORS = [
   PointerSensor.configure({
     activationConstraints: (event) =>
       event.pointerType === "touch"
@@ -190,7 +194,6 @@ export function BrowserTabStrip() {
           )}
         >
           <DragDropProvider
-            sensors={TAB_SENSORS}
             modifiers={modifiers}
             onDragStart={() => {
               suppressClickRef.current = true;
@@ -277,6 +280,7 @@ export function BrowserTab({
   disabled,
   changes,
   canReorder,
+  dragData,
   previewHandle,
   onPreviewClose,
 }: {
@@ -293,6 +297,8 @@ export function BrowserTab({
   /** This member may open, move and close tabs. */
   changes: boolean;
   canReorder: boolean;
+  /** What it carries as it is dragged, for whoever takes it besides the other tabs. */
+  dragData?: Data | undefined;
   previewHandle: HoverCardHandle<number>;
   onPreviewClose: () => void;
 }) {
@@ -300,6 +306,10 @@ export function BrowserTab({
   const { ref, isDragSource } = useSortable({
     id: target.tab,
     index,
+    type: TAB,
+    accept: TAB,
+    data: dragData,
+    sensors: TAB_SENSORS,
     disabled: !canReorder,
     transition: TAB_TRANSITION,
   });
