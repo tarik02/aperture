@@ -13,7 +13,7 @@ import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { PanelLeft, Pin, PinOff } from "lucide-react";
+import { Bookmark, BookmarkX, PanelLeft } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
   createContext,
@@ -38,7 +38,6 @@ import { useOfferCommands } from "#/features/command/page-commands.ts";
 import { WorkbenchSkeleton } from "#/features/session/workbench-skeleton.tsx";
 import { useDocumentTitle } from "#/lib/document-title.ts";
 import { openedPicture } from "#/lib/view-transition.ts";
-import { noteOpened } from "#/features/session/recent-sessions.ts";
 import { useSessionActionMutation } from "#/features/session/session.mutations.ts";
 import {
   restedAt,
@@ -139,7 +138,7 @@ function KeepTabItem({ target }: WorkbenchSlotProps) {
   const has = kept.some((other) => atHandKey(other) === atHandKey(one));
   return (
     <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !has })}>
-      {has ? <PinOff /> : <Pin />}
+      {has ? <BookmarkX /> : <Bookmark />}
       {has ? "Stop keeping at hand" : "Keep at hand"}
     </ContextMenuItem>
   );
@@ -150,7 +149,7 @@ function KeptMark({ target }: WorkbenchSlotProps) {
   const sessionId = useContext(OpenSession);
   const kept = useAtHandQuery().data ?? [];
   return kept.some((one) => one.sessionId === sessionId && one.tab === target?.tab) ? (
-    <Pin
+    <Bookmark
       aria-label="Kept at hand"
       data-console-kept-mark
       className="aperture:size-3 aperture:shrink-0 aperture:opacity-60"
@@ -361,12 +360,6 @@ export function SessionWorkbench({
     }
   }, [awaitsNew, listens, client]);
   const unanswered = useUnanswered(session);
-
-  useEffect(() => {
-    if (session.data !== undefined) {
-      noteOpened(sessionId);
-    }
-  }, [session.data !== undefined, sessionId]);
 
   // It runs: asking it to is done with, and a later rest is told as one.
   // One that is being restored runs for whoever looks: its workbench says what it is at.

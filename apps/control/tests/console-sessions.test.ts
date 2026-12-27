@@ -426,10 +426,10 @@ suite(needs)("the console's sessions, behind the proxy", (it) => {
         yield* page.until(`!(${draws})`);
         yield* small.close;
 
-        // The sidebar keeps the session at hand, with a glimpse of what it shows.
+        // The sidebar lists the session on every page.
         yield* page.goto("/-/sessions");
         yield* page.until(
-          `document.querySelector(${JSON.stringify(`[data-console-recent="${id}"] img`)})?.naturalWidth > 0`,
+          `!!document.querySelector('[data-console-tree-session="${id}"]')`,
           "30 seconds",
         );
         yield* shot(page, fs, "console-sidebar");

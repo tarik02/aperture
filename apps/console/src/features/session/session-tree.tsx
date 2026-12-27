@@ -4,6 +4,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@aperture-browser/ui/components/context-menu";
 import {
@@ -29,7 +30,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { ChevronRight, Pin, PinOff, Plus, X } from "lucide-react";
+import { Bookmark, BookmarkX, ChevronRight, Plus, X } from "lucide-react";
 import {
   createContext,
   type Dispatch,
@@ -50,6 +51,10 @@ import {
 } from "#/features/at-hand/at-hand.queries.ts";
 import { dragAt, dropAt, useDropping } from "#/features/at-hand/dropping.ts";
 import { useMay } from "#/features/auth/access.ts";
+import {
+  SessionContextItems,
+  useSessionActions,
+} from "#/features/session/session-actions-menu.tsx";
 import {
   SessionPicture,
   type ShownTab,
@@ -94,10 +99,23 @@ const isFlags = (value: unknown): value is Record<string, boolean> =>
   Object.values(value).every((one) => typeof one === "boolean");
 const NOTHING: Record<string, boolean> = {};
 
-/** What of the tree this browser has open or closed, besides how it is at first. */
-function useOpened(key: string, first: boolean) {
-  const [flags, setFlags] = useStored("aperture.console.tree", NOTHING, isFlags);
-  return [flags[key] ?? first, (open: boolean) => setFlags({ ...flags, [key]: open })] as const;
+/**
+ * Whether a part of the tree is open: as it is by itself, unless this browser had it
+ * otherwise by hand. Only that is kept, so what opened by itself closes by itself too.
+ */
+function useOpened(key: string, byItself: boolean) {
+  const [flags, setFlags] = useStored("aperture.console.tree-by-hand", NOTHING, isFlags);
+  const { [key]: byHand, ...others } = flags;
+  return {
+    open: byHand ?? byItself,
+    setOpen: (open: boolean) => setFlags(open === byItself ? others : { ...flags, [key]: open }),
+    /** Forgets that it was closed by hand: it is gone to, and opens by itself then. */
+    unfold: () => {
+      if (byHand === false) {
+        setFlags(others);
+      }
+    },
+  };
 }
 
 const runs = (session: Session) =>
@@ -257,7 +275,7 @@ function Row({
       onClick={() => keep({ one, kept: false })}
       className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
     >
-      <Pin className="aperture:size-3" />
+      <Bookmark className="aperture:size-3" />
     </button>
   ) : null;
   const row = (
@@ -327,7 +345,7 @@ function Row({
       </ContextMenuTrigger>
       <ContextMenuContent className="aperture:min-w-48">
         <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
-          {kept ? <PinOff /> : <Pin />}
+          {kept ? <BookmarkX /> : <Bookmark />}
           {kept ? "Stop keeping at hand" : "Keep at hand"}
         </ContextMenuItem>
         {menu}
@@ -441,8 +459,26 @@ function Fold({ label, open, onFold }: { label: string; open: boolean; onFold: (
   );
 }
 
-/** Whether a session kept at hand has its tabs unfolded there. */
-const useKeptOpened = (session: Session) => useOpened(`kept:${session.id}`, false);
+/** Whether a session kept at hand has its tabs unfolded there, as the one that is open has. */
+const useKeptOpened = (session: Session, active: boolean) =>
+  useOpened(`kept:${session.id}`, active);
+
+/** What a session's row offers besides keeping it at hand, and the dialogs that leads to. */
+function useRowActions(session: Session, active: boolean) {
+  const navigate = useNavigate();
+  const { actions, dialogs } = useSessionActions(session, () => {
+    if (active) {
+      void navigate({ to: "/-/sessions" });
+    }
+  });
+  const menu = (
+    <>
+      <ContextMenuSeparator />
+      <SessionContextItems actions={actions.filter(({ key }) => !active || key !== "open")} />
+    </>
+  );
+  return { menu, dialogs };
+}
 
 const DOT: Partial<Record<Session["observedState"], string>> = {
   running: "aperture:bg-emerald-500",
@@ -469,9 +505,11 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
     (one) => one.sessionId === session.id && one.tab === null,
   );
   // One that is kept at hand unfolds there, and here only as it is asked to.
-  const above = useKeptOpened(session)[0] && kept;
-  const [open, setOpen] = useOpened(`session:${session.id}`, active && !kept);
-  const shows = side && open;
+  const above = useKeptOpened(session, active);
+  const here = useOpened(`session:${session.id}`, active && !kept);
+  const { open, setOpen } = here;
+  const { unfold } = kept ? above : here;
+  const { menu, dialogs } = useRowActions(session, active);
   const label = session.label ?? "Unnamed session";
   return (
     <li>
@@ -482,26 +520,18 @@ function SessionBranch({ session, active }: { session: Session; active: boolean 
         active={active}
         dimmed={!runs(session)}
         data={{ "data-console-tree-session": session.id }}
+        menu={menu}
         // The one that is open is there already: pressed again it folds, as a branch does.
-        onOpen={() => setOpen(!active || !open)}
+        onOpen={() => (active ? setOpen(!open) : unfold())}
         before={side ? <Fold label={label} open={open} onFold={() => setOpen(!open)} /> : undefined}
         icon={<Dot session={session} />}
         label={label}
-        after={
-          <NewTab
-            session={session}
-            active={active}
-            onOpen={() => {
-              if (!above) {
-                setOpen(true);
-              }
-            }}
-          />
-        }
+        after={<NewTab session={session} active={active} onOpen={unfold} />}
       />
-      <Unfolding grows open={shows}>
-        <Branch place="tree" session={session} live={active && !above} />
+      <Unfolding grows open={side && open}>
+        <Branch place="tree" session={session} live={active && !(kept && above.open)} />
       </Unfolding>
+      {dialogs}
     </li>
   );
 }
@@ -525,7 +555,7 @@ function WorkspaceBranch({
   sessions: ReadonlyArray<Session>;
   activeId: string | undefined;
 }) {
-  const [open, setOpen] = useOpened(`workspace:${id}`, true);
+  const { open, setOpen } = useOpened(`workspace:${id}`, true);
   const [all, setAll] = useState(false);
   const ordered = sessions.toSorted((one, other) => {
     // Never comparing two infinities, whose difference is no number.
@@ -579,7 +609,8 @@ function WorkspaceBranch({
 /** A session kept at hand, with its tabs below it as in the list. */
 function KeptSession({ one, session, active }: { one: AtHand; session: Session; active: boolean }) {
   const side = useTabsOnSide();
-  const [open, setOpen] = useKeptOpened(session);
+  const { open, setOpen, unfold } = useKeptOpened(session, active);
+  const { menu, dialogs } = useRowActions(session, active);
   const label = session.label ?? "Unnamed session";
   return (
     <>
@@ -590,15 +621,17 @@ function KeptSession({ one, session, active }: { one: AtHand; session: Session; 
         active={active}
         dimmed={!runs(session)}
         data={{ "data-console-at-hand-item": atHandKey(one) }}
-        onOpen={() => setOpen(!active || !open)}
+        menu={menu}
+        onOpen={() => (active ? setOpen(!open) : unfold())}
         before={side ? <Fold label={label} open={open} onFold={() => setOpen(!open)} /> : undefined}
         icon={<Dot session={session} />}
         label={label}
-        after={<NewTab session={session} active={active} onOpen={() => setOpen(true)} />}
+        after={<NewTab session={session} active={active} onOpen={unfold} />}
       />
       <Unfolding grows open={side && open}>
         <Branch place="kept-tabs" session={session} live={active} />
       </Unfolding>
+      {dialogs}
     </>
   );
 }
@@ -682,7 +715,7 @@ function KeptAtHand({
               dropping?.before === null && "aperture:border-solid aperture:bg-sidebar",
             )}
           >
-            <Pin className="aperture:size-3" />
+            <Bookmark className="aperture:size-3" />
             Drag here to keep at hand
           </p>
         ) : (

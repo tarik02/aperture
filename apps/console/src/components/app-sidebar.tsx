@@ -25,7 +25,6 @@ import { AccountSidebarGroup } from "#/features/auth/account-sidebar-group.tsx";
 import { useAccess } from "#/features/auth/access.ts";
 import { openPalette } from "#/features/command/command-palette.tsx";
 import { InstanceSettingsDialog } from "#/features/settings/level-settings-dialogs.tsx";
-import { RecentSessionsSidebarGroup } from "#/features/session/recent-sessions-sidebar-group.tsx";
 import { SessionTree } from "#/features/session/session-tree.tsx";
 import { WorkspaceSwitcher } from "#/features/workspace/workspace-switcher.tsx";
 import { type NavItem, primaryNavItems, resolveNavItem } from "#/lib/navigation.ts";
@@ -170,7 +169,6 @@ export function AppSidebar({ collapsible }: { collapsible: "icon" | "offcanvas" 
             ) : null}
           </>
         )}
-        <RecentSessionsSidebarGroup pathname={pathname} />
         {besideSession ? null : <SessionTree pathname={pathname} />}
       </SidebarContent>
       <SidebarFooter className={compact ? "aperture:p-1" : "aperture:gap-2"}>
