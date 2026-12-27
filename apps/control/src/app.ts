@@ -41,6 +41,7 @@ import * as PolicyStoreSql from "./policy/store-sql.ts";
 import * as NodesStoreSql from "./nodes/store-sql.ts";
 import * as Providers from "./providers/layer.ts";
 import * as ProvidersStoreSql from "./providers/store-sql.ts";
+import * as RestartsStoreSql from "./restarts/store-sql.ts";
 import * as Routing from "./routing/layer.ts";
 import * as Sessions from "./sessions/layer.ts";
 import * as Secrets from "./secrets.ts";
@@ -68,6 +69,7 @@ export const stores = Layer.mergeAll(
   NodesStoreSql.layer,
   PolicyStoreSql.layer,
   ProvidersStoreSql.layer,
+  RestartsStoreSql.layer,
   SearchStoreSql.layer,
   SessionsStoreSql.layer,
   SharesStoreSql.layer,
