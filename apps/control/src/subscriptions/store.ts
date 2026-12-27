@@ -18,6 +18,33 @@ export type NewSubscription = Pick<
   | "expiresAt"
 >;
 
+export interface Renewal {
+  readonly expiresAt: Date;
+  /** Null, where it keeps the one it has. */
+  readonly secret: { readonly sealed: string; readonly previousUntil: Date } | null;
+}
+
+export interface Taking {
+  readonly urls: ReadonlySet<string>;
+  readonly lease: string;
+  readonly now: Date;
+  readonly until: Date;
+  readonly most: number;
+}
+
+export interface BegunMessage {
+  readonly about: string;
+  readonly id: string;
+}
+
+export interface Progress {
+  readonly cursor: string | null;
+  readonly deliveredAt: Date | null;
+  readonly problem: EndpointProblem | null;
+  /** When the lease runs out now. */
+  readonly until: Date;
+}
+
 /**
  * Where webhook subscriptions are kept. One is worked on by whoever took it, under a lease:
  * a program that ends without giving it back loses it when the lease does. What is written
@@ -32,10 +59,7 @@ export interface SubscriptionsStoreShape {
   /** Keeps it for longer and tries it again at once, suspended or not. A new secret goes before the one it had. */
   readonly renew: (
     id: string,
-    renewal: {
-      readonly expiresAt: Date;
-      readonly secret: { readonly sealed: string; readonly previousUntil: Date } | null;
-    },
+    renewal: Renewal,
     now: Date,
   ) => Effect.Effect<Option.Option<Subscription>>;
   /** Whether there was one. */
@@ -50,33 +74,14 @@ export interface SubscriptionsStoreShape {
    * Takes what is due and nobody works on, the longest due first: of the addresses this
    * program sends to, as another one may be told of more.
    */
-  readonly take: (taking: {
-    readonly urls: ReadonlySet<string>;
-    readonly lease: string;
-    readonly now: Date;
-    readonly until: Date;
-    readonly most: number;
-  }) => Effect.Effect<ReadonlyArray<Subscription>>;
+  readonly take: (taking: Taking) => Effect.Effect<ReadonlyArray<Subscription>>;
   /** Keeps the id of a message before it is first sent. False, if the lease was lost. */
-  readonly begin: (
-    id: string,
-    lease: string,
-    message: { readonly about: string; readonly id: string },
-  ) => Effect.Effect<boolean>;
+  readonly begin: (id: string, lease: string, message: BegunMessage) => Effect.Effect<boolean>;
   /**
    * Moves it past what the endpoint took or does not want, or what was not for it. False,
    * if the lease was lost.
    */
-  readonly advance: (
-    id: string,
-    lease: string,
-    to: {
-      readonly cursor: string | null;
-      readonly deliveredAt: Date | null;
-      readonly problem: EndpointProblem | null;
-      readonly until: Date;
-    },
-  ) => Effect.Effect<boolean>;
+  readonly advance: (id: string, lease: string, to: Progress) => Effect.Effect<boolean>;
   /** Gives it back until something is heard of its session. */
   readonly release: (id: string, lease: string) => Effect.Effect<void>;
   /** Gives it back for whoever comes next, from that moment on. */

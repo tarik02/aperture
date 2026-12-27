@@ -71,7 +71,10 @@ export interface Message {
 /** Sends signed messages to the endpoints of webhook subscriptions. */
 export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
   // The rest of an answer nobody reads is not waited for.
-  const client = HttpClient.withScope(yield* HttpClient.HttpClient);
+  const client = (yield* HttpClient.HttpClient).pipe(
+    HttpClient.withScope,
+    HttpClient.filterStatusOk,
+  );
   const mac = yield* Mac.Mac;
   const random = yield* SecureRandom.SecureRandom;
 
@@ -88,7 +91,7 @@ export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
         Effect.orDie,
       ),
     );
-    const response = yield* client
+    return yield* client
       .execute(
         HttpClientRequest.post(message.url).pipe(
           HttpClientRequest.setHeaders({
@@ -103,16 +106,20 @@ export const makeEndpoint = Effect.fn("Endpoint.make")(function* () {
       .pipe(
         // The endpoint is somebody else's: what this program traces stays here.
         Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        Effect.tapError((error) => Effect.logWarning("a callback endpoint is not reached", error)),
-        Effect.mapError(() => failed("connection_refused")),
+        Effect.catchReason("HttpClientError", "StatusCodeError", ({ response: { status } }) =>
+          Effect.fail(
+            new EndpointFailed({
+              problem: status >= 500 ? "http_5xx" : "http_4xx",
+              unwanted: UNWANTED.includes(status),
+            }),
+          ),
+        ),
+        Effect.catchTag("HttpClientError", (error) =>
+          Effect.logWarning("a callback endpoint is not reached", error).pipe(
+            Effect.andThen(Effect.fail(failed("connection_refused"))),
+          ),
+        ),
       );
-    if (response.status < 200 || response.status >= 300) {
-      return yield* new EndpointFailed({
-        problem: response.status >= 500 ? "http_5xx" : "http_4xx",
-        unwanted: UNWANTED.includes(response.status),
-      });
-    }
-    return response;
   });
 
   const answered = Effect.timeoutOrElse({

@@ -72,7 +72,10 @@ export const makeSubscriptions = Effect.fn("Subscriptions.make")(function* () {
       return Option.none<Subscribed>();
     }
     // A secret that does not open, as after the master key changed, is another one.
-    const before = yield* Effect.option(vault.open(live.value.secret, id));
+    const before = yield* vault.open(live.value.secret, id).pipe(
+      Effect.asSome,
+      Effect.catchTag("Unsealable", () => Effect.succeedNone),
+    );
     const rotated = Option.contains(before, secret)
       ? null
       : { sealed: yield* vault.seal(secret, id), previousUntil: yield* after(ROTATES_FOR) };
@@ -129,9 +132,8 @@ export const makeSubscriptions = Effect.fn("Subscriptions.make")(function* () {
     yield* endpoint
       .verify({ subscriptionId: id, url, secrets: [secret] })
       .pipe(
-        Effect.mapError(
-          ({ problem, message }) =>
-            new McpSchema.CallbackEndpointError({ message, data: { reason: problem } }),
+        Effect.catchTag("EndpointFailed", ({ problem, message }) =>
+          Effect.fail(new McpSchema.CallbackEndpointError({ message, data: { reason: problem } })),
         ),
       );
     const { session_id: sessionId, ...rest } = filter;

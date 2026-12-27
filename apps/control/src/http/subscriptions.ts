@@ -2,6 +2,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Credential } from "../accounts/service.ts";
 import { BROWSER_EVENT, BrowserFilter } from "../mcp/schemas.ts";
@@ -36,7 +37,8 @@ const decodeRequest = Schema.decodeUnknownEffect(McpSchema.JsonRpcRequest);
 const decodeSubscribe = Schema.decodeUnknownEffect(Subscribe);
 const decodeUnsubscribe = Schema.decodeUnknownEffect(Unsubscribe);
 
-const invalid = ({ message }: Schema.SchemaError) => new McpSchema.InvalidParams({ message });
+const invalid = ({ message }: Schema.SchemaError) =>
+  Effect.fail(new McpSchema.InvalidParams({ message }));
 
 const METHODS = ["events/subscribe", "events/unsubscribe"];
 
@@ -66,12 +68,16 @@ export const answer = Effect.fn("Mcp.subscriptions")(function* (
       { status },
     );
 
-  const read = yield* Effect.result(Effect.flatMap(request.json, decodeRequest));
-  if (read._tag === "Failure") {
+  const read = yield* request.json.pipe(
+    Effect.flatMap(decodeRequest),
+    Effect.asSome,
+    Effect.catchTag(["HttpServerError", "SchemaError"], () => Effect.succeedNone),
+  );
+  if (Option.isNone(read)) {
     const error = new McpSchema.InvalidRequest({ message: "Invalid events request" });
     return refused(null, BAD_REQUEST, error);
   }
-  const { id, method, params } = read.success;
+  const { id, method, params } = read.value;
   // What the proxies on the way routed by has to be what is asked for.
   const { headers } = request;
   if (
@@ -96,12 +102,12 @@ export const answer = Effect.fn("Mcp.subscriptions")(function* (
     }
     if (method === "events/unsubscribe") {
       const { arguments: filter, delivery } = yield* decodeUnsubscribe(params).pipe(
-        Effect.mapError(invalid),
+        Effect.catchTag("SchemaError", invalid),
       );
       yield* subscriptions.unsubscribe(credential, { filter, url: delivery.url });
       return {};
     }
-    const asked = yield* decodeSubscribe(params).pipe(Effect.mapError(invalid));
+    const asked = yield* decodeSubscribe(params).pipe(Effect.catchTag("SchemaError", invalid));
     return yield* subscriptions.subscribe(credential, {
       filter: asked.arguments,
       url: asked.delivery.url,
