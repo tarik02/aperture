@@ -1,4 +1,5 @@
 import { DesiredState, ObservedState } from "@aperture-browser/control-api";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -68,8 +69,9 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
   });
 
   const on = Effect.fn("SessionsStore.on")(function* (nodeId: string) {
-    const rows = yield* sql`SELECT id FROM live_sessions WHERE node_id = ${nodeId}`.pipe(all(Id));
-    return rows.map((row) => row.id);
+    return yield* sql`
+      SELECT * FROM live_sessions WHERE node_id = ${nodeId} ORDER BY created_at, id
+    `.pipe(all(Session));
   });
 
   const describe = Effect.fn("SessionsStore.describe")(function* (
@@ -239,26 +241,25 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
   });
 
   const observe = Effect.fn("SessionsStore.observe")(function* (
-    nodeId: string,
+    read: Session,
     seen: Observation,
     now: Date,
   ) {
-    yield* sql`
+    // When it was observed tells one observation from another, so it is later each time,
+    // whatever the clocks of those who write it say. It is read to the millisecond.
+    const written = yield* sql`
       UPDATE live_sessions
       SET observed_state = ${seen.state}, failure = ${seen.failure}, asleep = ${seen.asleep},
-        unreachable_since = NULL, observed_at = ${now},
+        unreachable_since = NULL,
+        observed_at = GREATEST(${now}, observed_at + interval '1 millisecond'),
         suspended_since = CASE
           WHEN ${seen.state} = 'suspended' THEN COALESCE(suspended_since, ${now})
         END
-      WHERE id = ${seen.id} AND node_id = ${nodeId}
-        AND (
-          observed_state IS DISTINCT FROM ${seen.state}
-          OR failure IS DISTINCT FROM ${seen.failure}
-          OR asleep IS DISTINCT FROM ${seen.asleep}
-          OR unreachable_since IS NOT NULL
-          OR (observed_state = 'suspended' AND suspended_since IS NULL)
-        )
-    `.pipe(done);
+      WHERE id = ${read.id} AND node_id = ${read.nodeId}
+        AND date_trunc('milliseconds', observed_at) = ${DateTime.toDate(read.observedAt)}
+      RETURNING id
+    `.pipe(first(Id));
+    return Option.isSome(written);
   });
 
   const gone = Effect.fn("SessionsStore.gone")(function* (nodeId: string, id: string, now: Date) {

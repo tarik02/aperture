@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as FirstAdmin from "./accounts/first-admin.ts";
 import * as Accounts from "./accounts/layer.ts";
 import * as AccountsStoreSql from "./accounts/store-sql.ts";
+import * as Cluster from "./cluster.ts";
 import * as Database from "./database.ts";
 import * as EventsForgetting from "./events/forgetting.ts";
 import * as Events from "./events/layer.ts";
@@ -41,6 +42,7 @@ import * as PolicyStoreSql from "./policy/store-sql.ts";
 import * as NodesStoreSql from "./nodes/store-sql.ts";
 import * as Providers from "./providers/layer.ts";
 import * as ProvidersStoreSql from "./providers/store-sql.ts";
+import * as RestartsStoreSql from "./restarts/store-sql.ts";
 import * as Routing from "./routing/layer.ts";
 import * as Sessions from "./sessions/layer.ts";
 import * as Secrets from "./secrets.ts";
@@ -68,6 +70,7 @@ export const stores = Layer.mergeAll(
   NodesStoreSql.layer,
   PolicyStoreSql.layer,
   ProvidersStoreSql.layer,
+  RestartsStoreSql.layer,
   SearchStoreSql.layer,
   SessionsStoreSql.layer,
   SharesStoreSql.layer,
@@ -167,6 +170,18 @@ const metrics = Layer.unwrap(
   }),
 );
 
+/**
+ * What is done with nobody asking, each job by one of the control planes on the database at
+ * a time. What deals the jobs out is theirs alone, so that as this program stops they go to
+ * the others at once, and do not wait for the requests that are still answered.
+ */
+const jobs = Layer.mergeAll(
+  Following.layer,
+  Forgetting.layer,
+  EventsForgetting.layer,
+  Lifecycle.layer,
+).pipe(Layer.provide(Cluster.layer));
+
 const serving = Layer.mergeAll(
   HttpRouter.serve(
     Layer.mergeAll(
@@ -183,12 +198,9 @@ const serving = Layer.mergeAll(
     ),
   ),
   metrics,
-  Following.layer,
+  jobs,
   FirstAdmin.layer,
   V1Credentials.announce,
-  Forgetting.layer,
-  EventsForgetting.layer,
-  Lifecycle.layer,
 ).pipe(Layer.provide(services));
 
 /**
