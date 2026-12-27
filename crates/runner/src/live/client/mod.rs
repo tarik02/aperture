@@ -1106,6 +1106,7 @@ impl Client {
             | Message::Select(_)
             | Message::Viewport(_)
             | Message::Device(_)
+            | Message::Background(_)
             | Message::SetMode(_)
             | Message::Lease(_)
             | Message::RtcOffer(_)
