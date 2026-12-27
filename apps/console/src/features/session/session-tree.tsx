@@ -703,13 +703,28 @@ function KeptAtHand({
   const empty = shown.length === 0;
   const last = shown.length - 1;
   const mayKeep = useKeepAtHand() !== undefined;
-  if (empty && !mayKeep) {
-    return null;
+  if (empty) {
+    // Only while something is dragged, and over the name of the first workspace: what is
+    // dragged is not to have the ground move under it.
+    return mayKeep && dropping !== undefined ? (
+      <div className="aperture:sticky aperture:top-0 aperture:z-20 aperture:h-0">
+        <div className="aperture:absolute aperture:inset-x-0 aperture:top-0 aperture:bg-sidebar aperture:px-2 aperture:py-0.5">
+          <p
+            data-console-at-hand
+            className={cn(
+              "aperture:flex aperture:h-7 aperture:items-center aperture:justify-center aperture:gap-1.5 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/50 aperture:text-xs aperture:text-sidebar-foreground",
+              dropping.before === null && "aperture:border-solid aperture:bg-sidebar-accent",
+            )}
+          >
+            <Bookmark className="aperture:size-3" />
+            Drop here to keep at hand
+          </p>
+        </div>
+      </div>
+    ) : null;
   }
   return (
-    // In a place of its own at the top, there before anything is dragged: what is dragged is
-    // not to have the ground move under it, nor the list be covered. It stays in reach as
-    // the list scrolls.
+    // At the top, and in reach there as the list scrolls.
     <SidebarGroup
       role="group"
       aria-label="Kept at hand"
@@ -722,33 +737,19 @@ function KeptAtHand({
         data-console-at-hand
         className="aperture:max-h-[40svh] aperture:overflow-y-auto aperture:py-0.5"
       >
-        {empty ? (
-          <p
-            className={cn(
-              "aperture:flex aperture:h-7 aperture:items-center aperture:justify-center aperture:gap-1.5 aperture:rounded-md aperture:border aperture:border-dashed aperture:border-sidebar-foreground/20 aperture:text-xs aperture:text-sidebar-foreground/50",
-              dropping !== undefined &&
-                "aperture:border-sidebar-foreground/50 aperture:text-sidebar-foreground",
-              dropping?.before === null && "aperture:border-solid aperture:bg-sidebar",
-            )}
-          >
-            <Bookmark className="aperture:size-3" />
-            Drag here to keep at hand
-          </p>
-        ) : (
-          <SidebarMenu className="aperture:gap-0.5">
-            {shown.map(({ one, session, key }, index) => (
-              <li key={key} className="aperture:relative">
-                {dropping?.before === key ? <Line at="above" /> : null}
-                {dropping?.before === null && index === last ? <Line at="below" /> : null}
-                {one.tab === null ? (
-                  <KeptSession one={one} session={session} active={session.id === activeId} />
-                ) : (
-                  <KeptTab one={one} session={session} />
-                )}
-              </li>
-            ))}
-          </SidebarMenu>
-        )}
+        <SidebarMenu className="aperture:gap-0.5">
+          {shown.map(({ one, session, key }, index) => (
+            <li key={key} className="aperture:relative">
+              {dropping?.before === key ? <Line at="above" /> : null}
+              {dropping?.before === null && index === last ? <Line at="below" /> : null}
+              {one.tab === null ? (
+                <KeptSession one={one} session={session} active={session.id === activeId} />
+              ) : (
+                <KeptTab one={one} session={session} />
+              )}
+            </li>
+          ))}
+        </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
   );

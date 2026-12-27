@@ -561,13 +561,16 @@ function Running({ session, kept, watch, tab }: RunningProps) {
             sideTabs={{
               into,
               onDrag: (dragged, at, dropped) => {
+                if (keep === undefined || onlooks) {
+                  return false;
+                }
                 const one = { sessionId: session.id, tab: dragged };
                 if (!dropped || at === undefined) {
                   dragAt(one, at);
                   return false;
                 }
                 const before = dropAt(one, at);
-                if (before === undefined || keep === undefined) {
+                if (before === undefined) {
                   return false;
                 }
                 keep({ one, kept: true, before });

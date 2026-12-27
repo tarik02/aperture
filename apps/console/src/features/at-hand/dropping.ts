@@ -36,17 +36,20 @@ const placeAt = (dragged: AtHand, point: Point): string | null | undefined => {
   if (list === null) {
     return undefined;
   }
+  const rows = list.querySelectorAll<HTMLElement>("[data-console-at-hand-item]");
   const box = list.getBoundingClientRect();
+  // With nothing in it, it lies over the sessions, and one right below it is not in it yet.
+  const below = rows.length === 0 ? 0 : NEAR_PX;
   if (
     point.x < box.left - NEAR_PX ||
     point.x > box.right + NEAR_PX ||
     point.y < box.top - NEAR_PX ||
-    point.y > box.bottom + NEAR_PX
+    point.y > box.bottom + below
   ) {
     return undefined;
   }
   const own = atHandKey(dragged);
-  for (const row of list.querySelectorAll<HTMLElement>("[data-console-at-hand-item]")) {
+  for (const row of rows) {
     const key = row.dataset.consoleAtHandItem;
     const { top, height } = row.getBoundingClientRect();
     if (key !== undefined && key !== own && point.y < top + height / 2) {
