@@ -35,7 +35,7 @@ A tab's time to sit unused before it closes by itself. The automation gives the 
 _Avoid_: Temporary tab, idle timeout, TTL
 
 **Page mode**:
-How a tab's pages are shown: as on a desktop, as on a phone, or _auto_, which is as on what whoever holds the tab's lease uses. A phone's pages get a phone's user agent and client hints, of the session's own browser and version, touch in place of a mouse, and a phone's viewport. It is the tab's, whoever watches: watching changes nothing, and neither does the automation, which has no device and sets the mode where one is to stay. A mode that is set loads the page again; a holder that changes leaves the page as it loaded.
+How a tab's pages are shown: as on a desktop, as on a phone, or _auto_, which is as on what whoever holds the tab's lease uses, and until someone does, as on what it was opened from. A phone's pages get a phone's user agent and client hints, of the session's own browser and version, touch in place of a mouse, and a phone's viewport. It is the tab's, whoever watches: watching changes nothing, and neither does the automation, which has no device: it sets the mode where one is to stay, and says so where it opens a tab for someone who uses a phone. A mode that is set loads the page again; a holder that changes leaves the page as it loaded.
 _Avoid_: Device emulation, responsive mode
 
 **Live protocol**:

@@ -1546,7 +1546,8 @@ export type Go = Message<"aperture.live.v1.Go"> & {
   } | { case: undefined; value?: undefined };
 
   /**
-   * The page opens in a new tab rather than in the target's.
+   * The page opens in a new tab rather than in the target's. It is shown as the target is;
+   * where that is `PAGE_MODE_AUTO`, as on what this client is used from.
    *
    * @generated from field: bool new_tab = 3;
    */
@@ -2712,8 +2713,9 @@ export enum PageMode {
 
   /**
    * As on what its holder uses: as on a phone once a client that is a phone holds the
-   * tab, and as on a desktop once one that is none does. Watching changes nothing, and
-   * neither does the session's automation, which has no device: the tab stays as it was.
+   * tab, and as on a desktop once one that is none does. Until someone holds it, as on
+   * what it was opened from. Watching changes nothing, and neither does the session's
+   * automation, which has no device: the tab stays as it was.
    * A page that is there when this changes is left as it loaded; the pages that load
    * after are asked for as the tab is by then.
    *

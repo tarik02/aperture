@@ -518,9 +518,7 @@ impl Pages {
     /// Opens a page on the web in the target's tab.
     pub async fn open(&self, target: &str, url: &str) -> anyhow::Result<()> {
         ensure_web(url)?;
-        self.call(target, "Page.navigate", json!({ "url": url }))
-            .await?;
-        Ok(())
+        self.navigate(target, url).await
     }
 
     /// Opens a tab, on a page on the web or on none, and gives its page. The tab is shown
@@ -543,15 +541,38 @@ impl Pages {
             (false, true) => "about:blank",
             (false, false) => url,
         };
-        let page = match self.tabs.open(first, like, after).await {
-            Ok(page) => page,
+        let page = self.open_at(first, like, after).await?;
+        if first != url && !url.is_empty() {
+            let (pages, page, url) = (self.clone(), page.clone(), url.to_owned());
+            tokio::spawn(async move {
+                if let Err(err) = pages.navigate(&page, &url).await {
+                    warn!(
+                        page,
+                        "a tab that was opened did not go to its page: {err:#}"
+                    );
+                }
+            });
+        }
+        Ok(page)
+    }
+
+    /// Opens a tab on `url`, whatever it is, and gives its page. A tab that is to be shown
+    /// as on a phone asks for `url` before it is: it is opened empty, and then taken there.
+    pub async fn open_at(
+        &self,
+        url: &str,
+        like: Option<Like>,
+        after: Option<u32>,
+    ) -> anyhow::Result<String> {
+        match self.tabs.open(url, like, after).await {
+            Ok(page) => Ok(page),
             Err(err) => {
                 warn!("a tab did not open in a window of its own, so it is moved to one: {err:#}");
                 // The browser may tell of the tab before it answers with it.
-                let opening = self.tabs.opening().await;
+                let _opening = self.tabs.opening().await;
                 let made = self
                     .browser
-                    .call("Target.createTarget", json!({ "url": first }))
+                    .call("Target.createTarget", json!({ "url": url }))
                     .await?;
                 let page = made["targetId"]
                     .as_str()
@@ -563,23 +584,16 @@ impl Pages {
                 if let Some(after) = after {
                     self.tabs.place_after(page.clone(), after);
                 }
-                drop(opening);
-                page
+                Ok(page)
             }
-        };
-        if first != url && !url.is_empty() {
-            let (pages, page, url) = (self.clone(), page.clone(), url.to_owned());
-            tokio::spawn(async move {
-                let gone = pages.call(&page, "Page.navigate", json!({ "url": url }));
-                if let Err(err) = gone.await {
-                    warn!(
-                        page,
-                        "a tab that was opened did not go to its page: {err:#}"
-                    );
-                }
-            });
         }
-        Ok(page)
+    }
+
+    /// Takes the target's page to `url`, whatever it is, once it is shown as its tab is.
+    pub async fn navigate(&self, target: &str, url: &str) -> anyhow::Result<()> {
+        self.call(target, "Page.navigate", json!({ "url": url }))
+            .await?;
+        Ok(())
     }
 
     /// Takes note of which ways the history of a page goes now.

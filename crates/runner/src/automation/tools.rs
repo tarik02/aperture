@@ -41,6 +41,10 @@ impl TabsTool {
                 (`left`), and whether its time runs now (`running`), which it does unless \
                 a person watches or holds the tab; none for a tab that stays open. \
                 `new` opens one, at `url` when given, and returns it; `close` closes `tab`. \
+                `new` takes `mode`, and `width` x `height` at `scale`, as the actions of those \
+                names do, for the tab to be so before its page is asked for. A tab opened for \
+                a person who uses a phone takes `phone`, in place of a `mode`: it is a \
+                phone's until someone holds it from something else. \
                 A tab you open closes by itself once it sat unused for the session's own \
                 time, or for `autoCloseAfter` seconds; `keepOpen` keeps it open. \
                 `auto_close` gives `tab` such a time, from now: `autoCloseAfter`, \
@@ -72,10 +76,11 @@ impl TabsTool {
                     },
                     "autoCloseAfter": auto_close_after(),
                     "keepOpen": { "type": "boolean", "description": KEEP_OPEN },
-                    "width": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
-                    "height": { "type": "integer", "description": "viewport: CSS px, 64 to 4096." },
-                    "scale": { "type": "number", "description": "viewport: device pixels to a CSS px, 0.5 to 4." },
+                    "width": { "type": "integer", "description": "viewport, new: CSS px, 64 to 4096." },
+                    "height": { "type": "integer", "description": "viewport, new: CSS px, 64 to 4096." },
+                    "scale": { "type": "number", "description": "viewport, new: device pixels to a CSS px, 0.5 to 4." },
                     "mode": { "type": "string", "enum": ["auto", "desktop", "mobile"] },
+                    "phone": { "type": "boolean", "description": "new: whoever the tab is for uses a phone." },
                     "reload": { "type": "boolean", "description": "mode: load the page again (default true)." },
                 },
             }),

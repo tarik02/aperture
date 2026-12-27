@@ -36,6 +36,7 @@ use browse_core::{
     Browser, Cdp, HandoffResult, TabId, TabInfo, TabOptions, TabState, Tool, ToolContext,
     ToolOutput, ToolSpec,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     sync::{OwnedMutexGuard, watch},
@@ -59,7 +60,7 @@ use crate::{
     pace::{Pace, Paced},
     pages::Pages,
     presence::{Identity, MemberId, Membership, Presence},
-    targets::Target,
+    targets::{Like, Mode, Target},
 };
 
 /// Long enough for a tab the extension did not give a window to be opened again in one.
@@ -227,6 +228,7 @@ impl Automation {
             tabs: Mutex::default(),
             presence: presence.clone(),
             idle: idle.clone(),
+            pages: pages.clone(),
         });
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
@@ -400,6 +402,10 @@ impl Automation {
             Ok(asked) => asked,
             Err(err) => return ToolOutput::error(format!("{err:#}")),
         };
+        let like = match opened_like(name, &arguments) {
+            Ok(like) => like,
+            Err(err) => return ToolOutput::error(format!("{err:#}")),
+        };
         let (member, acting) = self.member(caller);
         let _lets_go = acts.then(|| LetsGo::new(&self.session.presence, member.id, acting));
         let browser = Arc::new(Acting {
@@ -408,6 +414,7 @@ impl Automation {
             acts,
             held: tokio::sync::Mutex::new(None),
             close_after,
+            like,
             notes: Mutex::default(),
         });
         let context = ToolContext {
@@ -553,6 +560,32 @@ fn close_after(name: &str, arguments: &mut Value) -> anyhow::Result<Ask> {
     }
 }
 
+/// How a tab that `tabs` opens is shown from its first page on, as its arguments ask.
+fn opened_like(name: &str, arguments: &Value) -> anyhow::Result<Option<Like>> {
+    if name != "tabs" || arguments["action"] != "new" {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    struct Asked {
+        mode: Option<Mode>,
+        phone: Option<bool>,
+        width: Option<u32>,
+        height: Option<u32>,
+        scale: Option<f64>,
+    }
+    let asked = Asked::deserialize(arguments).context("invalid arguments")?;
+    let size = match (asked.width, asked.height) {
+        (Some(width), Some(height)) => Some((width, height, asked.scale)),
+        (None, None) => None,
+        _ => bail!("pass both `width` and `height`, or neither"),
+    };
+    if asked.mode.is_none() && asked.phone.is_none() && size.is_none() {
+        return Ok(None);
+    }
+    let mode = asked.mode.unwrap_or_default();
+    Ok(Some(Like::asked(mode, asked.phone == Some(true), size)))
+}
+
 /// Lets go of the keys and buttons a caller's calls left held down once the last of them
 /// ends, however it ended: one that ran out of time, failed or whose caller went away
 /// stops wherever it was, as between a key's press and its release, and the key would
@@ -620,6 +653,7 @@ struct Session {
     tabs: Mutex<Tabs>,
     presence: Arc<Presence>,
     idle: IdleTabs,
+    pages: Pages,
 }
 
 /// The session as one of the automation's callers has it: what they do in a tab is theirs
@@ -631,6 +665,8 @@ struct Acting {
     held: tokio::sync::Mutex<Option<(Arc<TabSession>, OwnedMutexGuard<()>)>>,
     /// How long a tab the call opens may sit unused, as the caller asks.
     close_after: Ask,
+    /// How a tab the call opens is shown, where the caller says.
+    like: Option<Like>,
     /// What the caller is told besides the call's result.
     notes: Mutex<Vec<String>>,
 }
@@ -741,28 +777,18 @@ impl Session {
             options: TabOptions::default(),
         }
     }
-}
 
-#[async_trait]
-impl Browser for Session {
-    async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
+    /// Opens a tab, shown `like` that from its first page on where given, and gives it once
+    /// its page has loaded.
+    async fn open(&self, url: Option<&str>, like: Option<Like>) -> anyhow::Result<TabInfo> {
         let url = url.unwrap_or("about:blank");
-        let id = match self.shown.open(url, None, None).await {
-            Ok(id) => id,
-            Err(err) => {
-                tracing::warn!(
-                    "a tab did not open in a window of its own, so it is moved to one: {err:#}"
-                );
-                let created = self
-                    .browser
-                    .call("Target.createTarget", json!({ "url": url }))
-                    .await?;
-                created["targetId"]
-                    .as_str()
-                    .context("the browser opened no tab")?
-                    .to_owned()
-            }
+        // A page asked for before the tab is shown as on a phone would be a desktop's.
+        let first = if like.is_some_and(|like| like.mobile) {
+            "about:blank"
+        } else {
+            url
         };
+        let id = self.pages.open_at(first, like, None).await?;
 
         // The page is a target once its window is settled: at once where it opened in one
         // of its own, once the extension moved it to one, or once it was opened again in
@@ -798,6 +824,14 @@ impl Browser for Session {
         self.shown.watch(opened.tab);
         let tab = self.tab_of(&opened);
 
+        if first != url {
+            // A site that is slow to answer is one that is slow to load.
+            let gone = timeout(LOAD_WITHIN, self.pages.navigate(&opened.id, url));
+            if let Ok(Err(err)) = gone.await {
+                warn!("a tab that was opened did not go to its page: {err:#}");
+            }
+        }
+
         let cdp = self.cdp(tab).await?;
         let deadline = Instant::now() + LOAD_WITHIN;
         loop {
@@ -815,6 +849,13 @@ impl Browser for Session {
             sleep(Duration::from_millis(50)).await;
         }
         self.target_of(tab).map(|target| self.info(&target))
+    }
+}
+
+#[async_trait]
+impl Browser for Session {
+    async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
+        self.open(url, None).await
     }
 
     async fn tabs(&self) -> anyhow::Result<Vec<TabInfo>> {
@@ -885,7 +926,7 @@ impl Browser for Session {
 #[async_trait]
 impl Browser for Acting {
     async fn open_tab(&self, url: Option<&str>, options: &TabOptions) -> anyhow::Result<TabInfo> {
-        let opened = self.session.open_tab(url, options).await?;
+        let opened = self.session.open(url, self.like).await?;
         if let Ok(tab) = u32::try_from(opened.tab) {
             self.watch(tab);
             let asked = if options.keep_open {
