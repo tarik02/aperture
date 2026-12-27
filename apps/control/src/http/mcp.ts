@@ -18,6 +18,7 @@ import { Accounts } from "../accounts/service.ts";
 import { Forbidden, SettingInvalid } from "../errors.ts";
 import { browserEvents } from "../mcp/browser-events.ts";
 import { anyone, calling, EventAccess } from "../mcp/caller.ts";
+import * as Connections from "../mcp/connections.ts";
 import { SessionTools, type SessionToolError } from "../mcp/service.ts";
 import { advertised } from "../mcp/webhooks.ts";
 import sessionTools from "../mcp/gen/session-tools.json" with { type: "json" };
@@ -464,7 +465,7 @@ export const layer = Layer.unwrap(
           ),
         );
       }).pipe(open),
-    ).layer;
+    );
 
     const forwarded = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -545,14 +546,10 @@ export const layer = Layer.unwrap(
           version: fullVersion(settings.commit),
           instructions: INSTRUCTIONS,
           path: PATH,
-          protocols: [
-            McpProtocol.v2026_07_28,
-            McpProtocol.v2025_11_25,
-            McpProtocol.v2025_06_18,
-            McpProtocol.v2025_03_26,
-            McpProtocol.v2024_11_05,
-          ],
-        }).pipe(Layer.provide(admitted)),
+          protocols: [McpProtocol.v2026_07_28, ...Connections.PROTOCOLS],
+          maxSessions: Connections.KEPT,
+          // Who calls is asked first, and then for which connection.
+        }).pipe(Layer.provide(Connections.anywhere.combine(admitted).layer)),
       ),
     );
   }),
