@@ -86,8 +86,29 @@ const PASSWORD_SCHEMA = {
   maxPasswordLength: 1024,
 } as const;
 
-export const migrateAuth = async (database: Pool) => {
-  const migrations = await getMigrations({
+/** What the programs that start on one database at once take turns by. */
+const MIGRATING = "identity:migrations";
+
+/**
+ * Brings better-auth's tables up to date, one program at a time: better-auth looks for what
+ * is missing and makes it, and two that look at once both make it, which one of them does
+ * not survive. The turn lasts as long as a transaction on a connection of its own, which is
+ * one connection to the database behind a pooler too, and ends with that connection.
+ */
+const migrateInTurn = async (database: Pool, options: BetterAuthOptions) => {
+  const turn = await database.connect();
+  try {
+    await turn.query("BEGIN");
+    await turn.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [MIGRATING]);
+    const migrations = await getMigrations(options);
+    await migrations.runMigrations();
+  } finally {
+    turn.release(true);
+  }
+};
+
+export const migrateAuth = (database: Pool) =>
+  migrateInTurn(database, {
     secret: "migration-only-unused",
     database,
     user: USER_SCHEMA,
@@ -98,8 +119,6 @@ export const migrateAuth = async (database: Pool) => {
       genericOAuth({ config: [] }),
     ],
   });
-  await migrations.runMigrations();
-};
 
 /** What someone who signs in with a password sends, of which the address alone is read. */
 const Tried = Schema.fromJsonString(Schema.Struct({ email: Schema.optional(Schema.String) }));
@@ -329,10 +348,7 @@ export const makeIdentity = Effect.fn("Identity.make")(function* () {
     Config.withDefault(false),
   );
   if (!assumeMigrated) {
-    yield* Effect.promise(async () => {
-      const migrations = await getMigrations(optionsFor([]));
-      await migrations.runMigrations();
-    });
+    yield* Effect.promise(() => migrateInTurn(database, optionsFor([])));
   }
 
   // A provider that does not answer holds nobody up who signs in without one: they are
