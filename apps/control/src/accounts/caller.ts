@@ -1,8 +1,14 @@
-import type { Caller } from "@aperture-browser/control-api";
+import { type Caller, covers, type Scope } from "@aperture-browser/control-api";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Forbidden } from "../errors.ts";
 import type { Account } from "./schemas.ts";
+
+/** Scope is independent of ownership: a token needs both. */
+export const withScope = (scope: Scope) => (caller: Caller) =>
+  covers(caller.scopes, scope)
+    ? Effect.succeed(caller)
+    : Effect.fail(new Forbidden({ message: `this token is not for ${scope}` }));
 
 /** The caller's account, for what is an account's alone to do: make sessions, take snapshots. */
 export const accountOf = (caller: Caller): Effect.Effect<Account, Forbidden> =>

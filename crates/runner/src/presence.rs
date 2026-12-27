@@ -175,6 +175,7 @@ struct State {
 }
 
 pub struct Presence {
+    events: crate::events::Events,
     compositor: Handle,
     state: Mutex<State>,
     told: watch::Sender<Present>,
@@ -194,10 +195,11 @@ impl Drop for Membership {
 }
 
 impl Presence {
-    pub fn new(compositor: Handle) -> Arc<Self> {
+    pub fn new(compositor: Handle, events: crate::events::Events) -> Arc<Self> {
         let presence = Arc::new(Self {
             compositor,
             state: Mutex::default(),
+            events,
             told: watch::Sender::new(Present::default()),
             marks: broadcast::Sender::new(MARKS),
         });
@@ -719,6 +721,7 @@ impl Presence {
         self.told.send_if_modified(|told| {
             let changed = *told != present;
             if changed {
+                self.events.leases(&told.leases, &present.leases);
                 *told = present;
             }
             changed

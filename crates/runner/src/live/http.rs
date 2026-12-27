@@ -125,6 +125,10 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
         let once_restored = axum::middleware::from_fn_with_state(live.clone(), once_restored);
         let tools = Router::new()
             .nest_service("/mcp", mcp::service(automation))
+            .layer(axum::middleware::from_fn_with_state(
+                live.tabs.events().clone(),
+                mcp::events::dispatch,
+            ))
             .layer(once_restored);
         app = app.merge(tools);
     }

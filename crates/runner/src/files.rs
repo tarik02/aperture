@@ -144,6 +144,7 @@ impl Downloads {
 /// Has the browser save what it downloads into the session's files without asking, and
 /// follows what it downloads.
 pub async fn follow_downloads(
+    notices: crate::events::Events,
     browser: cdp::Client,
     files: &Path,
     allowed: bool,
@@ -197,11 +198,15 @@ pub async fn follow_downloads(
                     let bytes = |field: &str| event.params[field].as_f64().unwrap_or(0.0) as u64;
                     download.received = bytes("receivedBytes");
                     download.total = Some(bytes("totalBytes")).filter(|total| *total > 0);
+                    let previous = download.state;
                     download.state = match event.params["state"].as_str() {
                         Some("completed") => Progress::Done,
                         Some("canceled") => Progress::Failed,
                         _ => Progress::Running,
                     };
+                    if previous == Progress::Running && download.state == Progress::Done {
+                        notices.downloaded();
+                    }
                     let saved = event.params["filePath"].as_str().map(Path::new);
                     if let Some(name) = saved.and_then(|saved| saved.file_name()?.to_str()) {
                         name.clone_into(&mut download.name);

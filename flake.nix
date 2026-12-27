@@ -230,6 +230,7 @@
             ./package.json
             ./pnpm-lock.yaml
             ./pnpm-workspace.yaml
+            ./patches
             ./tsconfig.base.json
             ./vite.config.ts
           ];
@@ -261,6 +262,7 @@
               ./package.json
               ./pnpm-lock.yaml
               ./pnpm-workspace.yaml
+              ./patches
               ./tsconfig.base.json
               ./vite.config.ts
               (manifests ./apps)
