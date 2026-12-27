@@ -495,7 +495,8 @@ export function TabFavicon({ src }: { src: string | undefined }) {
 
   if (src === undefined || failedSrc === src) {
     return (
-      <Globe2 className="aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground" />
+      // As wide as an icon with what is beside it, so that the titles of a list line up.
+      <Globe2 className="aperture:mx-px aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground" />
     );
   }
 

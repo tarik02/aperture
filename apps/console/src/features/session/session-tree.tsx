@@ -22,14 +22,14 @@ import {
 } from "@aperture-browser/ui/components/sidebar";
 import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
-import { useTabsOnSide } from "@aperture-browser/session-react";
+import { TabFavicon, useTabsOnSide } from "@aperture-browser/session-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { ChevronRight, Globe2, Pin, PinOff, Plus, X } from "lucide-react";
+import { ChevronRight, Pin, PinOff, Plus, X } from "lucide-react";
 import {
   createContext,
   type Dispatch,
@@ -53,7 +53,6 @@ import { useMay } from "#/features/auth/access.ts";
 import {
   SessionPicture,
   type ShownTab,
-  TabIcon,
   useSessionPicture,
 } from "#/features/session/session-picture.tsx";
 import { type Session, useSessionsQuery } from "#/features/session/session.queries.ts";
@@ -131,12 +130,15 @@ function useTabActions(session: Session) {
 function RowButton({
   label,
   always = false,
+  quiet = false,
   onClick,
   children,
 }: {
   label: string;
   /** It is there without the pointer too. */
   always?: boolean;
+  /** As faint as the workbench's own list has it, until the pointer is on the row. */
+  quiet?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -151,6 +153,8 @@ function RowButton({
         always
           ? "aperture:flex"
           : "aperture:hidden aperture:group-focus-within/row:flex aperture:group-hover/row:flex",
+        quiet &&
+          "aperture:text-current aperture:opacity-55 aperture:group-hover/row:opacity-100 aperture:hover:opacity-100 aperture:pointer-coarse:opacity-100 aperture:[&>svg]:size-3",
       )}
     >
       {children}
@@ -244,6 +248,18 @@ function Row({
 
   /** A tab below its session, which looks as the workbench's own list has it. */
   const nested = one.tab !== null && place !== "kept";
+  const mark = kept ? (
+    <button
+      type="button"
+      data-console-kept-mark
+      aria-label="Stop keeping at hand"
+      title="Kept at hand: press to stop"
+      onClick={() => keep({ one, kept: false })}
+      className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
+    >
+      <Pin className="aperture:size-3" />
+    </button>
+  ) : null;
   const row = (
     <div
       ref={ref}
@@ -292,27 +308,22 @@ function Row({
             }
           }}
           className={cn(
-            "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:focus-visible:ring-2",
-            before === undefined && (nested ? "aperture:pl-[9px]" : "aperture:pl-2"),
+            "aperture:flex aperture:h-full aperture:min-w-0 aperture:flex-1 aperture:items-center aperture:rounded-md aperture:outline-hidden aperture:ring-sidebar-ring aperture:ring-inset aperture:focus-visible:ring-2",
+            before === undefined
+              ? nested
+                ? "aperture:pl-[9px]"
+                : "aperture:pl-2"
+              : // Room for the ring beside what is before it, with nothing moved by that.
+                "aperture:-ml-1 aperture:pl-1",
             nested ? "aperture:gap-1.5" : "aperture:gap-2",
           )}
         >
           {icon}
           <span className="aperture:truncate">{label}</span>
         </Link>
-        {after}
-        {kept ? (
-          <button
-            type="button"
-            data-console-kept-mark
-            aria-label="Stop keeping at hand"
-            title="Kept at hand: press to stop"
-            onClick={() => keep({ one, kept: false })}
-            className="aperture:flex aperture:size-5 aperture:shrink-0 aperture:items-center aperture:justify-center aperture:rounded-sm aperture:text-sidebar-foreground/50 aperture:hover:bg-sidebar-border aperture:hover:text-sidebar-foreground aperture:pointer-coarse:size-9"
-          >
-            <Pin className="aperture:size-3" />
-          </button>
-        ) : null}
+        {/* Whichever of the two is always there is last, so that neither moves the other. */}
+        {nested ? mark : after}
+        {nested ? after : mark}
       </ContextMenuTrigger>
       <ContextMenuContent className="aperture:min-w-48">
         <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !kept })}>
@@ -348,19 +359,14 @@ function TabRow({
       active={watched}
       dimmed={!runs(session)}
       data={{ "data-console-tree-tab": String(tab.tab), ...data }}
-      icon={
-        tab.icon === undefined ? (
-          <Globe2 className="aperture:size-3.5 aperture:shrink-0 aperture:text-muted-foreground" />
-        ) : (
-          <TabIcon source={tab.icon} />
-        )
-      }
+      icon={<TabFavicon src={tab.icon} />}
       label={tabTitle(tab)}
       after={
         actions.may ? (
           <RowButton
             label="Close tab"
             always={place !== "kept"}
+            quiet={place !== "kept"}
             onClick={() => actions.close(tab.tab)}
           >
             <X />
