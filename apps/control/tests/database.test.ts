@@ -30,6 +30,8 @@ suite(database)("the database", (it) => {
         "policy",
         "starred",
         "search",
+        "event_subscriptions",
+        "session_restarts",
         "at_hand",
       ]);
 
@@ -42,6 +44,7 @@ suite(database)("the database", (it) => {
         "api_tokens",
         "at_hand",
         "control_migrations",
+        "event_subscriptions",
         "events",
         "nodes",
         "oauth_clients",
@@ -51,6 +54,7 @@ suite(database)("the database", (it) => {
         "providers",
         "providers_revision",
         "registration_tokens",
+        "session_restarts",
         "session_shares",
         "sessions",
         "settings",

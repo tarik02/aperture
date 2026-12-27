@@ -10,7 +10,7 @@ use axum::{
     Extension, Router,
     body::{Body, Bytes},
     extract::{RawPathParams, Request, State, WebSocketUpgrade, ws::Message},
-    http::{StatusCode, Uri, header},
+    http::{Method, StatusCode, Uri, header},
     response::{Html, IntoResponse, Response},
     routing::{delete, get},
 };
@@ -58,8 +58,9 @@ impl Dismissals {
             let lapsed = async {
                 match caller.until {
                     Some(until) => {
-                        let left = until.duration_since(SystemTime::now()).unwrap_or_default();
-                        tokio::time::sleep(left).await;
+                        if let Ok(left) = until.duration_since(SystemTime::now()) {
+                            tokio::time::sleep(left).await;
+                        }
                     }
                     None => std::future::pending().await,
                 }
@@ -139,6 +140,7 @@ pub fn viewer() -> Response {
 async fn forward(
     State(sessions): State<Arc<dyn Sessions>>,
     Which(id): Which,
+    Extension(dismissals): Extension<Dismissals>,
     request: Request,
 ) -> Response {
     // As the client wrote it: a path taken apart and put together again is another one
@@ -155,7 +157,7 @@ async fn forward(
     if !asked.is_empty() {
         rest = format!("{rest}?{}", asked.join("&"));
     }
-    forward_to(&*sessions, &id, &rest, request).await
+    forward_to(&*sessions, &dismissals, &id, &rest, request).await
 }
 
 fn strip_caller_headers(headers: &mut axum::http::HeaderMap) {
@@ -205,25 +207,51 @@ pub async fn look(
     Ok(answer.map(Body::new))
 }
 
+/// Only the MCP event dispatcher may receive a passive request. It consumes these
+/// POSTs before tool dispatch and rejects a body whose method differs from the header.
+/// In particular, the header on any other endpoint cannot opt it out of activity.
+fn observes_events(request: &Request) -> bool {
+    let path = request.uri().path();
+    request.method() == Method::POST
+        && (path == "/mcp" || path.starts_with("/mcp/"))
+        && request.headers().get_all("mcp-method").iter().any(|value| {
+            matches!(
+                value.as_bytes(),
+                b"events/list" | b"events/poll" | b"events/stream"
+            )
+        })
+}
+
 /// Passes the request on to the session's runner, as a request for `path` there.
 async fn forward_to(
     sessions: &dyn Sessions,
+    dismissals: &Dismissals,
     id: &str,
     path: &str,
     mut request: Request,
 ) -> Response {
-    let live = match sessions.live(id).await {
+    // Subscribe before any await: dismissal while the runner prepares its answer
+    // must also end a stream, even before its first chunk.
+    let caller = request.extensions().get::<Caller>().cloned();
+    let out = dismissals.out(id.to_owned(), caller.clone());
+    let observing = observes_events(&request);
+    let endpoint = if observing {
+        sessions.observe(id)
+    } else {
+        sessions.live(id)
+    };
+    let live = match endpoint.await {
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
-    let here = sessions.present(id);
+    let here = (!observing).then(|| sessions.present(id));
     // The session knows nothing of these paths or of tokens.
     *request.uri_mut() = match path.parse::<Uri>() {
         Ok(uri) => uri,
         Err(err) => return (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
     };
     request.headers_mut().remove(header::AUTHORIZATION);
-    match request.extensions().get::<Caller>().cloned() {
+    match caller {
         Some(caller) => {
             if let Err(err) = caller.name_in(request.headers_mut()) {
                 return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
@@ -236,13 +264,24 @@ async fn forward_to(
 
     match send(&live.socket, request).await {
         Ok(response) => {
+            let events = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"));
             response.map(|incoming| {
-                Body::from_stream(futures_util::stream::unfold(
+                let stream = futures_util::stream::unfold(
                     (incoming.into_data_stream(), here),
                     |(mut data, here)| async move {
                         data.next().await.map(|chunk| (chunk, (data, here)))
                     },
-                ))
+                );
+                if events {
+                    Body::from_stream(stream.take_until(out))
+                } else {
+                    Body::from_stream(stream)
+                }
             })
         }
         Err(err) => (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),

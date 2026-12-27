@@ -92,6 +92,11 @@ impl IntoResponse for Refused {
 pub trait Sessions: Send + Sync + 'static {
     /// The live endpoints of the session, for someone who reaches it.
     fn live<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>>;
+    /// Observe without waking the session or counting as activity. A standalone runner
+    /// is always live; supervisors that track activity must override this.
+    fn observe<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Live, Refused>> {
+        self.live(id)
+    }
     /// Its DevTools endpoint, likewise.
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
     /// The workbench inspector's connection, where the session offers it.

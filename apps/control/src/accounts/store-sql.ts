@@ -4,12 +4,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Fragment } from "effect/sql/Statement";
 import { all, done, first, one } from "../store/rows.ts";
 import { Account, ApiToken } from "./schemas.ts";
 import { AccountsStore, type NewAccount, type NewApiToken } from "./store.ts";
 
 const Held = Schema.Struct({
   ...Account.fields,
+  tokenId: Schema.String,
   scopes: Schema.Array(Scope),
   resources: Schema.NullOr(TokenResources),
   expiresAt: Schema.NullOr(Schema.DateTimeUtcFromDate),
@@ -186,19 +188,17 @@ export const makeAccountsStore = Effect.fn("AccountsStore.make")(function* () {
     `.pipe(done);
   });
 
-  const findByTokenHash = Effect.fn("AccountsStore.findByTokenHash")(function* (
-    tokenHash: string,
-    now: Date,
-  ) {
+  const active = Effect.fn("AccountsStore.active")(function* (which: Fragment, now: Date) {
     const found = yield* sql`
-      SELECT accounts.*, api_tokens.scopes, api_tokens.resources, api_tokens.expires_at
+      SELECT accounts.*, api_tokens.id AS token_id, api_tokens.scopes, api_tokens.resources, api_tokens.expires_at
       FROM live_accounts AS accounts
       JOIN live_api_tokens AS api_tokens ON api_tokens.account_id = accounts.id
-      WHERE api_tokens.token_hash = ${tokenHash}
+      WHERE ${which}
         AND api_tokens.revoked_at IS NULL
         AND (api_tokens.expires_at IS NULL OR api_tokens.expires_at > ${now})
     `.pipe(first(Held));
-    return Option.map(found, ({ scopes, resources, expiresAt, ...account }) => ({
+    return Option.map(found, ({ tokenId, scopes, resources, expiresAt, ...account }) => ({
+      tokenId,
       account,
       scopes,
       resources,
@@ -222,7 +222,8 @@ export const makeAccountsStore = Effect.fn("AccountsStore.make")(function* () {
     listTokens,
     findToken,
     revokeToken,
-    findByTokenHash,
+    findByTokenHash: (hash, now) => active(sql`api_tokens.token_hash = ${hash}`, now),
+    activeToken: (id, now) => active(sql`api_tokens.id = ${id}`, now),
   });
 });
 

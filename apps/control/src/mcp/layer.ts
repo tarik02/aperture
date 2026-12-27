@@ -2,7 +2,9 @@ import type { Caller } from "@aperture-browser/control-api";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Effect from "effect/Effect";
+import type * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
+import type { HttpClientError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -11,9 +13,12 @@ import { NodeRefused, NodeUnreachable } from "../errors.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Sessions } from "../sessions/service.ts";
 import { Tickets } from "../tickets/service.ts";
+import { runnerEvents } from "./runner-events.ts";
 import { SessionTools } from "./service.ts";
 
 const PROTOCOL = "2025-06-18";
+const STATELESS = "2026-07-28";
+const CLIENT = { name: "aperture-control", version: "0" };
 /** The header a session's server names a connection to it in. */
 const CONNECTION = "mcp-session-id";
 const NOT_FOUND = 404;
@@ -64,33 +69,33 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
   const refused = (at: At, code: string, message: string) =>
     new NodeRefused({ node: at.node.name, code, message });
 
-  const send = Effect.fn(function* (at: At, connection: string | undefined, message: Message) {
+  const unreachable =
+    (at: At) =>
+    ({ message }: HttpClientError) =>
+      Effect.fail(new NodeUnreachable({ node: at.node.name, message }));
+
+  const post = (at: At, headers: Headers.Input, message: Message) => {
     const url = UrlPath.make`${UrlPath.raw(at.node.internalUrl)}/sessions/${at.sessionId}/mcp`;
-    return yield* client
+    return client
       .execute(
         HttpClientRequest.post(url).pipe(
           HttpClientRequest.bearerToken(at.bearer),
-          HttpClientRequest.setHeaders({
-            accept: "application/json, text/event-stream",
-            ...(connection === undefined
-              ? {}
-              : { [CONNECTION]: connection, "mcp-protocol-version": PROTOCOL }),
-          }),
+          HttpClientRequest.accept("application/json, text/event-stream"),
+          HttpClientRequest.setHeaders(headers),
           HttpClientRequest.bodyJsonUnsafe({ jsonrpc: "2.0", ...message }),
         ),
       )
-      .pipe(
-        Effect.flatMap((answered) =>
-          Effect.map(answered.text, (body) => ({
-            status: answered.status,
-            connection: answered.headers[CONNECTION],
-            body,
-          })),
-        ),
-        Effect.mapError(
-          (error) => new NodeUnreachable({ node: at.node.name, message: error.message }),
-        ),
-      );
+      .pipe(Effect.catchTag("HttpClientError", unreachable(at)));
+  };
+
+  const send = Effect.fn(function* (at: At, connection: string | undefined, message: Message) {
+    const headers =
+      connection === undefined
+        ? {}
+        : { [CONNECTION]: connection, "mcp-protocol-version": PROTOCOL };
+    const answered = yield* post(at, headers, message);
+    const body = yield* answered.text.pipe(Effect.catchTag("HttpClientError", unreachable(at)));
+    return { status: answered.status, connection: answered.headers[CONNECTION], body };
   });
 
   const resultOf = Effect.fn(function* (at: At, answered: Effect.Success<ReturnType<typeof send>>) {
@@ -122,7 +127,7 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
       params: {
         protocolVersion: PROTOCOL,
         capabilities: {},
-        clientInfo: { name: "aperture-control", version: "0" },
+        clientInfo: CLIENT,
       },
     });
     yield* resultOf(at, answered);
@@ -189,7 +194,34 @@ export const makeSessionTools = Effect.fn("SessionTools.make")(function* () {
     );
   });
 
-  return SessionTools.of({ of, call });
+  // Events use stateless MCP. In particular a stream occupies its own response, not
+  // the stateful connection shared by calls to the session's tools.
+  const events = runnerEvents(
+    Effect.fn("SessionTools.events")(function* (caller, sessionId, method, params) {
+      const at = yield* reached(caller, sessionId);
+      return yield* post(
+        at,
+        {
+          "mcp-protocol-version": STATELESS,
+          "mcp-method": method,
+          "mcp-name": params.name,
+        },
+        {
+          id: next(),
+          method,
+          params: {
+            ...params,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": STATELESS,
+              "io.modelcontextprotocol/clientCapabilities": {},
+              "io.modelcontextprotocol/clientInfo": CLIENT,
+            },
+          },
+        },
+      );
+    }),
+  );
+  return SessionTools.of({ of, call, events });
 });
 
 export const layer = Layer.effect(SessionTools, makeSessionTools());

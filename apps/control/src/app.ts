@@ -15,6 +15,7 @@ import * as Accounts from "./accounts/layer.ts";
 import * as AccountsStoreSql from "./accounts/store-sql.ts";
 import * as AtHands from "./at-hand/layer.ts";
 import * as AtHandStoreSql from "./at-hand/store-sql.ts";
+import * as Cluster from "./cluster.ts";
 import * as Database from "./database.ts";
 import * as EventsForgetting from "./events/forgetting.ts";
 import * as Events from "./events/layer.ts";
@@ -43,6 +44,7 @@ import * as PolicyStoreSql from "./policy/store-sql.ts";
 import * as NodesStoreSql from "./nodes/store-sql.ts";
 import * as Providers from "./providers/layer.ts";
 import * as ProvidersStoreSql from "./providers/store-sql.ts";
+import * as RestartsStoreSql from "./restarts/store-sql.ts";
 import * as Routing from "./routing/layer.ts";
 import * as Sessions from "./sessions/layer.ts";
 import * as Secrets from "./secrets.ts";
@@ -54,6 +56,8 @@ import * as Search from "./search/layer.ts";
 import * as SearchStoreSql from "./search/store-sql.ts";
 import * as Snapshots from "./snapshots/layer.ts";
 import * as SnapshotsStoreSql from "./snapshots/store-sql.ts";
+import * as Subscriptions from "./subscriptions/layer.ts";
+import * as SubscriptionsStoreSql from "./subscriptions/store-sql.ts";
 import * as Tickets from "./tickets/layer.ts";
 import * as V1Credentials from "./v1-credentials/layer.ts";
 import * as Vault from "./vault/layer.ts";
@@ -69,10 +73,12 @@ export const stores = Layer.mergeAll(
   NodesStoreSql.layer,
   PolicyStoreSql.layer,
   ProvidersStoreSql.layer,
+  RestartsStoreSql.layer,
   SearchStoreSql.layer,
   SessionsStoreSql.layer,
   SharesStoreSql.layer,
   SnapshotsStoreSql.layer,
+  SubscriptionsStoreSql.layer,
   WorkspacesStoreSql.layer,
   V1Credentials.layer.pipe(Layer.provide(AccountsStoreSql.layer)),
 ).pipe(Layer.provide(Database.layer));
@@ -84,7 +90,11 @@ export const services = Layer.mergeAll(
   Snapshots.layer,
   Routing.layer,
   Workspaces.layer,
-  Layer.mergeAll(SessionTools.layer, Shares.layer).pipe(Layer.provide(NodeHttpClient.layerUndici)),
+  Subscriptions.layer.pipe(
+    Layer.provideMerge(SessionTools.layer),
+    Layer.merge(Shares.layer),
+    Layer.provide(NodeHttpClient.layerUndici),
+  ),
 ).pipe(
   Layer.provideMerge(Sessions.layer),
   Layer.provideMerge(
@@ -164,6 +174,18 @@ const metrics = Layer.unwrap(
   }),
 );
 
+/**
+ * What is done with nobody asking, each job by one of the control planes on the database at
+ * a time. What deals the jobs out is theirs alone, so that as this program stops they go to
+ * the others at once, and do not wait for the requests that are still answered.
+ */
+const jobs = Layer.mergeAll(
+  Following.layer,
+  Forgetting.layer,
+  EventsForgetting.layer,
+  Lifecycle.layer,
+).pipe(Layer.provide(Cluster.layer));
+
 const serving = Layer.mergeAll(
   HttpRouter.serve(
     Layer.mergeAll(
@@ -180,12 +202,9 @@ const serving = Layer.mergeAll(
     ),
   ),
   metrics,
-  Following.layer,
+  jobs,
   FirstAdmin.layer,
   V1Credentials.announce,
-  Forgetting.layer,
-  EventsForgetting.layer,
-  Lifecycle.layer,
 ).pipe(Layer.provide(services));
 
 /**

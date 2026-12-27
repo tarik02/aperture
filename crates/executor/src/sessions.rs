@@ -23,7 +23,7 @@ use aperture_gateway::Refused;
 use aperture_runner::{
     Browser, Cdp, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
     options::{Directories, Setup},
-    proxy, read_status,
+    proxy, read_events_head, read_status,
 };
 use aperture_store::{SessionRecord, SnapshotRecord, Store, StoreError, remote::Remote};
 use axum::http::StatusCode;
@@ -835,6 +835,15 @@ impl Sessions {
         }
     }
 
+    /// Where the browser events of a session stand, while it runs and offers them.
+    pub fn events_head(&self, session: &Session) -> Result<Option<String>> {
+        if session.state != State::Running {
+            return Ok(None);
+        }
+        let runtime = self.runtime_dir(&session.record.id);
+        read_events_head(&runtime).map_err(|err| Error::Io(runtime, err))
+    }
+
     fn observe(&self, record: SessionRecord) -> Result<Session> {
         let runtime = self.runtime_dir(&record.id);
         let io = |err| Error::Io(runtime.clone(), err);
@@ -1320,6 +1329,10 @@ pub struct Door(pub Arc<Sessions>);
 impl aperture_gateway::Sessions for Door {
     fn live<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Live, Refused>> {
         Box::pin(async move { self.0.live(id).await.map_err(refused) })
+    }
+
+    fn observe<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Live, Refused>> {
+        Box::pin(async move { self.0.running_live(id).map_err(refused) })
     }
 
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
