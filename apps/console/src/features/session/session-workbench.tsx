@@ -2,18 +2,18 @@ import type { Session } from "@aperture-browser/session-client";
 import {
   ApertureSession,
   type ApertureTheme,
+  type SideTabs,
   type WorkbenchContribution,
   type WorkbenchSlotProps,
 } from "@aperture-browser/session-react";
 import { Button } from "@aperture-browser/ui/components/button";
-import { ContextMenuItem } from "@aperture-browser/ui/components/context-menu";
 import { DropdownMenuItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { SidebarTrigger, useSidebar } from "@aperture-browser/ui/components/sidebar";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { Bookmark, BookmarkX, PanelLeft } from "lucide-react";
+import { Bookmark, PanelLeft } from "lucide-react";
 import { useTheme } from "next-themes";
 import {
   createContext,
@@ -30,8 +30,9 @@ import {
   SessionActionsSubmenu,
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
-import { atHandKey, useAtHandQuery, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
+import { useAtHandQuery, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
 import { dragAt, dropAt } from "#/features/at-hand/dropping.ts";
+import { KeepItem } from "#/features/at-hand/keep-item.tsx";
 import { noteWatched, SideTabsElement } from "#/features/session/side-tabs.ts";
 import { askAgain, useNewSession } from "#/features/session/new-sessions.ts";
 import { useOfferCommands } from "#/features/command/page-commands.ts";
@@ -129,18 +130,8 @@ const OpenSession = createContext<string | undefined>(undefined);
 
 function KeepTabItem({ target }: WorkbenchSlotProps) {
   const sessionId = useContext(OpenSession);
-  const kept = useAtHandQuery().data ?? [];
-  const keep = useKeepAtHand();
-  if (target === undefined || sessionId === undefined || keep === undefined) {
-    return null;
-  }
-  const one = { sessionId, tab: target.tab };
-  const has = kept.some((other) => atHandKey(other) === atHandKey(one));
-  return (
-    <ContextMenuItem data-console-keep onClick={() => keep({ one, kept: !has })}>
-      {has ? <BookmarkX /> : <Bookmark />}
-      {has ? "Stop keeping at hand" : "Keep at hand"}
-    </ContextMenuItem>
+  return target === undefined || sessionId === undefined ? null : (
+    <KeepItem one={{ sessionId, tab: target.tab }} />
   );
 }
 
@@ -528,6 +519,22 @@ function Running({ session, kept, watch, tab }: RunningProps) {
   const into = useContext(SideTabsElement);
   const onlooks = useOnlooks()(session.workspaceId);
   const keep = useKeepAtHand();
+  /** Keeps at hand a tab that is dragged there. */
+  const takesTabs: Omit<SideTabs, "into"> | undefined =
+    keep === undefined || onlooks
+      ? undefined
+      : {
+          onDrag: (tab, at) => dragAt({ sessionId: session.id, tab }, at),
+          onDrop: (tab, at) => {
+            const one = { sessionId: session.id, tab };
+            const before = dropAt(one, at);
+            if (before === undefined) {
+              return false;
+            }
+            keep({ one, kept: true, before });
+            return true;
+          },
+        };
   const { actions, dialogs } = useSessionActions(
     session,
     () => void navigate({ to: "/-/sessions" }),
@@ -558,25 +565,7 @@ function Running({ session, kept, watch, tab }: RunningProps) {
         <OpenSession.Provider value={onlooks ? undefined : session.id}>
           <ApertureSession
             rests
-            sideTabs={{
-              into,
-              onDrag: (dragged, at, dropped) => {
-                if (keep === undefined || onlooks) {
-                  return false;
-                }
-                const one = { sessionId: session.id, tab: dragged };
-                if (!dropped || at === undefined) {
-                  dragAt(one, at);
-                  return false;
-                }
-                const before = dropAt(one, at);
-                if (before === undefined) {
-                  return false;
-                }
-                keep({ one, kept: true, before });
-                return true;
-              },
-            }}
+            sideTabs={{ into, ...takesTabs }}
             key={session.path}
             url={session.path}
             tab={tab}

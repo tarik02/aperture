@@ -15,11 +15,11 @@ import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
 import { useTabsOnSide } from "@aperture-browser/session-react";
 import { Link, useRouterState } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { Fragment, useCallback, useState } from "react";
 import { AppSidebar } from "#/components/app-sidebar.tsx";
 import { CommandPalette } from "#/features/command/command-palette.tsx";
-import { SideTabsInto } from "#/features/session/session-tree.tsx";
-import { SideTabsElement } from "#/features/session/side-tabs.ts";
+import { SideTabsElement, SideTabsInto } from "#/features/session/side-tabs.ts";
 import { SidebarGoesAway } from "#/components/sidebar-goes-away.tsx";
 import { PageCrumb } from "#/components/page-crumb.tsx";
 import { PageHeaderActionsTarget } from "#/components/page-header-actions.tsx";
@@ -58,7 +58,7 @@ const sameCrumb = (
     left.length === right.length &&
     left.every((part, index) => part === right[index]));
 
-const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
+const isBoolean = Schema.is(Schema.Boolean);
 
 /**
  * The sidebar beside a session: out of the way until it is asked for, and there to stay
@@ -66,7 +66,7 @@ const isFlag = (value: unknown): value is boolean => typeof value === "boolean";
  */
 function WorkbenchShell({ children }: { children: React.ReactNode }) {
   const side = useTabsOnSide();
-  const [stays, setStays] = useStored("aperture.console.side-tabs-open", true, isFlag);
+  const [stays, setStays] = useStored("aperture.console.side-tabs-open", true, isBoolean);
   const [asked, setAsked] = useState(false);
   const [into, setInto] = useState<HTMLElement | null>(null);
   return (

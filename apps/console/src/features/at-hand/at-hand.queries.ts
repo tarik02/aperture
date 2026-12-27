@@ -15,13 +15,18 @@ export type { AtHand };
 /** Names one thing kept at hand among the others. */
 export const atHandKey = ({ sessionId, tab }: AtHand) => `${sessionId}/${tab ?? ""}`;
 
-export function useAtHandQuery(enabled = true) {
+export function useAtHandQuery() {
   return useQuery({
     queryKey: queryKeys.atHand,
     queryFn: () => call(AtHands.list),
-    enabled: useMay("sessions:read") && enabled,
+    enabled: useMay("sessions:read"),
     staleTime: 10_000,
   });
+}
+
+export function useIsKept(one: AtHand) {
+  const kept = useAtHandQuery().data ?? [];
+  return kept.some((other) => atHandKey(other) === atHandKey(one));
 }
 
 interface KeepAsked {
@@ -58,11 +63,7 @@ export function useKeepAtHand() {
     mutationKey: KEEPING,
     scope: { id: "at-hand" },
     mutationFn: ({ one, kept, before }: KeepAsked) =>
-      call(
-        AtHands.keep({
-          payload: { ...one, kept, ...(before === undefined ? {} : { before }) },
-        }),
-      ),
+      call(AtHands.keep({ payload: { ...one, kept, before } })),
     onMutate: async (asked) => {
       await queries.cancelQueries({ queryKey: queryKeys.atHand });
       queries.setQueryData<ReadonlyArray<AtHand>>(queryKeys.atHand, (all) =>

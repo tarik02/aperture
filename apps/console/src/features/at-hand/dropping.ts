@@ -2,10 +2,10 @@ import { useSyncExternalStore } from "react";
 import { type AtHand, atHandKey } from "#/features/at-hand/at-hand.queries.ts";
 
 /** Where in the window something dragged is. */
-export type Point = { readonly x: number; readonly y: number };
+type Point = { readonly x: number; readonly y: number };
 
-export interface Dropping {
-  readonly dragged: AtHand;
+/** Something is dragged. */
+interface Dropping {
   /** The key of what it would go before, `null` for the end; none while it is elsewhere. */
   readonly before: string | null | undefined;
 }
@@ -17,7 +17,8 @@ let dropping: Dropping | undefined;
 const listeners = new Set<() => void>();
 
 const show = (next: Dropping | undefined) => {
-  if (next?.before === dropping?.before && next?.dragged === dropping?.dragged) {
+  // Told with each move, and heard of only as the place changes.
+  if (next !== undefined && dropping !== undefined && next.before === dropping.before) {
     return;
   }
   dropping = next;
@@ -60,18 +61,8 @@ const placeAt = (dragged: AtHand, point: Point): string | null | undefined => {
 };
 
 /** Something is dragged, at `point`; or no more, without one. */
-export const dragAt = (dragged: AtHand, point: Point | undefined) => {
-  if (point === undefined) {
-    show(undefined);
-    return;
-  }
-  // The same thing for as long as it is dragged, whoever tells of it.
-  const same = dropping !== undefined && atHandKey(dropping.dragged) === atHandKey(dragged);
-  show({
-    dragged: same && dropping !== undefined ? dropping.dragged : dragged,
-    before: placeAt(dragged, point),
-  });
-};
+export const dragAt = (dragged: AtHand, point: Point | undefined) =>
+  show(point === undefined ? undefined : { before: placeAt(dragged, point) });
 
 /** What something let go at `point` is put before; none where that is not in the list. */
 export const dropAt = (dragged: AtHand, point: Point): AtHand | null | undefined => {

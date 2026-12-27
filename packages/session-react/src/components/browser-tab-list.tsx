@@ -12,28 +12,25 @@ import { setTabsOnSide, useSideTabsHidden, useTabsOnSide } from "../tabs-placeme
 import { useWorkbench } from "../workbench/context.tsx";
 import { BrowserTab, TAB_SENSORS, TabPreview } from "./browser-tab-strip.tsx";
 
+/** Where in the window something is. */
+type Point = { readonly x: number; readonly y: number };
+
 /** Where the embedding page has the tabs listed, and takes them as they are dragged. */
 export interface SideTabs {
   /** What the list is put into; none while that is not there. */
   readonly into: HTMLElement | null;
-  /**
-   * Hears where in the window a dragged tab is, and of no place once the drag was given up.
-   * On `dropped` it tells whether it took the tab, which then stays where it was here.
-   */
-  readonly onDrag?:
-    | ((
-        tab: number,
-        at: { readonly x: number; readonly y: number } | undefined,
-        dropped: boolean,
-      ) => boolean)
-    | undefined;
+  /** Hears where in the window a dragged tab is, and of no place once the drag was given up. */
+  readonly onDrag?: ((tab: number, at: Point | undefined) => void) | undefined;
+  /** Tells whether the page took the tab let go there, which then stays where it was here. */
+  readonly onDrop?: ((tab: number, at: Point) => boolean) | undefined;
 }
 
 /** The session's tabs one below the other, draggable to reorder. */
 export function BrowserTabList({
   onDrag,
+  onDrop,
   adds = true,
-}: Pick<SideTabs, "onDrag"> & {
+}: Pick<SideTabs, "onDrag" | "onDrop"> & {
   /** Ends with the way to a new tab; without, whoever has the list has one of its own. */
   readonly adds?: boolean;
 }) {
@@ -79,7 +76,7 @@ export function BrowserTabList({
         onDragMove={(event) => {
           const { source, position } = event.operation;
           if (source !== null) {
-            onDrag?.(Number(source.id), event.to ?? position.current, false);
+            onDrag?.(Number(source.id), event.to ?? position.current);
           }
         }}
         onDragEnd={(event) => {
@@ -92,15 +89,15 @@ export function BrowserTabList({
             return;
           }
           const tab = Number(source.id);
-          const taken = onDrag?.(tab, event.canceled ? undefined : position.current, true) ?? false;
-          if (taken) {
+          if (event.canceled) {
+            onDrag?.(tab, undefined);
+            return;
+          }
+          if (onDrop?.(tab, position.current) === true) {
             setTakenDrags((before) => before + 1);
             return;
           }
-          if (event.canceled || !isSortable(source)) {
-            return;
-          }
-          if (source.initialIndex !== source.index) {
+          if (isSortable(source) && source.initialIndex !== source.index) {
             const without = targets.filter((target) => target.tab !== tab);
             session.moveTab(tab, without[source.index]?.tab);
           }
@@ -119,7 +116,7 @@ export function BrowserTabList({
             faviconSrc={targetFaviconUrl(target)}
             disabled={!open}
             changes={changes}
-            canReorder={open && changes && (targets.length > 1 || onDrag !== undefined)}
+            canReorder={open && changes && (targets.length > 1 || onDrop !== undefined)}
             previewHandle={previewHandle}
             onPreviewClose={closePreview}
           />
@@ -163,7 +160,10 @@ export function WorkbenchSideTabs({ sideTabs }: { sideTabs: SideTabs | undefined
     const told = targets.length > 0 || presence !== undefined;
     return sideTabs.into === null || !told
       ? null
-      : createPortal(<BrowserTabList adds={false} onDrag={sideTabs.onDrag} />, sideTabs.into);
+      : createPortal(
+          <BrowserTabList adds={false} onDrag={sideTabs.onDrag} onDrop={sideTabs.onDrop} />,
+          sideTabs.into,
+        );
   }
   return (
     <aside

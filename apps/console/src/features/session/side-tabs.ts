@@ -1,7 +1,12 @@
-import { createContext, useSyncExternalStore } from "react";
+import { createContext, type Dispatch, type SetStateAction, useSyncExternalStore } from "react";
 
 /** What the sidebar has for the open session's tabs, while it shows them. */
 export const SideTabsElement = createContext<HTMLElement | null>(null);
+
+/** Takes that element from the sidebar. */
+export const SideTabsInto = createContext<Dispatch<SetStateAction<HTMLElement | null>> | null>(
+  null,
+);
 
 /** The tab that is watched here, and the session it is of. */
 interface WatchedTab {

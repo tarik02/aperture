@@ -44,20 +44,11 @@ export const makeAtHands = Effect.fn("AtHands.make")(function* () {
         if (kept && before === undefined && all.some((other) => same(other, one))) {
           return shown(caller, all);
         }
-        const others = all.filter((other) => !same(other, one));
-        const found =
-          before === undefined || before === null
-            ? -1
-            : others.findIndex((other) => same(other, before));
+        const others: ReadonlyArray<AtHand> = all.filter((other) => !same(other, one));
+        const found = before ? others.findIndex((other) => same(other, before)) : -1;
         yield* store.replace(
           account.id,
-          kept
-            ? others.toSpliced(found === -1 ? others.length : found, 0, {
-                ...one,
-                accountId: null,
-                workspaceId: null,
-              })
-            : others,
+          kept ? others.toSpliced(found === -1 ? others.length : found, 0, one) : others,
         );
         return shown(caller, yield* store.of(account.id));
       }),
