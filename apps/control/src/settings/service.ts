@@ -2,6 +2,7 @@ import type { SettingKey, SettingValue } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import type { IpNetwork } from "effect/net/IpNetwork";
+import type { Ipv4Address } from "effect/net/NetAddress";
 import type * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 
@@ -15,6 +16,12 @@ export interface Provider {
   readonly discoveryUrl: string;
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted;
+}
+
+/** A callback must match an exact URL. All paths on a host share its pinned address. */
+export interface WebhookDestinations {
+  readonly urls: ReadonlySet<string>;
+  readonly pins: ReadonlyMap<string, Ipv4Address>;
 }
 
 /** What the control plane is told when it starts. */
@@ -51,6 +58,8 @@ export interface SettingsShape {
    * its connection did, whatever it says.
    */
   readonly trustedProxies: ReadonlyArray<IpNetwork>;
+  /** Without destinations, MCP offers poll and push alone. */
+  readonly mcpWebhooks: WebhookDestinations;
   /** Whether signing in is held to so many tries a while from one address. */
   readonly rateLimit: boolean;
   /**

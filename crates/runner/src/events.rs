@@ -5,11 +5,14 @@ use crate::{presence::Lease, targets::Target};
 use chrono::{DateTime, Utc};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::{collections::VecDeque, path::PathBuf, time::Duration};
 use tokio::sync::watch;
+use tracing::warn;
 use uuid::Uuid;
 
 const CAPACITY: usize = 512;
+/// A page that changes its title all the time writes the head no more often than this.
+const HEAD_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct Events(watch::Sender<Log>);
@@ -98,6 +101,21 @@ impl Log {
                 .copied()
                 .collect(),
             reset: start.is_none(),
+        }
+    }
+}
+
+/// Keeps where the log stands in the runtime directory. The executor reads it there, so
+/// that whoever delivers events elsewhere knows when to ask for them, and holds no stream.
+pub async fn keep_head(mut log: watch::Receiver<Log>, runtime_dir: PathBuf) {
+    loop {
+        let head = log.borrow_and_update().head().to_string();
+        if let Err(err) = aperture_runner::write_events_head(&runtime_dir, &head) {
+            warn!("the newest event is not told to the executor: {err}");
+        }
+        tokio::time::sleep(HEAD_EVERY).await;
+        if log.changed().await.is_err() {
+            return;
         }
     }
 }

@@ -8,6 +8,7 @@ import type { Node } from "./nodes/schemas.ts";
 import { Nodes } from "./nodes/service.ts";
 import { Sessions } from "./sessions/service.ts";
 import { keepaliveEvery, Settings } from "./settings/service.ts";
+import { Subscriptions } from "./subscriptions/service.ts";
 
 /** How long a node that did not answer is left alone before it is asked again. */
 const AGAIN_AFTER = "1 second";
@@ -28,6 +29,7 @@ export const makeFollowing = Effect.fn("Following.make")(function* () {
   const nodes = yield* Nodes;
   const sessions = yield* Sessions;
   const settings = yield* Settings;
+  const subscriptions = yield* Subscriptions;
   const followed = yield* FiberMap.make<string>();
 
   const hear = Effect.fn("Following.hear")(function* (node: Node) {
@@ -35,13 +37,19 @@ export const makeFollowing = Effect.fn("Following.make")(function* () {
     yield* nodes.describe(node, yield* executor.get);
     yield* sessions.reconcile(node);
     const watched = executor.sessions.watch.pipe(
-      Stream.runForEach((heard) =>
-        heard.event.case === "session"
-          ? sessions.heard(node, heard.event.value)
-          : heard.event.case === "gone"
-            ? sessions.gone(node, heard.event.value)
-            : Effect.void,
-      ),
+      Stream.runForEach(({ event }) => {
+        switch (event.case) {
+          case "session":
+            return sessions.heard(node, event.value);
+          case "gone":
+            return sessions.gone(node, event.value);
+          case "eventsHead":
+            return subscriptions.heard(event.value.sessionId, event.value.cursor);
+          default:
+            // A node of a later version tells more.
+            return Effect.void;
+        }
+      }),
     );
     // A node tells what it sees when it looks, so a session that came and went
     // between two looks is never told of, nor told gone: the records are brought
