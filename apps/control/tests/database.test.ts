@@ -32,6 +32,7 @@ suite(database)("the database", (it) => {
         "search",
         "event_subscriptions",
         "session_restarts",
+        "at_hand",
       ]);
 
       const tables = yield* sql`
@@ -41,6 +42,7 @@ suite(database)("the database", (it) => {
       expect(tables.map((table) => table.table_name).toSorted()).toEqual([
         "accounts",
         "api_tokens",
+        "at_hand",
         "control_migrations",
         "event_subscriptions",
         "events",

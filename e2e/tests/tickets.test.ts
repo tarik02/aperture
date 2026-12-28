@@ -77,6 +77,8 @@ suite(session)("tickets into a session served on its own", (it) => {
         ["GET", "/targets", 200],
         ["GET", "/targets/1/preview.png", 200],
         ["PUT", "/targets/1/mode", 403, { mode: "mobile" }],
+        ["POST", "/targets", 403, {}],
+        ["DELETE", "/targets/1", 403],
         ["GET", "/", 200],
         ["GET", "/recordings", 403],
         ["POST", "/screenshots", 403],

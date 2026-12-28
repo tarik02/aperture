@@ -2,6 +2,7 @@ import { cn } from "@aperture-browser/ui/utils";
 import { SidebarTrigger } from "@aperture-browser/ui/components/sidebar";
 import { Skeleton } from "@aperture-browser/ui/components/skeleton";
 import { Spinner } from "@aperture-browser/ui/components/spinner";
+import { useTabsOnSide } from "@aperture-browser/session-react";
 import { useState } from "react";
 import { SESSION_PICTURE } from "#/lib/view-transition.ts";
 
@@ -27,6 +28,15 @@ export function WorkbenchSkeleton({
 }: WorkbenchSkeletonProps) {
   // Which address gave no picture: another one is tried anew.
   const [missing, setMissing] = useState<string>();
+  // With the tabs on the side the toolbar is all there is above the picture.
+  const side = useTabsOnSide();
+  /** The way to the sidebar is where the workbench has it, and works before there is one. */
+  const trigger = (
+    <SidebarTrigger
+      data-console-sidebar-trigger
+      className="aperture:pointer-events-auto aperture:-ml-2 aperture:aspect-square aperture:h-full aperture:w-auto aperture:shrink-0 aperture:rounded-none"
+    />
+  );
   return (
     <main
       data-console-session-note={note ?? "loading"}
@@ -37,21 +47,23 @@ export function WorkbenchSkeleton({
         over && "aperture:pointer-events-none aperture:absolute aperture:inset-0 aperture:z-30",
       )}
     >
+      {side ? null : (
+        <div
+          data-workbench-titlebar-skeleton=""
+          className="aperture:flex aperture:h-8 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:bg-muted/40 aperture:px-2"
+        >
+          {trigger}
+          <Skeleton className="aperture:h-5 aperture:w-44 aperture:rounded-md" />
+          <Skeleton className="aperture:size-5 aperture:rounded-md" />
+          <span className="aperture:flex-1" />
+          <Skeleton className="aperture:size-5 aperture:rounded-full" />
+        </div>
+      )}
       <div
-        data-workbench-titlebar-skeleton=""
-        className="aperture:flex aperture:h-8 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:bg-muted/40 aperture:px-2"
+        data-workbench-titlebar-skeleton={side ? "" : undefined}
+        className="aperture:flex aperture:h-9 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-2"
       >
-        {/* The way to the sidebar is where the workbench has it, and works before there is one. */}
-        <SidebarTrigger
-          data-console-sidebar-trigger
-          className="aperture:pointer-events-auto aperture:-ml-2 aperture:aspect-square aperture:h-full aperture:w-auto aperture:shrink-0 aperture:rounded-none"
-        />
-        <Skeleton className="aperture:h-5 aperture:w-44 aperture:rounded-md" />
-        <Skeleton className="aperture:size-5 aperture:rounded-md" />
-        <span className="aperture:flex-1" />
-        <Skeleton className="aperture:size-5 aperture:rounded-full" />
-      </div>
-      <div className="aperture:flex aperture:h-9 aperture:shrink-0 aperture:items-center aperture:gap-2 aperture:border-b aperture:px-2">
+        {side ? trigger : null}
         <Skeleton className="aperture:size-5 aperture:rounded-md" />
         <Skeleton className="aperture:size-5 aperture:rounded-md" />
         <Skeleton className="aperture:size-5 aperture:rounded-md" />

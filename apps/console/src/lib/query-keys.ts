@@ -8,6 +8,7 @@ export const queryKeys = {
   session: (id: string) => ["sessions", id] as const,
   proxy: (id: string) => ["sessions", id, "proxy"] as const,
   tabs: (id: string, at: number | "running") => ["sessions", id, "tabs", at] as const,
+  atHand: ["at-hand"] as const,
   snapshots: ["snapshots"] as const,
   nodes: ["nodes"] as const,
   registrationTokens: ["registration-tokens"] as const,

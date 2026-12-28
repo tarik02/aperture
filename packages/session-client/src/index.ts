@@ -110,6 +110,13 @@ export interface Session {
   readonly getSnapshot: () => Snapshot;
   readonly subscribe: (listener: () => void) => () => void;
 
+  /**
+   * Stops looking at the session and stays connected: no picture and no sound come, and
+   * this member is out of the session, until `wake`. The targets are still told of.
+   */
+  readonly rest: () => void;
+  /** Looks again, at `tab`, or at the tab watched before the rest. */
+  readonly wake: (tab?: number) => void;
   /** Watches a tab, named by its number. */
   readonly select: (tab: number) => void;
   readonly go: (to: Destination, options?: GoOptions) => void;
@@ -285,6 +292,8 @@ export const connect = (options: ConnectOptions): Session => {
     subscribe: session.store.subscribe,
     select: (tab) => Effect.runSync(session.select(tab)),
     go: (to, given) => Effect.runSync(session.go(to, given)),
+    rest: () => Effect.runFork(session.rest),
+    wake: (tab) => Effect.runFork(session.wake(tab)),
     newTab: () => Effect.runSync(session.newTab),
     closeTab: (tab) => Effect.runSync(session.closeTab(tab)),
     moveTab: (tab, before) => Effect.runSync(session.moveTab(tab, before)),

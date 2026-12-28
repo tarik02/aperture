@@ -86,10 +86,15 @@ export function useBulkSessionActionMutation(action: "suspend" | "resume" | "del
   });
 }
 
-export function useSessionActionMutation(action: "suspend" | "resume" | "delete") {
+export function useSessionActionMutation(
+  action: "suspend" | "resume" | "delete",
+  /** Hears of it before the sessions are asked for anew, which may take away whoever asked. */
+  onDone?: () => void,
+) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => call(SESSION_ACTIONS[action]({ params: { id } })),
+    onSuccess: () => onDone?.(),
     onError: (error) => toastMutationError(error),
     onSettled: () => queries.invalidateQueries({ queryKey: queryKeys.sessions }),
   });
