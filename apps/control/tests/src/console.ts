@@ -316,7 +316,7 @@ export const node = Layer.effect(
     const token = yield* bootstrap.nodes.createRegistrationToken({ payload: { name: "checks" } });
     const file = `${yield* directory}/registration-token`;
     yield* fs.writeFileString(file, token.token);
-    return yield* Executor.start({
+    const executor = yield* Executor.start({
       features: ["mcp", "cdp", "uploads", "downloads", "recordings", "clipboard", "sound"],
       env: {
         APERTURE_TICKET_KEY: control.ticketKey,
@@ -325,6 +325,16 @@ export const node = Layer.effect(
         APERTURE_NODE: "node-behind-the-proxy",
       },
     });
+    // No session goes to a node before the control plane has asked it what it offers, which is
+    // a moment after it registered.
+    yield* until(
+      "the control plane knowing what the node offers",
+      bootstrap.nodes
+        .list()
+        .pipe(Effect.map((page) => page.data.some((one) => one.offers !== null))),
+      "30 seconds",
+    );
+    return executor;
   }),
 );
 

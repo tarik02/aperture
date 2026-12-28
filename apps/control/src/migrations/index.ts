@@ -7,6 +7,7 @@ import starred from "./0005_starred.ts";
 import search from "./0006_search.ts";
 import eventSubscriptions from "./0007_event_subscriptions.ts";
 import sessionRestarts from "./0008_session_restarts.ts";
+import atHand from "./0009_at_hand.ts";
 
 /**
  * What was done to the database, in the order it was done, a file each. One that was
@@ -23,6 +24,7 @@ const migrations = {
   "0006_search": search,
   "0007_event_subscriptions": eventSubscriptions,
   "0008_session_restarts": sessionRestarts,
+  "0009_at_hand": atHand,
 };
 
 /** Brings the database to what this program expects; what was applied before is left alone. */

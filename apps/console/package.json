@@ -17,6 +17,8 @@
     "@aperture-browser/session-react": "workspace:*",
     "@aperture-browser/ui": "workspace:*",
     "@better-auth/passkey": "catalog:",
+    "@dnd-kit/abstract": "catalog:",
+    "@dnd-kit/collision": "catalog:",
     "@dnd-kit/dom": "catalog:",
     "@dnd-kit/react": "catalog:",
     "@simplewebauthn/browser": "catalog:",

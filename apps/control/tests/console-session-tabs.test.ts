@@ -4,8 +4,18 @@ import * as Viewer from "@aperture-browser/e2e/src/viewer.ts";
 import { expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Control from "./src/control.ts";
 import * as Proxy from "./src/proxy.ts";
-import { DARK, needs, shot, signInWithToken, withSession } from "./src/console.ts";
+import {
+  BUTTONS,
+  DARK,
+  needs,
+  placed,
+  rested,
+  shot,
+  signInWithToken,
+  withSession,
+} from "./src/console.ts";
 
 /** A page told from the others by its colour and its title. */
 const page = (title: string, colour: string) =>
@@ -97,6 +107,44 @@ suite(needs)("a session's tabs in the console's grid", (it) => {
       );
       yield* shot(view, fs, "console-session-tabs-view-dark");
       yield* view.close;
+    }),
+  );
+
+  it.effect("whoever signs in next in the same page is in a session as themselves", () =>
+    Effect.gen(function* () {
+      const proxy = yield* Proxy.Proxy;
+      const viewer = yield* Viewer.Viewer;
+      const eve = yield* Control.account("Eve");
+      const finn = yield* Control.account("Finn");
+      const team = yield* eve.api.workspaces.create({ payload: { name: "Eve and Finn" } });
+      yield* eve.api.workspaces.admit({
+        params: { id: team.id, accountId: finn.account.id },
+        payload: { role: "member" },
+      });
+      const { id } = yield* eve.api.sessions.create({ payload: { workspaceId: team.id } });
+      const isIn = (name: string) =>
+        `!!document.querySelector('[data-session-presence] [aria-label^="${name} (you)"]')`;
+
+      const page = yield* viewer.open(`${proxy.url}/-/sessions/${id}`);
+      yield* page.evaluate("(localStorage.clear(), true)");
+      yield* page.reload;
+      yield* signInWithToken(page, eve.token);
+      yield* page.until(isIn("Eve"), "60 seconds");
+
+      // Signed out in another tab, this one is not loaded anew.
+      const other = yield* viewer.open(`${proxy.url}/-/workspaces`);
+      yield* other.until(`!!document.querySelector("[data-console-sign-out]")`);
+      yield* rested(other);
+      yield* other.click("[data-console-sign-out]");
+      yield* other.until(`!!document.querySelector('${BUTTONS} button:last-child')`);
+      yield* placed(other);
+      yield* other.click(`${BUTTONS} button:last-child`);
+      yield* signInWithToken(page, finn.token);
+      yield* page.until(
+        `!!document.querySelector("[data-session-presence] [aria-label*='(you)']")`,
+      );
+      expect(yield* page.evaluate(isIn("Finn"))).toBe(true);
+      yield* other.close;
     }),
   );
 });

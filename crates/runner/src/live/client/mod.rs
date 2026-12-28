@@ -96,7 +96,9 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         sound: None,
         access,
         only,
-        member: live.presence.join(identity, false),
+        member: live.presence.join(identity.clone(), false),
+        identity,
+        resting: false,
         history: live.pages.history(),
         live,
         socket,
@@ -161,6 +163,10 @@ struct Client {
     countdowns: watch::Receiver<BTreeMap<u32, Countdown>>,
     /// The client as one of those in the session.
     member: Membership,
+    /// Who the client is, for it to come back as after a rest.
+    identity: Identity,
+    /// The client looks at nothing for now: it is no member, and watches no tab.
+    resting: bool,
     socket: WebSocket,
     /// The client is used from a phone, as it says.
     phone: bool,
@@ -351,7 +357,10 @@ impl Client {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    self.send_copied().await?;
+                    // Whoever rests may be at work elsewhere, with a clipboard of their own.
+                    if !self.resting {
+                        self.send_copied().await?;
+                    }
                 }
                 changed = self.pace.changed() => {
                     if changed.is_err() {
@@ -405,7 +414,13 @@ impl Client {
     async fn handle(&mut self, message: client_message::Message) -> Result<(), axum::Error> {
         use client_message::Message;
         match message {
-            Message::Hello(hello) => self.greet(&hello).await,
+            Message::Hello(hello) => {
+                if std::mem::take(&mut self.resting) {
+                    self.member = self.live.presence.join(self.identity.clone(), false);
+                }
+                self.greet(&hello).await
+            }
+            Message::Rest(_) => self.rest().await,
             Message::Select(select) => {
                 // Whoever goes somewhere itself follows nobody there.
                 if let Err(reason) = self.live.presence.follow(self.member.id, None) {
@@ -600,6 +615,19 @@ impl Client {
             self.show().await?;
         }
         Ok(())
+    }
+
+    /// Lets go of all the client has of the session but its socket, and of what it costs:
+    /// the picture, the sound, the tab it holds and its place among the members.
+    async fn rest(&mut self) -> Result<(), axum::Error> {
+        self.clear_drag_preview();
+        self.resting = true;
+        self.live.presence.leave(self.member.id);
+        self.selected = None;
+        self.opened = None;
+        self.sound = None;
+        self.video = None;
+        self.show().await
     }
 
     fn lease(&self, action: Option<pb::LeaseAction>) {
@@ -1095,6 +1123,7 @@ impl Client {
                 | None => return,
             },
             Message::Hello(_)
+            | Message::Rest(_)
             | Message::Select(_)
             | Message::Viewport(_)
             | Message::Device(_)
@@ -1155,6 +1184,9 @@ impl Client {
     /// client comes to watch is the tab watched last. A client that sees one tab watches
     /// that one, and nothing once it is closed. Tells whether it changed.
     async fn select(&mut self, wanted: Option<u32>) -> Result<bool, axum::Error> {
+        if self.resting {
+            return Ok(false);
+        }
         let leads = self.leads();
         // Before the targets are borrowed: what tells of them holds what this asks.
         let opened = self

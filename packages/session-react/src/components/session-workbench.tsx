@@ -10,6 +10,7 @@ import { workbenchContributions } from "../workbench/own.ts";
 import { useBrowserShortcuts } from "./browser-shortcuts.ts";
 import { WorkbenchTitlebar, WorkbenchToolbar } from "./browser-toolbar.tsx";
 import { BrowserDevTools } from "./browser-devtools.tsx";
+import { type SideTabs, WorkbenchSideTabs } from "./browser-tab-list.tsx";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { KeptGallery } from "./kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
@@ -29,6 +30,11 @@ export interface SessionWorkbenchProps extends Omit<
   /** Called once the viewport has drawn a frame or tile, or the connection closes. */
   readonly onDrawn?: (() => void) | undefined;
   /**
+   * Where the page lists the tabs while they are on the side; in a column of the
+   * workbench's own, without.
+   */
+  readonly sideTabs?: SideTabs | undefined;
+  /**
    * Another arrangement of the workbench's parts, in place of the usual one: the title
    * bar, the toolbar, the picture and the page's menu.
    */
@@ -42,6 +48,7 @@ export interface SessionWorkbenchProps extends Omit<
 export function SessionWorkbench({
   contributions,
   onDrawn,
+  sideTabs,
   children,
   ...provider
 }: SessionWorkbenchProps) {
@@ -53,7 +60,9 @@ export function SessionWorkbench({
 
   return (
     <WorkbenchProvider {...provider} contributions={resolved}>
-      <SessionWorkbenchFrame>{children ?? <WorkbenchParts />}</SessionWorkbenchFrame>
+      <SessionWorkbenchFrame>
+        {children ?? <WorkbenchParts sideTabs={sideTabs} />}
+      </SessionWorkbenchFrame>
     </WorkbenchProvider>
   );
 }
@@ -102,7 +111,7 @@ export function WorkbenchFrame({
   );
 }
 
-function WorkbenchParts() {
+function WorkbenchParts({ sideTabs }: { readonly sideTabs: SideTabs | undefined }) {
   const { features } = useWorkbench();
   const phone = usePhone();
   if (phone) {
@@ -110,11 +119,16 @@ function WorkbenchParts() {
   }
   return (
     <>
-      <WorkbenchTitlebar />
-      <WorkbenchToolbar />
-      <BrowserDevTools>
-        <BrowserViewport />
-      </BrowserDevTools>
+      <div className="aperture:flex aperture:min-h-0 aperture:min-w-0 aperture:flex-1">
+        <WorkbenchSideTabs sideTabs={sideTabs} />
+        <div className="aperture:flex aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:flex-col">
+          <WorkbenchTitlebar />
+          <WorkbenchToolbar hidesSideTabs={sideTabs === undefined} />
+          <BrowserDevTools>
+            <BrowserViewport />
+          </BrowserDevTools>
+        </div>
+      </div>
       {features.pageMenu ? <PageMenu /> : null}
       {features.recordings ? <KeptGallery /> : null}
     </>

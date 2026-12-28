@@ -182,6 +182,14 @@ A session that is never deleted by itself, whatever its settings say of how long
 A session shown above the others in the session list, in an order of its own that anyone who acts on it changes by dragging. What is starred in a workspace is starred for all its members; of an account's own sessions, for that account. It is how a session is shown and nothing else: a starred session is deleted as any other is, and a pinned one is shown as any other is.
 _Avoid_: Pinned (which is how long a session stays), favorite
 
+**Kept at hand**:
+A session or a single tab that one account has at the top of its sidebar, in an order of its own, whatever workspace it is of. It is for that account alone, and says nothing of how long the session stays. A tab that is closed is kept no longer, and one that is kept gets no auto-close.
+_Avoid_: Pinned (which is how long a session stays), starred (which a whole workspace sees)
+
+**At rest**:
+A client that stays connected to a session and looks at nothing: it gets no picture and no sound, holds no tab, and is none of the members. The console leaves the last few sessions so for some minutes, to come back to them at once.
+_Avoid_: Asleep (which is the session's), passive
+
 **Asleep**:
 Suspended by the executor for sitting idle, and resumed when someone reaches the session again. A session suspended on request stays suspended. An asleep session is counted among those that run.
 _Avoid_: Hibernated, paused

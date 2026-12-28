@@ -83,7 +83,7 @@ export function useSessionActions(session: Session, onDeleted?: () => void) {
   const onlooks = useOnlooks()(session.workspaceId);
   const suspend = useSessionActionMutation("suspend");
   const resume = useSessionActionMutation("resume");
-  const remove = useSessionActionMutation("delete");
+  const remove = useSessionActionMutation("delete", onDeleted);
   const describe = useDescribeSessionMutation();
   const pin = usePinSessionMutation();
   const star = useStarSession();
@@ -211,9 +211,7 @@ export function useSessionActions(session: Session, onDeleted?: () => void) {
         variant="destructive"
         pending={remove.isPending}
         onOpenChange={(open) => setDialog(open ? "delete" : null)}
-        onConfirm={() =>
-          remove.mutate(session.id, { onSettled: () => setDialog(null), onSuccess: onDeleted })
-        }
+        onConfirm={() => remove.mutate(session.id, { onSettled: () => setDialog(null) })}
       />
       <DescribeDialog
         title="Edit session"
@@ -322,20 +320,25 @@ export function SessionContextMenu({
     <ContextMenu>
       <ContextMenuTrigger render={children} />
       <ContextMenuContent data-console-session-context className={MENU}>
-        {actions.map((action) => (
-          <Fragment key={action.key}>
-            {action.parted === true ? <ContextMenuSeparator /> : null}
-            <ContextMenuItem
-              disabled={action.disabled === true}
-              variant={action.destructive === true ? "destructive" : "default"}
-              onClick={action.onSelect}
-            >
-              <action.icon />
-              {action.label}
-            </ContextMenuItem>
-          </Fragment>
-        ))}
+        <SessionContextItems actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
   );
+}
+
+/** The same actions among what else a context menu offers. */
+export function SessionContextItems({ actions }: { actions: ReadonlyArray<SessionAction> }) {
+  return actions.map((action) => (
+    <Fragment key={action.key}>
+      {action.parted === true ? <ContextMenuSeparator /> : null}
+      <ContextMenuItem
+        disabled={action.disabled === true}
+        variant={action.destructive === true ? "destructive" : "default"}
+        onClick={action.onSelect}
+      >
+        <action.icon />
+        {action.label}
+      </ContextMenuItem>
+    </Fragment>
+  ));
 }
