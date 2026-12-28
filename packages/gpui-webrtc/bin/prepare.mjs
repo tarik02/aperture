@@ -63,7 +63,8 @@ const HIDE = {
   linux: (library, whole) => {
     // The last two are in groups that the linker takes one of from all objects of an app.
     const kept = ["_Z*", "DW.ref.*", "__clang_call_terminate"];
-    run("ld", "-r", "--whole-archive", library, "-o", whole);
+    // Three programs of its build are in the library too, each with a `main`.
+    run("ld", "-r", "-z", "muldefs", "--whole-archive", library, "-o", whole);
     run("objcopy", "--wildcard", ...kept.map((symbol) => `--keep-global-symbol=${symbol}`), whole);
     rmSync(library);
     run("ar", "rcs", library, whole);
