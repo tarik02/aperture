@@ -15,6 +15,8 @@ Autolinking builds it. On macOS the app's `desktop/.cargo/config.toml` has to sa
 rustflags = ["-C", "link-arg=-ObjC"]
 ```
 
+On Linux it is compiled by clang 21 or later, as `libwebrtc` asks for; Ubuntu 24.04 has 18. Name a newer one from [apt.llvm.org](https://apt.llvm.org) by `CC=clang-21 CXX=clang++-21`.
+
 ```tsx
 import { RTCPeerConnection, RTCView } from "@aperture-browser/gpui-webrtc";
 

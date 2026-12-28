@@ -19,7 +19,7 @@ pnpm install
 pnpm android
 ```
 
-**Desktops**, with Rust, CMake and Ninja installed:
+**Desktops**, with Rust, CMake and Ninja installed, and on Linux [clang 21](../../packages/gpui-webrtc) too:
 
 ```sh
 cd examples/react-native/gpui
