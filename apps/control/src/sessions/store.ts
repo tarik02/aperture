@@ -50,8 +50,8 @@ export interface SessionsStoreShape {
   readonly countStates: () => Effect.Effect<ReadonlyArray<StateCount>>;
   /** The sessions reached as `reach` says, the oldest first. */
   readonly reachedBy: (reach: Reach) => Effect.Effect<ReadonlyArray<Session>>;
-  /** The ids of the sessions that are on a node. */
-  readonly on: (nodeId: string) => Effect.Effect<ReadonlyArray<string>>;
+  /** The sessions that are on a node. */
+  readonly on: (nodeId: string) => Effect.Effect<ReadonlyArray<Session>>;
   /** Writes what its owner calls a session and tags it with; what is left out stays. */
   readonly describe: (id: string, said: SessionDescription) => Effect.Effect<void>;
   /** A session's routing as it is kept: sealed. None for one that has none. */
@@ -105,8 +105,12 @@ export interface SessionsStoreShape {
   readonly expire: (id: string, due: ExpiryDue, at: Date) => Effect.Effect<Option.Option<Session>>;
   /** Takes back a delete made at that time, of a session whose node did not delete it. */
   readonly restore: (id: string, at: Date) => Effect.Effect<void>;
-  /** Writes what a node said of a session that is on it; the node is in reach, then. */
-  readonly observe: (nodeId: string, seen: Observation, now: Date) => Effect.Effect<void>;
+  /**
+   * Writes what the node a session is on said of it; the node is in reach, then. Not, where
+   * the session was observed anew since that record of it was read, or is on that node no
+   * more. Whether it was written.
+   */
+  readonly observe: (read: Session, seen: Observation, now: Date) => Effect.Effect<boolean>;
   /** Takes a session off a node that has it no more. */
   readonly gone: (nodeId: string, id: string, now: Date) => Effect.Effect<void>;
   /** Marks the sessions of a node that does not answer, those not marked already. */

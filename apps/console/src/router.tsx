@@ -36,6 +36,7 @@ import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { InvitePage } from "#/features/auth/invite-page.tsx";
 import { notAnswering, useUnanswered } from "#/lib/answering.ts";
 import { useDeployWatch } from "#/lib/deploy-watch.ts";
+import { RestingSessions } from "@aperture-browser/session-react";
 import { useKeyboardInset } from "@aperture-browser/ui/keyboard-inset";
 import { listSearch } from "#/lib/list-search.ts";
 import { primaryNavItems } from "#/lib/navigation.ts";
@@ -53,7 +54,11 @@ function Signed() {
     return <SignInPage />;
   }
   if (account.data !== undefined) {
-    return <Outlet key={changes} />;
+    return (
+      <RestingSessions key={changes}>
+        <Outlet />
+      </RestingSessions>
+    );
   }
   return unanswered ? <NotAnswering /> : null;
 }
@@ -265,19 +270,23 @@ const session = createRoute({
   getParentRoute: () => signed,
   path: "/-/sessions/$sessionId",
   // `tab` is the tab watched first, in place of the one the session watched last.
-  validateSearch: (said: Record<string, unknown>): { tab?: number } => {
+  // `new` opens one more tab once it is connected, and watches that.
+  validateSearch: (said: Record<string, unknown>): { tab?: number; new?: true } => {
     const tab = Number(said.tab);
-    return said.tab !== undefined && Number.isInteger(tab) && tab >= 0 ? { tab } : {};
+    return {
+      ...(said.tab !== undefined && Number.isInteger(tab) && tab >= 0 ? { tab } : {}),
+      ...(said.new === true ? { new: true as const } : {}),
+    };
   },
   component: function Opened() {
     const { sessionId } = session.useParams();
-    const { tab } = session.useSearch();
+    const { tab, new: opensNew = false } = session.useSearch();
     return (
       <AppShell layout="workbench">
         {isNewSession(sessionId) ? (
           <NewSessionWorkbench key={sessionId} sessionKey={sessionId} />
         ) : (
-          <SessionWorkbench key={sessionId} sessionId={sessionId} tab={tab} />
+          <SessionWorkbench key={sessionId} sessionId={sessionId} tab={tab} opensNew={opensNew} />
         )}
       </AppShell>
     );

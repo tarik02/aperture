@@ -12,18 +12,24 @@ import { useAccountTabs, useOwnSettingsOffered } from "#/features/auth/account-t
 import { useCloseDrawer } from "#/lib/drawer.ts";
 import { type NavItem, primaryNavItems } from "#/lib/navigation.ts";
 
-/** What is the account's own, whoever's workspace is shown: one page of it, and what it did. */
-export function AccountSidebarGroup({ activeItem }: { activeItem: NavItem | undefined }) {
+/** The pages of what is the account's own, that whoever is signed in is offered. */
+export function useAccountItems(): NavItem[] {
   const access = useAccess();
   const tabs = useAccountTabs();
   const settings = useOwnSettingsOffered();
-  const closeDrawer = useCloseDrawer();
-  const items = primaryNavItems.filter((item) =>
+  return primaryNavItems.filter((item) =>
     item.to === "/-/account"
       ? tabs.length > 0 || settings
       : (item.group === "account" || (item.otherwise === "account" && !access.may("admin"))) &&
         access.offers(item),
   );
+}
+
+/** What is the account's own, whoever's workspace is shown: one page of it, and what it did. */
+export function AccountSidebarGroup({ activeItem }: { activeItem: NavItem | undefined }) {
+  const tabs = useAccountTabs();
+  const items = useAccountItems();
+  const closeDrawer = useCloseDrawer();
   if (items.length === 0) {
     return null;
   }

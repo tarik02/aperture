@@ -33,7 +33,7 @@ export function useOpenSession(sessionId: string, picture: string | undefined, t
         search: tab === undefined ? {} : { tab },
         viewTransition: true,
       });
-      // Where the link stays on the page, as in the sidebar, its picture is its own again.
+      // Where the link stays on the page, its picture is its own again.
       setOpening(false);
     }, SOFTEN_MS);
   };

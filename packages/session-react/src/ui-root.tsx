@@ -13,23 +13,29 @@ export interface ApertureUIRootProps {
 }
 
 export function ApertureUIRoot({ theme = "system", className, children }: ApertureUIRootProps) {
-  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [popups, setPopups] = useState<HTMLDivElement | null>(null);
   const dark = useDarkTheme(theme);
 
   return (
     <div
-      ref={setRoot}
       className={cn(
         "aperture-root aperture:relative aperture:h-full aperture:w-full",
         dark && "aperture-dark",
         className,
       )}
     >
-      {root ? (
-        <PortalContainerProvider container={root}>
+      {popups ? (
+        <PortalContainerProvider container={popups}>
           <TooltipProvider>{children}</TooltipProvider>
         </PortalContainerProvider>
       ) : null}
+      {/* As wide as the window and still: were it to move with the root, as when a sidebar
+          beside it closes, what is open would go along and leave its button behind. */}
+      <div
+        ref={setPopups}
+        data-aperture-popups=""
+        className="aperture:fixed aperture:top-0 aperture:left-0 aperture:z-50 aperture:h-0 aperture:w-full"
+      />
     </div>
   );
 }

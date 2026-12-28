@@ -1,4 +1,5 @@
 import type { SettingValue } from "@aperture-browser/control-api";
+import * as Sharding from "effect/cluster/Sharding";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -54,8 +55,8 @@ const isDue = (session: Session, due: ExpiryDue) =>
 /**
  * For as long as the scope lasts: deletes the sessions their settings say are to go, has
  * each node hold its sessions to the limits their settings say, and removes for good what
- * was deleted long enough ago. Each is done again a while after, and the limits at once
- * when a setting changes.
+ * was deleted long enough ago. Each is done again a while after, by one control plane at a
+ * time, and the limits at once when a setting changes, by the one it was changed through.
  */
 export const makeLifecycle = Effect.fn("Lifecycle.make")(function* () {
   const policy = yield* Policy;
@@ -63,6 +64,7 @@ export const makeLifecycle = Effect.fn("Lifecycle.make")(function* () {
   const records = yield* SessionsStore;
   const nodes = yield* Nodes;
   const store = yield* PolicyStore;
+  const sharding = yield* Sharding.Sharding;
 
   const expire = Effect.fn("Lifecycle.expire")(function* () {
     const effectiveOf = yield* policy.snapshot();
@@ -155,14 +157,21 @@ export const makeLifecycle = Effect.fn("Lifecycle.make")(function* () {
   const looked = (what: string, effect: Effect.Effect<void>) =>
     effect.pipe(Effect.catchCause((cause) => Effect.logError(what, cause)));
 
-  yield* Effect.andThen(
-    looked("the sessions' settings were not looked after", expire()),
-    looked("the sessions' limits were not looked after", limit()),
-  ).pipe(Effect.repeat(Schedule.spaced(LOOK_EVERY)), Effect.forkScoped);
-  yield* looked("what was deleted was not purged", purge()).pipe(
-    Effect.repeat(Schedule.spaced(PURGE_EVERY)),
-    Effect.forkScoped,
+  yield* sharding.registerSingleton(
+    "lifecycle/sessions",
+    Effect.andThen(
+      looked("the sessions' settings were not looked after", expire()),
+      looked("the sessions' limits were not looked after", limit()),
+    ).pipe(Effect.repeat(Schedule.spaced(LOOK_EVERY))),
   );
+  yield* sharding.registerSingleton(
+    "lifecycle/purge",
+    looked("what was deleted was not purged", purge()).pipe(
+      Effect.repeat(Schedule.spaced(PURGE_EVERY)),
+    ),
+  );
+  // Only the program a setting was changed through hears of it. That the other one has the
+  // nodes held to their limits at the same time does no harm: both say the same to them.
   yield* policy.changes.pipe(
     Stream.debounce(CHANGES_GATHER),
     Stream.runForEach(() => looked("the sessions' limits were not looked after", limit())),

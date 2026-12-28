@@ -20,18 +20,18 @@ import {
   type Target,
 } from "@aperture-browser/session-client";
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
-import { pageActivity, type PagePause } from "@aperture-browser/ui/hooks/use-page-lifecycle";
+import { pageActivity } from "@aperture-browser/ui/hooks/use-page-lifecycle";
+
+import { useRestingSessions } from "./resting.tsx";
 
 /** How long a hidden tab stays connected before disconnecting to free presence and video. */
 const HIDDEN_DISCONNECT_AFTER = "30 seconds";
 
-export type PauseReason = PagePause;
-
 export interface SessionConnection {
   /** None until the page has mounted, while paused, and between two connections. */
   readonly session: Session | null;
-  /** Why the connection is paused instead of open, if it is. */
-  readonly paused: PauseReason | null;
+  /** Nobody looks at the page, and the connection is given up until somebody does. */
+  readonly paused: boolean;
   /** Ends the connection there is and makes a new one: a closed connection does not come back. */
   readonly reconnect: () => void;
 }
@@ -42,7 +42,8 @@ export interface ConnectedSessionOptions extends ConnectOptions {
 }
 
 /**
- * Connects to a session for as long as the component is mounted. Another address, name or
+ * Connects to a session for as long as the component is mounted, and for a few minutes more
+ * within `RestingSessions`. Another address, name or
  * first way of the picture makes another connection; another first tab is the one a
  * connection made after it starts with.
  */
@@ -55,12 +56,14 @@ export function useConnectedSession({
   onSession,
 }: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
-  const [paused, setPaused] = useState<PauseReason | null>(() =>
-    typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : null,
-  );
+  const [paused, setPaused] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const resting = useRestingSessions();
   const firstTab = useRef(tab);
   firstTab.current = tab;
+  // What the page is at as a connection is given up: one it paused, or makes anew, ends.
+  const now = useRef({ paused, attempt });
+  now.current = { paused, attempt };
   const notifySession = useEffectEvent((connected: Session | null) => onSession?.(connected));
 
   useStream(
@@ -73,11 +76,11 @@ export function useConnectedSession({
         return;
       }
       if (activity._tag === "Paused") {
-        setPaused(activity.reason);
+        setPaused(true);
         return;
       }
-      if (paused !== null) {
-        setPaused(null);
+      if (paused) {
+        setPaused(false);
         return;
       }
       if (activity.stale || connection?.state === "closed") {
@@ -88,27 +91,35 @@ export function useConnectedSession({
   );
 
   useEffect(() => {
-    if (paused !== null) {
+    if (paused) {
       setSession(null);
       notifySession(null);
       return;
     }
-    const connected = connect({ url, token, name, pixels, tab: firstTab.current });
+    const key = JSON.stringify([url, token, name, pixels]);
+    const connected =
+      resting?.take(key, firstTab.current) ??
+      connect({ url, token, name, pixels, tab: firstTab.current });
     setSession(connected);
     notifySession(connected);
     return () => {
       setSession(null);
       notifySession(null);
-      connected.close();
+      const isLeft = !now.current.paused && now.current.attempt === attempt;
+      if (resting !== undefined && isLeft) {
+        resting.keep(key, connected);
+      } else {
+        connected.close();
+      }
     };
-  }, [url, token, name, pixels, attempt, paused]);
+  }, [url, token, name, pixels, attempt, paused, resting]);
 
   return useMemo(
     () => ({
       session,
       paused,
       reconnect: () => {
-        setPaused(null);
+        setPaused(false);
         setAttempt((current) => current + 1);
       },
     }),

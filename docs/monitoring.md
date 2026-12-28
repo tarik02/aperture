@@ -33,7 +33,7 @@ A node's metrics are its own; for several nodes, list each, or scrape them by th
 
 ## Metrics
 
-Every name starts with `aperture_`. No label carries a token, a user, a URL or a path, and only the optional per-session series carry a session's id. A route is its template, such as `/api/control/sessions/:id`; a request that no route matched is `unmatched`.
+Every name starts with `aperture_`, but for the control plane's `effect_cluster_` ones. No label carries a token, a user, a URL or a path, and only the optional per-session series carry a session's id. A route is its template, such as `/api/control/sessions/:id`; a request that no route matched is `unmatched`.
 
 ### Node
 
@@ -80,6 +80,8 @@ With `APERTURE_SESSION_SCOPES`, which runs each session as a systemd scope, the 
 | `aperture_build_info` | gauge | `version`, `commit`; always 1 |
 
 `aperture_control_sessions` and the nodes are read from the database on every scrape. A series of a counter is there from the first time it is counted.
+
+The gauges that start with `effect_cluster_` come from the library that deals out the control plane's background jobs, such as following the nodes, and are each program's own: `effect_cluster_singletons` is how many of the jobs it does, one of the library's among them. Their names may change with the library.
 
 ## From v1
 

@@ -19,7 +19,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import { accountOf, reaches } from "../accounts/caller.ts";
 import {
   FileLinkInvalid,
@@ -41,10 +40,12 @@ import { Nodes } from "../nodes/service.ts";
 import { browserOf, featuresOn } from "../policy/data.ts";
 import { limitsOf } from "../policy/limits.ts";
 import { type Effective, Policy } from "../policy/service.ts";
+import type { Restart } from "../restarts/schemas.ts";
+import { RestartsStore } from "../restarts/store.ts";
 import { SnapshotsStore } from "../snapshots/store.ts";
 import { Tickets } from "../tickets/service.ts";
 import { ownOf, reachOf } from "../store/reach.ts";
-import { now } from "../time.ts";
+import { after, now } from "../time.ts";
 import { Vault } from "../vault/service.ts";
 import { sessionPath } from "../routing/paths.ts";
 import type { Admission, FileLink, Observation, Session } from "./schemas.ts";
@@ -68,6 +69,20 @@ const observationOf = (session: proto.Session): Observation | undefined => {
     ? undefined
     : { id: session.id, state, failure: session.failure ?? null, asleep: session.asleep };
 };
+
+/** What a node says of a session as it is told: failed, for one that is started again no more. */
+const toldOf = (seen: Observation, restart: Option.Option<Restart>): Observation =>
+  seen.state === "suspended" && Option.isSome(restart) && restart.value.givenUp !== null
+    ? { ...seen, state: "failed", failure: restart.value.givenUp }
+    : seen;
+
+/** Whether a session's record says already what its node says of it. */
+const saysAlready = (record: Session, told: Observation) =>
+  record.observedState === told.state &&
+  record.failure === told.failure &&
+  record.asleep === told.asleep &&
+  record.unreachableSince === null &&
+  (told.state !== "suspended" || record.suspendedSince !== null);
 
 /** A session's routing as its node's executor takes it. */
 const toExecutor = (proxy: ProxyConfig): ProxyConfigInit => ({
@@ -101,6 +116,7 @@ const decodeProxy = Schema.decodeUnknownEffect(ProxyJson);
 
 export const makeSessions = Effect.fn("Sessions.make")(function* () {
   const store = yield* SessionsStore;
+  const restarts = yield* RestartsStore;
   const snapshots = yield* SnapshotsStore;
   const nodes = yield* Nodes;
   const tickets = yield* Tickets;
@@ -119,58 +135,67 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   const seal = (id: string, proxy: ProxyConfig | null) =>
     proxy === null ? Effect.succeed(null) : vault.seal(encodeProxy(proxy), id);
 
-  // What a node says of a session comes two ways: in answer to a request made here,
-  // and in the stream the node is followed by. One at a time for each node, and asked
-  // again inside its turn, so that what is written last is what the node said last.
-  const turns = new Map<string, Semaphore.Semaphore>();
-  const inTurn = <A, E, R>(node: Node, effect: Effect.Effect<A, E, R>) => {
-    const turn = turns.get(node.id) ?? Semaphore.makeUnsafe(1);
-    turns.set(node.id, turn);
-    return turn.withPermit(effect);
-  };
-
-  // The sessions that are to run and that their nodes have at rest, which are started
-  // again here: how often that was tried, and when it is next. Kept here alone: a control
-  // plane that starts again tries anew.
-  const restarts = new Map<
-    string,
-    { readonly tries: number; readonly next: number; readonly refused: string | null }
-  >();
-  // Those that were tried as often as they are, with why the last try did not start them.
-  // Told as failed for as long as their node has them at rest and nobody asks for more.
-  const givenUp = new Map<string, string>();
-  const forget = (id: string) => {
-    restarts.delete(id);
-    givenUp.delete(id);
-  };
-
-  const observe = Effect.fn(function* (node: Node, session: proto.Session) {
+  /**
+   * Writes what a node said of a session after its record was read. Not, where it was
+   * observed anew meanwhile: that may be newer than what the node said. Whether the record
+   * says it now.
+   */
+  const observe = Effect.fn(function* (
+    record: Session,
+    session: proto.Session,
+    restart: Option.Option<Restart>,
+  ) {
     const seen = observationOf(session);
     if (seen === undefined) {
-      return;
+      return true;
     }
-    const reason = givenUp.get(seen.id);
-    const told =
-      reason !== undefined && seen.state === "suspended"
-        ? { ...seen, state: "failed" as const, failure: reason }
-        : seen;
-    yield* store.observe(node.id, told, yield* now);
+    const told = toldOf(seen, restart);
+    return saysAlready(record, told) || (yield* store.observe(record, told, yield* now));
   });
 
-  const refresh = (node: Node, id: string) =>
-    inTurn(
-      node,
-      nodes
+  const gone = Effect.fn("Sessions.gone")(function* (node: Node, id: string) {
+    yield* restarts.forget(id);
+    yield* store.gone(node.id, id, yield* now);
+  });
+
+  /** The record of a session that is on the node. */
+  const recordOn = (node: Node, id: string) =>
+    Effect.map(
+      store.find(id),
+      Option.filter((record) => record.nodeId === node.id),
+    );
+
+  /**
+   * Asks a node for a session and writes what it says. The node is followed by one control
+   * plane while another asks it for something, and both write: whoever finds the session
+   * observed anew by the other since it began asks again, so that what is written last is
+   * what the node said last.
+   */
+  const refresh = Effect.fn(
+    function* (node: Node, id: string) {
+      const record = yield* recordOn(node, id);
+      if (Option.isNone(record)) {
+        return true;
+      }
+      const session = yield* nodes
         .executor(node)
         .sessions.get(id)
         .pipe(
-          Effect.flatMap((session) => observe(node, session)),
+          Effect.asSome,
           Effect.catchIf(
             (error) => error.code === "not_found",
-            () => Effect.flatMap(now, (at) => store.gone(node.id, id, at)),
+            () => Effect.succeedNone,
           ),
-        ),
-    );
+        );
+      if (Option.isNone(session)) {
+        yield* gone(node, id);
+        return true;
+      }
+      return yield* observe(record.value, session.value, yield* restarts.find(id));
+    },
+    Effect.repeat({ until: (written) => written }),
+    Effect.asVoid,
+  );
 
   const owned = Effect.fn(function* (caller: Caller, id: string) {
     const session = yield* store.find(id);
@@ -492,7 +517,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
 
   const suspend = Effect.fn("Sessions.suspend")(function* (caller: Caller, id: string) {
     const { session, node } = yield* placed(caller, id);
-    forget(id);
+    yield* restarts.forget(id);
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         yield* store.desire(id, "suspended");
@@ -508,7 +533,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
 
   const resume = Effect.fn("Sessions.resume")(function* (caller: Caller, id: string) {
     const { session, node } = yield* placed(caller, id);
-    forget(id);
+    yield* restarts.forget(id);
     const effective = yield* policy.of({
       workspaceId: session.workspaceId,
       accountId: session.accountId,
@@ -565,7 +590,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       yield* removedOn(node.value, session.id);
     }
     yield* store.delete(session.id, yield* now);
-    forget(session.id);
+    yield* restarts.forget(session.id);
     yield* events.record({ kind: "session.deleted", ...about(session) });
   });
 
@@ -606,7 +631,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       return false;
     }
     const session = expired.value;
-    forget(id);
+    yield* restarts.forget(id);
     const aged =
       due.createdBefore !== null &&
       DateTime.toEpochMillis(session.createdAt) <= due.createdBefore.getTime();
@@ -809,55 +834,58 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   });
 
   const heard = Effect.fn("Sessions.heard")(function* (node: Node, session: proto.Session) {
-    yield* inTurn(node, observe(node, session));
-  });
-
-  const gone = Effect.fn("Sessions.gone")(function* (node: Node, id: string) {
-    forget(id);
-    yield* inTurn(
-      node,
-      Effect.flatMap(now, (at) => store.gone(node.id, id, at)),
-    );
+    const seen = observationOf(session);
+    const record = yield* recordOn(node, session.id);
+    if (seen === undefined || Option.isNone(record)) {
+      return;
+    }
+    // What is heard was so when the node looked, and another may have asked it since: it
+    // says that there is something to ask for, and not what to write.
+    if (!saysAlready(record.value, toldOf(seen, yield* restarts.find(session.id)))) {
+      yield* Effect.ignore(refresh(node, session.id));
+    }
   });
 
   /**
    * Starts the session again where it is to run and its node has it at rest, as after its
    * node lost what it ran: a while after it was first seen so, and again for as long as it
    * stays so, up to as often as it is tried. One that sat idle is not: whoever reaches it
-   * resumes it.
+   * resumes it. What came of it is kept in the database, so that the next to follow the
+   * node goes on from there, and a try is counted before it is made, so that one is not
+   * made again where whoever made it was ended by it.
    */
-  const restart = Effect.fn("Sessions.restart")(function* (node: Node, session: proto.Session) {
+  const restart = Effect.fn("Sessions.restart")(function* (
+    node: Node,
+    record: Session,
+    session: proto.Session,
+    before: Option.Option<Restart>,
+  ) {
     const { id } = session;
-    switch (session.state) {
-      case proto.SessionState.SUSPENDED:
-        break;
-      case proto.SessionState.STARTING:
-      case proto.SessionState.SUSPENDING:
-        return;
-      default:
-        forget(id);
-        return;
-    }
-    const record = yield* store.find(id);
     if (
-      session.asleep ||
-      Option.isNone(record) ||
-      record.value.desiredState !== "running" ||
-      record.value.nodeId !== node.id
+      session.state === proto.SessionState.STARTING ||
+      session.state === proto.SessionState.SUSPENDING
     ) {
-      forget(id);
       return;
     }
-    if (givenUp.has(id)) {
+    if (
+      session.state !== proto.SessionState.SUSPENDED ||
+      session.asleep ||
+      record.desiredState !== "running"
+    ) {
+      if (Option.isSome(before)) {
+        yield* restarts.forget(id);
+      }
       return;
     }
-    const at = (yield* now).getTime();
-    const planned = restarts.get(id);
-    if (planned === undefined) {
-      restarts.set(id, { tries: 0, next: at + Duration.toMillis(RESTART_AFTER), refused: null });
+    if (Option.isNone(before)) {
+      yield* restarts.plan(id, yield* after(RESTART_AFTER));
       return;
     }
-    if (at < planned.next) {
+    const planned = before.value;
+    if (
+      planned.givenUp !== null ||
+      (yield* now).getTime() < DateTime.toEpochMillis(planned.nextAt)
+    ) {
       return;
     }
     if (planned.tries >= RESTART_TRIES) {
@@ -865,15 +893,19 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         planned.refused === null
           ? `it was started again ${planned.tries} times, and is at rest still`
           : `it was not started again: ${planned.refused}`;
-      restarts.delete(id);
-      givenUp.set(id, reason);
-      yield* Effect.logError(
-        `session ${id} on node ${node.name} is to run and does not: ${reason}`,
-      );
-      yield* Effect.ignore(refresh(node, id));
+      if (yield* restarts.giveUp(planned, reason)) {
+        yield* Effect.logError(
+          `session ${id} on node ${node.name} is to run and does not: ${reason}`,
+        );
+        yield* Effect.ignore(refresh(node, id));
+      }
       return;
     }
     const tries = planned.tries + 1;
+    const pause = Duration.times(RESTART_AFTER, 2 ** tries);
+    if (!(yield* restarts.count(planned, yield* after(pause)))) {
+      return;
+    }
     yield* Effect.logWarning(
       `session ${id} is to run and node ${node.name} has it at rest; starting it again (${tries} of ${RESTART_TRIES})`,
     );
@@ -885,28 +917,40 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         Effect.as(null),
         Effect.catch((error) => Effect.succeed(error.message)),
       );
-    restarts.set(id, {
-      tries,
-      next: (yield* now).getTime() + Duration.toMillis(RESTART_AFTER) * 2 ** tries,
-      refused,
-    });
+    yield* restarts.tried(id, tries, { refused, nextAt: yield* after(pause) });
     yield* Effect.ignore(refresh(node, id));
   });
 
   const reconcile = Effect.fn("Sessions.reconcile")(function* (node: Node) {
-    const there = yield* nodes.executor(node).sessions.list;
-    yield* Effect.forEach(there, (session) => inTurn(node, observe(node, session)), {
-      discard: true,
-    });
-    yield* Effect.forEach(there, (session) => restart(node, session), {
-      concurrency: "unbounded",
-      discard: true,
-    });
-    const told = new Set(there.map((session) => session.id));
+    // Read before the node is asked, as what is written of a session is held against it.
     const recorded = yield* store.on(node.id);
+    const planned = new Map((yield* restarts.on(node.id)).map((one) => [one.sessionId, one]));
+    const there = new Map(
+      (yield* nodes.executor(node).sessions.list).map((session) => [session.id, session]),
+    );
+    const known = recorded.flatMap((record) => {
+      const session = there.get(record.id);
+      return session === undefined
+        ? []
+        : [{ record, session, before: Option.fromUndefinedOr(planned.get(record.id)) }];
+    });
     yield* Effect.forEach(
-      recorded.filter((id) => !told.has(id)),
-      (id) => refresh(node, id),
+      known,
+      Effect.fnUntraced(function* ({ record, session, before }) {
+        if (!(yield* observe(record, session, before))) {
+          yield* refresh(node, record.id);
+        }
+      }),
+      { discard: true },
+    );
+    yield* Effect.forEach(
+      known,
+      ({ record, session, before }) => restart(node, record, session, before),
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* Effect.forEach(
+      recorded.filter((record) => !there.has(record.id)),
+      (record) => refresh(node, record.id),
       { discard: true },
     );
   });
