@@ -6,9 +6,7 @@ import {
 } from "@aperture-browser/session-client";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   type StyleProp,
@@ -19,6 +17,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useCovered } from "./covered.ts";
 import { giveFiles, type PickedFile } from "./files.ts";
 import { type KeptSessionOptions, useKeptSession, useSessionSnapshot } from "./hooks.ts";
 import type { NativePlatform } from "./platform.ts";
@@ -52,12 +51,13 @@ const useColors = () => (useColorScheme() === "dark" ? DARK : LIGHT);
 export function SessionBrowser({ style, ...options }: SessionBrowserProps) {
   const colors = useColors();
   const { session, state, reason, reconnect } = useKeptSession(options);
+  const { view: browser, covered, measure } = useCovered();
 
   return (
-    <KeyboardAvoidingView
-      // Android makes the window smaller by itself.
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.browser, { backgroundColor: colors.back }, style]}
+    <View
+      ref={browser}
+      style={[styles.browser, { backgroundColor: colors.back, paddingBottom: covered }, style]}
+      onLayout={measure}
     >
       {session === undefined ? (
         <View style={styles.picture} />
@@ -74,7 +74,7 @@ export function SessionBrowser({ style, ...options }: SessionBrowserProps) {
           actions={state === "connecting" ? [] : [["Reconnect", reconnect]]}
         />
       )}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
