@@ -27,11 +27,17 @@ import { useRestingSessions } from "./resting.tsx";
 /** How long a hidden tab stays connected before disconnecting to free presence and video. */
 const HIDDEN_DISCONNECT_AFTER = "30 seconds";
 
+/**
+ * Why a connection is paused: nobody looks at the page. A browser that says it is `offline`
+ * pauses nothing any more, and that reason is not given.
+ */
+export type PauseReason = "hidden" | "offline";
+
 export interface SessionConnection {
   /** None until the page has mounted, while paused, and between two connections. */
   readonly session: Session | null;
-  /** Nobody looks at the page, and the connection is given up until somebody does. */
-  readonly paused: boolean;
+  /** Why the connection is paused instead of open, if it is. */
+  readonly paused: PauseReason | null;
   /** Ends the connection there is and makes a new one: a closed connection does not come back. */
   readonly reconnect: () => void;
 }
@@ -43,9 +49,8 @@ export interface ConnectedSessionOptions extends ConnectOptions {
 
 /**
  * Connects to a session for as long as the component is mounted, and for a few minutes more
- * within `RestingSessions`. Another address, name or
- * first way of the picture makes another connection; another first tab is the one a
- * connection made after it starts with.
+ * within `RestingSessions`. Another address, name or first way of the picture makes another
+ * connection; another first tab is the one a connection made after it starts with.
  */
 export function useConnectedSession({
   url,
@@ -56,7 +61,7 @@ export function useConnectedSession({
   onSession,
 }: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState<PauseReason | null>(null);
   const [attempt, setAttempt] = useState(0);
   const resting = useRestingSessions();
   const firstTab = useRef(tab);
@@ -76,11 +81,11 @@ export function useConnectedSession({
         return;
       }
       if (activity._tag === "Paused") {
-        setPaused(true);
+        setPaused("hidden");
         return;
       }
-      if (paused) {
-        setPaused(false);
+      if (paused !== null) {
+        setPaused(null);
         return;
       }
       if (activity.stale || connection?.state === "closed") {
@@ -91,7 +96,7 @@ export function useConnectedSession({
   );
 
   useEffect(() => {
-    if (paused) {
+    if (paused !== null) {
       setSession(null);
       notifySession(null);
       return;
@@ -105,7 +110,7 @@ export function useConnectedSession({
     return () => {
       setSession(null);
       notifySession(null);
-      const isLeft = !now.current.paused && now.current.attempt === attempt;
+      const isLeft = now.current.paused === null && now.current.attempt === attempt;
       if (resting !== undefined && isLeft) {
         resting.keep(key, connected);
       } else {
@@ -119,7 +124,7 @@ export function useConnectedSession({
       session,
       paused,
       reconnect: () => {
-        setPaused(false);
+        setPaused(null);
         setAttempt((current) => current + 1);
       },
     }),
