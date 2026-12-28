@@ -759,14 +759,15 @@ impl Client {
                 Some(pb::go::To::Along(_)) => bail!("a new tab has no history to go along"),
                 None => String::new(),
             };
-            // A tab opened from one that is shown as on a phone is shown so too; on a
-            // desktop it starts at this client's viewport instead of flashing a default one.
-            let mut like = self.target().as_ref().map(Like::of).unwrap_or(Like {
-                mode: Mode::Auto,
-                mobile: self.phone,
-                viewport: None,
-                own: false,
-            });
+            // A new tab is shown as the one it is opened from. Where that goes by its
+            // holder, who may be another, the new one goes by this client. On a desktop it
+            // starts at this client's viewport instead of flashing a default one.
+            let mut like = match self.target() {
+                Some(from) if from.mode != Mode::Auto || from.mobile == self.phone => {
+                    Like::of(&from)
+                }
+                _ => Like::asked(Mode::Auto, self.phone, None),
+            };
             if !like.mobile
                 && let Some(viewport) = self.viewport
             {
