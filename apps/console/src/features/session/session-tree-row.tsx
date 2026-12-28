@@ -9,20 +9,22 @@ import { type HoverCardHandle, HoverCardTrigger } from "@aperture-browser/ui/com
 import { useSidebarVisible } from "@aperture-browser/ui/components/sidebar";
 import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 import { cn } from "@aperture-browser/ui/utils";
-import { TabFavicon, useTabsOnSide } from "@aperture-browser/session-react";
+import { TabFavicon, useOrderByDragging, useTabsOnSide } from "@aperture-browser/session-react";
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { useDraggable } from "@dnd-kit/react";
+import { useSortable } from "@dnd-kit/react/sortable";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import { Bookmark, ChevronRight, Plus, X } from "lucide-react";
-import { createContext, type ReactNode, useCallback, useContext, useRef } from "react";
+import { createContext, Fragment, type ReactNode, type Ref, useCallback, useContext } from "react";
 import { Unfolding } from "#/components/unfolding.tsx";
 import { type AtHand, useIsKept, useKeepAtHand } from "#/features/at-hand/at-hand.queries.ts";
-import { type Dragged, rowId, useIsHeld } from "#/features/at-hand/keep-by-dragging.tsx";
+import { type Dragged, hasRoom, rowId, useHeld } from "#/features/at-hand/keep-by-dragging.tsx";
 import { KeepItem } from "#/features/at-hand/keep-item.tsx";
 import { useMay } from "#/features/auth/access.ts";
 import {
@@ -30,7 +32,7 @@ import {
   useSessionActions,
 } from "#/features/session/session-actions-menu.tsx";
 import { type ShownTab, useSessionPicture } from "#/features/session/session-picture.tsx";
-import type { Session } from "#/features/session/session.queries.ts";
+import { type Session, type ToldTabs, tabMoved } from "#/features/session/session.queries.ts";
 import { SideTabsInto, useIsWatched } from "#/features/session/side-tabs.ts";
 import { useOnlooks } from "#/features/workspace/workspace.queries.ts";
 import { consoleRuntime } from "#/lib/api.ts";
@@ -74,11 +76,16 @@ export const runs = (session: Session) =>
 
 export const sessionName = (session: Session) => session.label ?? "Unnamed session";
 
-/** Closes tabs of a session nobody here is connected to; none for who may not. */
+/** Whether the tabs of a session nobody here is connected to are this one's to change. */
+function useMayChangeTabs(session: Session) {
+  const onlooks = useOnlooks()(session.workspaceId);
+  return useMay("sessions:write") && !onlooks && session.observedState === "running";
+}
+
+/** Closes such a tab; none for who may not. */
 function useCloseTab(session: Session) {
   const queries = useQueryClient();
-  const onlooks = useOnlooks()(session.workspaceId);
-  const may = useMay("sessions:write") && !onlooks && session.observedState === "running";
+  const may = useMayChangeTabs(session);
   const { mutate } = useMutation({
     mutationFn: (tab: number) =>
       consoleRuntime.runPromise(
@@ -182,8 +189,21 @@ const SENSORS = [
   }),
 ];
 
+/** What a row is dragged with. */
+function useDragged(place: Place, one: AtHand, shown: Omit<Dragged, "one">) {
+  const keep = useKeepAtHand();
+  return {
+    id: rowId(place, one),
+    data: { one, ...shown },
+    // For who keeps nothing at hand it is not disabled, which would tell whoever hears the
+    // page that it cannot be opened either.
+    sensors: keep === undefined ? [] : SENSORS,
+  };
+}
+
 /** One line of the tree: a session or a tab, dragged and right-clicked as a whole. */
 function Row({
+  ref,
   place,
   one,
   session,
@@ -197,6 +217,8 @@ function Row({
   data,
   onOpen,
 }: {
+  /** Takes the element that is dragged. */
+  ref: Ref<HTMLDivElement>;
   place: Place;
   one: AtHand;
   session: Session;
@@ -211,20 +233,11 @@ function Row({
   /** Besides going there. */
   onOpen?: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const closeDrawer = useCloseDrawer();
   const previews = useContext(Previews);
   const keep = useKeepAtHand();
   const kept = useIsKept(one);
-  const held = useIsHeld(one);
-  useDraggable<Dragged>({
-    id: rowId(place, one),
-    element: ref,
-    data: { one, icon, label },
-    // For who keeps nothing at hand it is not disabled, which would tell whoever hears the
-    // page that it cannot be opened either.
-    sensors: keep === undefined ? [] : SENSORS,
-  });
+  const held = useHeld(one);
 
   /** A tab below its session, which looks as the workbench's own list has it. */
   const nested = one.tab !== null && place !== "kept";
@@ -257,7 +270,7 @@ function Row({
         nested && !active && "aperture:text-muted-foreground",
         dimmed && "aperture:text-sidebar-foreground/55",
         // What is kept moves, and leaves its room empty; of all else a copy is taken.
-        held && (place === "kept" ? "aperture:opacity-0" : "aperture:opacity-50"),
+        held && (place === "kept" && hasRoom(held) ? "aperture:opacity-0" : "aperture:opacity-50"),
       )}
     />
   );
@@ -318,29 +331,31 @@ function Row({
 
 export const tabTitle = (tab: ShownTab) => tab.title || tab.url || `Tab ${tab.tab}`;
 
-export function TabRow({
-  place,
-  session,
-  tab,
-  data,
-}: {
+type TabRowProps = {
   place: Place;
   session: Session;
   tab: ShownTab;
   data?: Record<`data-${string}`, string>;
-}) {
+};
+
+const tabShown = (tab: ShownTab) => ({
+  icon: <TabFavicon src={tab.icon} />,
+  label: tabTitle(tab),
+});
+
+function TabLine({ ref, place, session, tab, data }: TabRowProps & { ref: Ref<HTMLDivElement> }) {
   const close = useCloseTab(session);
   const watched = useIsWatched(session.id, tab.tab);
   return (
     <Row
+      ref={ref}
       place={place}
       one={{ sessionId: session.id, tab: tab.tab }}
       session={session}
       active={watched}
       dimmed={!runs(session)}
       data={{ "data-console-tree-tab": String(tab.tab), ...data }}
-      icon={<TabFavicon src={tab.icon} />}
-      label={tabTitle(tab)}
+      {...tabShown(tab)}
       after={
         close !== undefined ? (
           <RowButton
@@ -365,10 +380,66 @@ export function TabRow({
   );
 }
 
+/** A tab by itself. */
+export function TabRow(props: TabRowProps) {
+  const one = { sessionId: props.session.id, tab: props.tab.tab };
+  const { ref } = useDraggable<Dragged>(useDragged(props.place, one, tabShown(props.tab)));
+  return <TabLine {...props} ref={ref} />;
+}
+
+/** A tab among the others of its session, which it is ordered with. */
+function OrderedTabRow({ index, ...props }: TabRowProps & { index: number }) {
+  const { place, session, tab } = props;
+  const among = `tabs:${place}:${session.id}`;
+  const { ref } = useSortable<Dragged>({
+    ...useDragged(place, { sessionId: session.id, tab: tab.tab }, tabShown(tab)),
+    index,
+    group: among,
+    type: among,
+    accept: useMayChangeTabs(session) ? among : [],
+  });
+  return <TabLine {...props} ref={ref} />;
+}
+
+/** Gives a tab another place among those of its session, shown at once. */
+function useMoveTab(session: Session) {
+  const queries = useQueryClient();
+  const queryKey = queryKeys.tabs(session.id, "running");
+  const { mutate } = useMutation({
+    mutationFn: ({ tab, before }: { tab: ShownTab; before: ShownTab | undefined }) =>
+      consoleRuntime.runPromise(
+        HttpClientRequest.put(`${session.path}/targets/${tab.tab}/place`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ before: before?.tab ?? null }),
+          HttpClient.execute,
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+        ),
+      ),
+    onMutate: async ({ tab, before }) => {
+      await queries.cancelQueries({ queryKey });
+      queries.setQueryData<ToldTabs>(queryKey, (told) => told && tabMoved(told, tab, before));
+    },
+    onError: (error) => toastMutationError(error, "The tab was not moved"),
+    onSettled: () => queries.invalidateQueries({ queryKey }),
+  });
+  return mutate;
+}
+
 /** The tabs of a session as its node tells of them, which takes no connection to it. */
 function SessionTabs({ place, session }: { place: Place; session: Session }) {
   const { strip } = useSessionPicture(session, useSidebarVisible());
-  return strip.map((tab) => <TabRow key={tab.tab} place={place} session={session} tab={tab} />);
+  const move = useMoveTab(session);
+  const drawn = useOrderByDragging(
+    strip,
+    ({ tab }) => rowId(place, { sessionId: session.id, tab }),
+    (tab, before) => move({ tab, before }),
+  );
+  return (
+    <Fragment key={drawn}>
+      {strip.map((tab, index) => (
+        <OrderedTabRow key={tab.tab} index={index} place={place} session={session} tab={tab} />
+      ))}
+    </Fragment>
+  );
 }
 
 /**
@@ -467,12 +538,16 @@ export function SessionRow({
     }
   });
   const label = sessionName(session);
+  const icon = <Dot session={session} />;
+  const one = { sessionId: session.id, tab: null };
+  const { ref } = useDraggable<Dragged>(useDragged(place, one, { icon, label }));
   const fold = () => setOpen(!open);
   return (
     <>
       <Row
+        ref={ref}
         place={place}
-        one={{ sessionId: session.id, tab: null }}
+        one={one}
         session={session}
         active={active}
         dimmed={!runs(session)}
@@ -483,7 +558,7 @@ export function SessionRow({
         // The one that is open is there already: pressed again it folds, as a branch does.
         onOpen={active ? fold : onOpen}
         before={side ? <Fold label={label} open={open} onFold={fold} /> : undefined}
-        icon={<Dot session={session} />}
+        icon={icon}
         label={label}
         after={<NewTab session={session} active={active} onOpen={onOpen} />}
       />

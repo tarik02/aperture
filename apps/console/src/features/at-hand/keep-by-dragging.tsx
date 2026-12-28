@@ -35,21 +35,33 @@ type Place = { readonly before: AtHand | null };
 const PLACE = "place-at-hand";
 
 const NOTHING: ReadonlyArray<AtHand> = [];
+
+/** What is dragged, or was let go and comes to rest. */
+type Held = {
+  readonly one: AtHand;
+  readonly isDragging: boolean;
+  /** It was taken from among what is kept, where it comes back to. */
+  readonly isKept: boolean;
+  /** Where it would come among what is kept, were it let go now, or where it was let go. */
+  readonly place: Place | undefined;
+};
+
+/** It has a place among what is kept, which is empty until it comes to rest there. */
+export const hasRoom = ({ isKept, place }: Held) => isKept || place !== undefined;
+
 const Kept = createContext<{
   /** With what was let go there just now. */
   readonly kept: ReadonlyArray<AtHand>;
-  /** What is dragged, or was let go and comes to rest. */
-  readonly held: AtHand | undefined;
-  /** It is dragged, and not let go yet. */
-  readonly isDragging: boolean;
-}>({ kept: NOTHING, held: undefined, isDragging: false });
+  readonly held: Held | undefined;
+}>({ kept: NOTHING, held: undefined });
 
 /** What is kept at hand, and what is on its way there or anywhere else. */
 export const useKept = () => useContext(Kept);
 
-export const useIsHeld = (one: AtHand) => {
+/** What is dragged, where it is this. */
+export const useHeld = (one: AtHand) => {
   const { held } = useKept();
-  return held !== undefined && atHandKey(held) === atHandKey(one);
+  return held !== undefined && atHandKey(held.one) === atHandKey(one) ? held : undefined;
 };
 
 /** Names a row of the sidebar among all that is dragged, by the part of it that it is in. */
@@ -65,9 +77,8 @@ export function KeepByDragging({ children }: { children: ReactNode }) {
     () => (dropped?.told === told ? keptAfter(told, dropped.asked) : told),
     [dropped, told],
   );
-  const [held, setHeld] = useState<AtHand>();
-  const [isDragging, setIsDragging] = useState(false);
-  const shared = useMemo(() => ({ kept, held, isDragging }), [kept, held, isDragging]);
+  const [held, setHeld] = useState<Held>();
+  const shared = useMemo(() => ({ kept, held }), [kept, held]);
 
   const copy = useRef<HTMLDivElement>(null);
   const restsIn = useRef<string>(undefined);
@@ -94,8 +105,15 @@ export function KeepByDragging({ children }: { children: ReactNode }) {
   return (
     <DragDropProvider<Data, Draggable<Dragged>, Droppable<Place>>
       onDragStart={({ operation: { source } }) => {
-        setHeld(source?.data.one);
-        setIsDragging(true);
+        if (source !== null) {
+          const { one } = source.data;
+          const isKept = source.id === rowId("kept", one);
+          setHeld({ one, isDragging: true, isKept, place: undefined });
+        }
+      }}
+      onDragOver={({ operation: { target } }) => {
+        const place = target?.type === PLACE ? target.data : undefined;
+        setHeld((now) => now && { ...now, place });
       }}
       onDragEnd={({ canceled, operation: { source, target } }) => {
         const asked =
@@ -105,7 +123,7 @@ export function KeepByDragging({ children }: { children: ReactNode }) {
         restsIn.current = asked && rowId("kept", asked.one);
         // Its row is there before it is on its way to it.
         flushSync(() => {
-          setIsDragging(false);
+          setHeld((now) => now && { ...now, isDragging: false, place: asked && target?.data });
           setDropped(asked && { asked, told });
         });
         if (asked !== undefined) {
@@ -129,12 +147,15 @@ export function KeepByDragging({ children }: { children: ReactNode }) {
   );
 }
 
-/** Has an element take what is let go with the pointer on it, unless it is on a tab there. */
+/**
+ * Has an element take what is let go with the pointer on it. A tab that is still on others of
+ * the list it is ordered in goes among those.
+ */
 export const usePlace = (id: string, before: AtHand | null) =>
   useDroppable<Place>({
     id: `${PLACE}:${id}`,
     type: PLACE,
     data: { before },
     collisionDetector: pointerIntersection,
-    collisionPriority: CollisionPriority.Normal,
+    collisionPriority: CollisionPriority.Low,
   });

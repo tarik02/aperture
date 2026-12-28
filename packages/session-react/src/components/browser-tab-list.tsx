@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Target } from "@aperture-browser/session-client";
-import type { Data } from "@dnd-kit/abstract";
+import type { Data, UniqueIdentifier } from "@dnd-kit/abstract";
 import { DragDropProvider, useDragDropMonitor } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { Columns2, Plus } from "lucide-react";
@@ -32,6 +32,35 @@ interface BrowserTabListProps extends Pick<SideTabs, "dragData"> {
   readonly adds?: boolean;
 }
 
+/**
+ * Puts what is listed as sortable in another order as it is dragged: `move` is told what goes
+ * before what, or to the end. The list is to be drawn with the key this answers.
+ */
+export function useOrderByDragging<One>(
+  listed: ReadonlyArray<One>,
+  idOf: (one: One) => UniqueIdentifier,
+  move: (one: One, before: One | undefined) => void,
+) {
+  // How many of the drags something else took. Dragging moves what is listed at once, and it
+  // is moved back only where that is given up: after one that was taken elsewhere, it is
+  // drawn anew, in the order it has.
+  const [taken, setTaken] = useState(0);
+  useDragDropMonitor({
+    onDragEnd: ({ canceled, operation: { source, target } }) => {
+      const one = listed.find((other) => idOf(other) === source?.id);
+      if (canceled || one === undefined || !isSortable(source)) {
+        return;
+      }
+      if (target !== null && !isSortable(target)) {
+        setTaken((before) => before + 1);
+      } else if (source.initialIndex !== source.index) {
+        move(one, listed.filter((other) => other !== one)[source.index]);
+      }
+    },
+  });
+  return taken;
+}
+
 /** The session's tabs one below the other, draggable to reorder. */
 export function BrowserTabList(props: BrowserTabListProps) {
   const list = <TabList {...props} />;
@@ -45,10 +74,6 @@ function TabList({ dragData, adds = true }: BrowserTabListProps) {
   const { open, changes } = useInputState();
   const [previewHandle] = useState(() => createHoverCardHandle<number>());
   const [dragging, setDragging] = useState(false);
-  // How many of the drags the page took. Dragging moves the tabs here at once, and they are
-  // moved back only where it is given up: after one that the page took, they are drawn anew,
-  // in the session's own order.
-  const [takenDrags, setTakenDrags] = useState(0);
   const suppressClick = useRef(false);
   const recorded = new Set(
     recordings.recordings.filter(recordingRuns).map((recording) => recording.tab),
@@ -58,29 +83,22 @@ function TabList({ dragData, adds = true }: BrowserTabListProps) {
       previewHandle.close();
     }
   }, [previewHandle]);
+  const drawn = useOrderByDragging(
+    targets,
+    ({ tab }) => tab,
+    ({ tab }, before) => session.moveTab(tab, before?.tab),
+  );
   useDragDropMonitor({
     onDragStart: () => {
       suppressClick.current = true;
       setDragging(true);
       closePreview();
     },
-    onDragEnd: ({ canceled, operation: { source, target } }) => {
+    onDragEnd: () => {
       setDragging(false);
       requestAnimationFrame(() => {
         suppressClick.current = false;
       });
-      if (canceled || !isSortable(source)) {
-        return;
-      }
-      if (target !== null && !isSortable(target)) {
-        setTakenDrags((before) => before + 1);
-        return;
-      }
-      if (source.initialIndex !== source.index) {
-        const tab = Number(source.id);
-        const without = targets.filter((other) => other.tab !== tab);
-        session.moveTab(tab, without[source.index]?.tab);
-      }
     },
   });
 
@@ -95,7 +113,7 @@ function TabList({ dragData, adds = true }: BrowserTabListProps) {
         }
       }}
     >
-      <Fragment key={takenDrags}>
+      <Fragment key={drawn}>
         {targets.map((target, index) => (
           <BrowserTab
             key={target.tab}
