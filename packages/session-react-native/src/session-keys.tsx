@@ -43,6 +43,15 @@ const writes = ({ key, ctrlKey, altKey, metaKey }: DesktopKey) =>
 export function SessionKeys({ session, ref }: SessionKeysProps) {
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState(REST);
+  /**
+   * What the field was last told to have. Several changes come before it is drawn again
+   * when somebody writes fast, and each is of the one before it.
+   */
+  const last = useRef(REST);
+  const keep = (now: string) => {
+    last.current = now === "" || now.length > LONGEST ? REST : now;
+    setText(last.current);
+  };
   /** The key that is down went to the session: what it does to the field is not said again. */
   const sent = useRef(false);
 
@@ -56,18 +65,18 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
   );
 
   const changed = (now: string) => {
+    const before = last.current;
+    keep(now);
     if (sent.current) {
-      setText(REST);
       return;
     }
-    const { erased, written } = changeOf(text, now, !TOUCHED);
+    const { erased, written } = changeOf(before, now, !TOUCHED);
     for (let at = 0; at < erased; at += 1) {
       session.input.press("Backspace");
     }
     if (written !== "") {
       session.input.text(written);
     }
-    setText(now === "" || now.length > LONGEST ? REST : now);
   };
 
   const pressed = (key: DesktopKey) => {
@@ -110,7 +119,7 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
       onChangeText={changed}
       onBlur={() => {
         sent.current = false;
-        setText(REST);
+        keep(REST);
         session.input.releaseKeys();
       }}
       // A desktop tells of Enter as of any key.
