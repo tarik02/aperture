@@ -1,0 +1,27 @@
+{
+  "name": "aperture-example-gpui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The example for desktops, drawn by react-native-gpui.",
+  "scripts": {
+    "desktop": "react-native run-desktop"
+  },
+  "dependencies": {
+    "@aperture-browser/gpui-webrtc": "file:../../../packages/gpui-webrtc",
+    "@react-native-gpui/codegen": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/codegen",
+    "@react-native-gpui/core": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/core",
+    "@react-native-gpui/hermes": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/hermes",
+    "react": "19.3.0",
+    "react-native": "0.89.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native-gpui/cli": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/cli",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/metro-config": "0.89.1"
+  }
+}

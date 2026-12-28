@@ -75,6 +75,8 @@ Published to npm under `@aperture-browser`, with the dist-tag `beta` for a beta:
 | [`@aperture-browser/control-api`](packages/control-api) | The control plane's API as an Effect `HttpApi`, with a typed client |
 | [`@aperture-browser/session-react`](packages/session-react) | React components: the workbench of one session, or its picture alone |
 | [`@aperture-browser/session-element`](packages/session-element) | `<aperture-session>`, the same workbench as a custom element |
+| [`@aperture-browser/session-react-native`](packages/session-react-native) | The session in React Native, on phones and desktops |
+| [`@aperture-browser/gpui-webrtc`](packages/gpui-webrtc) | WebRTC that receives, for desktop apps of React Native |
 | [`@aperture-browser/session-client`](packages/session-client) | Framework-free client for one session: live protocol, picture, sound, input |
 | [`@aperture-browser/executor-client`](packages/executor-client) | Effect client for one executor, for whoever runs nodes without a control plane |
 

@@ -1,0 +1,23 @@
+[package]
+name = "aperture-gpui-webrtc"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# The renderer's crates are those of the app: autolinking points these versions at them.
+[dependencies]
+react-native-gpui = "0.1"
+rn-gpui-module = "0.1"
+gpui = "0.2"
+async-channel = "2"
+futures = "0.3"
+image = { version = "0.25", default-features = false }
+libwebrtc = "=0.5.2"
+log = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = "0.3"
+objc2-core-video = { version = "0.3", features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+
+[build-dependencies]
+rn-gpui-module-build = "0.1"

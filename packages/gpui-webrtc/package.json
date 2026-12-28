@@ -1,0 +1,43 @@
+{
+  "name": "@aperture-browser/gpui-webrtc",
+  "version": "1.0.0-beta.21",
+  "description": "WebRTC that receives video and sound, for React Native apps drawn by react-native-gpui: the part of react-native-webrtc's interface that watching needs.",
+  "homepage": "https://github.com/tarik02/aperture#readme",
+  "bugs": "https://github.com/tarik02/aperture/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02/aperture.git",
+    "directory": "packages/gpui-webrtc"
+  },
+  "files": [
+    "src",
+    "desktop",
+    "react-native.config.js"
+  ],
+  "exports": {
+    ".": "./src/index.tsx",
+    "./package.json": "./package.json",
+    "./react-native.config.js": "./react-native.config.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:peers",
+    "react-native": "catalog:peers"
+  },
+  "codegenConfig": {
+    "name": "GpuiWebrtcSpec",
+    "type": "all",
+    "jsSrcsDir": "src"
+  }
+}

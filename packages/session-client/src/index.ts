@@ -2,6 +2,7 @@ export type { KeyPress, PointerButton, SessionInput, WheelUnit } from "./acts.ts
 export { connect, type Session } from "./connect.ts";
 export { SessionError } from "./errors.ts";
 export type { Finger, FingerPhase } from "./fingers.ts";
+export type { Modifiers } from "./keys.ts";
 export { SESSION_FILES_MIME, setDraggedSessionFiles } from "./input.ts";
 export {
   type Admission,
