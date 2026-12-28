@@ -127,6 +127,27 @@ pub struct Like {
 }
 
 impl Like {
+    /// As whoever asks for the tab says: in a mode, for someone who uses a phone or not,
+    /// which is what `Mode::Auto` comes to until someone holds the tab, and of a size of
+    /// its own where one is given, by its width, its height and maybe its scale.
+    pub fn asked(mode: Mode, phone: bool, size: Option<(u32, u32, Option<f64>)>) -> Self {
+        let mobile = match mode {
+            Mode::Desktop => false,
+            Mode::Mobile => true,
+            Mode::Auto => phone,
+        };
+        Self {
+            mode,
+            mobile,
+            viewport: size.map(|(width, height, scale)| Viewport {
+                width,
+                height,
+                scale: scale.unwrap_or(if mobile { PHONE.scale } else { 1.0 }),
+            }),
+            own: size.is_some(),
+        }
+    }
+
     /// As the target is shown, but for a size of its own: a tab someone opens is theirs
     /// to size.
     pub fn of(target: &Target) -> Self {

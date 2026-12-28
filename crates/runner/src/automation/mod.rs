@@ -36,6 +36,7 @@ use browse_core::{
     Browser, Cdp, HandoffResult, TabId, TabInfo, TabOptions, TabState, Tool, ToolContext,
     ToolOutput, ToolSpec,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     sync::{OwnedMutexGuard, watch},
@@ -59,12 +60,14 @@ use crate::{
     pace::{Pace, Paced},
     pages::Pages,
     presence::{Identity, MemberId, Membership, Presence},
-    targets::Target,
+    targets::{Like, Mode, Target},
 };
 
 /// Long enough for a tab the extension did not give a window to be opened again in one.
 const TAB_READY_WITHIN: Duration = Duration::from_secs(25);
 const LOAD_WITHIN: Duration = Duration::from_secs(30);
+/// How long a page that the browser went to has to take the place of the one before it.
+const COMES_WITHIN: Duration = Duration::from_secs(2);
 /// A caller is in the session until they called nothing for this long: an agent thinks
 /// between its calls, and is not gone meanwhile.
 const CALLER_STAYS_FOR: Duration = Duration::from_secs(120);
@@ -227,6 +230,7 @@ impl Automation {
             tabs: Mutex::default(),
             presence: presence.clone(),
             idle: idle.clone(),
+            pages: pages.clone(),
         });
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
@@ -400,6 +404,10 @@ impl Automation {
             Ok(asked) => asked,
             Err(err) => return ToolOutput::error(format!("{err:#}")),
         };
+        let like = match opened_like(name, &arguments) {
+            Ok(like) => like,
+            Err(err) => return ToolOutput::error(format!("{err:#}")),
+        };
         let (member, acting) = self.member(caller);
         let _lets_go = acts.then(|| LetsGo::new(&self.session.presence, member.id, acting));
         let browser = Arc::new(Acting {
@@ -408,6 +416,7 @@ impl Automation {
             acts,
             held: tokio::sync::Mutex::new(None),
             close_after,
+            like,
             notes: Mutex::default(),
         });
         let context = ToolContext {
@@ -553,6 +562,32 @@ fn close_after(name: &str, arguments: &mut Value) -> anyhow::Result<Ask> {
     }
 }
 
+/// How a tab that `tabs` opens is shown from its first page on, as its arguments ask.
+fn opened_like(name: &str, arguments: &Value) -> anyhow::Result<Option<Like>> {
+    if name != "tabs" || arguments["action"] != "new" {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    struct Asked {
+        mode: Option<Mode>,
+        phone: Option<bool>,
+        width: Option<u32>,
+        height: Option<u32>,
+        scale: Option<f64>,
+    }
+    let asked = Asked::deserialize(arguments).context("invalid arguments")?;
+    let size = match (asked.width, asked.height) {
+        (Some(width), Some(height)) => Some((width, height, asked.scale)),
+        (None, None) if asked.scale.is_none() => None,
+        _ => bail!("pass both `width` and `height`, with `scale` or without, or none of them"),
+    };
+    if asked.mode.is_none() && asked.phone.is_none() && size.is_none() {
+        return Ok(None);
+    }
+    let mode = asked.mode.unwrap_or_default();
+    Ok(Some(Like::asked(mode, asked.phone == Some(true), size)))
+}
+
 /// Lets go of the keys and buttons a caller's calls left held down once the last of them
 /// ends, however it ended: one that ran out of time, failed or whose caller went away
 /// stops wherever it was, as between a key's press and its release, and the key would
@@ -620,6 +655,7 @@ struct Session {
     tabs: Mutex<Tabs>,
     presence: Arc<Presence>,
     idle: IdleTabs,
+    pages: Pages,
 }
 
 /// The session as one of the automation's callers has it: what they do in a tab is theirs
@@ -631,6 +667,8 @@ struct Acting {
     held: tokio::sync::Mutex<Option<(Arc<TabSession>, OwnedMutexGuard<()>)>>,
     /// How long a tab the call opens may sit unused, as the caller asks.
     close_after: Ask,
+    /// How a tab the call opens is shown, where the caller says.
+    like: Option<Like>,
     /// What the caller is told besides the call's result.
     notes: Mutex<Vec<String>>,
 }
@@ -741,28 +779,18 @@ impl Session {
             options: TabOptions::default(),
         }
     }
-}
 
-#[async_trait]
-impl Browser for Session {
-    async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
+    /// Opens a tab, shown `like` that from its first page on where given, and gives it once
+    /// its page has loaded.
+    async fn open(&self, url: Option<&str>, like: Option<Like>) -> anyhow::Result<TabInfo> {
         let url = url.unwrap_or("about:blank");
-        let id = match self.shown.open(url, None, None).await {
-            Ok(id) => id,
-            Err(err) => {
-                tracing::warn!(
-                    "a tab did not open in a window of its own, so it is moved to one: {err:#}"
-                );
-                let created = self
-                    .browser
-                    .call("Target.createTarget", json!({ "url": url }))
-                    .await?;
-                created["targetId"]
-                    .as_str()
-                    .context("the browser opened no tab")?
-                    .to_owned()
-            }
+        // A page asked for before the tab is shown as on a phone would be a desktop's.
+        let first = if like.is_some_and(|like| like.mobile) {
+            "about:blank"
+        } else {
+            url
         };
+        let id = self.pages.open_at(first, like, None).await?;
 
         // The page is a target once its window is settled: at once where it opened in one
         // of its own, once the extension moved it to one, or once it was opened again in
@@ -798,23 +826,70 @@ impl Browser for Session {
         self.shown.watch(opened.tab);
         let tab = self.tab_of(&opened);
 
+        // A site that is slow to answer is one that is slow to load.
+        let went = first != url
+            && match timeout(LOAD_WITHIN, self.pages.navigate(&opened.id, url)).await {
+                Ok(Ok(())) => true,
+                Ok(Err(err)) => {
+                    warn!("a tab that was opened did not go to its page: {err:#}");
+                    false
+                }
+                Err(_) => false,
+            };
+
         let cdp = self.cdp(tab).await?;
         let deadline = Instant::now() + LOAD_WITHIN;
+        // The browser answers just before the page takes the empty one's place, and the empty
+        // one has loaded. An address that gives no page, as of a download, leaves it there.
+        let comes_by = Instant::now() + COMES_WITHIN;
+        let mut title = None;
         loop {
             let state = cdp
                 .send(
                     "Runtime.evaluate",
-                    json!({ "expression": "document.readyState", "returnByValue": true }),
+                    json!({
+                        "expression": "[document.readyState, document.URL, document.title]",
+                        "returnByValue": true,
+                    }),
                     None,
                 )
                 .await;
-            let loaded = state.is_ok_and(|state| state["result"]["value"] == "complete");
+            let loaded = state.is_ok_and(|state| {
+                let said = &state["result"]["value"];
+                let came = went && said[1] != first;
+                if came {
+                    title = said[2].as_str().map(str::to_owned);
+                }
+                said[0] == "complete" && (came || !went || Instant::now() >= comes_by)
+            });
             if loaded || Instant::now() >= deadline {
                 break;
             }
             sleep(Duration::from_millis(50)).await;
         }
+        if let Some(title) = title {
+            // The browser tells of the tab apart from its page, maybe a moment later.
+            let told = targets.wait_for(|all| {
+                let mut shown = all.iter().filter(|target| target.id == opened.id);
+                shown.all(|target| {
+                    // One without a title is told of by its address.
+                    let titled = match title.as_str() {
+                        "" => target.title != first,
+                        title => target.title == title,
+                    };
+                    target.url != first && titled
+                })
+            });
+            let _ = timeout(COMES_WITHIN, told).await;
+        }
         self.target_of(tab).map(|target| self.info(&target))
+    }
+}
+
+#[async_trait]
+impl Browser for Session {
+    async fn open_tab(&self, url: Option<&str>, _options: &TabOptions) -> anyhow::Result<TabInfo> {
+        self.open(url, None).await
     }
 
     async fn tabs(&self) -> anyhow::Result<Vec<TabInfo>> {
@@ -885,7 +960,7 @@ impl Browser for Session {
 #[async_trait]
 impl Browser for Acting {
     async fn open_tab(&self, url: Option<&str>, options: &TabOptions) -> anyhow::Result<TabInfo> {
-        let opened = self.session.open_tab(url, options).await?;
+        let opened = self.session.open(url, self.like).await?;
         if let Ok(tab) = u32::try_from(opened.tab) {
             self.watch(tab);
             let asked = if options.keep_open {

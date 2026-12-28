@@ -103,6 +103,7 @@ pub async fn serve(live: Live, socket: WebSocket, identity: Identity) {
         live,
         socket,
         phone: false,
+        background: false,
         viewport: None,
         greeted: false,
         json: false,
@@ -170,6 +171,8 @@ struct Client {
     socket: WebSocket,
     /// The client is used from a phone, as it says.
     phone: bool,
+    /// Nobody looks at the client now, as it says.
+    background: bool,
     /// The viewport this client last asked for, so tabs it opens start at its size.
     viewport: Option<Viewport>,
     /// The client said hello.
@@ -440,6 +443,17 @@ impl Client {
             Message::Device(device) => {
                 self.phone = device.phone;
                 self.drive();
+                Ok(())
+            }
+            Message::Background(background) => {
+                self.background = background.on;
+                // Whoever left it at work in the tab is not: it is another's to size and use.
+                if self.background
+                    && let Some(tab) = self.tab()
+                {
+                    self.live.presence.release(self.member.id, tab);
+                }
+                self.live.presence.watch(self.member.id, self.looked_at());
                 Ok(())
             }
             Message::SetMode(set) => {
@@ -745,14 +759,15 @@ impl Client {
                 Some(pb::go::To::Along(_)) => bail!("a new tab has no history to go along"),
                 None => String::new(),
             };
-            // A tab opened from one that is shown as on a phone is shown so too; on a
-            // desktop it starts at this client's viewport instead of flashing a default one.
-            let mut like = self.target().as_ref().map(Like::of).unwrap_or(Like {
-                mode: Mode::Auto,
-                mobile: self.phone,
-                viewport: None,
-                own: false,
-            });
+            // A new tab is shown as the one it is opened from. Where that goes by its
+            // holder, who may be another, the new one goes by this client. On a desktop it
+            // starts at this client's viewport instead of flashing a default one.
+            let mut like = match self.target() {
+                Some(from) if from.mode != Mode::Auto || from.mobile == self.phone => {
+                    Like::of(&from)
+                }
+                _ => Like::asked(Mode::Auto, self.phone, None),
+            };
             if !like.mobile
                 && let Some(viewport) = self.viewport
             {
@@ -1127,6 +1142,7 @@ impl Client {
             | Message::Select(_)
             | Message::Viewport(_)
             | Message::Device(_)
+            | Message::Background(_)
             | Message::SetMode(_)
             | Message::Lease(_)
             | Message::RtcOffer(_)
@@ -1159,6 +1175,11 @@ impl Client {
             .iter()
             .find(|target| target.id == *id)
             .map(|target| target.tab)
+    }
+
+    /// The tab the client watches, as the others are told: none while nobody looks at it.
+    fn looked_at(&self) -> Option<u32> {
+        self.tab().filter(|_| !self.background)
     }
 
     /// The browser's own id of the tab the client watches, which is whose sound it hears.
@@ -1231,9 +1252,8 @@ impl Client {
         self.clear_drag_preview();
         self.live.presence.cancel_drag(self.member.id);
         self.selected = selected;
-        let tab = self.tab();
-        self.live.presence.watch(self.member.id, tab);
-        if let Some(tab) = tab {
+        self.live.presence.watch(self.member.id, self.looked_at());
+        if let Some(tab) = self.tab() {
             self.live.tabs.watch(tab);
         }
         // Tell the client the new tab before awaiting stream setup so its UI updates at
