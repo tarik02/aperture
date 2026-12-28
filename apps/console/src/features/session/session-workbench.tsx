@@ -554,7 +554,6 @@ function Running({ session, kept, watch, tab }: RunningProps) {
       <Actions.Provider value={actions}>
         <OpenSession.Provider value={onlooks ? undefined : session.id}>
           <ApertureSession
-            rests
             sideTabs={{ into, dragData: mayKeep ? dragData : undefined }}
             key={session.path}
             url={session.path}

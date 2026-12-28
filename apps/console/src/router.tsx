@@ -36,6 +36,7 @@ import { useAccountQuery } from "#/features/auth/auth.queries.ts";
 import { InvitePage } from "#/features/auth/invite-page.tsx";
 import { notAnswering, useUnanswered } from "#/lib/answering.ts";
 import { useDeployWatch } from "#/lib/deploy-watch.ts";
+import { RestingSessions } from "@aperture-browser/session-react";
 import { useKeyboardInset } from "@aperture-browser/ui/keyboard-inset";
 import { listSearch } from "#/lib/list-search.ts";
 import { primaryNavItems } from "#/lib/navigation.ts";
@@ -53,7 +54,11 @@ function Signed() {
     return <SignInPage />;
   }
   if (account.data !== undefined) {
-    return <Outlet key={changes} />;
+    return (
+      <RestingSessions key={changes}>
+        <Outlet />
+      </RestingSessions>
+    );
   }
   return unanswered ? <NotAnswering /> : null;
 }

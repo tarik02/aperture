@@ -1301,7 +1301,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       keyboard.releaseAll();
       sound.turn(false);
       yield* stop();
-      send({ case: "rest", value: {} });
+      // Woken meanwhile, it has said hello already.
+      if (resting) {
+        send({ case: "rest", value: {} });
+      }
     }),
     wake: (tab) =>
       Effect.suspend(() => {

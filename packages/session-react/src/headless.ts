@@ -6,6 +6,7 @@ export * from "./hooks/use-recordings.ts";
 export * from "./hooks/use-stored.ts";
 export * from "./hooks/use-uploads.ts";
 export * from "./session.tsx";
+export { RestingSessions } from "./resting.tsx";
 export { connect, SessionError } from "@aperture-browser/session-client";
 export type * from "@aperture-browser/session-client";
 export * from "./hooks/use-timeline.ts";
