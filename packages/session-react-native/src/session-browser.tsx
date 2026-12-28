@@ -1,5 +1,10 @@
-import { addressOf, type Session, type Target } from "@aperture-browser/session-client";
-import { useState } from "react";
+import {
+  addressOf,
+  type Failure,
+  type Session,
+  type Target,
+} from "@aperture-browser/session-client";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -209,6 +214,9 @@ function Bar({
 function Notices({ session }: { readonly session: Session }) {
   const { picture, presence, selected, menu, fileRequests, restoring, features } =
     useSessionSnapshot(session);
+  /** What was asked for last and not done. */
+  const [refused, setRefused] = useState<Failure | undefined>(undefined);
+  useEffect(() => session.onFailure(setRefused), [session]);
   const held = presence?.held.find((one) => one.tab === selected);
   const nameOf = (id: number | undefined) =>
     presence?.members.find((member) => member.id === id)?.name ?? "Somebody";
@@ -222,6 +230,12 @@ function Notices({ session }: { readonly session: Session }) {
         <Notice
           text={`No picture comes: ${picture.failure}. It needs UDP to the session's node, which this network may not let through.`}
           actions={[["Try again", () => session.setPicture({ way: "video" })]]}
+        />
+      )}
+      {refused === undefined ? null : (
+        <Notice
+          text={`That was not done: ${refused.reason}`}
+          actions={[["Close", () => setRefused(undefined)]]}
         />
       )}
       {restoring === undefined ? null : (
