@@ -3,28 +3,24 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-export type PagePause = "hidden" | "offline";
-
 export type PageActivity =
   | { readonly _tag: "Active"; readonly stale: boolean }
-  | { readonly _tag: "Paused"; readonly reason: PagePause };
+  | { readonly _tag: "Paused" };
 
 type Signal =
   | { readonly _tag: "Visibility" }
   | { readonly _tag: "Freeze" }
   | { readonly _tag: "Resume" }
   | { readonly _tag: "PageShow"; readonly persisted: boolean }
-  | { readonly _tag: "Online" }
-  | { readonly _tag: "Offline" };
+  | { readonly _tag: "Online" };
 
-type Phase =
-  | { readonly _tag: "Active"; readonly stale: boolean }
-  | { readonly _tag: "Hiding" }
-  | { readonly _tag: "Paused"; readonly reason: PagePause };
+type Phase = PageActivity | { readonly _tag: "Hiding" };
 
 type AccumState = {
   readonly hiddenAt: number | undefined;
   readonly wasPaused: boolean;
+  /** The network came back since the page was last active: what was connected may be dead. */
+  readonly cameOnline: boolean;
 };
 
 type AccumStep = readonly [AccumState, ReadonlyArray<Phase>];
@@ -52,7 +48,6 @@ const signals: Stream.Stream<Signal> = Stream.suspend(() =>
           Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(
             Stream.map((event): Signal => ({ _tag: "PageShow", persisted: event.persisted })),
           ),
-          Stream.fromEventListener(window, "offline").pipe(Stream.as<Signal>({ _tag: "Offline" })),
           Stream.fromEventListener(window, "online").pipe(Stream.as<Signal>({ _tag: "Online" })),
         ],
         { concurrency: "unbounded" },
@@ -61,9 +56,12 @@ const signals: Stream.Stream<Signal> = Stream.suspend(() =>
 
 /**
  * Tracks whether the page is active or should pause background work: pauses immediately on
- * `offline`, `freeze`, or `pagehide`, and after `hiddenGrace` while hidden. Emits `Active`
- * on return, with `stale: true` when restored from BFCache or hidden longer than
- * `hiddenGrace` (catching OS-frozen timers).
+ * `freeze` or `pagehide`, and after `hiddenGrace` while hidden. Emits `Active` on return, with
+ * `stale: true` when restored from BFCache, hidden longer than `hiddenGrace` (catching
+ * OS-frozen timers), or back `online`.
+ *
+ * Being `offline` pauses nothing: a browser says so by the network interfaces it knows, as in a
+ * container, while it reaches the server all the same.
  */
 export const pageActivity = (hiddenGrace: Duration.Input): Stream.Stream<PageActivity> =>
   Stream.suspend(() => {
@@ -73,43 +71,38 @@ export const pageActivity = (hiddenGrace: Duration.Input): Stream.Stream<PageAct
     const grace = Duration.fromInputUnsafe(hiddenGrace);
     const graceMs = Duration.toMillis(grace);
     const initial: Signal =
-      navigator.onLine === false
-        ? { _tag: "Offline" }
-        : document.visibilityState === "hidden"
-          ? { _tag: "Visibility" }
-          : { _tag: "Resume" };
+      document.visibilityState === "hidden" ? { _tag: "Visibility" } : { _tag: "Resume" };
 
     return Stream.concat(Stream.make(initial), signals).pipe(
       Stream.mapAccumEffect(
         (): AccumState => ({
           hiddenAt: undefined,
           wasPaused: false,
+          cameOnline: false,
         }),
         (state, signal) =>
           Effect.map(Clock.currentTimeMillis, (now): AccumStep => {
-            if (signal._tag === "Offline" || navigator.onLine === false) {
-              return [
-                { hiddenAt: state.hiddenAt, wasPaused: true },
-                [{ _tag: "Paused", reason: "offline" }],
-              ];
-            }
+            const cameOnline = state.cameOnline || signal._tag === "Online";
             if (signal._tag === "Freeze") {
               return [
-                { hiddenAt: state.hiddenAt ?? now, wasPaused: true },
-                [{ _tag: "Paused", reason: "hidden" }],
+                { ...state, hiddenAt: state.hiddenAt ?? now, wasPaused: true },
+                [{ _tag: "Paused" }],
               ];
             }
             if (document.visibilityState === "hidden") {
-              const hiddenAt = state.hiddenAt ?? now;
               return [
-                { hiddenAt, wasPaused: state.wasPaused },
-                [state.wasPaused ? { _tag: "Paused", reason: "hidden" } : { _tag: "Hiding" }],
+                { ...state, hiddenAt: state.hiddenAt ?? now, cameOnline },
+                [state.wasPaused ? { _tag: "Paused" } : { _tag: "Hiding" }],
               ];
             }
             const stale =
+              cameOnline ||
               (signal._tag === "PageShow" && signal.persisted) ||
               (state.hiddenAt !== undefined && now - state.hiddenAt >= graceMs);
-            return [{ hiddenAt: undefined, wasPaused: false }, [{ _tag: "Active", stale }]];
+            return [
+              { hiddenAt: undefined, wasPaused: false, cameOnline: false },
+              [{ _tag: "Active", stale }],
+            ];
           }),
       ),
       Stream.switchMap((phase): Stream.Stream<PageActivity> => {
@@ -119,9 +112,7 @@ export const pageActivity = (hiddenGrace: Duration.Input): Stream.Stream<PageAct
             return Stream.make(phase);
           case "Hiding":
             return Stream.fromEffect(
-              Effect.sleep(grace).pipe(
-                Effect.as<PageActivity>({ _tag: "Paused", reason: "hidden" }),
-              ),
+              Effect.sleep(grace).pipe(Effect.as<PageActivity>({ _tag: "Paused" })),
             );
         }
       }),
