@@ -2,6 +2,7 @@ import { ContextMenuItem } from "@aperture-browser/ui/components/context-menu";
 import { useInputState, useTabSound } from "../hooks/use-actions.ts";
 import { copyTextHere } from "../notices.ts";
 import { useSession, useSessionSnapshot } from "../session.tsx";
+import { useTabsOnSide } from "../tabs-placement.ts";
 import type { WorkbenchSlotProps } from "../workbench/contributions.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 
@@ -96,6 +97,7 @@ export function TabCloseRightItem({ target }: WorkbenchSlotProps) {
   const session = useSession();
   const { changes } = useInputState();
   const { targets } = useSessionSnapshot();
+  const side = useTabsOnSide();
   const at = targets.findIndex((other) => other.tab === target?.tab);
   const toTheRight = at < 0 ? [] : targets.slice(at + 1);
   return (
@@ -107,7 +109,7 @@ export function TabCloseRightItem({ target }: WorkbenchSlotProps) {
         }
       }}
     >
-      Close tabs to the right
+      {side ? "Close tabs below" : "Close tabs to the right"}
     </ContextMenuItem>
   );
 }

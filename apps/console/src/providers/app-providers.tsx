@@ -14,7 +14,12 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
+          // A browser that says it is offline is asked to try all the same: it says so by the
+          // network interfaces it knows, and may reach Aperture without them.
+          mutations: { networkMode: "always" },
           queries: {
+            networkMode: "always",
+            refetchOnReconnect: true,
             retry: false,
             refetchOnWindowFocus: false,
             // What Aperture did not answer is asked again after a pause, and not by whatever

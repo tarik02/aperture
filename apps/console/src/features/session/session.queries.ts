@@ -81,6 +81,32 @@ const ShownTabs = Schema.Struct({
 });
 export type ShownTabs = typeof ShownTabs.Type;
 
+/** What a session's node told of its tabs, and when; nothing where it has nothing to tell. */
+export interface ToldTabs {
+  readonly shown: ShownTabs | null;
+  readonly at: number;
+}
+
+type InStrip = Pick<ShownTabs["tabs"][number], "tab">;
+
+/** The same with a tab moved before another, or to the end. */
+export const tabMoved = (
+  { shown, at }: ToldTabs,
+  { tab }: InStrip,
+  before: InStrip | undefined,
+): ToldTabs => {
+  if (shown === null) {
+    return { shown, at };
+  }
+  const moved = shown.tabs.filter((one) => one.tab === tab);
+  const others = shown.tabs.filter((one) => one.tab !== tab);
+  const place = others.findIndex((one) => one.tab === before?.tab);
+  return {
+    shown: { ...shown, tabs: others.toSpliced(place === -1 ? others.length : place, 0, ...moved) },
+    at,
+  };
+};
+
 /**
  * A session's tabs: as they are while it runs, and as it kept them as it was last suspended
  * while it rests. Its node tells which, and looking wakes no session nor keeps one awake.

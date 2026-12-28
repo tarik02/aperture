@@ -28,6 +28,7 @@
 .wco [data-app-sidebar-titlebar],
 .wco [data-app-window-titlebar],
 .wco [data-workbench-titlebar],
+.wco [data-workbench-toolbar][data-topmost],
 .wco [data-workbench-titlebar-skeleton] {
   height: var(--app-titlebar-height);
   -webkit-app-region: drag;
@@ -41,6 +42,9 @@
 .wco [data-workbench-titlebar] :is(a, button, input, [role="button"]),
 .wco [data-workbench-titlebar] :is([data-browser-tab], [data-session-presence]),
 .wco [data-workbench-titlebar] [data-slot="scroll-area-scrollbar"],
+.wco
+  [data-workbench-toolbar][data-topmost]
+  :is(a, button, input, [role="button"], [data-slot="input-group"], [data-session-presence]),
 .wco [data-no-window-drag],
 .wco [data-slot$="-content"] {
   -webkit-app-region: no-drag;
@@ -52,6 +56,7 @@
 .wco [data-app-titlebar],
 .wco [data-app-window-titlebar],
 .wco [data-workbench-titlebar],
+.wco [data-workbench-toolbar][data-topmost],
 .wco [data-workbench-titlebar-skeleton] {
   background: var(--sidebar);
 }
@@ -91,6 +96,14 @@
   padding-right: calc(var(--app-titlebar-inset-end) + 0.5rem);
 }
 
+/* The toolbar where it is the first row, as with the tabs on the side. The address takes all
+   there is between the buttons: some of the bar is left to move the window by. */
+.wco [data-workbench-toolbar][data-topmost] {
+  padding-left: var(--app-titlebar-inset-start);
+  padding-right: calc(var(--app-titlebar-inset-end) + 2rem);
+  transition: padding-left 200ms ease-out;
+}
+
 .wco [data-workbench-titlebar] :is([data-browser-tab-strip], [data-browser-tab-strip-tabs]) {
   height: 100%;
 }
@@ -107,8 +120,15 @@
 .wco
   [data-slot="sidebar"][data-state="expanded"]
   ~ [data-slot="sidebar-inset"]
-  :is([data-workbench-titlebar], [data-workbench-titlebar-skeleton]) {
+  :is([data-workbench-titlebar], [data-workbench-toolbar][data-topmost]) {
   padding-left: 0;
+}
+
+.wco
+  [data-slot="sidebar"][data-state="expanded"]
+  ~ [data-slot="sidebar-inset"]
+  [data-workbench-titlebar-skeleton] {
+  padding-left: 0.5rem;
 }
 
 /* Narrowed to its icons, it covers part of the buttons' width, and the title bar the rest. */
@@ -179,7 +199,11 @@
 }
 
 .wco
-  [data-slot="sidebar-inset"]:has([data-workbench-titlebar], [data-workbench-titlebar-skeleton])
+  [data-slot="sidebar-inset"]:has(
+    [data-workbench-titlebar],
+    [data-workbench-toolbar][data-topmost],
+    [data-workbench-titlebar-skeleton]
+  )
   > [data-app-window-titlebar] {
   display: none;
 }
