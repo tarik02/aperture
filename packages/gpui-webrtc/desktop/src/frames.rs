@@ -91,7 +91,7 @@ fn taken(frame: &abi::Frame) -> Frame {
 
 #[cfg(target_os = "macos")]
 pub mod decoded {
-    use std::ptr::NonNull;
+    use std::{cell::RefCell, ptr::NonNull};
 
     use objc2_core_foundation::CFRetained;
     use objc2_core_video::{
@@ -99,7 +99,12 @@ pub mod decoded {
         CVPixelBufferGetPixelFormatType,
     };
 
-    use crate::abi;
+    use crate::{abi, matrix::Matrix};
+
+    thread_local! {
+        /// The frames of a track come on a thread of its own.
+        static MATRIX: RefCell<Matrix> = RefCell::default();
+    }
 
     pub struct Pixels(CFRetained<CVPixelBuffer>);
 
@@ -114,7 +119,8 @@ pub mod decoded {
             // Safety: it is there within the call, and retained for after it.
             let buffer = unsafe { CFRetained::retain(buffer) };
             let format = CVPixelBufferGetPixelFormatType(&buffer);
-            (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange).then_some(Self(buffer))
+            (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+                .then(|| Self(MATRIX.with_borrow_mut(|matrix| matrix.drawable(buffer))))
         }
 
         pub fn buffer(&self) -> CFRetained<CVPixelBuffer> {

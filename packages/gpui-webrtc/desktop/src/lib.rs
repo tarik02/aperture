@@ -8,6 +8,8 @@ rn_gpui_module::include_specs!();
 mod abi;
 mod frames;
 mod library;
+#[cfg(target_os = "macos")]
+mod matrix;
 mod peers;
 mod view;
 

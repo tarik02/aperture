@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 futures = "0.3"
 libwebrtc = "=0.5.2"
+yuv = "0.8"
 
 [profile.release]
 strip = "symbols"

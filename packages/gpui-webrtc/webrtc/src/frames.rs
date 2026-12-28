@@ -4,9 +4,9 @@ use std::ffi::c_void;
 
 use futures::{channel::oneshot, future::Either, StreamExt};
 use libwebrtc::{
-    native::yuv_helper, video_frame::BoxVideoFrame, video_stream::native::NativeVideoStream,
-    video_track::RtcVideoTrack,
+    video_frame::BoxVideoFrame, video_stream::native::NativeVideoStream, video_track::RtcVideoTrack,
 };
+use yuv::{yuv420_to_bgra, YuvPlanarImage, YuvRange, YuvStandardMatrix};
 
 use crate::{
     abi::{Frame, Text},
@@ -54,6 +54,10 @@ fn pixel_buffer(_frame: &BoxVideoFrame) -> *mut c_void {
     std::ptr::null_mut()
 }
 
+/// The highest picture of BT.601. A stream says of itself what it is, but `libwebrtc` does
+/// not pass it on, so this is where GStreamer draws the line, which encodes for a session.
+const SD_HEIGHT: u32 = 576;
+
 /// See [`Frame::fill`].
 unsafe extern "C" fn fill(source: *const c_void, pixels: *mut u8) {
     // Safety: the source of a frame is the frame here, and it is there within the call.
@@ -63,19 +67,25 @@ unsafe extern "C" fn fill(source: *const c_void, pixels: *mut u8) {
     let size = width as usize * height as usize * 4;
     // Safety: whoever asks has room for as many pixels as the frame says it has.
     let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, size) };
-    let (stride_y, stride_u, stride_v) = planes.strides();
-    let (y, u, v) = planes.data();
-    // The name is of the order in a word, whose lowest byte comes first.
-    yuv_helper::i420_to_argb(
-        y,
-        stride_y,
-        u,
-        stride_u,
-        v,
-        stride_v,
-        pixels,
-        width * 4,
-        width as i32,
-        height as i32,
-    );
+    let (y_stride, u_stride, v_stride) = planes.strides();
+    let (y_plane, u_plane, v_plane) = planes.data();
+    let image = YuvPlanarImage {
+        y_plane,
+        y_stride,
+        u_plane,
+        u_stride,
+        v_plane,
+        v_stride,
+        width,
+        height,
+    };
+    let matrix = if height > SD_HEIGHT {
+        YuvStandardMatrix::Bt709
+    } else {
+        YuvStandardMatrix::Bt601
+    };
+    // It refuses only planes smaller than they say they are, which the decoder does not make.
+    if yuv420_to_bgra(&image, pixels, width * 4, YuvRange::Limited, matrix).is_err() {
+        pixels.fill(0);
+    }
 }
