@@ -4,7 +4,7 @@
   "private": true,
   "description": "The example for desktops, drawn by react-native-gpui.",
   "scripts": {
-    "desktop": "react-native run-desktop"
+    "desktop": "gpui-webrtc-prepare && react-native run-desktop"
   },
   "dependencies": {
     "@aperture-browser/gpui-webrtc": "file:../../../packages/gpui-webrtc",

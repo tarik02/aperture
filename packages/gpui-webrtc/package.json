@@ -10,9 +10,14 @@
     "url": "git+https://github.com/tarik02/aperture.git",
     "directory": "packages/gpui-webrtc"
   },
+  "bin": {
+    "gpui-webrtc-prepare": "./bin/prepare.mjs"
+  },
   "files": [
+    "bin",
     "src",
     "desktop",
+    "!desktop/libwebrtc*",
     "react-native.config.js"
   ],
   "exports": {

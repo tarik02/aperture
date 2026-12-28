@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, AnyElement, App, AppContext as _, Context, Entity, ObjectFit,
-    RenderImage, Task, Window,
+    div, img, prelude::*, AnyElement, App, Context, Entity, ObjectFit, RenderImage, Task, Window,
 };
 
 use crate::{

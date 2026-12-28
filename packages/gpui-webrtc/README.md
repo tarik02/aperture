@@ -8,14 +8,29 @@ It is made of LiveKit's [`libwebrtc`](https://crates.io/crates/libwebrtc) crate,
 npm install @aperture-browser/gpui-webrtc@beta
 ```
 
-Autolinking builds it. On macOS the app's `desktop/.cargo/config.toml` has to say this too, or the app ends as it starts:
+Autolinking builds it, after two things of the app:
 
-```toml
-[target.'cfg(target_os = "macos")']
-rustflags = ["-C", "link-arg=-ObjC"]
-```
+1. **Prepare the library** before the first build, and again after an update of this package. It downloads 150 to 270 MB.
+
+   ```sh
+   npx gpui-webrtc-prepare
+   ```
+
+   `libwebrtc` brings BoringSSL, and the renderer has OpenSSL, with functions of the same names. This hides those of `libwebrtc`: without it an app on Linux is not linked, and one on macOS may take one for the other as it connects by TLS.
+2. **Say so in `desktop/.cargo/config.toml`**, beside what is there:
+
+   ```toml
+   [env]
+   LK_CUSTOM_WEBRTC = { value = "../node_modules/@aperture-browser/gpui-webrtc/desktop/libwebrtc", relative = true }
+
+   # Without it an app on macOS ends as it starts.
+   [target.'cfg(target_os = "macos")']
+   rustflags = ["-C", "link-arg=-ObjC"]
+   ```
 
 On Linux `libwebrtc` is compiled by the `clang++` there is on the path, and takes 21 or later; Ubuntu 24.04 has 18, and [apt.llvm.org](https://apt.llvm.org) newer ones. Leave `CC` and `CXX` unset: they are the renderer's too, which GCC builds and clang 21 does not.
+
+Windows is not tried.
 
 ```tsx
 import { RTCPeerConnection, RTCView } from "@aperture-browser/gpui-webrtc";

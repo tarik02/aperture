@@ -313,6 +313,11 @@ const RTC_CONNECTS_WITHIN = "8 seconds";
  * frames are decoded here. Over WebRTC the session picks what every browser takes.
  */
 const BEST_FRAMES: readonly VideoFormat[] = ["full-chroma", "h264"];
+/**
+ * What is asked for on another platform than a browser. The session sends the first that
+ * the connection takes, and a library without a decoder for H.264 leaves that out.
+ */
+const PLATFORM_FORMATS: readonly VideoFormat[] = ["h264", "vp9"];
 
 /** How long sound that was sent before a tab was to be heard keeps arriving. */
 const SOUND_SETTLES_MS = 300;
@@ -532,7 +537,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       settings = kept;
     }
     updatePicture({ formats: decoded, settings });
-    const best = asked === "frames" ? BEST_FRAMES.filter((format) => decoded.includes(format)) : [];
+    const best =
+      platform !== undefined
+        ? PLATFORM_FORMATS
+        : asked === "frames"
+          ? BEST_FRAMES.filter((format) => decoded.includes(format))
+          : [];
     const wanted = settings.format === undefined ? best : [settings.format];
     send({
       case: "hello",

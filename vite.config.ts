@@ -45,7 +45,12 @@ export default defineConfig({
     overrides: [
       {
         // Read by Node.js, and those of React Native's tools as CommonJS.
-        files: ["**/vite.config.ts", "**/react-native.config.js", "examples/**/*.config.js"],
+        files: [
+          "**/vite.config.ts",
+          "**/react-native.config.js",
+          "examples/**/*.config.js",
+          "packages/gpui-webrtc/bin/**",
+        ],
         rules: { "import/no-nodejs-modules": "off", "no-restricted-globals": "off" },
       },
     ],
