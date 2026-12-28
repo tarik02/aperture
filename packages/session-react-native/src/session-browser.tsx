@@ -1,5 +1,10 @@
-import { addressOf, type Session, type Target } from "@aperture-browser/session-client";
-import { useEffect, useState } from "react";
+import {
+  addressOf,
+  type FileRequest,
+  type Session,
+  type Target,
+} from "@aperture-browser/session-client";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   KeyboardAvoidingView,
   Linking,
@@ -14,7 +19,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { giveFiles } from "./files.ts";
+import { giveFiles, type PickedFile } from "./files.ts";
 import { type KeptSessionOptions, useKeptSession, useSessionSnapshot } from "./hooks.ts";
 import type { NativePlatform } from "./platform.ts";
 import { SessionPicture } from "./session-picture.tsx";
@@ -215,13 +220,45 @@ function Notices({
   readonly session: Session;
   readonly platform: NativePlatform;
 }) {
-  const { downloads, picture, presence, selected, menu, fileRequests, restoring, features } =
-    useSessionSnapshot(session);
+  const {
+    connection,
+    downloads,
+    picture,
+    presence,
+    selected,
+    menu,
+    fileRequests,
+    restoring,
+    features,
+  } = useSessionSnapshot(session);
   /** What was asked for last and not done. */
   const [refused, setRefused] = useState<string | undefined>(undefined);
   useEffect(() => session.onFailure(({ reason }) => setRefused(reason)), [session]);
+  const failed = (cause: unknown) =>
+    setRefused(cause instanceof Error ? cause.message : String(cause));
+  /** What was picked for a page, until there is a connection to give it by. */
+  const [picked, setPicked] = useState<
+    { readonly request: FileRequest; readonly files: readonly PickedFile[] } | undefined
+  >(undefined);
   /** The file that is on its way into the session. */
   const [sending, setSending] = useState<string | undefined>(undefined);
+  const give = useEffectEvent(() => {
+    if (picked === undefined) {
+      return;
+    }
+    setPicked(undefined);
+    giveFiles(session, picked.request, picked.files, (name, { loaded, total }) =>
+      setSending(`${name}, ${Math.round((100 * loaded) / Math.max(total, 1))}%`),
+    )
+      .catch(failed)
+      .finally(() => setSending(undefined));
+  });
+  const gives = picked !== undefined && connection.state === "open";
+  useEffect(() => {
+    if (gives) {
+      give();
+    }
+  }, [gives]);
   /** The downloads that were seen, by which a new one is told. */
   const [seen, setSeen] = useState(() => downloads.map((download) => download.id));
   const downloaded = features.downloads.read
@@ -281,13 +318,14 @@ function Notices({
                   [
                     "Choose",
                     () => {
-                      giveFiles(session, asking, files, (name, { loaded, total }) =>
-                        setSending(`${name}, ${Math.round((100 * loaded) / Math.max(total, 1))}%`),
-                      )
-                        .catch((cause: unknown) =>
-                          setRefused(cause instanceof Error ? cause.message : String(cause)),
-                        )
-                        .finally(() => setSending(undefined));
+                      files
+                        .pick({ multiple: asking.multiple })
+                        .then((chosen) => {
+                          if (chosen.length > 0) {
+                            setPicked({ request: asking, files: chosen });
+                          }
+                        })
+                        .catch(failed);
                     },
                   ] as const,
                 ]

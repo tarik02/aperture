@@ -28,19 +28,16 @@ const read = ({ uri, name, type }: PickedFile) =>
   });
 
 /**
- * Has a person pick files for a page that asks for them, and puts those into the session.
- * False where none was picked: the page still waits.
+ * Answers a page's request with files that were picked: puts them into the session, and
+ * names them to the page. On a phone the app is in the background while its person picks, and
+ * lets go of the session: this is for the connection there is after that.
  */
 export const giveFiles = async (
   session: Session,
   request: FileRequest,
-  files: NativeFiles,
+  picked: readonly PickedFile[],
   onProgress?: (name: string, progress: UploadProgress) => void,
-): Promise<boolean> => {
-  const picked = await files.pick({ multiple: request.multiple });
-  if (picked.length === 0) {
-    return false;
-  }
+): Promise<void> => {
   const names: string[] = [];
   for (const one of picked) {
     const uploaded = await session.upload(await read(one), (progress) =>
@@ -49,5 +46,4 @@ export const giveFiles = async (
     names.push(uploaded.name);
   }
   session.chooseFiles(request.id, names);
-  return true;
 };
