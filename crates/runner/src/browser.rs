@@ -583,36 +583,40 @@ fn arguments(spec: &Spec, given: &Given) -> Vec<String> {
     .into_iter()
     .filter(|&(on, _)| on)
     .map(|(_, argument)| argument.to_owned());
-    // Chromium takes the last of the features it is told to enable and none before, so the
-    // session's are told together with those the arguments for every browser name.
+    // Chromium takes the last of the features it is told to enable and none before, and so
+    // with those to disable: the session's are told together with those the arguments for
+    // every browser name.
     let mut enabled: Vec<String> = browser
         .overlay_scrollbars
         .then(|| "OverlayScrollbar".to_owned())
         .into_iter()
         .collect();
-    let given_args: Vec<String> = spec
-        .browser_args
-        .iter()
-        .filter(|argument| match argument.strip_prefix(ENABLE_FEATURES) {
-            Some(named) => {
-                enabled.extend(named.split(',').map(str::to_owned));
-                false
-            }
-            None => true,
-        })
-        .cloned()
-        .collect();
+    // A finger that rests on a link or a picture opens the page's menu, and does not pick it
+    // up to drag: the drag had no menu come, and took the next touch as well.
+    let mut disabled = vec!["TouchDragAndDrop".to_owned()];
+    let mut given_args = Vec::new();
+    for argument in &spec.browser_args {
+        if let Some(named) = argument.strip_prefix(ENABLE_FEATURES) {
+            enabled.extend(named.split(',').map(str::to_owned));
+        } else if let Some(named) = argument.strip_prefix(DISABLE_FEATURES) {
+            disabled.extend(named.split(',').map(str::to_owned));
+        } else {
+            given_args.push(argument.clone());
+        }
+    }
     let enable = (!enabled.is_empty()).then(|| format!("{ENABLE_FEATURES}{}", enabled.join(",")));
     own.into_iter()
         .chain(fixed.map(str::to_owned))
         .chain(drawn)
         .chain(chosen)
         .chain(enable)
+        .chain([format!("{DISABLE_FEATURES}{}", disabled.join(","))])
         .chain(given_args)
         .collect()
 }
 
 const ENABLE_FEATURES: &str = "--enable-features=";
+const DISABLE_FEATURES: &str = "--disable-features=";
 
 fn endpoint_poll_step(attempt: u32) -> Duration {
     match attempt {
