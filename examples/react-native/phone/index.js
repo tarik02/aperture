@@ -13,9 +13,9 @@ const platform = nativePlatform({
   webrtc,
   clipboard: {
     getString: () => Clipboard.getStringAsync(),
-    setString: (text) => void Clipboard.setStringAsync(text),
+    setString: (text) => Clipboard.setStringAsync(text),
     getHTML: () => Clipboard.getStringAsync({ preferredFormat: StringFormat.HTML }),
-    setHTML: (html) => void Clipboard.setStringAsync(html, { inputFormat: StringFormat.HTML }),
+    setHTML: (html) => Clipboard.setStringAsync(html, { inputFormat: StringFormat.HTML }),
     getImage: async () => (await Clipboard.getImageAsync({ format: "png" }))?.data ?? null,
     setImage: (base64) => Clipboard.setImageAsync(base64),
   },
