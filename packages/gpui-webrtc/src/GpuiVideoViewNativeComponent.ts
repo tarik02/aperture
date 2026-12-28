@@ -8,4 +8,4 @@ export interface NativeProps extends ViewProps {
   covers?: boolean;
 }
 
-export default codegenNativeComponent<NativeProps>("GpuiVideoView");
+export default codegenNativeComponent<NativeProps>("GpuiVideoView", { interfaceOnly: true });
