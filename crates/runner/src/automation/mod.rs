@@ -66,8 +66,8 @@ use crate::{
 /// Long enough for a tab the extension did not give a window to be opened again in one.
 const TAB_READY_WITHIN: Duration = Duration::from_secs(25);
 const LOAD_WITHIN: Duration = Duration::from_secs(30);
-/// How long the browser is waited for to tell of the page a tab went to.
-const TOLD_WITHIN: Duration = Duration::from_secs(2);
+/// How long a page that the browser went to has to take the place of the one before it.
+const COMES_WITHIN: Duration = Duration::from_secs(2);
 /// A caller is in the session until they called nothing for this long: an agent thinks
 /// between its calls, and is not gone meanwhile.
 const CALLER_STAYS_FOR: Duration = Duration::from_secs(120);
@@ -826,38 +826,61 @@ impl Session {
         self.shown.watch(opened.tab);
         let tab = self.tab_of(&opened);
 
-        if first != url {
-            // A site that is slow to answer is one that is slow to load.
-            let gone = timeout(LOAD_WITHIN, self.pages.navigate(&opened.id, url));
-            match gone.await {
-                Ok(Ok(())) => {
-                    // The browser tells of the tab's page beside its answer, maybe after it.
-                    let told = targets.wait_for(|all| {
-                        let mut shown = all.iter().filter(|target| target.id == opened.id);
-                        shown.all(|target| target.url != first)
-                    });
-                    let _ = timeout(TOLD_WITHIN, told).await;
+        // A site that is slow to answer is one that is slow to load.
+        let went = first != url
+            && match timeout(LOAD_WITHIN, self.pages.navigate(&opened.id, url)).await {
+                Ok(Ok(())) => true,
+                Ok(Err(err)) => {
+                    warn!("a tab that was opened did not go to its page: {err:#}");
+                    false
                 }
-                Ok(Err(err)) => warn!("a tab that was opened did not go to its page: {err:#}"),
-                Err(_) => {}
-            }
-        }
+                Err(_) => false,
+            };
 
         let cdp = self.cdp(tab).await?;
         let deadline = Instant::now() + LOAD_WITHIN;
+        // The browser answers just before the page takes the empty one's place, and the empty
+        // one has loaded. An address that gives no page, as of a download, leaves it there.
+        let comes_by = Instant::now() + COMES_WITHIN;
+        let mut title = None;
         loop {
             let state = cdp
                 .send(
                     "Runtime.evaluate",
-                    json!({ "expression": "document.readyState", "returnByValue": true }),
+                    json!({
+                        "expression": "[document.readyState, document.URL, document.title]",
+                        "returnByValue": true,
+                    }),
                     None,
                 )
                 .await;
-            let loaded = state.is_ok_and(|state| state["result"]["value"] == "complete");
+            let loaded = state.is_ok_and(|state| {
+                let said = &state["result"]["value"];
+                let came = went && said[1] != first;
+                if came {
+                    title = said[2].as_str().map(str::to_owned);
+                }
+                said[0] == "complete" && (came || !went || Instant::now() >= comes_by)
+            });
             if loaded || Instant::now() >= deadline {
                 break;
             }
             sleep(Duration::from_millis(50)).await;
+        }
+        if let Some(title) = title {
+            // The browser tells of the tab apart from its page, maybe a moment later.
+            let told = targets.wait_for(|all| {
+                let mut shown = all.iter().filter(|target| target.id == opened.id);
+                shown.all(|target| {
+                    // One without a title is told of by its address.
+                    let titled = match title.as_str() {
+                        "" => target.title != first,
+                        title => target.title == title,
+                    };
+                    target.url != first && titled
+                })
+            });
+            let _ = timeout(COMES_WITHIN, told).await;
         }
         self.target_of(tab).map(|target| self.info(&target))
     }
