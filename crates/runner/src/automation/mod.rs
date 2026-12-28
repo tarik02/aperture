@@ -66,6 +66,8 @@ use crate::{
 /// Long enough for a tab the extension did not give a window to be opened again in one.
 const TAB_READY_WITHIN: Duration = Duration::from_secs(25);
 const LOAD_WITHIN: Duration = Duration::from_secs(30);
+/// How long the browser is waited for to tell of the page a tab went to.
+const TOLD_WITHIN: Duration = Duration::from_secs(2);
 /// A caller is in the session until they called nothing for this long: an agent thinks
 /// between its calls, and is not gone meanwhile.
 const CALLER_STAYS_FOR: Duration = Duration::from_secs(120);
@@ -576,8 +578,8 @@ fn opened_like(name: &str, arguments: &Value) -> anyhow::Result<Option<Like>> {
     let asked = Asked::deserialize(arguments).context("invalid arguments")?;
     let size = match (asked.width, asked.height) {
         (Some(width), Some(height)) => Some((width, height, asked.scale)),
-        (None, None) => None,
-        _ => bail!("pass both `width` and `height`, or neither"),
+        (None, None) if asked.scale.is_none() => None,
+        _ => bail!("pass both `width` and `height`, with `scale` or without, or none of them"),
     };
     if asked.mode.is_none() && asked.phone.is_none() && size.is_none() {
         return Ok(None);
@@ -827,8 +829,17 @@ impl Session {
         if first != url {
             // A site that is slow to answer is one that is slow to load.
             let gone = timeout(LOAD_WITHIN, self.pages.navigate(&opened.id, url));
-            if let Ok(Err(err)) = gone.await {
-                warn!("a tab that was opened did not go to its page: {err:#}");
+            match gone.await {
+                Ok(Ok(())) => {
+                    // The browser tells of the tab's page beside its answer, maybe after it.
+                    let told = targets.wait_for(|all| {
+                        let mut shown = all.iter().filter(|target| target.id == opened.id);
+                        shown.all(|target| target.url != first)
+                    });
+                    let _ = timeout(TOLD_WITHIN, told).await;
+                }
+                Ok(Err(err)) => warn!("a tab that was opened did not go to its page: {err:#}"),
+                Err(_) => {}
             }
         }
 
