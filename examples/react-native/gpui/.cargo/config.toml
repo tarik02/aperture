@@ -1,0 +1,10 @@
+# Beside `package.json` and not in `desktop/`: the tools of the renderer run Cargo here.
+
+[env]
+# What `gpui-webrtc-prepare` makes.
+LK_CUSTOM_WEBRTC = { value = "node_modules/@aperture-browser/gpui-webrtc/desktop/libwebrtc", relative = true }
+
+# libwebrtc is a static library with categories of Objective-C, which the linker leaves out
+# otherwise.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-ObjC"]

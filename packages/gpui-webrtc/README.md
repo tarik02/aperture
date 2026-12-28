@@ -18,13 +18,13 @@ Autolinking builds it, after two things of the app:
    ```
 
    `libwebrtc` brings BoringSSL, and the renderer has OpenSSL, with functions of the same names. This hides those of `libwebrtc`: without it an app on Linux is not linked, and one on macOS may take one for the other as it connects by TLS.
-2. **Say so in `desktop/.cargo/config.toml`**, beside what is there:
+2. **Say so in `.cargo/config.toml`** beside the app's `package.json`, where the renderer's tools run Cargo; one in `desktop/` is not read:
 
    ```toml
    [env]
-   LK_CUSTOM_WEBRTC = { value = "../node_modules/@aperture-browser/gpui-webrtc/desktop/libwebrtc", relative = true }
+   LK_CUSTOM_WEBRTC = { value = "node_modules/@aperture-browser/gpui-webrtc/desktop/libwebrtc", relative = true }
 
-   # Without it an app on macOS ends as it starts.
+   # As the library asks for, which has categories of Objective-C.
    [target.'cfg(target_os = "macos")']
    rustflags = ["-C", "link-arg=-ObjC"]
    ```

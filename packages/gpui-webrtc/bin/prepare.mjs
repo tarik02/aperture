@@ -7,7 +7,7 @@
 // Here everything of it that is not C++ or Objective-C goes by names of its own:
 // `webrtc-sys` calls none of that.
 //
-// `LK_CUSTOM_WEBRTC` in the app's `.cargo/config.toml` names the folder this fills. On
+// `LK_CUSTOM_WEBRTC` in `.cargo/config.toml` beside the app's `package.json` names the folder this fills. On
 // Windows the build fills it by itself, with the library as it is.
 
 import { execFileSync } from "node:child_process";
