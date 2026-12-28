@@ -24,6 +24,8 @@ export function Browser({ admit }: { admit: () => Promise<{ url: string; token: 
 }
 ```
 
+Beside text, `clipboard` may have calls for marked-up text and pictures, and `files` picks a file for a page that asks for one: [the example for phones](../../examples/react-native/phone/index.js) gives all of it by Expo's libraries. For files the ticket has to give `uploads` and `downloads`.
+
 The picture and the sound come over WebRTC and are decoded and shown by the native library; no frame passes through JavaScript.
 
 **For a look of your own** put the parts together yourself, as `SessionBrowser` does:
@@ -34,8 +36,7 @@ The picture and the sound come over WebRTC and are decoded and shown by the nati
 
 **What it does not do yet**
 
-- Files: a page that asks for one can only be told that there is none.
+- A file for a page is read into memory before it is sent.
 - Without UDP to the session's node there is no picture. `snapshot.picture.failure` says so, and `session.setPicture({ way: "video" })` tries again.
-- The clipboard carries text alone.
 
 [`examples/react-native`](../../examples/react-native) is an app for both kinds of systems.

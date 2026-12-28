@@ -1,12 +1,8 @@
-import {
-  addressOf,
-  type Failure,
-  type Session,
-  type Target,
-} from "@aperture-browser/session-client";
+import { addressOf, type Session, type Target } from "@aperture-browser/session-client";
 import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +14,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { giveFiles } from "./files.ts";
 import { type KeptSessionOptions, useKeptSession, useSessionSnapshot } from "./hooks.ts";
 import type { NativePlatform } from "./platform.ts";
 import { SessionPicture } from "./session-picture.tsx";
@@ -94,7 +91,7 @@ function Shown({
         <Bar key={watched.tab} session={session} watched={watched} changes={features.tabs.write} />
       )}
       <SessionPicture session={session} platform={platform} style={styles.picture} />
-      <Notices session={session} />
+      <Notices session={session} platform={platform} />
     </>
   );
 }
@@ -211,12 +208,25 @@ function Bar({
 }
 
 /** What the session has to say or to ask, below its picture. */
-function Notices({ session }: { readonly session: Session }) {
-  const { picture, presence, selected, menu, fileRequests, restoring, features } =
+function Notices({
+  session,
+  platform: { files },
+}: {
+  readonly session: Session;
+  readonly platform: NativePlatform;
+}) {
+  const { downloads, picture, presence, selected, menu, fileRequests, restoring, features } =
     useSessionSnapshot(session);
   /** What was asked for last and not done. */
-  const [refused, setRefused] = useState<Failure | undefined>(undefined);
-  useEffect(() => session.onFailure(setRefused), [session]);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
+  useEffect(() => session.onFailure(({ reason }) => setRefused(reason)), [session]);
+  /** The file that is on its way into the session. */
+  const [sending, setSending] = useState<string | undefined>(undefined);
+  /** The downloads that were seen, by which a new one is told. */
+  const [seen, setSeen] = useState(() => downloads.map((download) => download.id));
+  const downloaded = features.downloads.read
+    ? downloads.find(({ id, state }) => state !== "running" && !seen.includes(id))
+    : undefined;
   const held = presence?.held.find((one) => one.tab === selected);
   const nameOf = (id: number | undefined) =>
     presence?.members.find((member) => member.id === id)?.name ?? "Somebody";
@@ -234,7 +244,7 @@ function Notices({ session }: { readonly session: Session }) {
       )}
       {refused === undefined ? null : (
         <Notice
-          text={`That was not done: ${refused.reason}`}
+          text={`That was not done: ${refused}`}
           actions={[["Close", () => setRefused(undefined)]]}
         />
       )}
@@ -256,10 +266,58 @@ function Notices({ session }: { readonly session: Session }) {
           ]}
         />
       ) : null}
-      {asking === undefined ? null : (
+      {asking === undefined ? null : sending !== undefined ? (
+        <Notice text={`Sending ${sending}`} actions={[]} />
+      ) : (
         <Notice
-          text="The page asks for a file, which this app cannot give"
-          actions={[["Dismiss", () => session.chooseFiles(asking.id, [])]]}
+          text={
+            files !== undefined && features.uploads.write
+              ? "The page asks for a file"
+              : "The page asks for a file, which cannot be given here"
+          }
+          actions={[
+            ...(files !== undefined && features.uploads.write
+              ? [
+                  [
+                    "Choose",
+                    () => {
+                      giveFiles(session, asking, files, (name, { loaded, total }) =>
+                        setSending(`${name}, ${Math.round((100 * loaded) / Math.max(total, 1))}%`),
+                      )
+                        .catch((cause: unknown) =>
+                          setRefused(cause instanceof Error ? cause.message : String(cause)),
+                        )
+                        .finally(() => setSending(undefined));
+                    },
+                  ] as const,
+                ]
+              : []),
+            ["Dismiss", () => session.chooseFiles(asking.id, [])],
+          ]}
+        />
+      )}
+      {downloaded === undefined ? null : (
+        <Notice
+          text={
+            downloaded.state === "done"
+              ? `${downloaded.name} was downloaded`
+              : `${downloaded.name} was not downloaded`
+          }
+          actions={[
+            ...(downloaded.state === "done"
+              ? [
+                  [
+                    "Open",
+                    () => {
+                      // The system's browser takes it from the session, and shows or keeps it.
+                      void Linking.openURL(session.fileUrl(`downloads/${downloaded.name}`));
+                      setSeen([...seen, downloaded.id]);
+                    },
+                  ] as const,
+                ]
+              : []),
+            ["Close", () => setSeen([...seen, downloaded.id])],
+          ]}
         />
       )}
       {menu === undefined ? null : (
@@ -271,7 +329,10 @@ function Notices({ session }: { readonly session: Session }) {
               : [["Open in new tab", () => session.go({ url: link }, { newTab: true })] as const]),
             ...(image === undefined
               ? []
-              : [["Open image", () => session.go({ url: image }, { newTab: true })] as const]),
+              : [
+                  ["Open image", () => session.go({ url: image }, { newTab: true })] as const,
+                  ["Copy image", () => session.copyPicture(image)] as const,
+                ]),
             ...(menu.text === undefined ? [] : [["Copy", () => session.copySelection()] as const]),
             ...(menu.editable ? [["Paste", () => void session.paste()] as const] : []),
             ["Close", () => session.dismissMenu()] as const,

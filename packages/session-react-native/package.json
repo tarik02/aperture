@@ -35,7 +35,8 @@
     "typecheck": "effect-tsgo tsc --noEmit"
   },
   "dependencies": {
-    "@aperture-browser/session-client": "workspace:*"
+    "@aperture-browser/session-client": "workspace:*",
+    "@bufbuild/protobuf": "catalog:"
   },
   "devDependencies": {
     "@types/react": "catalog:",

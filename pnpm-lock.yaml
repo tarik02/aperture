@@ -804,6 +804,9 @@ importers:
       '@aperture-browser/session-client':
         specifier: workspace:*
         version: link:../session-client
+      '@bufbuild/protobuf':
+        specifier: 'catalog:'
+        version: 2.17.0
     devDependencies:
       '@types/react':
         specifier: 'catalog:'

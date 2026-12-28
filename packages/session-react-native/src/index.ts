@@ -1,3 +1,5 @@
+export type { NativeClipboard } from "./clipboard.ts";
+export { giveFiles, type NativeFiles, type PickedFile } from "./files.ts";
 export {
   type KeptSessionOptions,
   type KeptSessionState,

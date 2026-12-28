@@ -1,6 +1,8 @@
-import type { ClipboardForm, Platform } from "@aperture-browser/session-client";
+import type { Platform } from "@aperture-browser/session-client";
 import type { ComponentType } from "react";
 import { Dimensions, Platform as System, type StyleProp, type ViewStyle } from "react-native";
+import { clipboardOf, type NativeClipboard } from "./clipboard.ts";
+import type { NativeFiles } from "./files.ts";
 
 /** What shows a stream, as `RTCView` of `react-native-webrtc` does. */
 export interface VideoViewProps {
@@ -24,19 +26,17 @@ export interface NativeParts {
     readonly MediaStream: new (tracks: any[]) => { readonly toURL: () => string };
     readonly RTCView: ComponentType<VideoViewProps>;
   };
-  /** As `@react-native-clipboard/clipboard` has it. Without one nothing is copied or pasted. */
-  readonly clipboard?:
-    | {
-        readonly getString: () => Promise<string>;
-        readonly setString: (text: string) => void;
-      }
-    | undefined;
+  /** Without one nothing is copied or pasted. */
+  readonly clipboard?: NativeClipboard | undefined;
+  /** Without them a page that asks for a file can only be told that there is none. */
+  readonly files?: NativeFiles | undefined;
   /** Whether this is a phone; by the system and the size of its screen when left out. */
   readonly phone?: boolean | undefined;
 }
 
 export interface NativePlatform extends Platform {
   readonly VideoView: ComponentType<VideoViewProps>;
+  readonly files: NativeFiles | undefined;
 }
 
 /** A finger is what points here, and a keyboard comes up on the screen. */
@@ -50,29 +50,20 @@ const onPhone = () => {
   return TOUCHED && Math.min(width, height) <= PHONE_WITHIN;
 };
 
-const TEXT = "text/plain";
-
 /** Puts together what a session's client needs of the app. Made once, outside of components. */
-export const nativePlatform = ({ webrtc, clipboard, phone }: NativeParts): NativePlatform => ({
+export const nativePlatform = ({
+  webrtc,
+  clipboard,
+  files,
+  phone,
+}: NativeParts): NativePlatform => ({
   // The client uses of these what they have in common with a browser's.
   RTCPeerConnection: webrtc.RTCPeerConnection as unknown as Platform["RTCPeerConnection"],
   MediaStream: webrtc.MediaStream as unknown as Platform["MediaStream"],
   VideoView: webrtc.RTCView,
   phone: phone ?? onPhone(),
-  clipboard: clipboard && {
-    write: async (forms) => {
-      const text = forms.find((form) => form.type === TEXT);
-      if (text === undefined) {
-        return false;
-      }
-      clipboard.setString(new TextDecoder().decode(text.data));
-      return true;
-    },
-    read: async (): Promise<ClipboardForm[]> => {
-      const text = await clipboard.getString();
-      return text === "" ? [] : [{ type: TEXT, data: new TextEncoder().encode(text) }];
-    },
-  },
+  clipboard: clipboard && clipboardOf(clipboard),
+  files,
 });
 
 /** The address a stream is shown by, which only the library that brought it knows. */
