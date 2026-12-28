@@ -110,12 +110,12 @@ impl Render for Picture {
         let picture = match self.feed.as_ref().and_then(|feed| feed.latest()) {
             None => None,
             #[cfg(target_os = "macos")]
-            Some(Frame::Decoded(frame)) => pixels(&frame).map(|pixels| {
-                gpui::surface(pixels)
+            Some(Frame::Decoded(pixels)) => Some(
+                gpui::surface(pixels.buffer())
                     .object_fit(fit)
                     .size_full()
-                    .into_any_element()
-            }),
+                    .into_any_element(),
+            ),
             Some(Frame::Image(image)) => {
                 if !self
                     .drawn
@@ -132,25 +132,4 @@ impl Render for Picture {
         };
         div().size_full().overflow_hidden().children(picture)
     }
-}
-
-/// The frame where the system's decoder left it, when that is in the one layout GPUI draws.
-#[cfg(target_os = "macos")]
-pub fn pixels(
-    frame: &libwebrtc::video_frame::BoxVideoFrame,
-) -> Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>> {
-    use std::ptr::NonNull;
-
-    use objc2_core_foundation::CFRetained;
-    use objc2_core_video::{
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, CVPixelBuffer,
-        CVPixelBufferGetPixelFormatType,
-    };
-
-    let buffer = frame.buffer.as_native()?.get_cv_pixel_buffer();
-    let buffer = NonNull::new(buffer.cast::<CVPixelBuffer>())?;
-    // Safety: the frame holds the buffer, which is retained here before the frame is let go.
-    let buffer = unsafe { CFRetained::retain(buffer) };
-    let format = CVPixelBufferGetPixelFormatType(&buffer);
-    (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange).then_some(buffer)
 }

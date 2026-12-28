@@ -2,162 +2,110 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        LazyLock, Mutex,
+    },
 };
 
-use libwebrtc::{
-    data_channel::{DataChannel, DataChannelInit, DataChannelState},
-    media_stream_track::MediaStreamTrack,
-    peer_connection::{OfferOptions, PeerConnection, PeerConnectionState},
-    peer_connection_factory::{
-        native::PeerConnectionFactoryExt, PeerConnectionFactory, RtcConfiguration,
-    },
-    rtp_transceiver::{RtpTransceiverDirection, RtpTransceiverInit},
-    session_description::SessionDescription,
-    MediaType,
-};
-use log::warn;
+use futures::channel::oneshot;
 use rn_gpui_module::{ArrayBuffer, ModuleError};
 
 use crate::{
-    frames::{self, Taking},
-    ChannelChange, NativeGpuiWebrtcEvents, NativeGpuiWebrtcSpec, StateChange, TrackArrival,
+    abi::{Api, Text},
+    library, ChannelChange, NativeGpuiWebrtcEvents, NativeGpuiWebrtcSpec, StateChange,
+    TrackArrival,
 };
 
-struct Peer {
-    connection: PeerConnection,
-    channels: HashMap<i32, DataChannel>,
-    tracks: HashMap<String, MediaStreamTrack>,
-    /// The video that is taken, which ends with the connection.
-    taking: Vec<Taking>,
-}
+/// Where events go: to the module there is now, as one that is loaded again is another.
+static EVENTS: Mutex<Option<NativeGpuiWebrtcEvents>> = Mutex::new(None);
 
-type Open = Arc<Mutex<HashMap<i32, Peer>>>;
-
-pub struct Peers {
-    events: NativeGpuiWebrtcEvents,
-    open: Open,
-}
-
-/// One for all connections: it has the threads, the codecs and the sound's output.
-fn factory() -> &'static PeerConnectionFactory {
-    static FACTORY: OnceLock<PeerConnectionFactory> = OnceLock::new();
-    FACTORY.get_or_init(|| {
-        // Frames are shown as they come: one that waits to be smoothed is one seen late.
-        let factory = PeerConnectionFactory::with_zero_playout_delay();
-        // Nothing is sent, so nobody is asked for their microphone.
-        factory.set_adm_recording_enabled(false);
-        if factory.acquire_platform_adm() {
-            factory.set_adm_playout_enabled(true);
-        } else {
-            warn!("connections are silent: this machine has no output for sound");
-        }
-        factory
-    })
-}
-
-fn failed(what: &str, why: impl std::fmt::Display) -> ModuleError {
-    ModuleError::new(format!("{what}: {why}"))
-}
-
-impl Peers {
-    /// Not under the lock from here on: what the connection does calls back.
-    fn connection(&self, peer: i32) -> Result<PeerConnection, ModuleError> {
-        self.open
-            .lock()
-            .expect("not poisoned")
-            .get(&peer)
-            .map(|peer| peer.connection.clone())
-            .ok_or_else(|| ModuleError::new("the connection is closed"))
+fn tell(what: impl FnOnce(&NativeGpuiWebrtcEvents)) {
+    if let Some(events) = &*EVENTS.lock().expect("not poisoned") {
+        what(events);
     }
 }
 
-fn described(kind: &str, sdp: &str) -> Result<SessionDescription, ModuleError> {
-    let kind = kind.parse().map_err(ModuleError::new)?;
-    SessionDescription::parse(sdp, kind).map_err(|err| failed("the description is not read", err))
+pub extern "C" fn on_state(peer: i32, state: Text) {
+    // Safety: within the call, here and below.
+    let state = unsafe { state.read() };
+    tell(|events| events.on_state(StateChange { peer, state }));
 }
 
-fn state_name(state: PeerConnectionState) -> &'static str {
-    match state {
-        PeerConnectionState::New => "new",
-        PeerConnectionState::Connecting => "connecting",
-        PeerConnectionState::Connected => "connected",
-        PeerConnectionState::Disconnected => "disconnected",
-        PeerConnectionState::Failed => "failed",
-        PeerConnectionState::Closed => "closed",
+pub extern "C" fn on_track(peer: i32, id: Text, kind: Text) {
+    let (id, kind) = unsafe { (id.read(), kind.read()) };
+    tell(|events| events.on_track(TrackArrival { peer, id, kind }));
+}
+
+pub extern "C" fn on_channel(peer: i32, channel: i32, state: Text) {
+    let state = unsafe { state.read() };
+    tell(|events| {
+        events.on_channel(ChannelChange {
+            peer,
+            channel,
+            state,
+        });
+    });
+}
+
+type Answer = Result<String, String>;
+
+/// The calls that are not done yet, by their numbers.
+static CALLS: LazyLock<Mutex<HashMap<u64, oneshot::Sender<Answer>>>> =
+    LazyLock::new(Mutex::default);
+
+pub extern "C" fn on_done(call: u64, worked: bool, said: Text) {
+    let said = unsafe { said.read() };
+    let waiting = CALLS.lock().expect("not poisoned").remove(&call);
+    if let Some(waiting) = waiting {
+        // Nobody may wait any more.
+        let _ = waiting.send(if worked { Ok(said) } else { Err(said) });
     }
 }
 
+fn api() -> Result<Api, ModuleError> {
+    library::api().map_err(ModuleError::new)
+}
+
+/// Makes a call and waits until it is done.
+async fn call(make: impl FnOnce(Api, u64)) -> Result<String, ModuleError> {
+    static NUMBERS: AtomicU64 = AtomicU64::new(0);
+    let api = api()?;
+    let number = NUMBERS.fetch_add(1, Ordering::Relaxed);
+    let (done, answer) = oneshot::channel();
+    CALLS.lock().expect("not poisoned").insert(number, done);
+    make(api, number);
+    answer
+        .await
+        .map_err(|_| ModuleError::new("nobody answered"))?
+        .map_err(ModuleError::new)
+}
+
+fn done(worked: bool, or: &str) -> Result<bool, ModuleError> {
+    if worked {
+        Ok(true)
+    } else {
+        Err(ModuleError::new(or))
+    }
+}
+
+pub struct Peers;
+
+// The calls below hand over numbers, and texts and bytes that are there until each returns,
+// which is all that `abi.rs` asks for.
 impl NativeGpuiWebrtcSpec for Peers {
     fn new(events: NativeGpuiWebrtcEvents) -> Self {
-        Self {
-            events,
-            open: Arc::default(),
-        }
+        *EVENTS.lock().expect("not poisoned") = Some(events);
+        Self
     }
 
     fn open(&self, peer: i32) -> Result<bool, ModuleError> {
-        let connection = factory()
-            .create_peer_connection(RtcConfiguration::default())
-            .map_err(|err| failed("no connection was made", err))?;
-
-        let events = self.events.clone();
-        connection.on_connection_state_change(Some(Box::new(move |state| {
-            events.on_state(StateChange {
-                peer,
-                state: state_name(state).to_owned(),
-            });
-        })));
-
-        let (events, open) = (self.events.clone(), Arc::downgrade(&self.open));
-        connection.on_track(Some(Box::new(move |event| {
-            let Some(open) = open.upgrade() else {
-                return;
-            };
-            let track = event.track;
-            let id = track.id();
-            let (kind, taking) = match &track {
-                MediaStreamTrack::Video(video) => ("video", Some(frames::take(video.clone()))),
-                MediaStreamTrack::Audio(_) => ("audio", None),
-            };
-            if let Some(peer) = open.lock().expect("not poisoned").get_mut(&peer) {
-                peer.tracks.insert(id.clone(), track);
-                peer.taking.extend(taking);
-            }
-            events.on_track(TrackArrival {
-                peer,
-                id,
-                kind: kind.to_owned(),
-            });
-        })));
-
-        self.open.lock().expect("not poisoned").insert(
-            peer,
-            Peer {
-                connection,
-                channels: HashMap::new(),
-                tracks: HashMap::new(),
-                taking: Vec::new(),
-            },
-        );
-        Ok(true)
+        done(unsafe { (api()?.open)(peer) }, "no connection was made")
     }
 
     fn receive(&self, peer: i32, kind: String) -> Result<bool, ModuleError> {
-        let media = if kind == "audio" {
-            MediaType::Audio
-        } else {
-            MediaType::Video
-        };
-        let init = RtpTransceiverInit {
-            direction: RtpTransceiverDirection::RecvOnly,
-            stream_ids: Vec::new(),
-            send_encodings: Vec::new(),
-        };
-        self.connection(peer)?
-            .add_transceiver_for_media(media, init)
-            .map_err(|err| failed("the track was not added", err))?;
-        Ok(true)
+        let received = unsafe { (api()?.receive)(peer, kind == "video") };
+        done(received, "the track was not added")
     }
 
     fn open_channel(
@@ -168,94 +116,47 @@ impl NativeGpuiWebrtcSpec for Peers {
         ordered: bool,
         max_retransmits: Option<i32>,
     ) -> Result<bool, ModuleError> {
-        let init = DataChannelInit {
-            ordered,
-            max_retransmits,
-            ..Default::default()
-        };
-        let made = self
-            .connection(peer)?
-            .create_data_channel(&label, init)
-            .map_err(|err| failed("the channel was not made", err))?;
-        let events = self.events.clone();
-        made.on_state_change(Some(Box::new(move |state| {
-            let state = match state {
-                DataChannelState::Connecting => "connecting",
-                DataChannelState::Open => "open",
-                DataChannelState::Closing => "closing",
-                DataChannelState::Closed => "closed",
-            };
-            events.on_channel(ChannelChange {
-                peer,
-                channel,
-                state: state.to_owned(),
-            });
-        })));
-        if let Some(peer) = self.open.lock().expect("not poisoned").get_mut(&peer) {
-            peer.channels.insert(channel, made);
-        }
-        Ok(true)
+        let most = max_retransmits.unwrap_or(-1);
+        let opened =
+            unsafe { (api()?.open_channel)(peer, channel, Text::of(&label), ordered, most) };
+        done(opened, "the channel was not made")
     }
 
     fn send(&self, peer: i32, channel: i32, data: ArrayBuffer) {
-        let channel = self
-            .open
-            .lock()
-            .expect("not poisoned")
-            .get(&peer)
-            .and_then(|peer| peer.channels.get(&channel).cloned());
-        // One that closed meanwhile takes nothing, and says so by itself.
-        if let Some(channel) = channel {
-            let _ = channel.send(&data, true);
+        if let Ok(api) = api() {
+            unsafe { (api.send)(peer, channel, data.as_ptr(), data.len()) };
         }
     }
 
     async fn offer(&self, peer: i32) -> Result<String, ModuleError> {
-        // Left to the transceivers: what the library asks for by default turns those off that
-        // only receive.
-        let options = OfferOptions {
-            ice_restart: false,
-            offer_to_receive_audio: None,
-            offer_to_receive_video: None,
-        };
-        let offer = self
-            .connection(peer)?
-            .create_offer(options)
-            .await
-            .map_err(|err| failed("no offer was made", err))?;
-        Ok(offer.to_string())
+        call(|api, number| unsafe { (api.offer)(peer, number) }).await
     }
 
     async fn set_local(&self, peer: i32, r#type: String, sdp: String) -> Result<(), ModuleError> {
-        self.connection(peer)?
-            .set_local_description(described(&r#type, &sdp)?)
-            .await
-            .map_err(|err| failed("the offer was not taken", err))
+        call(|api, number| unsafe {
+            (api.set_local)(peer, number, Text::of(&r#type), Text::of(&sdp));
+        })
+        .await
+        .map(drop)
     }
 
     async fn set_remote(&self, peer: i32, r#type: String, sdp: String) -> Result<(), ModuleError> {
-        self.connection(peer)?
-            .set_remote_description(described(&r#type, &sdp)?)
-            .await
-            .map_err(|err| failed("the answer was not taken", err))
+        call(|api, number| unsafe {
+            (api.set_remote)(peer, number, Text::of(&r#type), Text::of(&sdp));
+        })
+        .await
+        .map(drop)
     }
 
     fn set_enabled(&self, peer: i32, track: String, enabled: bool) {
-        let track = self
-            .open
-            .lock()
-            .expect("not poisoned")
-            .get(&peer)
-            .and_then(|peer| peer.tracks.get(&track).cloned());
-        if let Some(track) = track {
-            track.set_enabled(enabled);
+        if let Ok(api) = api() {
+            unsafe { (api.set_enabled)(peer, Text::of(&track), enabled) };
         }
     }
 
     fn close(&self, peer: i32) {
-        let closed = self.open.lock().expect("not poisoned").remove(&peer);
-        if let Some(closed) = closed {
-            closed.connection.close();
+        if let Ok(api) = api() {
+            unsafe { (api.close)(peer) };
         }
     }
 }

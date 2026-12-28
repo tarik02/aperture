@@ -14,10 +14,13 @@
     "gpui-webrtc-prepare": "./bin/prepare.mjs"
   },
   "files": [
+    "abi.rs",
     "bin",
-    "src",
     "desktop",
-    "!desktop/libwebrtc*",
+    "!desktop/lib",
+    "src",
+    "webrtc",
+    "!webrtc/target",
     "react-native.config.js"
   ],
   "exports": {

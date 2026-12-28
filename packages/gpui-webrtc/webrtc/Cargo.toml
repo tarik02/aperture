@@ -1,0 +1,19 @@
+[package]
+name = "aperture-webrtc"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+futures = "0.3"
+libwebrtc = "=0.5.2"
+
+[profile.release]
+strip = "symbols"
+
+# By itself, and in no workspace around it.
+[workspace]

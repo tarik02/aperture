@@ -7,19 +7,15 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
 };
 
-use futures::{channel::oneshot, future::Either, StreamExt};
 use gpui::RenderImage;
-use libwebrtc::{
-    native::yuv_helper, video_frame::BoxVideoFrame, video_stream::native::NativeVideoStream,
-    video_track::RtcVideoTrack,
-};
-use log::warn;
+
+use crate::abi;
 
 #[derive(Clone)]
 pub enum Frame {
     /// As the system's decoder left it on the GPU, which draws it from there.
     #[cfg(target_os = "macos")]
-    Decoded(Arc<BoxVideoFrame>),
+    Decoded(Arc<decoded::Pixels>),
     Image(Arc<RenderImage>),
 }
 
@@ -56,71 +52,73 @@ impl Feed {
     }
 }
 
-/// The feeds by the ids of their tracks. A view may ask for one before the track is there.
+/// The feeds by the ids of their tracks, of which one is there for as long as its track or
+/// a view of it. A view may ask for one before the track has a frame.
 static FEEDS: LazyLock<Mutex<HashMap<String, Arc<Feed>>>> = LazyLock::new(Mutex::default);
 
 pub fn feed(track: &str) -> Arc<Feed> {
     let mut feeds = FEEDS.lock().expect("not poisoned");
-    // Those that nobody holds any more are let go as others are asked for.
-    feeds.retain(|_, feed| Arc::strong_count(feed) > 1);
     feeds.entry(track.to_owned()).or_default().clone()
 }
 
-/// Takes a track's frames for as long as it is held.
-pub struct Taking(#[allow(dead_code)] oneshot::Sender<()>);
-
-pub fn take(track: RtcVideoTrack) -> Taking {
-    let (held, mut released) = oneshot::channel();
-    let feed = feed(&track.id());
-    let taken = std::thread::Builder::new()
-        .name("webrtc-video".to_owned())
-        .spawn(move || {
-            futures::executor::block_on(async move {
-                let mut frames = NativeVideoStream::new(track);
-                while let Either::Left((Some(frame), _)) =
-                    futures::future::select(frames.next(), &mut released).await
-                {
-                    feed.show(Some(shown(frame)));
-                }
-                feed.show(None);
-            });
-        });
-    if let Err(err) = taken {
-        warn!("no video: its thread was not started: {err}");
+/// See [`abi::Events::frame`].
+pub extern "C" fn on_frame(track: abi::Text, frame: *const abi::Frame) {
+    // Safety: within the call.
+    let (track, frame) = unsafe { (track.read(), frame.as_ref()) };
+    feed(&track).show(frame.map(taken));
+    if frame.is_none() {
+        FEEDS.lock().expect("not poisoned").remove(&track);
     }
-    Taking(held)
 }
 
-/// A frame as a view shows it.
-fn shown(frame: BoxVideoFrame) -> Frame {
+/// A frame as a view shows it, which outlasts the call it came with.
+fn taken(frame: &abi::Frame) -> Frame {
     #[cfg(target_os = "macos")]
-    if crate::view::pixels(&frame).is_some() {
-        return Frame::Decoded(Arc::new(frame));
+    if let Some(pixels) = decoded::Pixels::of(frame) {
+        return Frame::Decoded(Arc::new(pixels));
     }
-    Frame::Image(Arc::new(image(&frame)))
+    let size = frame.width as usize * frame.height as usize * 4;
+    let mut pixels = Vec::<u8>::with_capacity(size);
+    // Safety: there is room for as many as are written, which is all of them.
+    unsafe {
+        (frame.fill)(frame.source, pixels.as_mut_ptr());
+        pixels.set_len(size);
+    }
+    let buffer = image::RgbaImage::from_raw(frame.width, frame.height, pixels)
+        .expect("the pixels are as many as the size says");
+    Frame::Image(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
-/// A frame as pixels in memory, in the order GPUI has them: blue first.
-fn image(frame: &BoxVideoFrame) -> RenderImage {
-    let planes = frame.buffer.to_i420();
-    let (width, height) = (frame.buffer.width(), frame.buffer.height());
-    let (stride_y, stride_u, stride_v) = planes.strides();
-    let (y, u, v) = planes.data();
-    let mut pixels = vec![0; width as usize * height as usize * 4];
-    // The name is of the order in a word, whose lowest byte comes first.
-    yuv_helper::i420_to_argb(
-        y,
-        stride_y,
-        u,
-        stride_u,
-        v,
-        stride_v,
-        &mut pixels,
-        width * 4,
-        width as i32,
-        height as i32,
-    );
-    let buffer = image::RgbaImage::from_raw(width, height, pixels)
-        .expect("the pixels are as many as the size says");
-    RenderImage::new(vec![image::Frame::new(buffer)])
+#[cfg(target_os = "macos")]
+pub mod decoded {
+    use std::ptr::NonNull;
+
+    use objc2_core_foundation::CFRetained;
+    use objc2_core_video::{
+        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, CVPixelBuffer,
+        CVPixelBufferGetPixelFormatType,
+    };
+
+    use crate::abi;
+
+    pub struct Pixels(CFRetained<CVPixelBuffer>);
+
+    // Safety: it is counted atomically, and nobody writes to one that was decoded.
+    unsafe impl Send for Pixels {}
+    unsafe impl Sync for Pixels {}
+
+    impl Pixels {
+        /// None for a frame in memory, and for one in another layout than GPUI draws.
+        pub fn of(frame: &abi::Frame) -> Option<Self> {
+            let buffer = NonNull::new(frame.pixel_buffer.cast::<CVPixelBuffer>())?;
+            // Safety: it is there within the call, and retained for after it.
+            let buffer = unsafe { CFRetained::retain(buffer) };
+            let format = CVPixelBufferGetPixelFormatType(&buffer);
+            (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange).then_some(Self(buffer))
+        }
+
+        pub fn buffer(&self) -> CFRetained<CVPixelBuffer> {
+            self.0.clone()
+        }
+    }
 }

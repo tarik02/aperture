@@ -12,8 +12,7 @@ gpui = "0.2"
 async-channel = "2"
 futures = "0.3"
 image = { version = "0.25", default-features = false }
-libwebrtc = "=0.5.2"
-log = "0.4"
+libloading = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3"

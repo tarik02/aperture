@@ -1,10 +1,13 @@
 //! WebRTC for apps that `react-native-gpui` draws: connections that receive video and
-//! sound, by libwebrtc, and the view that shows the video. Neither the frames nor the sound
-//! pass through JavaScript.
+//! sound, and the view that shows the video. Neither the frames nor the sound pass through
+//! JavaScript. WebRTC itself is in a library apart, see `library`.
 
 rn_gpui_module::include_specs!();
 
+#[path = "../../abi.rs"]
+mod abi;
 mod frames;
+mod library;
 mod peers;
 mod view;
 
