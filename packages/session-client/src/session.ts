@@ -199,7 +199,8 @@ export interface SessionService {
   /**
    * Whether this client is only kept connected, with nobody looking at it. What the
    * session copies meanwhile is not offered to this browser's clipboard, and to the other
-   * members this one watches no tab, so its page is theirs to size.
+   * members this one watches and holds no tab, so its page is theirs to size. The picture
+   * goes on, which `rest` stops.
    */
   readonly setBackground: (background: boolean) => Effect.Effect<void>;
   readonly lease: (action: LeaseAction) => Effect.Effect<void>;
@@ -904,7 +905,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     return held !== undefined && held.holder === presence.you;
   };
 
-  const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+  /** Whether somebody may be looking: only then is a tab sized for this window. */
+  const isLookedAt = () =>
+    !background &&
+    !resting &&
+    (typeof document === "undefined" || document.visibilityState !== "hidden");
 
   /**
    * Whether `target` is this member's to size without being asked to: it holds the tab, or
@@ -966,7 +971,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       heldFitted = undefined;
       return;
     }
-    if (!fitting || attached === undefined || !isVisible() || snapshot.presence === undefined) {
+    if (!fitting || attached === undefined || !isLookedAt() || snapshot.presence === undefined) {
       return;
     }
     if (holdsTab(target)) {
@@ -974,7 +979,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       const key = `${target.tab} ${target.mobile}`;
       if (key !== heldFitted) {
         heldFitted = key;
-        scheduleFit(() => fitting && isVisible() && heldFitted === key);
+        scheduleFit(() => fitting && isLookedAt() && heldFitted === key);
       }
       return;
     }
@@ -985,8 +990,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     settledTab = target.tab;
     if (free()) {
       const arrived = target.tab;
-      scheduleFit(() => fitting && isVisible() && settledTab === arrived && free());
+      scheduleFit(() => fitting && isLookedAt() && settledTab === arrived && free());
     }
+  };
+
+  /** Fits the watched target as on arriving: another may have sized it meanwhile. */
+  const arrive = () => {
+    settledTab = undefined;
+    heldFitted = undefined;
+    follow();
   };
 
   /**
@@ -997,7 +1009,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     if (!fitting || attached === undefined) {
       return;
     }
-    if (unasked && (!isVisible() || !freeTarget(target))) {
+    if (unasked && (!isLookedAt() || !freeTarget(target))) {
       return;
     }
     const { clientWidth, clientHeight } = attached.stage;
@@ -1237,9 +1249,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       update({ phone });
       socket.send({ case: "device", value: { phone } });
-      settledTab = undefined;
-      heldFitted = undefined;
-      follow();
+      arrive();
     };
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -1259,7 +1269,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Stream.fromEventListener(document, "visibilitychange").pipe(
         Stream.runForEach(() =>
           Effect.sync(() => {
-            if (isVisible()) {
+            if (isLookedAt()) {
               follow();
             }
           }),
@@ -1324,6 +1334,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         resting = false;
         firstTab = tab ?? snapshot.selected;
         sound.turn(sounds);
+        // Who is in it is told anew once this member is again: its tab is fitted then.
+        update({ presence: undefined });
+        arrive();
         return start();
       }),
     follow: (member) =>
@@ -1365,7 +1378,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
           target !== undefined &&
           fitting &&
           attached !== undefined &&
-          isVisible() &&
+          isLookedAt() &&
           snapshot.presence !== undefined
         ) {
           const current = watched();
@@ -1456,9 +1469,16 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     setPicture: (change) => Effect.sync(() => setPicture(change)),
     setBackground: (next) =>
       Effect.sync(() => {
-        if (next !== background) {
-          background = next;
-          socket.send({ case: "background", value: { on: next } });
+        if (next === background) {
+          return;
+        }
+        background = next;
+        if (next) {
+          keyboard.releaseAll();
+        }
+        socket.send({ case: "background", value: { on: next } });
+        if (!next) {
+          arrive();
         }
       }),
     setMuted: (tab, muted) =>

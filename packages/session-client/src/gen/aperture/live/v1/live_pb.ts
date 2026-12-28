@@ -1716,9 +1716,10 @@ export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
 
 /**
  * Whether the client is only kept connected, and nobody looks at it: a client says so when
- * that begins and when it ends. It goes on being told everything, but to the others it
- * watches no tab: they size the tab without it, and a tab that closes by itself does not
- * wait for it. A session that does not know of this takes the client for one who watches.
+ * that begins and when it ends. It goes on being told everything and sent the picture, which
+ * `rest` ends, but to the others it watches and holds no tab: they size the tab without it,
+ * and a tab that closes by itself does not wait for it. A session that does not know of this
+ * takes the client for one who watches.
  *
  * @generated from message aperture.live.v1.Background
  */

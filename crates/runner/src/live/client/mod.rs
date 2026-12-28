@@ -447,6 +447,12 @@ impl Client {
             }
             Message::Background(background) => {
                 self.background = background.on;
+                // Whoever left it at work in the tab is not: it is another's to size and use.
+                if self.background
+                    && let Some(tab) = self.tab()
+                {
+                    self.live.presence.release(self.member.id, tab);
+                }
                 self.live.presence.watch(self.member.id, self.looked_at());
                 Ok(())
             }

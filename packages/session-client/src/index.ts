@@ -155,8 +155,9 @@ export interface Session {
   /**
    * Whether this client is only kept connected, with nobody looking at it. What the
    * session copies meanwhile is not offered to this browser's clipboard, and to the other
-   * members this one watches no tab, so its page is theirs to size. A session of before
-   * `background` was known goes on taking it for one who watches.
+   * members this one watches and holds no tab, so its page is theirs to size. The picture
+   * goes on, which `rest` stops. A session of before `background` was known goes on taking
+   * it for one who watches.
    */
   readonly setBackground: (background: boolean) => void;
   readonly lease: (action: LeaseAction) => void;
