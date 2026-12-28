@@ -20,18 +20,16 @@ import {
   type Target,
 } from "@aperture-browser/session-client";
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
-import { pageActivity, type PagePause } from "@aperture-browser/ui/hooks/use-page-lifecycle";
+import { pageActivity } from "@aperture-browser/ui/hooks/use-page-lifecycle";
 
 /** How long a hidden tab stays connected before disconnecting to free presence and video. */
 const HIDDEN_DISCONNECT_AFTER = "30 seconds";
 
-export type PauseReason = PagePause;
-
 export interface SessionConnection {
   /** None until the page has mounted, while paused, and between two connections. */
   readonly session: Session | null;
-  /** Why the connection is paused instead of open, if it is. */
-  readonly paused: PauseReason | null;
+  /** Nobody looks at the page, and the connection is given up until somebody does. */
+  readonly paused: boolean;
   /** Ends the connection there is and makes a new one: a closed connection does not come back. */
   readonly reconnect: () => void;
 }
@@ -55,9 +53,7 @@ export function useConnectedSession({
   onSession,
 }: ConnectedSessionOptions): SessionConnection {
   const [session, setSession] = useState<Session | null>(null);
-  const [paused, setPaused] = useState<PauseReason | null>(() =>
-    typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : null,
-  );
+  const [paused, setPaused] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const firstTab = useRef(tab);
   firstTab.current = tab;
@@ -73,11 +69,11 @@ export function useConnectedSession({
         return;
       }
       if (activity._tag === "Paused") {
-        setPaused(activity.reason);
+        setPaused(true);
         return;
       }
-      if (paused !== null) {
-        setPaused(null);
+      if (paused) {
+        setPaused(false);
         return;
       }
       if (activity.stale || connection?.state === "closed") {
@@ -88,7 +84,7 @@ export function useConnectedSession({
   );
 
   useEffect(() => {
-    if (paused !== null) {
+    if (paused) {
       setSession(null);
       notifySession(null);
       return;
@@ -108,7 +104,7 @@ export function useConnectedSession({
       session,
       paused,
       reconnect: () => {
-        setPaused(null);
+        setPaused(false);
         setAttempt((current) => current + 1);
       },
     }),
