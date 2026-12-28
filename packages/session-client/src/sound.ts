@@ -19,7 +19,8 @@ export interface Sound {
 
 /**
  * The session's sound. With a WebRTC connection it comes on a track of that; otherwise as
- * packets on the session socket, which are decoded and played one after the other.
+ * packets on the session socket, which are decoded and played one after the other. Where
+ * there is no page, whoever brings the track plays it too, unless it is disabled.
  */
 export const make = Effect.fn("Sound.make")(function* () {
   const speaker = typeof Audio === "undefined" ? undefined : new Audio();
@@ -28,6 +29,7 @@ export const make = Effect.fn("Sound.make")(function* () {
     speaker.muted = true;
   }
   let on = false;
+  let played: MediaStreamTrack | undefined;
   let context: AudioContext | undefined;
   let decoder: AudioDecoder | undefined;
   let playAt = 0;
@@ -109,6 +111,8 @@ export const make = Effect.fn("Sound.make")(function* () {
       on = wanted;
       if (speaker !== undefined) {
         speaker.muted = !wanted;
+      } else if (played !== undefined) {
+        played.enabled = wanted;
       }
       start();
     },
@@ -116,6 +120,11 @@ export const make = Effect.fn("Sound.make")(function* () {
       if (speaker !== undefined) {
         // The sound plays apart from the picture, which would wait for it otherwise.
         speaker.srcObject = track === undefined ? null : new MediaStream([track]);
+        return;
+      }
+      played = track;
+      if (track !== undefined) {
+        track.enabled = on;
       }
     },
     hear: (timeUs, data) => {
