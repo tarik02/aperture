@@ -26,6 +26,7 @@ Refusals here are plain text with a status: `401` no good credential, `403` the 
 | `POST /targets` | Opens a tab, on `{"url": "https://…"}` or empty with `{}`, after the tab `after` where that is given; answers with the DevTools id of its page as `target`. It stays open until it is closed | `tabs:w` |
 | `DELETE /targets/{tab}` | Closes the tab, whoever watches it | `tabs:w` |
 | `PUT /targets/{tab}/auto-close` | Gives the tab a time to sit unused before it closes by itself, from now: `{"after_seconds": 600}`; `{"after_seconds": null}` keeps it open. `GET /targets` tells each tab's as `auto_close`: `after_seconds`, `left_seconds`, `running` | `tabs:w` |
+| `PUT /targets/{tab}/place` | Moves the tab in the session's strip: `{"before": 7}` before that tab, `{"before": null}` to the end. `GET /targets` lists the tabs in that order | `tabs:w` |
 | `GET /targets/{tab}/screenshot.png` | The tab as a PNG, now | watching |
 | `GET /targets/{tab}/favicon` | The icon of the tab's page, as the session's browser fetches it; `204` where the page has none | watching |
 | `GET /preview.png` | A suspended session's picture of the tab watched last, as it was suspended; `404` for one never suspended. Asking leaves the session at rest, as for the two below | watching |

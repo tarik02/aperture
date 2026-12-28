@@ -344,7 +344,8 @@ fn needs(method: &Method, rest: &str) -> Needs {
         ("targets", Some(_))
             if rest.ends_with("/viewport")
                 || rest.ends_with("/mode")
-                || rest.ends_with("/auto-close") =>
+                || rest.ends_with("/auto-close")
+                || rest.ends_with("/place") =>
         {
             Needs::Writing(Area::Tabs)
         }
@@ -548,6 +549,7 @@ mod tests {
             (&put, "/previews/7", Operator),
             (&put, "/targets/7/viewport", Writing(Tabs)),
             (&put, "/targets/7/mode", Writing(Tabs)),
+            (&put, "/targets/7/place", Writing(Tabs)),
             (&post, "/targets", Writing(Tabs)),
             (&delete, "/targets/7", Writing(Tabs)),
             (&delete, "/targets/7/other", Operator),

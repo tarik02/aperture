@@ -215,6 +215,27 @@ suite(node)("the targets of a session on a node", (it) => {
     }),
   );
 
+  it.effect("a tab is moved before another over HTTP, and to the end", () =>
+    Effect.gen(function* () {
+      const executor = yield* Executor;
+      const move = (before: number | null) =>
+        executor
+          .session(session, "PUT", UrlPath.make`/targets/${opened.id}/place`, { before })
+          .pipe(Effect.map((answer) => answer.status));
+      const order = Node.targets(executor, session).pipe(
+        Effect.map((all) => all.map((target) => target.id)),
+      );
+
+      expect(yield* move(firstTab.tab)).toBe(204);
+      expect(yield* order).toEqual([opened.id, firstTab.id]);
+      // Before one that is closed: it stays.
+      expect(yield* move(999)).toBe(404);
+      expect(yield* order).toEqual([opened.id, firstTab.id]);
+      expect(yield* move(null)).toBe(204);
+      expect(yield* order).toEqual([firstTab.id, opened.id]);
+    }),
+  );
+
   it.effect(
     "how a tab's pages are shown stays the tab's when the session is suspended and resumed",
     () =>

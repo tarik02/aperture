@@ -103,6 +103,7 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
         .route("/targets/{id}/viewport", put(viewport_set))
         .route("/targets/{id}/mode", put(mode_set))
         .route("/targets/{id}/auto-close", put(auto_close_set))
+        .route("/targets/{id}/place", put(place_set))
         .route("/proxy", put(proxy_update))
         .route("/limits", put(limits_set))
         .route(
@@ -622,6 +623,27 @@ async fn target_close(
     let mut targets = live.targets.clone();
     let gone = targets.wait_for(|all| all.iter().all(|other| other.id != target.id));
     let _ = tokio::time::timeout(CLOSES_WITHIN, gone).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PlaceAsked {
+    /// The tab it goes before; to the end of the strip with none.
+    before: Option<u32>,
+}
+
+/// Gives a tab another place in the session's strip.
+async fn place_set(
+    State(live): State<Live>,
+    RoutePath(id): RoutePath<String>,
+    Json(asked): Json<PlaceAsked>,
+) -> Result<StatusCode, Refusal> {
+    settled(&live)?;
+    let target = live.target(Some(&id))?;
+    if let Some(before) = asked.before {
+        live.target(Some(&before.to_string()))?;
+    }
+    live.tabs.move_tab(target.tab, asked.before);
     Ok(StatusCode::NO_CONTENT)
 }
 
