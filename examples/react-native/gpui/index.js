@@ -15,4 +15,10 @@ const platform = nativePlatform({
   },
 });
 
-AppRegistry.registerComponent(name, () => () => createElement(App, { platform }));
+// `link` is what a test starts the app with.
+AppRegistry.registerComponent(
+  name,
+  () =>
+    ({ link }) =>
+      createElement(App, { platform, link }),
+);
