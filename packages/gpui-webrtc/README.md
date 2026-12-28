@@ -13,6 +13,7 @@ Autolinking builds it, after two things of the app:
 1. **Prepare the library** before the first build, and again after an update of this package. It downloads 150 to 270 MB.
 
    ```sh
+   rustup component add llvm-tools   # on macOS
    npx gpui-webrtc-prepare
    ```
 
