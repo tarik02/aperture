@@ -463,24 +463,11 @@
           # builtins.fetchGit as the flake is evaluated, which needs git and the network
           # on every machine that evaluates a configuration taking these packages.
           outputHashes = {
-            "git+https://github.com/anomalyco/browse?rev=be5528ff2194c8defab74d41e13abb7cb149548e#be5528ff2194c8defab74d41e13abb7cb149548e" =
-              "sha256-BIzCe/atioMcWg+UvuXeEpijh6CHIXe5tPpR5L0JYcU=";
+            "git+https://github.com/anomalyco/browse?rev=e65486d95cff47ce8e9ac264aff6e89045cbf1da#e65486d95cff47ce8e9ac264aff6e89045cbf1da" =
+              "sha256-pWARYbeOSxqMENiM6oErx3ard4wwbpgR9vVRzpCbDjg=";
+            "git+https://github.com/anomalyco/psychoscript?rev=0dec2e3196072e559439b90e69416b3b641874e3#0dec2e3196072e559439b90e69416b3b641874e3" =
+              "sha256-/hzEAuHe0J138OzQ3Eu1Jr8J+BJdUi1Mwdd0KofnAgo=";
           };
-          # browse-script takes a file of browse-capture's by its place next to it in their
-          # repository, which is not its name among vendored crates.
-          overrideVendorGitCheckout =
-            packages: checkout:
-            let
-              capture = lib.findFirst (package: package.name == "browse-capture") null packages;
-            in
-            if capture == null then
-              checkout
-            else
-              checkout.overrideAttrs (old: {
-                postInstall = (old.postInstall or "") + ''
-                  ln -s browse-capture-${capture.version} $out/browse-capture
-                '';
-              });
         };
 
         programsBuild = {

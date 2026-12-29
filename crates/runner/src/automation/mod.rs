@@ -32,8 +32,9 @@ use std::{
 use anyhow::{Context, bail};
 use aperture_runner::{Access, Area};
 use async_trait::async_trait;
+use browse_cdp::{Cdp, CdpTabDriver};
 use browse_core::{
-    Browser, Cdp, HandoffResult, TabId, TabInfo, TabOptions, TabState, Tool, ToolContext,
+    Browser, HandoffResult, TabDriver, TabId, TabInfo, TabOptions, TabState, Tool, ToolContext,
     ToolOutput, ToolSpec,
 };
 use serde::Deserialize;
@@ -74,8 +75,8 @@ const CALLER_STAYS_FOR: Duration = Duration::from_secs(120);
 const CALLERS_SETTLE_EVERY: Duration = Duration::from_secs(10);
 
 /// `browse`'s recorder films the page through DevTools; the session records its targets
-/// itself, under the same name.
-const LEFT_OUT: &[&str] = &["recording"];
+/// itself, under the same name. PDF needs a Labs option the session does not offer.
+const LEFT_OUT: &[&str] = &["recording", "pdf"];
 
 /// Tools that change nothing on a page, which a recording's journal leaves out.
 const READS_ONLY: &[&str] = &[
@@ -195,7 +196,7 @@ pub struct Automation {
     /// Secrets results showed, which are masked in them.
     redaction: Redaction,
     /// Where `eval` is watched for what it changes on a tab someone sees.
-    worlds: shown::Worlds,
+    watches: shown::Watches,
 }
 
 /// A caller as a member of the session.
@@ -292,7 +293,7 @@ impl Automation {
             callers,
             secrets,
             redaction,
-            worlds: shown::Worlds::default(),
+            watches: shown::Watches::default(),
         }
     }
 
@@ -342,32 +343,27 @@ impl Automation {
     /// edge, the page is put there in one step, which a recording would show as
     /// a jump; by a distance, the wheel turns in steps. None for a scroll that is to go as
     /// it is.
-    async fn travel_to_edge(&self, browser: &Acting, arguments: &Value) -> Option<Value> {
+    async fn travel_to_edge(&self, ctx: &ToolContext, arguments: &Value) -> Option<Value> {
         let edge = arguments["to"].as_str()?;
         let tab = arguments["tab"].as_i64()?;
         let within = ["ref", "selector"]
             .iter()
             .any(|key| !arguments[*key].is_null());
-        if within || !browser.human_input(tab).await {
+        if within || !ctx.browser.human_input(tab).await {
             return None;
         }
         // A page that cannot be measured is scrolled as asked, and says what is wrong
         // with it then.
-        let measured = browser
-            .cdp(tab)
+        let page = browse_page::state::tab(ctx, tab)
             .await
             .ok()?
-            .send(
-                "Runtime.evaluate",
-                json!({
-                    "expression": "(() => { const e = document.scrollingElement; return [e.scrollLeft, e.scrollTop, e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]; })()",
-                    "returnByValue": true,
-                }),
-                None,
-            )
+            .page(ctx)
             .await
             .ok()?;
-        let at = |index: usize| measured["result"]["value"][index].as_f64();
+        let measured = page.call_helpers_fn(&page.main_frame(),
+            "function () { const e = document.scrollingElement; return [e.scrollLeft, e.scrollTop, e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]; }",
+            &[], false, false).await.ok()?;
+        let at = |index: usize| measured[index].as_f64();
         let (left, top, right, bottom) = (at(0)?, at(1)?, at(2)?, at(3)?);
         let (dx, dy) = match edge {
             "top" => (0.0, -top),
@@ -478,7 +474,7 @@ impl Automation {
         }
         let started = self.recordings.now();
         if name == "scroll"
-            && let Some(travel) = self.travel_to_edge(&browser, &arguments).await
+            && let Some(travel) = self.travel_to_edge(&context, &arguments).await
         {
             // The page travels there first; the call itself then finds it there, and says
             // where that is.
@@ -499,7 +495,7 @@ impl Automation {
             })
             .filter(|(_, seen)| seen.by_anyone());
         let watch = match &seen_tab {
-            Some((tab, _)) => self.worlds.watch(&context, TabId::from(*tab)).await,
+            Some((tab, _)) => self.watches.watch(&context, TabId::from(*tab)).await,
             None => None,
         };
         let mut output = match tool.call(context, arguments).await {
@@ -516,6 +512,8 @@ impl Automation {
                 .content
                 .push(browse_core::Content::Text { text: note });
         }
+        // Only the text and image blocks pass through the session's redaction.
+        output.structured_content = None;
         self.secrets.mask(&mut output);
         // What moved through files stays out even of a result revealed.
         let mut output = if revealed {
@@ -694,8 +692,34 @@ struct Tabs {
 
 struct Tab {
     target: String,
-    cdp: Option<Arc<TabSession>>,
     state: Arc<TabState>,
+}
+
+#[derive(Clone)]
+struct Attachment {
+    session: Arc<TabSession>,
+    driver: Arc<dyn TabDriver>,
+}
+
+type Slot = Arc<tokio::sync::Mutex<Option<Attachment>>>;
+
+async fn session_for(
+    ctx: &ToolContext,
+    page: &browse_page::TabPage,
+) -> anyhow::Result<Arc<TabSession>> {
+    let slot = ctx
+        .state(page.tab())
+        .await?
+        .get_or_insert(Slot::default)
+        .await;
+    slot.lock()
+        .await
+        .as_ref()
+        .filter(|attached| {
+            Arc::ptr_eq(&attached.driver, page.driver()) && attached.session.is_attached()
+        })
+        .map(|attached| attached.session.clone())
+        .context("the tab detached")
 }
 
 impl Session {
@@ -705,7 +729,6 @@ impl Session {
         let mut tabs = self.tabs.lock().expect("not poisoned");
         tabs.by_id.entry(id).or_insert_with(|| Tab {
             target: target.id.clone(),
-            cdp: None,
             state: Arc::default(),
         });
         id
@@ -736,19 +759,12 @@ impl Session {
 
     /// The tab's DevTools session: the same one for as long as it lasts and whoever acts
     /// in the tab, as the page tools keep what they know of the page with it.
-    async fn attached(&self, tab: TabId) -> anyhow::Result<Arc<TabSession>> {
+    async fn attached(&self, tab: TabId) -> anyhow::Result<Attachment> {
         let target = self.target_of(tab)?;
-        self.idle.used(target.tab);
-        let attached = self
-            .tabs
-            .lock()
-            .expect("not poisoned")
-            .by_id
-            .get(&tab)
-            .and_then(|tab| tab.cdp.clone())
-            .filter(|session| session.is_attached());
-        if let Some(session) = attached {
-            return Ok(session);
+        let slot = self.state(tab).await?.get_or_insert(Slot::default).await;
+        let mut current = slot.lock().await;
+        if let Some(attached) = current.as_ref().filter(|a| a.session.is_attached()) {
+            return Ok(attached.clone());
         }
         let session = TabSession::attach(
             self.browser.clone(),
@@ -759,10 +775,12 @@ impl Session {
             self.presence.clone(),
         )
         .await?;
-        if let Some(tab) = self.tabs.lock().expect("not poisoned").by_id.get_mut(&tab) {
-            tab.cdp = Some(session.clone());
-        }
-        Ok(session)
+        let attached = Attachment {
+            driver: CdpTabDriver::new(session.clone()),
+            session,
+        };
+        *current = Some(attached.clone());
+        Ok(attached)
     }
 
     fn info(&self, target: &Target) -> TabInfo {
@@ -771,6 +789,7 @@ impl Session {
             url: target.url.clone(),
             title: target.title.clone(),
             lent: false,
+            handoff: None,
             // The target id, which the session's other interfaces name a page by.
             chosen: Some(target.id.clone()),
             opener: None,
@@ -837,7 +856,7 @@ impl Session {
                 Err(_) => false,
             };
 
-        let cdp = self.cdp(tab).await?;
+        let cdp = self.attached(tab).await?.session;
         let deadline = Instant::now() + LOAD_WITHIN;
         // The browser answers just before the page takes the empty one's place, and the empty
         // one has loaded. An address that gives no page, as of a download, leaves it there.
@@ -905,8 +924,8 @@ impl Browser for Session {
         Ok(())
     }
 
-    async fn cdp(&self, tab: TabId) -> anyhow::Result<Arc<dyn Cdp>> {
-        Ok(self.attached(tab).await?)
+    async fn tab_driver(&self, tab: TabId) -> anyhow::Result<Arc<dyn TabDriver>> {
+        Ok(self.attached(tab).await?.driver)
     }
 
     async fn state(&self, tab: TabId) -> anyhow::Result<Arc<TabState>> {
@@ -983,11 +1002,14 @@ impl Browser for Acting {
         self.session.close_tab(tab).await
     }
 
-    /// The tab's one DevTools session, which `browse` keeps its page model and snapshot
+    /// The tab's one driver, which `browse` keeps its page model and snapshot
     /// refs against by handle identity. Read-only calls leave who acts in the tab alone;
     /// calls that act hold the tab's automation turn until the call ends.
-    async fn cdp(&self, tab: TabId) -> anyhow::Result<Arc<dyn Cdp>> {
-        let attached = self.session.attached(tab).await?;
+    async fn tab_driver(&self, tab: TabId) -> anyhow::Result<Arc<dyn TabDriver>> {
+        let Attachment {
+            session: attached,
+            driver,
+        } = self.session.attached(tab).await?;
         if self.acts {
             let mut held = self.held.lock().await;
             let same = held
@@ -1000,7 +1022,7 @@ impl Browser for Acting {
             }
             attached.acts_as(self.member.id);
         }
-        Ok(attached)
+        Ok(driver)
     }
 
     async fn state(&self, tab: TabId) -> anyhow::Result<Arc<TabState>> {

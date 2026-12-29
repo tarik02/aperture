@@ -500,6 +500,7 @@ impl Redaction {
 
 /// A tool's spec as the session offers it, saying what it masks.
 pub(super) fn described(mut spec: ToolSpec) -> ToolSpec {
+    spec.output_schema = None;
     if !REVEALS.contains(&spec.name.as_str()) {
         return spec;
     }

@@ -38,6 +38,7 @@ impl ChooserTool {
                 after the click that opens it: list again when it is not there yet. A page has \
                 one open at a time."
                 .into(),
+            output_schema: None,
             input_schema: json!({
                 "type": "object",
                 "properties": {

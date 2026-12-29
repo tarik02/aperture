@@ -5,16 +5,16 @@
 //! been seen. One that only read says nothing.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 use async_trait::async_trait;
-use browse_core::{Content, TabId, Tool, ToolContext, ToolOutput, ToolSpec};
+use browse_core::{Arg, Content, TabId, Tool, ToolContext, ToolOutput, ToolSpec};
 use browse_page::{TabPage, page::FrameInfo};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
@@ -22,7 +22,6 @@ use tokio::time::timeout;
 
 /// How long a frame gets to start or end its watch before it is left out.
 const FRAME_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
-const WORLD: &str = "aperture-eval-watch";
 
 const SEEN: &str = " What eval changes on a page happens with no pointer or keys to see: \
     while a tab is recorded or people watch it, act with click, fill, type, press, select, \
@@ -35,6 +34,10 @@ pub(super) struct Eval(pub Arc<dyn Tool>);
 impl Tool for Eval {
     fn spec(&self) -> ToolSpec {
         let mut spec = self.0.spec();
+        spec.description = spec
+            .description
+            .replace("as { value } (JSON)", "as JSON")
+            .replace(" (value is then null and truncated says why)", "");
         spec.description.push_str(SEEN);
         spec
     }
@@ -56,11 +59,8 @@ impl Seen {
     }
 }
 
-/// The isolated worlds the watch runs in, one to a frame's document: a world made for
-/// each call would stay as long as the document does.
 #[derive(Default)]
-pub(super) struct Worlds {
-    made: Mutex<HashMap<(TabId, String, u64), i64>>,
+pub(super) struct Watches {
     calls: AtomicU64,
 }
 
@@ -69,10 +69,10 @@ pub(super) struct Watch {
     page: Arc<TabPage>,
     url: String,
     token: u64,
-    frames: Vec<(FrameInfo, i64)>,
+    frames: Vec<FrameInfo>,
 }
 
-impl Worlds {
+impl Watches {
     /// Starts watching every frame of `tab` that answers; none when the tab has no page.
     pub async fn watch(&self, ctx: &ToolContext, tab: TabId) -> Option<Watch> {
         let page = browse_page::state::tab(ctx, tab)
@@ -85,10 +85,8 @@ impl Worlds {
         let started = page.frames().into_iter().map(|frame| {
             let page = page.clone();
             async move {
-                let world = self.world(&page, tab, &frame).await?;
-                let expression = format!("({START})({token})");
-                evaluate(&page, &frame, world, expression).await?;
-                Some((frame, world))
+                evaluate(&page, &frame, START, token).await?;
+                Some(frame)
             }
         });
         let frames = join_all(started).await.into_iter().flatten().collect();
@@ -99,37 +97,15 @@ impl Worlds {
             frames,
         })
     }
-
-    async fn world(&self, page: &TabPage, tab: TabId, frame: &FrameInfo) -> Option<i64> {
-        let key = (tab, frame.id.clone(), frame.generation);
-        if let Some(world) = self.made.lock().expect("not poisoned").get(&key) {
-            return Some(*world);
-        }
-        let asked =
-            json!({ "frameId": frame.id, "worldName": WORLD, "grantUniveralAccess": false });
-        let made = timeout(
-            FRAME_ANSWERS_WITHIN,
-            page.send("Page.createIsolatedWorld", asked, frame.session.as_deref()),
-        )
-        .await
-        .ok()?
-        .ok()?;
-        let world = made["executionContextId"].as_i64()?;
-        let mut worlds = self.made.lock().expect("not poisoned");
-        // The documents the frame showed before are gone, and their worlds with them.
-        worlds.retain(|(had, id, _), _| !(*had == tab && *id == frame.id));
-        worlds.insert(key, world);
-        Some(world)
-    }
 }
 
 impl Watch {
     /// What changed in the tab since the watch began, as a person would tell it.
     pub async fn changes(self) -> Vec<String> {
-        let ended = self.frames.iter().map(|(frame, world)| {
-            let expression = format!("({END})({})", self.token);
-            evaluate(&self.page, frame, *world, expression)
-        });
+        let ended = self
+            .frames
+            .iter()
+            .map(|frame| evaluate(&self.page, frame, END, self.token));
         let mut events: BTreeMap<String, u64> = BTreeMap::new();
         let (mut fields, mut focused, mut scrolled, mut navigated) = (0, false, false, false);
         for ended in join_all(ended).await.into_iter().flatten() {
@@ -193,29 +169,17 @@ pub(super) fn tell(output: &mut ToolOutput, tab: u32, seen: &Seen, changes: &[St
     output.content.push(Content::Text { text });
 }
 
-async fn evaluate(
-    page: &TabPage,
-    frame: &FrameInfo,
-    world: i64,
-    expression: String,
-) -> Option<Value> {
-    let asked = json!({
-        "expression": expression,
-        "contextId": world,
-        "awaitPromise": true,
-        "returnByValue": true,
-    });
-    let answer = timeout(
+async fn evaluate(page: &TabPage, frame: &FrameInfo, script: &str, token: u64) -> Option<Value> {
+    if page.frame(&frame.id)?.generation != frame.generation {
+        return None;
+    }
+    timeout(
         FRAME_ANSWERS_WITHIN,
-        page.send("Runtime.evaluate", asked, frame.session.as_deref()),
+        page.call_helpers_fn(&frame.id, script, &[Arg::Json(json!(token))], true, false),
     )
     .await
     .ok()?
-    .ok()?;
-    if answer.get("exceptionDetails").is_some() {
-        return None;
-    }
-    Some(answer["result"]["value"].clone())
+    .ok()
 }
 
 /// Starts watching the frame's document for call `token`. Events reach listeners of every
