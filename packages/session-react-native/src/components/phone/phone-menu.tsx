@@ -1,5 +1,6 @@
 import {
   recordingRuns,
+  useDrawToggle,
   useInputState,
   useSession,
   useWatchedTarget,
@@ -143,6 +144,13 @@ export function PhoneClipboardItem() {
       <PasteItem />
       <SelectAllItem />
     </MenuSub>
+  );
+}
+
+export function PhoneDrawItem() {
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
+    <MenuItem icon="pencil" title={draw.label} onPress={draw.toggle} />
   );
 }
 

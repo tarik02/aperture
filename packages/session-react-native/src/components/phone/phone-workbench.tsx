@@ -27,7 +27,7 @@ type Opened = "address" | "tabs" | "people" | "menu";
 const RAIL_ROOM = 48;
 
 export function PhoneWorkbench() {
-  const { features, viewed } = useWorkbench();
+  const { features, viewed, drawing } = useWorkbench();
   const { edges, covered } = useSurface();
   const side = useThumbSide();
   const { connection, fileRequests } = useSessionSnapshot();
@@ -52,6 +52,7 @@ export function PhoneWorkbench() {
     opened !== undefined ||
     files.open ||
     viewed !== undefined ||
+    drawing ||
     fileRequests.length > 0 ||
     lease.state === "asked-of-you" ||
     connection.state !== "open" ||
@@ -103,7 +104,7 @@ export function PhoneWorkbench() {
         />
         <FieldKeyboard
           isAboveBar={side === "bottom" && place === "shown"}
-          isHidden={opened !== undefined || files.open || viewed !== undefined}
+          isHidden={opened !== undefined || files.open || viewed !== undefined || drawing}
           onBrought={phone.hideBar}
         />
         {features.tabs ? (

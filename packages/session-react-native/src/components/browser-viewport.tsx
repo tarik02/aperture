@@ -22,6 +22,7 @@ import { Card } from "./card.tsx";
 import { ConnectionOverlay, Waiting } from "./connection.tsx";
 import { LeaseOverlay } from "./lease-overlay.tsx";
 import { MemberPointers } from "./member-pointers.tsx";
+import { MemberStrokes } from "./strokes/member-strokes.tsx";
 
 export interface BrowserViewportProps {
   readonly style?: StyleProp<ViewStyle>;
@@ -52,9 +53,9 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
         session={session}
         marks={
           <>
+            <PortalHost portal={marks} />
             {isOpen && features.presence ? <MemberPointers /> : null}
             {isOpen && features.presence && lease.state === "view-only" ? <ViewOnly /> : null}
-            <PortalHost portal={marks} />
           </>
         }
         style={{ backgroundColor: fade(colors.muted, 0.4) }}
@@ -66,6 +67,7 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
           })
         }
       >
+        {isWatching && features.presence ? <MemberStrokes key={selected} /> : null}
         {isOpen && restoring !== undefined ? <Restored restoring={restoring} /> : null}
         {isBare ? (
           <View style={styles.middle}>

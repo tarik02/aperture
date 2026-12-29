@@ -313,7 +313,7 @@ function DropHint() {
 }
 
 /** The cursors of a desktop have the names of CSS, of which React Native's types know two. */
-const cursorOf = (cursor: string) => ({ cursor }) as unknown as ViewStyle;
+export const cursorOf = (cursor: string) => ({ cursor }) as unknown as ViewStyle;
 
 const styles = StyleSheet.create({
   stage: { flex: 1, overflow: "hidden" },

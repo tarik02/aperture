@@ -11,6 +11,7 @@ import { KeptItems } from "../components/kept/kept-items.tsx";
 import { PageModeItem } from "../components/page-mode.tsx";
 import {
   PhoneClipboardItem,
+  PhoneDrawItem,
   PhoneFilesItem,
   PhoneRecordingItem,
   PhoneTypeItem,
@@ -39,6 +40,7 @@ import {
   BrowserMenuAction,
   CopyItem,
   CopyUrlItem,
+  DrawAction,
   KeyboardAction,
   LeaseItems,
   MuteItem,
@@ -57,6 +59,7 @@ import {
 export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "action.keyboard", slot: "toolbar.actions", order: 100, component: KeyboardAction },
   { id: "action.files", slot: "toolbar.actions", order: 200, component: SessionFilesButton },
+  { id: "action.draw", slot: "toolbar.actions", order: 250, component: DrawAction },
   { id: "action.recording", slot: "toolbar.actions", order: 300, component: RecordingAction },
   { id: "action.picture", slot: "toolbar.actions", order: 400, component: PictureAction },
   { id: "action.menu", slot: "toolbar.actions", order: 500, component: BrowserMenuAction },
@@ -145,6 +148,7 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     order: 300,
     component: PhoneClipboardItem,
   },
+  { id: "phone.draw", slot: "menu.phone", group: "input", order: 400, component: PhoneDrawItem },
   { id: "phone.page-mode", slot: "menu.phone", group: "page", order: 500, component: PageModeItem },
   {
     id: "phone.files",
