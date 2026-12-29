@@ -73,7 +73,7 @@ export function usePlayback(
     length,
     seek,
     toggle: () => {
-      if (isPlaying) {
+      if (player.playing) {
         player.pause();
         return;
       }

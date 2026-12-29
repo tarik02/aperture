@@ -17,6 +17,7 @@ interface Listening {
 
 /** Times are in seconds. */
 export interface VideoPlayer {
+  readonly playing: boolean;
   currentTime: number;
   muted: boolean;
   /** How often `timeUpdate` comes while it plays. */

@@ -29,6 +29,8 @@ Beside text, `clipboard` may have calls for marked-up text and pictures. `files`
 - `pick` has files picked for the session, such as by `expo-document-picker`. Without it there is no button to upload.
 - `save` takes a file out of the session: it is given a `name` and a `url`, fetches the file and has the person keep or share it, such as by `expo-file-system` and `expo-sharing`. The `url` lets whoever has it at the file, so hand on the file and not the address. Without `save` the files are only listed.
 
+`player` plays recordings: `useVideoPlayer` and `VideoView` of `expo-video`, or what does the same. It is given the same kind of `url`. Without one the gallery lists the recordings, says that they cannot be played, and saves them.
+
 [The example for phones](../../examples/react-native/phone/index.js) gives all of it by Expo's libraries. For files the ticket has to give `uploads` and `downloads`. On desktops files are also dropped onto the page and onto the files panel, for which the app does nothing.
 
 The picture and the sound come over WebRTC and are decoded and shown by the native library; no frame passes through JavaScript. The package brings no native module of its own.
@@ -75,7 +77,7 @@ const Watermark = () => (
 );
 ```
 
-For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStrip`, `WorkbenchToolbar`, `BrowserViewport`, `PageMenu`, `FilesView` and the others. `SessionWorkbench` below a `SessionProvider` is the workbench of a session that you connect yourself, within an `ApertureUIRoot` for its theme.
+For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStrip`, `WorkbenchToolbar`, `BrowserViewport`, `PageMenu`, `FilesView`, `KeptGallery` and the others. `SessionWorkbench` below a `SessionProvider` is the workbench of a session that you connect yourself, within an `ApertureUIRoot` for its theme.
 
 **For a look of your own** take the picture alone:
 
@@ -85,7 +87,8 @@ For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStri
 
 ## What it does not do yet
 
-- What was recorded has no list, there are no DevTools and no drawing over the page, and the tabs have no list on the side. Recordings and screenshots are made, and are in the session's files.
+- There are no DevTools, and the tabs have no list on the side.
+- On desktops recordings are listed, edited again and saved, and not played: `react-native-gpui` has no player yet that could be the `player`.
 - The session's files are not dragged from the panel onto the page.
 - What is chosen in the menus, such as the fitting, is kept for as long as the app runs, unless `nativePlatform` is given a `storage`, as `AsyncStorage` is one.
 - A file is read whole before it is sent.
