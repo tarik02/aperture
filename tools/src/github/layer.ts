@@ -170,13 +170,11 @@ export const makeGitHub = Effect.fn("GitHub.make")(function* () {
       ),
       Effect.mapError(failed(`listing the versions of ${name}`)),
     );
-    return read.map(
-      (version): PackageVersion => ({
-        id: version.id,
-        digest: version.name,
-        tags: version.metadata.container.tags,
-      }),
-    );
+    return read.map((version): PackageVersion => ({
+      id: version.id,
+      digest: version.name,
+      tags: version.metadata.container.tags,
+    }));
   });
 
   const deletePackageVersion = Effect.fn("GitHub.deletePackageVersion")(function* (

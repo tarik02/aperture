@@ -176,7 +176,7 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
         file.write_all(&chunk)?;
     }
     drop(file);
-    let got = format!("{:x}", hasher.finalize());
+    let got = data_encoding::HEXLOWER.encode(&hasher.finalize());
     if got != expected {
         bail!("{name} is not what SHA256SUMS says: {got} instead of {expected}");
     }

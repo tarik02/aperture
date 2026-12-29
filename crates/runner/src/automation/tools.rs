@@ -13,7 +13,7 @@ use tokio::{sync::watch, time::timeout};
 
 use super::{
     amend::{AUTO_CLOSE_AFTER, KEEP_OPEN, auto_close_after},
-    tab::POINT_AT,
+    tab::TabSession,
 };
 use crate::{
     idle::{self, Ask, IdleTabs},
@@ -65,6 +65,7 @@ impl TabsTool {
                 `mobile` for a tab that has to stay one. The page loads again when its tab \
                 comes to be shown another way, unless `reload` is false."
                 .into(),
+            output_schema: None,
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -258,6 +259,7 @@ impl EmulateTool {
                  out keeps the tab's), and keep it while people only watch. \"reset\" gives \
                  the size back. A phone's page is `tabs` `mode` `mobile`."
             ),
+            output_schema: None,
             input_schema: schema,
             ..inner
         }
@@ -411,6 +413,7 @@ impl RecordingTool {
                 whose raw video is gone. `list` gives every recording. Annotations name the \
                 recording by `id` when several run."
                 .into(),
+            output_schema: None,
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -564,9 +567,11 @@ impl Tool for RecordingTool {
                 let pointer = if moves_pointer {
                     let target = self.0.annotated(id)?;
                     let tab = ctx.browser.resolve_tab(&json!(target))?;
-                    let page = browse_page::state::tab(&ctx, tab).await?;
+                    let page = browse_page::state::tab(&ctx, tab).await?.page(&ctx).await?;
+                    ctx.check_input(tab, kind, false).await?;
                     Some(TabPointer {
-                        page: page.page(&ctx).await?,
+                        session: super::session_for(&ctx, &page).await?,
+                        page,
                         human: ctx.browser.human_input(tab).await,
                     })
                 } else {
@@ -598,6 +603,7 @@ impl Tool for RecordingTool {
 
 /// A tab's pointer as the page tools move it, which knows where it was left.
 struct TabPointer {
+    session: Arc<TabSession>,
     page: Arc<TabPage>,
     /// Whether it travels along a way the eye can follow.
     human: bool,
@@ -615,9 +621,7 @@ impl Pointer for TabPointer {
     /// go on from there.
     async fn step(&self, x: f64, y: f64) -> anyhow::Result<()> {
         let mut input = Input::new(&self.page, false).await;
-        self.page
-            .send_raw(POINT_AT, json!({ "x": x, "y": y }), None)
-            .await?;
+        self.session.point_at(x, y).await?;
         input.set_pointer(Point { x, y });
         Ok(())
     }
@@ -636,6 +640,7 @@ impl PaceTool {
                 the same for every caller, kept until it is set again, also over a suspend. \
                 Pass `pace` to set it; without it the tool tells what it is."
                 .into(),
+            output_schema: None,
             input_schema: json!({
                 "type": "object",
                 "properties": {

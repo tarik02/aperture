@@ -146,21 +146,17 @@ export type Kept =
 export function keptOf(control: RecordingsControl): readonly Kept[] {
   const recordings = control.recordings
     .filter((recording) => !recordingRuns(recording))
-    .map(
-      (recording): Kept => ({
-        kind: "recording",
-        id: recording.id,
-        at: recording.started_at_ms,
-        recording,
-      }),
-    );
-  const screenshots = control.screenshots.map(
-    (screenshot): Kept => ({
-      kind: "screenshot",
-      id: screenshot.id,
-      at: screenshot.taken_at_ms,
-      screenshot,
-    }),
-  );
+    .map((recording): Kept => ({
+      kind: "recording",
+      id: recording.id,
+      at: recording.started_at_ms,
+      recording,
+    }));
+  const screenshots = control.screenshots.map((screenshot): Kept => ({
+    kind: "screenshot",
+    id: screenshot.id,
+    at: screenshot.taken_at_ms,
+    screenshot,
+  }));
   return [...recordings, ...screenshots].sort((left, right) => right.at - left.at);
 }

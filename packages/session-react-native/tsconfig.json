@@ -10,6 +10,7 @@
     "src/**/*.tsx",
     "example/**/*.tsx",
     "../workbench-core/src/**/*.ts",
-    "../workbench-core/src/**/*.tsx"
+    "../workbench-core/src/**/*.tsx",
+    "../ui/src/hooks"
   ]
 }

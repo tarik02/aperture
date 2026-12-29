@@ -145,10 +145,6 @@ pub async fn listen(addr: SocketAddr, auth: &str) -> anyhow::Result<()> {
         let (connection, peer) = listener.accept().await?;
         let expected = expected.clone();
         tokio::spawn(async move {
-            #[expect(
-                clippy::result_large_err,
-                reason = "the handshake takes the refusal itself as the error"
-            )]
             let check = |request: &Request, response: Response| {
                 let given = request.headers().get(header::AUTHORIZATION);
                 if given.and_then(|value| value.to_str().ok()) == Some(&expected) {

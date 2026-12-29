@@ -324,13 +324,13 @@
   },
   {
     "name": "navigate",
-    "description": "Open a page. Without `tab` it opens a new background tab at `url` and returns its id as `tab`: keep it and pass it to every other tool (the options group, allowedOrigins, readOnly, keepVisible, keepOpen and browser apply to the new tab and the popups it opens). With `tab` it goes to `url` in that tab, or back/forward/reload, and waits for the page. Returns JSON: tab, url, title, status (the HTTP status, when known), navigated, from, and when relevant redirects, pending (a navigation still loading when the timeout hit; url is what the tab shows meanwhile), dialog, newTabs, challenge (a bot check or block page was detected; follow its warning, usually handoff) and warning. An HTTP error status is a result, not a failure. A bare host gets https:// (\":3000\" means http://localhost:3000); http(s), about:blank, data:, blob:, file: and view-source: URLs are used as given; javascript: (use eval) and app schemes such as mailto: or tel: are refused. Navigations outside the tab's domain allowlist are refused.",
+    "description": "Open a page. Without `tab` it opens a new background tab at `url` and returns its id as `tab`: keep it and pass it to every other tool (the options group, allowedOrigins, readOnly, keepVisible, keepOpen and browser apply to the new tab and the popups it opens). With `tab` it goes to `url` in that tab, or back/forward/reload, and waits for the page. Returns JSON: tab, browser (for a new tab), url, title, status (the HTTP status, when known), navigated, from, and when relevant redirects, pending (a navigation still loading when the timeout hit; url is what the tab shows meanwhile), dialog, newTabs, challenge (a bot check or block page was detected; follow its warning, usually handoff) and warning. An HTTP error status is a result, not a failure. A bare host gets https:// (\":3000\" means http://localhost:3000); http(s), about:blank, data:, blob:, file: and view-source: URLs are used as given; javascript: (use eval) and app schemes such as mailto: or tel: are refused. Navigations outside the tab's domain allowlist are refused.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "group": {
           "type": "string",
-          "description": "When opening a tab: a label for it (and the popups it opens), e.g. the task's name. It is the tab group's title in the browser, and `tabs` can list or close a whole group at once."
+          "description": "When opening a tab: a label for it (and the popups it opens), e.g. the task's name. It is the tab group's title in the browser, and `tabs` can list or close a whole group at once. A new tab with a label opens in the window where that label's tabs are, also after the user moves them."
         },
         "allowedOrigins": {
           "type": "array",
@@ -353,7 +353,18 @@
         },
         "browser": {
           "type": "string",
-          "description": "When opening a tab: which connected browser, by the id or name `status` lists. Defaults to the first connected one."
+          "description": "When opening a tab: which connected browser, by the id or name `status` lists. Omit to use the preferred browser (fails if offline), or the first connected browser if no preference is set."
+        },
+        "newWindow": {
+          "type": "boolean",
+          "description": "When opening a tab: open it in a new background window, when the user asks for a task in a new window. Give it a `group`: later tabs with that group open there too."
+        },
+        "windowOf": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "description": "When opening a tab: open it in the window this tab (one of yours or a lent one, by id) is in. Use it when the user names the window to continue in."
         },
         "url": {
           "type": "string",
@@ -410,7 +421,7 @@
   },
   {
     "name": "snapshot",
-    "description": "A compact outline of the page for deciding what to do next: headings, landmarks, lists, tables, dialogs and every interactive element with a ref, e.g. `- button \"Save\" [ref=e12]`. Refs stay the same across snapshots while the element does, and are valid until the page navigates; pass them to click/fill/etc. Iframe content is nested under its iframe line and its refs work too. Auto-scopes to the open modal dialog, or to <main> (plus header controls) when there is one; a note then says how many landmarks and controls outside <main> are not shown, and within \"body\" includes them. Use find to grep (with context lines), diff/delta to see only what changed since the last snapshot, interactive to list only controls, within to scope to a ref or selector. mode \"aria\" returns Playwright's full ARIA tree instead (refs like a5). Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. The value of a read-only field labelled or shaped as a secret (a token, key, password, credential) is masked too.",
+    "description": "A compact outline of the page for deciding what to do next: headings, landmarks, lists, tables, dialogs and every interactive element with a ref, e.g. `- button \"Save\" [ref=e12]`. Refs stay the same across snapshots while the element does, and are valid until the page navigates; pass them to click/fill/etc. A ref to one of several same-named controls (a Delete button per row) goes stale when the list reuses its row for another item, so take a new snapshot after an action that changes a list. Iframe content is nested under its iframe line and its refs work too. Auto-scopes to the open modal dialog, or to <main> (plus header controls) when there is one; a note then says how many landmarks and controls outside <main> are not shown, and within \"body\" includes them. Use find to grep (with context lines), diff/delta to see only what changed since the last snapshot, interactive to list only controls, within to scope to a ref or selector. mode \"aria\" returns Playwright's full ARIA tree instead (refs like a5). Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. The value of a read-only field labelled or shaped as a secret (a token, key, password, credential) is masked too.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -471,7 +482,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "reveal": {
           "type": "boolean",
@@ -522,6 +533,12 @@
           },
           "description": "Keys held during the click."
         },
+        "hold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30000,
+          "description": "Labs: keep the button pressed this many milliseconds before releasing it (a long press). One click only."
+        },
         "position": {
           "type": "object",
           "properties": {
@@ -544,18 +561,22 @@
         },
         "ref": {
           "type": "string",
-          "description": "Address elements by `ref` from the latest snapshot (\"e12\"; \"a5\" / \"f1a5\" from an aria snapshot) or by `selector`: CSS, or Playwright selectors such as `role=button[name=\"Save\"]`, `text=Sign in`, `label=Email`, `placeholder=Search`, `testid=submit`, chained with `>>` (`form >> role=button`, `>> nth=0`). Enter an iframe with `iframe[title=\"Pay\"] >> frame >> role=button[name=\"Pay\"]`."
+          "description": "Snapshot ref, e.g. \"e12\" (\"a5\" / \"f1a5\" from an aria snapshot)."
         },
         "selector": {
           "type": "string",
-          "description": "CSS or Playwright selector, used when there is no ref. Must match exactly one element."
+          "description": "CSS or Playwright selector, used when there is no ref: Playwright selectors such as `role=button[name=\"Save\"]`, `text=Sign in`, `label=Email`, `placeholder=Search`, `testid=submit`, chained with `>>` (`form >> role=button`, `>> nth=0`). Enter an iframe with `iframe[title=\"Pay\"] >> frame >> role=button[name=\"Pay\"]`. Must match exactly one element."
         },
         "tab": {
           "type": [
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         }
       },
       "required": [
@@ -566,7 +587,7 @@
   },
   {
     "name": "fill",
-    "description": "Fill form fields with trusted input, replacing what is there: text inputs, textareas and contenteditable get the value typed in; selects pick the option by value or label; checkboxes/radios/switches take checked. Fill one field with ref/selector + value|checked, or many with fields: [...]. submit presses Enter after the last field. Returns JSON: filled (per field) and what changed. A password or key is filled from a file of the session's with value_file, and is then left out of every result that follows in the session.",
+    "description": "Fill form fields with trusted input, replacing what is there: text inputs, textareas and contenteditable get the value typed in; selects pick the option by value or label; checkboxes/radios/switches take checked. A text field under something else fails fast, naming what is on top (dismiss it, or pass force). Fill one field with ref/selector + value|checked, or many with fields: [...]. submit presses Enter after the last field. Returns JSON: filled (per field) and what changed. A password or key is filled from a file of the session's with value_file, and is then left out of every result that follows in the session.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -604,29 +625,33 @@
           "description": "Several fields in order, instead of ref/selector + value."
         },
         "submit": {
-          "type": "boolean",
-          "description": "Press Enter after filling."
+          "type": "boolean"
         },
         "force": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Skip the visible/enabled/editable wait and, for text fields, the covered check; checkboxes get the same checks as click."
         },
         "timeout": {
           "type": "integer"
         },
         "ref": {
           "type": "string",
-          "description": "Address elements by `ref` from the latest snapshot (\"e12\"; \"a5\" / \"f1a5\" from an aria snapshot) or by `selector`: CSS, or Playwright selectors such as `role=button[name=\"Save\"]`, `text=Sign in`, `label=Email`, `placeholder=Search`, `testid=submit`, chained with `>>` (`form >> role=button`, `>> nth=0`). Enter an iframe with `iframe[title=\"Pay\"] >> frame >> role=button[name=\"Pay\"]`."
+          "description": "Snapshot ref, e.g. \"e12\" (\"a5\" / \"f1a5\" from an aria snapshot)."
         },
         "selector": {
           "type": "string",
-          "description": "CSS or Playwright selector, used when there is no ref. Must match exactly one element."
+          "description": "CSS or Playwright selector, used when there is no ref: Playwright selectors such as `role=button[name=\"Save\"]`, `text=Sign in`, `label=Email`, `placeholder=Search`, `testid=submit`, chained with `>>` (`form >> role=button`, `>> nth=0`). Enter an iframe with `iframe[title=\"Pay\"] >> frame >> role=button[name=\"Pay\"]`. Must match exactly one element."
         },
         "tab": {
           "type": [
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         },
         "value_file": {
           "type": "string",
@@ -641,7 +666,7 @@
   },
   {
     "name": "type",
-    "description": "Type text key by key into the focused element, or into ref/selector after focusing it (with human input on, it clicks into it first). Unlike fill it does not clear the field, and fires real key events; use it for search boxes with suggestions, editors and key handlers. submit presses Enter afterwards.",
+    "description": "Type text key by key into the focused element, or into ref/selector after focusing it (with human input on, it clicks into a text field first). Unlike fill it does not clear the field, and fires real key events; use it for search boxes with suggestions, editors and key handlers. submit presses Enter afterwards.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -653,11 +678,15 @@
           "description": "Extra milliseconds between keys."
         },
         "submit": {
+          "type": "boolean"
+        },
+        "shiftEnter": {
           "type": "boolean",
-          "description": "Press Enter after typing."
+          "description": "Labs: type each newline in text as Shift+Enter instead of Enter, a line break in web chats and rich-text editors that send on Enter."
         },
         "timeout": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Milliseconds to wait for the element (default 10000). Typing itself gets extra time for every character."
         },
         "ref": {
           "type": "string",
@@ -672,7 +701,11 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         }
       },
       "required": [
@@ -706,7 +739,8 @@
           "description": "Repeat the key(s), e.g. 3 x ArrowDown."
         },
         "timeout": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Milliseconds to wait for the element (default 10000). Each key press gets extra time."
         },
         "ref": {
           "type": "string",
@@ -721,7 +755,11 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         }
       },
       "required": [
@@ -778,7 +816,11 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         }
       },
       "required": [
@@ -830,7 +872,11 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Labs: selector of the <iframe> the selector is in, as for eval (same as chaining `<frame> >> frame >> <selector>`). Not with ref."
         }
       },
       "required": [
@@ -841,7 +887,7 @@
   },
   {
     "name": "drag",
-    "description": "Drag from one element or point to another with the mouse (HTML5 drag and drop included). from/to are a ref or selector string, or { ref | selector | x, y }.",
+    "description": "Drag from one element or point to another with the mouse (HTML5 drag and drop included). from/to are a ref or selector string, or { ref | selector | x, y }. Both elements must fit on screen together; when scrolling to one moves the other out of view, it fails and drags nothing.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -910,7 +956,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -959,7 +1005,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -970,7 +1016,7 @@
   },
   {
     "name": "eval",
-    "description": "Run JavaScript in the page and return its result as JSON. An expression's value is returned (promises are awaited, await works). Statements (const/let, loops, several lines) return the value of their last expression statement, like a console (`const a = 3; a` gives 3), or what they `return`. Declarations stay local to the call and never leak into the page. DOM nodes come back as \"<tag#id.class>\", Map as an object, Set as an array, Date as an ISO string, Errors as {name, message}, cycles as \"[Circular]\". A script still running at the timeout is stopped. By default it runs in browse's isolated world: it sees the DOM but not the page's own JS globals, and the page can't see it. world \"main\" runs in the page's own world (window variables, frameworks) and is visible to it. With ref/selector or arg, expression must be a function, called as (element, arg) => ...; e.g. expression \"(el) => el.href\" with ref \"e5\". Without them, a function written as the whole expression is called with no arguments, so \"() => document.title\" works like \"document.title\". frame (a selector of an <iframe>) runs in that frame. Results over 100k characters are cut.  What eval changes on a page happens with no pointer or keys to see: while a tab is recorded or people watch it, act with click, fill, type, press, select, scroll and drag, which they see, and keep eval for reading. arg_file passes a file of the session's as arg, as for a key the page is to use: it is then left out of every result that follows in the session. Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. A value assigned to a secret-sounding name, as in `api_key = …` or `\"token\": \"…\"`, is masked too.",
+    "description": "Run JavaScript in the page and return its result as JSON. An expression's value is returned (promises are awaited, await works). Statements (const/let, loops, several lines) return the value of their last expression statement, like a console (`const a = 3; a` gives 3), or what they `return`. Declarations stay local to the call and never leak into the page. DOM nodes come back as \"<tag#id.class>\", Map as an object, Set as an array, Date as an ISO string, Errors as {name, message}, cycles as \"[Circular]\". A script still running at the timeout is stopped. By default it runs in browse's isolated world: it sees the DOM but not the page's own JS globals, and the page can't see it. world \"main\" runs in the page's own world (window variables, frameworks) and is visible to it. With ref/selector or arg, expression must be a function, called as (element, arg) => ...; e.g. expression \"(el) => el.href\" with ref \"e5\". Without them, a function written as the whole expression is called with no arguments, so \"() => document.title\" works like \"document.title\". frame (a selector of an <iframe>) runs in that frame. Results over 100k characters or 100k values (each typed array element counts) are cut.  What eval changes on a page happens with no pointer or keys to see: while a tab is recorded or people watch it, act with click, fill, type, press, select, scroll and drag, which they see, and keep eval for reading. arg_file passes a file of the session's as arg, as for a key the page is to use: it is then left out of every result that follows in the session. Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. A value assigned to a secret-sounding name, as in `api_key = …` or `\"token\": \"…\"`, is masked too.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1009,7 +1055,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "arg_file": {
           "type": "string",
@@ -1029,7 +1075,7 @@
   },
   {
     "name": "wait_for",
-    "description": "Wait until conditions hold (all of them): text appears (or textGone disappears) in the page (case-insensitive and whitespace-normalized like Playwright's text=, unless exact), the url matches (url: a substring, a glob with * and **, or /regex/flags when the body uses regex syntax; urlRegex: a regular expression), ref/selector reaches state (visible by default, hidden, attached, detached), or the page reaches load (load, domcontentloaded, settle, or commit; a navigation in flight is waited for first). ms just sleeps first. Fails with what it was waiting for on timeout. Each call waits 50 s at most (timeout 50000) where a proxy may stand between you and the session, as one may end a call that is silent for a minute: to wait longer, call again.",
+    "description": "Wait until conditions hold (all of them): text appears (or textGone disappears) in the page or any of its iframes (case-insensitive and whitespace-normalized like Playwright's text=, unless exact), the url matches (url: a substring, a glob with * and **, or /regex/flags when the body uses regex syntax; urlRegex: a regular expression), ref/selector reaches state (visible by default, hidden, attached, detached), or the page reaches load (load, domcontentloaded, settle, or commit; a navigation in flight is waited for first). ms just sleeps first. Fails with what it was waiting for on timeout. Each call waits 50 s at most (timeout 50000) where a proxy may stand between you and the session, as one may end a call that is silent for a minute: to wait longer, call again.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1092,7 +1138,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -1132,7 +1178,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -1143,7 +1189,7 @@
   },
   {
     "name": "upload",
-    "description": "Set the files of a file input (input[type=file], or its label) without opening the file chooser. files are absolute paths inside browse's file roots, on the machine browse runs on; browse reads them and hands the page in-memory copies (with input and change events), so the browser may be elsewhere. At most 50 MB per call.",
+    "description": "Set the files of a file input (input[type=file], or its label) without opening the file chooser. It also accepts a button or element that opens a file chooser: browse clicks it, then sets the files on the input the chooser would fill. files are absolute paths inside browse's file roots, on the machine browse runs on, or inline { name, data } objects whose data is the file's bytes as base64 (for files on another machine). When the browser is on that machine and can read the paths, it takes them straight from disk (no size limit, real input and change events); otherwise browse copies them in, at most 50 MB per call (the limit is for paths copied in). Inline files always copy in and fit about 10 MB per call, and mixing them with paths copies the paths in too. The reply's via says whether the browser read them from disk (paths) or browse copied them in (copy).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1153,9 +1199,61 @@
               "type": "string"
             },
             {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "A plain file name, with no folders."
+                },
+                "data": {
+                  "type": "string",
+                  "description": "The file's bytes, base64."
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "lastModified": {
+                  "type": "integer",
+                  "description": "Milliseconds since the epoch."
+                }
+              },
+              "required": [
+                "name",
+                "data"
+              ]
+            },
+            {
               "type": "array",
               "items": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "A plain file name, with no folders."
+                      },
+                      "data": {
+                        "type": "string",
+                        "description": "The file's bytes, base64."
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      },
+                      "lastModified": {
+                        "type": "integer",
+                        "description": "Milliseconds since the epoch."
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "data"
+                    ]
+                  }
+                ]
               }
             }
           ]
@@ -1169,14 +1267,14 @@
         },
         "selector": {
           "type": "string",
-          "description": "CSS or Playwright selector, used when there is no ref. Must match exactly one element."
+          "description": "CSS or Playwright selector for the file input, its label, or the button or element that opens its file chooser, used when there is no ref. Must match exactly one element."
         },
         "tab": {
           "type": [
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -1305,7 +1403,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         }
       },
       "required": [
@@ -1346,7 +1444,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "reveal": {
           "type": "boolean",
@@ -1370,7 +1468,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "format": {
           "type": "string",
@@ -1388,8 +1486,7 @@
           "description": "jpeg/webp quality (default 80)."
         },
         "fullPage": {
-          "type": "boolean",
-          "description": "Capture the whole scrollable page instead of the viewport."
+          "type": "boolean"
         },
         "ref": {
           "type": "string",
@@ -1449,7 +1546,7 @@
         },
         "path": {
           "type": "string",
-          "description": "Save here instead of returning the image: absolute inside the file roots (in a private folder you own, not directly in a shared temp folder), or relative (saved in a private folder in the first root). Replaces an existing file."
+          "description": "Save here instead of returning the image: absolute inside the file roots (in a private folder you own, not directly in a shared temp folder; no group/world-writable folders on the way, and a group/world-writable root needs the sticky bit), or relative (saved in a private folder in the first root). Replaces an existing file."
         }
       },
       "required": [
@@ -1473,7 +1570,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "fullPage": {
           "type": "boolean"
@@ -1547,7 +1644,7 @@
   },
   {
     "name": "network",
-    "description": "Capture a tab's network traffic. One capture per tab. start begins capturing (filters optional); status returns counters only; stop ends it and returns every exchange (method, url, headers, status, bodies; 1000 requests max); cancel discards it. JSON, form and multipart bodies are returned as text (≤1 MB each, 25 MB per capture); other bodies (HTML, scripts, CSS, images, ...) are never fetched and only described {mimeType, size, omitted}, since they can't be checked for credentials. If the tab closes the capture ends and the next stop still returns what it captured, with endedBecause. Credentials are always replaced with [redacted]: authorization and API-key headers, all cookie values, secret-named query/fragment/JSON/form fields, token-like path segments, and known values where they reappear in URLs, headers and JSON bodies (inside JSON bodies a value under 16 characters is matched only if it came from a password or one-time-code field, or from a secret-named URL query or fragment field and is at least 8 characters). A capture ends itself after maxDurationMs.",
+    "description": "Capture a tab's network traffic. One capture per tab. start begins capturing (filters optional); status returns counters only; stop ends it and returns every exchange (method, url, headers, status, bodies; 1000 requests max); cancel discards it. JSON, form and multipart bodies are returned as text (≤1 MB each, 25 MB per capture); other bodies (HTML, scripts, CSS, images, ...) are never fetched and only described {mimeType, size, omitted}, since they can't be checked for credentials. If the tab closes, or Chrome detaches browse from it and browse attaches again, the capture ends and the next stop still returns what it captured, with endedBecause. Credentials are always replaced with [redacted]: authorization and API-key headers, all cookie values, secret-named query/fragment/JSON/form fields, token-like path segments, and known values where they reappear in URLs, headers and JSON bodies (inside JSON bodies a value under 16 characters is matched only if it came from a password or one-time-code field, or from a secret-named URL query or fragment field and is at least 8 characters). A capture ends itself after maxDurationMs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1565,7 +1662,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "urlFilter": {
           "type": "string",
@@ -1576,7 +1673,7 @@
           "items": {
             "type": "string"
           },
-          "description": "start: capture only these CDP resource types, e.g. [\"XHR\", \"Fetch\", \"Document\"]."
+          "description": "start: capture only these resource types, e.g. [\"XHR\", \"Fetch\", \"Document\"]."
         },
         "methods": {
           "type": "array",
@@ -1587,7 +1684,7 @@
         },
         "bodies": {
           "type": "boolean",
-          "description": "start: capture request and response bodies (default true)."
+          "description": "start: capture request and response bodies (default true; default false on Firefox WebExtension, which is metadata-only unless bodies: true is explicitly passed)."
         },
         "maxDurationMs": {
           "type": "integer",
@@ -1605,7 +1702,7 @@
   },
   {
     "name": "console",
-    "description": "Opt-in capture of a tab's own console messages and uncaught errors. Off by default because it enables the CDP Runtime domain, which pages (and bot checks) can detect; stop it when done. Includes out-of-process iframes and workers, and browser log entries such as CSP violations and failed resource loads (with a source); browse's own scripts are left out. start begins capturing (earlier messages are not included); read returns buffered entries {seq, type, text, source, target, url, line} oldest first and by default removes the ones it returned; stop ends the capture. The buffer keeps the newest 1000 entries. If the tab closes the capture ends and read says so. Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. A value assigned to a secret-sounding name, as in `api_key = …` or `\"token\": \"…\"`, is masked too.",
+    "description": "Opt-in capture of a tab's own console messages and uncaught errors. Off by default because it enables the browser's runtime console stream, which pages (and bot checks) can detect; stop it when done. Includes out-of-process iframes and workers, and browser log entries such as CSP violations and failed resource loads (with a source); browse's own scripts are left out. start begins capturing (earlier messages are not included); read returns buffered entries {seq, type, text, source, target, url, line} oldest first and by default removes the ones it returned; stop ends the capture. The buffer keeps the newest 1000 entries. If the tab closes, or Chrome detaches browse from it and browse attaches again, the capture ends and read says so. Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now. A value assigned to a secret-sounding name, as in `api_key = …` or `\"token\": \"…\"`, is masked too.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1622,7 +1719,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "errorsOnly": {
           "type": "boolean",
@@ -1700,7 +1797,7 @@
             "integer",
             "string"
           ],
-          "description": "The tab to act on: the id navigate or tabs new returned (or a lent tab's id from tabs list), or a chosen id like `work-mail` given to tabs new."
+          "description": "Tab id (a number or digit string) from navigate or tabs, or a chosen id like `work-mail`."
         },
         "arg_file": {
           "type": "string",
@@ -1723,13 +1820,13 @@
   },
   {
     "name": "execute",
-    "description": "Run JavaScript that drives the browser: the user's real Chrome-family browser, through the browse extension. The code is an async function body (a single expression is returned; `return` a value to get it back) running in a small sandboxed JavaScript engine on the relay: no Node, no require/import, no fs, process or fetch (fetch belongs to the page: use page.evaluate). Synchronous code stops after about 2 seconds without an await. The result has the returned value (JSON, or the string as is), console output, warnings, and what happened to the page (URL changes, navigations, handoffs, a bot challenge: hand interactive ones to the user with handoff(), never solve or retry-loop them). Return a screenshot (`return await page.screenshot()`) to see it. Tabs are the handle: without `tab`, `page.goto(url)` opens a new tab; the result starts with `tab: <id>`, which you pass as `tab` to the next execute to continue there (with the same `state`). Close tabs you opened when you're done (`page.close()`). Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now.",
+    "description": "Run JavaScript that drives the browser: the user's real Chrome-family browser, through the browse extension. The code is an async function body (a single expression is returned; `return` a value to get it back) running in a small sandboxed JavaScript engine on the relay: no Node, no require/import, no fs, process or fetch (fetch belongs to the page: use page.evaluate). Synchronous code stops after about 2 seconds without an await. The result has the returned value (JSON, or the string as is), console output, warnings, and what happened to the page (URL changes, navigations, handoffs, a bot challenge: try solving an interactive one first and hand it off with handoff() if it doesn't clear, never retry-loop a blocked site). Return a screenshot (`return await page.screenshot()`) to see it. Tabs are the handle: without `tab`, `page.goto(url)` opens a new tab; the result starts with `tab: <id>`, which you pass as `tab` to the next execute to continue there (with the same `state`). Close tabs you opened when you're done (`page.close()`). Secrets in what it returns come back masked, as `«redacted slack-user-token xoxp…(79) sha:1a2b3c4d»`: tokens of the kinds gitleaks knows (Slack, GitHub, GitLab, OpenAI, Anthropic, Stripe, AWS, Google and some 100 more), JWTs, private keys, and bearer and basic credentials. The sha is the same for the same value throughout the session, to compare values by. To use a secret, `download` it with `sha`: that saves it to a file without returning it. `reveal: true` returns the result unmasked, for a value the task has to read here and now.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "code": {
           "type": "string",
-          "description": "JavaScript (an async function body). Globals:\n- page: a Playwright-style Page for the tab passed as `tab`; without one it has no tab until its first goto(url), which opens a new tab. goto(url, {waitUntil, timeout}), url(), title(), content(), evaluate(fn | string, arg), $eval/$$eval, waitForTimeout/Selector/URL/LoadState/Function, click/fill/type/press/hover/selectOption/check/uncheck(selector, ...), locator(selector), getByRole/Text/Label/Placeholder/TestId/AltText/Title, frameLocator, keyboard.press/type, mouse.click/move/wheel, screenshot({path, fullPage}), goBack/goForward/reload, setViewportSize, close(). Locators: click, dblclick, fill, clear, type, pressSequentially, press, hover, check, uncheck, selectOption, setInputFiles, textContent, innerText, innerHTML, inputValue, getAttribute, isVisible/Hidden/Checked/Enabled/Disabled, count, all, first, last, nth, filter, locator, getBy*, waitFor, evaluate, evaluateAll, allTextContents, boundingBox, screenshot, dragTo. Selectors are CSS or Playwright selectors (role=button[name=\"Save\"], text=Sign in, >> nth=0, iframe >> frame >> ...). Locators are strict: one element.\n- context.newPage() (a new tab), context.pages() (the tabs this execute works in and their popups); browser.contexts().\n- snapshot(options?) → a compact outline with refs (options: find, diff, delta, interactive, within, mode: \"aria\"); ref(\"e12\") → a locator for a snapshot ref. Prefer snapshot + ref over guessing selectors.\n- handoff(message, {timeoutMs?, start?}) when only the user can proceed (login, 2FA, captcha, payment); demonstrate(message) to watch the user do a flow.\n- screenshotWithLabels(), screenshotDiff({baseline}), network.start/status/stop/cancel, pageConsole.start/read/stop, webmcp.list/call(name, input).\n- browse.<tool>(args): any browse tool directly (navigate, snapshot, click, fill, type, press, select, hover, drag, scroll, eval, wait_for, dialog, upload, emulate, webmcp, screenshot, screenshot_diff, network, console, recording, tabs, handoff, demonstrate, status, settings); they act in `page`'s tab unless you pass `tab` (browse.navigate without one opens a tab for `page`); returns its JSON and throws its error.\n- files.path(name), files.write(name, data), files.read(name, encoding?) inside the file roots (files.dir, files.roots).\n- state: an object kept with the tab between execute calls that pass it as `tab` (JSON values only).\n- console.log/warn/error (shown in the result), setTimeout/clearTimeout/setInterval/clearInterval."
+          "description": "JavaScript (an async function body). Globals:\n- page: a Playwright-style Page for the tab passed as `tab`; without one it has no tab until its first goto(url), which opens a new tab. goto(url, {waitUntil, timeout}), url(), title(), content(), evaluate(fn | string, arg), $eval/$$eval, waitForTimeout/Selector/URL/LoadState/Function, click/fill/type/press/hover/selectOption/check/uncheck(selector, ...), locator(selector), getByRole/Text/Label/Placeholder/TestId/AltText/Title, frameLocator, keyboard.press/type, mouse.click/move/wheel, screenshot({path, fullPage}), goBack/goForward/reload, setViewportSize, close(). Locators: click, dblclick, fill, clear, type, pressSequentially, press, hover, check, uncheck, selectOption, setInputFiles, textContent, innerText, innerHTML, inputValue, getAttribute, isVisible/Hidden/Checked/Enabled/Disabled, count, all, first, last, nth, filter, locator, getBy*, waitFor, evaluate, evaluateAll, allTextContents, boundingBox, screenshot, dragTo. Selectors are CSS or Playwright selectors (role=button[name=\"Save\"], text=Sign in, >> nth=0, iframe >> frame >> ...). Locators are strict: one element. setInputFiles takes paths, { name, buffer } with bytes, or { name, data } with base64 for files not on this machine.\n- context.newPage() (a new tab with the options of `page`'s tab, like its popups; a read-only one opens on its first goto(url)), context.pages() (the tabs this execute works in and their popups); browser.contexts().\n- snapshot(options?) → a compact outline with refs (options: find, diff, delta, interactive, within, mode: \"aria\"); ref(\"e12\") → a locator for a snapshot ref. Prefer snapshot + ref over guessing selectors.\n- handoff(message, {timeoutMs?, start?}) when only the user can proceed (a login or 2FA you have no credentials or codes for, a passkey, a captcha you couldn't clear, or payment); demonstrate(message) to watch the user do a flow.\n- screenshotWithLabels(), screenshotDiff({baseline}), network.start/status/stop/cancel, pageConsole.start/read/stop, webmcp.list/call(name, input).\n- browse.<tool>(args): any browse tool directly (navigate, snapshot, click, fill, type, press, select, hover, drag, scroll, eval, wait_for, dialog, upload, emulate, webmcp, screenshot, screenshot_diff, network, console, recording, tabs, handoff, demonstrate, status, settings); they act in `page`'s tab unless you pass `tab` (browse.navigate without one opens a tab for `page`); returns its JSON and throws its error.\n- files.path(name), files.write(name, data), files.read(name, encoding?) inside the file roots (files.dir, files.roots).\n- state: an object kept with the tab between execute calls that pass it as `tab` (JSON values only).\n- console.log/warn/error (shown in the result), setTimeout/clearTimeout/setInterval/clearInterval."
         },
         "timeoutMs": {
           "type": "integer",
