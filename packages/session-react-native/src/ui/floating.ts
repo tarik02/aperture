@@ -70,7 +70,8 @@ export function useFloating({
       middleware: [
         offset({ mainAxis: gap, alignmentAxis: along }),
         ...(keepsSide ? [] : [flip({ padding: margin })]),
-        shift({ padding: margin }),
+        // Over its anchor rather than out of sight, where neither side has room for it.
+        shift({ padding: margin, crossAxis: !keepsSide }),
         size({
           padding: margin,
           apply: ({ availableHeight }) => {
