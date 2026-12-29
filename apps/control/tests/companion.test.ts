@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { rested, shot, signInWithToken } from "./src/console.ts";
@@ -168,6 +169,20 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
     return (yield* viewer.cdp.call("Target.getTargets", {}, Targets)).targetInfos;
   });
 
+  /** Chromium comes with extensions of its own, which have workers too. */
+  const companionWorker = Effect.gen(function* () {
+    const viewer = yield* Viewer.Viewer;
+    const workers = (yield* targets).filter((target) => target.type === "service_worker");
+    const found = yield* Effect.findFirst(workers, ({ targetId }) =>
+      viewer.cdp.attach(targetId).pipe(
+        Effect.flatMap((one) => one.evaluate("chrome.runtime.getManifest().name", Schema.String)),
+        Effect.map((name) => name === "Aperture Companion"),
+        Effect.orElseSucceed(() => false),
+      ),
+    );
+    return Option.getOrUndefined(found);
+  });
+
   /** Opens the extension's popup over the tab the browser shows, as its button does. */
   const openPopup = Effect.gen(function* () {
     const viewer = yield* Viewer.Viewer;
@@ -204,11 +219,8 @@ suite(needs)("the companion, in a browser of someone's own", (it) => {
     Effect.gen(function* () {
       const viewer = yield* Viewer.Viewer;
       const { site, cookies } = yield* Stage;
-      worker = (yield* until(
-        "the extension's worker being there",
-        targets.pipe(Effect.map((all) => all.find((target) => target.type === "service_worker"))),
-        "30 seconds",
-      )).targetId;
+      worker = (yield* until("the extension's worker being there", companionWorker, "30 seconds"))
+        .targetId;
 
       // The tab the browser came with: the one its window shows.
       const first = (yield* targets).find((target) => target.type === "page");
