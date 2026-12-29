@@ -1,6 +1,8 @@
 import { registerRootComponent } from "expo";
 import * as Clipboard from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
+import { File, Paths } from "expo-file-system";
+import { shareAsync } from "expo-sharing";
 import { createElement } from "react";
 import { StatusBar, useColorScheme } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,6 +26,11 @@ const platform = nativePlatform({
     pick: async ({ multiple }) => {
       const { assets } = await getDocumentAsync({ multiple });
       return (assets ?? []).map(({ uri, name, mimeType }) => ({ uri, name, type: mimeType }));
+    },
+    save: async ({ url, name }) => {
+      const kept = new File(Paths.cache, name);
+      await File.downloadFileAsync(url, kept, { idempotent: true });
+      await shareAsync(kept.uri);
     },
   },
 });
