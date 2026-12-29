@@ -4,5 +4,12 @@
     "jsx": "react-jsx",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  // The types of what is taken into the build are made of its sources, which are of this
+  // program for that: the build makes another one for each file that is not.
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../workbench-core/src/**/*.ts",
+    "../workbench-core/src/**/*.tsx"
+  ]
 }

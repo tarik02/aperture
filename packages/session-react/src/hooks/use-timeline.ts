@@ -6,7 +6,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import type { Recording } from "@aperture-browser/session-client";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
-import { useSession } from "../session.tsx";
+import { useSession } from "@aperture-browser/workbench-core";
 
 /** A stretch of the raw video the edit kept, and how much faster it plays there. */
 export interface TimelinePiece {

@@ -13,7 +13,12 @@ import {
 import { Spinner } from "@aperture-browser/ui/components/spinner";
 import { cn } from "@aperture-browser/ui/utils";
 import type { Restoring } from "@aperture-browser/session-client";
-import { useLease, useReconnect, useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  useLease,
+  useReconnect,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
 import { MemberMarks } from "./member-marks.tsx";

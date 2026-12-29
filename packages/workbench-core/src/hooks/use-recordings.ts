@@ -62,7 +62,7 @@ export function useRecordings(enabled = true): RecordingsControl {
         session.effect.recordings.list.pipe(
           Effect.tap((listed) =>
             Effect.sync(() =>
-              setRecordings(listed.toSorted((a, b) => b.started_at_ms - a.started_at_ms)),
+              setRecordings([...listed].sort((a, b) => b.started_at_ms - a.started_at_ms)),
             ),
           ),
           // The list stays as it was: the next turn asks again.
@@ -162,5 +162,5 @@ export function keptOf(control: RecordingsControl): readonly Kept[] {
       screenshot,
     }),
   );
-  return [...recordings, ...screenshots].toSorted((left, right) => right.at - left.at);
+  return [...recordings, ...screenshots].sort((left, right) => right.at - left.at);
 }

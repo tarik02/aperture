@@ -16,10 +16,18 @@ import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { useWindowWidth } from "@aperture-browser/ui/keyboard-inset";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useAddress } from "../hooks/use-address.ts";
+import {
+  automationName,
+  holdsTab,
+  memberFacts,
+  useAddress,
+  useInputState,
+  useLease,
+  useSession,
+  useSessionSnapshot,
+  useWatchedTarget,
+} from "@aperture-browser/workbench-core";
 import { usePhoneOnSide, useRailSide } from "../hooks/use-media.ts";
-import { useLease, useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
 import { CompactContext } from "./browser-toolbar.tsx";
@@ -29,13 +37,11 @@ import { PageMenu } from "./page-menu.tsx";
 import { FieldKeyboard, usePictureTaps } from "./phone-keyboard.tsx";
 import { PhoneMenu, PhoneMenuContext, type PhoneMenuState } from "./phone-menu.tsx";
 import { useSessionFiles } from "./session-files.tsx";
-import { automationName, MemberAvatar, MemberDot } from "./session-presence.tsx";
+import { MemberAvatar, MemberDot } from "./session-presence.tsx";
 import { TabSwitcher } from "./tab-switcher.tsx";
 
 /** How long the on-screen keyboard takes to be gone once what was typed into is left. */
 const KEYBOARD_LEAVES_MS = 400;
-
-const ROLES = { view: "may watch", control: "may give input", admin: "admin" } as const;
 
 /** What is pressed in the bar: round, and as large as a finger needs. */
 const PRESSED = "aperture:size-10 aperture:shrink-0 aperture:rounded-full";
@@ -768,24 +774,16 @@ function PeopleSheet({
         </div>
         <DrawerBody render={<ul />} className="aperture:flex aperture:flex-col aperture:px-2">
           {members.map((member) => {
-            const held = told?.held.filter((one) => one.holder === member.id) ?? [];
+            const holds = told !== undefined && holdsTab(told, member);
             const followed = you?.follows === member.id;
-            const said = [
-              member.agent
-                ? "automation"
-                : member.role === undefined
-                  ? undefined
-                  : ROLES[member.role],
-              member.tab === undefined ? undefined : `watches tab ${member.tab}`,
-              held.length === 0 ? undefined : `holds tab ${held.map((one) => one.tab).join(", ")}`,
-            ].filter((part) => part !== undefined);
+            const said = told === undefined ? [] : memberFacts(member, told);
             return (
               <li
                 key={member.id}
                 data-member={member.id}
                 className="aperture:flex aperture:min-h-14 aperture:items-center aperture:gap-3 aperture:px-2"
               >
-                <MemberAvatar member={member} holds={held.length > 0} />
+                <MemberAvatar member={member} holds={holds} />
                 <span className="aperture:flex aperture:min-w-0 aperture:flex-1 aperture:flex-col">
                   <span className="aperture:truncate aperture:text-sm aperture:font-medium">
                     {member.agent ? automationName(member) : member.name}

@@ -10,7 +10,7 @@ import {
   DropdownMenuRadioItem,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { cn } from "@aperture-browser/ui/utils";
-import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
+import { useSession, useSessionSnapshot, useWatchedTarget } from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { MenuButton } from "./menu-parts.tsx";
 

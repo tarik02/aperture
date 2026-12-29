@@ -4,7 +4,7 @@ import { pictureBox, SESSION_FILES_MIME, type Size } from "@aperture-browser/ses
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import { useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
 
 export { pictureBox };
 

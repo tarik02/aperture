@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type { Uploaded } from "@aperture-browser/session-client";
 import { useFork, useForkCallback } from "@aperture-browser/ui/hooks/use-effect";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import { useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
 
 /** A file on its way into the session. */
 export interface UploadInProgress {

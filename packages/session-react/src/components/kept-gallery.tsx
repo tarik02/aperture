@@ -44,24 +44,27 @@ import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { cn } from "@aperture-browser/ui/utils";
-import { keptOf, recordingIsEdited, type Kept } from "../hooks/use-recordings.ts";
+import {
+  editOptions,
+  type EditSettings,
+  editSettings,
+  formatDuration,
+  formatStarted,
+  type Kept,
+  keptOf,
+  recordingIsEdited,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import {
   useRecordingTimeline,
   type RecordingTimeline,
   type TimelineEvent,
 } from "../hooks/use-timeline.ts";
 import { failureText, showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
-import { formatDuration, formatStarted, Thumbnail } from "./menu-parts.tsx";
-import {
-  editOptions,
-  editSettings,
-  EditSettingsItems,
-  KeptFacts,
-  keptPreview,
-  type EditSettings,
-} from "./recording-menu.tsx";
+import { Thumbnail } from "./menu-parts.tsx";
+import { EditSettingsItems, KeptFacts, keptPreview } from "./recording-menu.tsx";
 
 interface Size {
   readonly width: number;

@@ -8,6 +8,7 @@ import {
   Hourglass,
   Keyboard,
   Link2,
+  type LucideIcon,
   Monitor,
   MoreVertical,
   Pencil,
@@ -29,22 +30,23 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
-import { useInputState, useTabSound } from "../hooks/use-actions.ts";
-import { recordingRuns } from "../hooks/use-recordings.ts";
-import { copyTextHere, pasteHere } from "../notices.ts";
 import {
-  useLease,
+  type LeaseItem,
+  recordingRuns,
+  useInputState,
+  useLeaseItems,
   useReconnect,
   useSession,
   useSessionSnapshot,
+  useTabSound,
   useWatchedTarget,
-} from "../session.tsx";
+} from "@aperture-browser/workbench-core";
+import { copyTextHere, pasteHere } from "../notices.ts";
 import type { ApertureTheme } from "../ui-root.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { ToolbarButton, useCompactToolbar, useCrowdedToolbar } from "./browser-toolbar.tsx";
 import { MenuButton } from "./menu-parts.tsx";
-import { automationName } from "./session-presence.tsx";
 
 const THEMES: Readonly<Record<ApertureTheme, string>> = {
   system: "As the system",
@@ -379,80 +381,34 @@ export function ReconnectItem() {
   );
 }
 
+const LEASE_ICONS: Readonly<Record<LeaseItem["kind"], LucideIcon>> = {
+  "view-only": Eye,
+  take: Hand,
+  release: Undo2,
+  allow: Undo2,
+  keep: Hand,
+  asked: Hourglass,
+};
+
 /** What this member may do about the lease of the watched tab. */
 export function LeaseItems() {
   const { features } = useWorkbench();
-  const session = useSession();
-  const lease = useLease();
-  const snapshot = useSessionSnapshot();
-  const watches = snapshot.connection.state === "open" && snapshot.selected !== undefined;
-  const holder =
-    lease.holder?.agent === true
-      ? automationName(lease.holder, false)
-      : (lease.holder?.name ?? "someone");
+  const items = useLeaseItems();
 
   if (!features.presence) {
     return null;
   }
-  switch (lease.state) {
-    case "view-only": {
-      return (
-        <DropdownMenuItem disabled>
-          <Eye />
-          View only
-        </DropdownMenuItem>
-      );
-    }
-    case "free": {
-      return (
-        <DropdownMenuItem disabled={!watches} onClick={() => session.lease("take")}>
-          <Hand />
-          Take the lease
-        </DropdownMenuItem>
-      );
-    }
-    case "yours": {
-      return (
-        <DropdownMenuItem onClick={() => session.lease("release")}>
-          <Undo2 />
-          Release the lease
-        </DropdownMenuItem>
-      );
-    }
-    case "asked-of-you": {
-      return (
-        <>
-          <DropdownMenuItem onClick={() => session.lease("allow")}>
-            <Undo2 />
-            Allow {lease.asker?.name ?? "them"} the lease
+  return (
+    <>
+      {items.map(({ kind, label, act }) => {
+        const Icon = LEASE_ICONS[kind];
+        return (
+          <DropdownMenuItem key={kind} disabled={act === undefined} onClick={act}>
+            <Icon />
+            {label}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => session.lease("keep")}>
-            <Hand />
-            Keep the lease
-          </DropdownMenuItem>
-        </>
-      );
-    }
-    case "you-asked": {
-      return (
-        <DropdownMenuItem disabled>
-          <Hourglass />
-          Asked {holder} for the lease
-        </DropdownMenuItem>
-      );
-    }
-    case "theirs":
-    case "theirs-asked": {
-      const takes = lease.role === "admin" || lease.holder?.agent === true;
-      return (
-        <DropdownMenuItem
-          disabled={lease.state === "theirs-asked" && !takes}
-          onClick={() => session.lease("take")}
-        >
-          <Hand />
-          {takes ? `Take the lease from ${holder}` : `Ask ${holder} for the lease`}
-        </DropdownMenuItem>
-      );
-    }
-  }
+        );
+      })}
+    </>
+  );
 }

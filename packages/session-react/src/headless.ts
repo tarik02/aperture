@@ -1,11 +1,32 @@
 export * from "./components/session-viewport.tsx";
-export * from "./hooks/use-actions.ts";
-export * from "./hooks/use-address.ts";
-export * from "./hooks/use-fit.ts";
-export * from "./hooks/use-recordings.ts";
 export * from "./hooks/use-stored.ts";
 export * from "./hooks/use-uploads.ts";
-export * from "./session.tsx";
+export * from "./connected-session.ts";
+export {
+  type AddressControl,
+  addressOf,
+  type InputState,
+  type Kept,
+  keptOf,
+  type Lease,
+  type LeaseState,
+  recordingIsEdited,
+  recordingRuns,
+  type RecordingsControl,
+  SessionProvider,
+  type SessionProviderProps,
+  type TabSound,
+  useAddress,
+  useInputState,
+  useLease,
+  useReconnect,
+  useRecordings,
+  useRememberedFit,
+  useSession,
+  useSessionSnapshot,
+  useTabSound,
+  useWatchedTarget,
+} from "@aperture-browser/workbench-core";
 export { RestingSessions } from "./resting.tsx";
 export { connect, SessionError } from "@aperture-browser/session-client";
 export type * from "@aperture-browser/session-client";

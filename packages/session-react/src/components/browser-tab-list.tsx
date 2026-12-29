@@ -7,9 +7,12 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { Columns2, Plus } from "lucide-react";
 import { DropdownMenuCheckboxItem } from "@aperture-browser/ui/components/dropdown-menu";
 import { createHoverCardHandle, HoverCard } from "@aperture-browser/ui/components/hover-card";
-import { useInputState } from "../hooks/use-actions.ts";
-import { recordingRuns } from "../hooks/use-recordings.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  recordingRuns,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { setTabsOnSide, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { BrowserTab, TabPreview } from "./browser-tab-strip.tsx";

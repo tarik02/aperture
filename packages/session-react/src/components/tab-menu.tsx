@@ -1,34 +1,27 @@
 import { ContextMenuItem } from "@aperture-browser/ui/components/context-menu";
-import { useInputState, useTabSound } from "../hooks/use-actions.ts";
+import {
+  useSession,
+  useTabActs,
+  useTabSound,
+  type WorkbenchSlotProps,
+} from "@aperture-browser/workbench-core";
 import { copyTextHere } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useTabsOnSide } from "../tabs-placement.ts";
-import type { WorkbenchSlotProps } from "../workbench/contributions.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 
 export function TabReloadItem({ target }: WorkbenchSlotProps) {
-  const session = useSession();
-  const { changes } = useInputState();
-  const watched = useSessionSnapshot().selected === target?.tab;
+  const { reload } = useTabActs(target);
   return (
-    <ContextMenuItem
-      disabled={!changes || !watched}
-      onClick={() => session.go({ along: "reload" })}
-    >
+    <ContextMenuItem disabled={reload === undefined} onClick={reload}>
       Reload
     </ContextMenuItem>
   );
 }
 
 export function TabDuplicateItem({ target }: WorkbenchSlotProps) {
-  const session = useSession();
-  const { changes } = useInputState();
-  const url = target?.url ?? "";
+  const { duplicate } = useTabActs(target);
   return (
-    <ContextMenuItem
-      disabled={!changes || url === ""}
-      onClick={() => session.go({ url }, { newTab: true, after: target?.tab })}
-    >
+    <ContextMenuItem disabled={duplicate === undefined} onClick={duplicate}>
       Duplicate
     </ContextMenuItem>
   );
@@ -59,56 +52,28 @@ export function TabMuteItem({ target }: WorkbenchSlotProps) {
 }
 
 export function TabCloseItem({ target }: WorkbenchSlotProps) {
-  const session = useSession();
-  const { changes } = useInputState();
+  const { close } = useTabActs(target);
   return (
-    <ContextMenuItem
-      disabled={!changes || target === undefined}
-      onClick={() => {
-        if (target !== undefined) {
-          session.closeTab(target.tab);
-        }
-      }}
-    >
+    <ContextMenuItem disabled={close === undefined} onClick={close}>
       Close
     </ContextMenuItem>
   );
 }
 
 export function TabCloseOthersItem({ target }: WorkbenchSlotProps) {
-  const session = useSession();
-  const { changes } = useInputState();
-  const others = useSessionSnapshot().targets.filter((other) => other.tab !== target?.tab);
+  const { closeOthers } = useTabActs(target);
   return (
-    <ContextMenuItem
-      disabled={!changes || others.length === 0}
-      onClick={() => {
-        for (const other of others) {
-          session.closeTab(other.tab);
-        }
-      }}
-    >
+    <ContextMenuItem disabled={closeOthers === undefined} onClick={closeOthers}>
       Close other tabs
     </ContextMenuItem>
   );
 }
 
 export function TabCloseRightItem({ target }: WorkbenchSlotProps) {
-  const session = useSession();
-  const { changes } = useInputState();
-  const { targets } = useSessionSnapshot();
+  const { closeAfter } = useTabActs(target);
   const side = useTabsOnSide();
-  const at = targets.findIndex((other) => other.tab === target?.tab);
-  const toTheRight = at < 0 ? [] : targets.slice(at + 1);
   return (
-    <ContextMenuItem
-      disabled={!changes || toTheRight.length === 0}
-      onClick={() => {
-        for (const other of toTheRight) {
-          session.closeTab(other.tab);
-        }
-      }}
-    >
+    <ContextMenuItem disabled={closeAfter === undefined} onClick={closeAfter}>
       {side ? "Close tabs below" : "Close tabs to the right"}
     </ContextMenuItem>
   );

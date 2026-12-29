@@ -7,17 +7,16 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useSession, useWatchedTarget } from "../session.tsx";
+import {
+  PAGE_MODES,
+  pageModeShown,
+  useInputState,
+  useSession,
+  useWatchedTarget,
+} from "@aperture-browser/workbench-core";
 import { Described } from "./menu-parts.tsx";
 
-const MODES: readonly { mode: PageMode; label: string; detail: string }[] = [
-  { mode: "auto", label: "Auto", detail: "As on the device of whoever holds the tab." },
-  { mode: "desktop", label: "Desktop", detail: "As a desktop's browser shows it." },
-  { mode: "mobile", label: "Mobile", detail: "As a phone's browser shows it." },
-];
-
-const isMode = (value: unknown): value is PageMode => MODES.some((one) => one.mode === value);
+const isMode = (value: unknown): value is PageMode => PAGE_MODES.some((one) => one.mode === value);
 
 /**
  * How the watched tab's pages are shown: as on a desktop, as on a phone, or as on what its
@@ -27,8 +26,6 @@ export function PageModeItem() {
   const session = useSession();
   const watched = useWatchedTarget();
   const { changes } = useInputState();
-  const label = MODES.find((one) => one.mode === watched?.mode)?.label ?? "";
-  const shown = watched?.mobile === true ? "mobile" : "desktop";
 
   return (
     <DropdownMenuSub>
@@ -42,7 +39,7 @@ export function PageModeItem() {
             Page mode
           </span>
           <span className="aperture:truncate aperture:text-muted-foreground">
-            {watched?.mode === "auto" ? `Auto · ${shown}` : label}
+            {pageModeShown(watched)}
           </span>
         </span>
       </DropdownMenuSubTrigger>
@@ -56,7 +53,7 @@ export function PageModeItem() {
             }
           }}
         >
-          {MODES.map(({ mode, label: name, detail }) => (
+          {PAGE_MODES.map(({ mode, label: name, detail }) => (
             <DropdownMenuRadioItem key={mode} value={mode} data-page-mode={mode} closeOnClick>
               <Described title={name}>{detail}</Described>
             </DropdownMenuRadioItem>

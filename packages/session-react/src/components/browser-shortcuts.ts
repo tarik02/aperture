@@ -5,7 +5,12 @@ import {
   type HotkeyChord,
   type UseHotkeyDefinition,
 } from "@tanstack/react-hotkeys";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  type Act,
+  useBrowserActs,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 
 const TAB_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
@@ -14,16 +19,12 @@ const TAB_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export function useBrowserShortcuts() {
   const frame = useRef<HTMLDivElement>(null);
   const session = useSession();
-  const { features, devtools, setDevtools, addressRef } = useWorkbench();
+  const { features, addressRef } = useWorkbench();
   const { targets, selected, connection, phone, features: access } = useSessionSnapshot();
+  const acts = useBrowserActs();
   const open = connection.state === "open";
   const mac = detectPlatform() === "mac";
-  const tabs = open && features.tabs;
-  const writes = open && access.tabs.write;
-  const current = targets.findIndex((target) => target.tab === selected);
-  const watched = targets[current];
-  const navigates = features.navigation && writes && watched !== undefined;
-  const reload = navigates && (() => session.go({ along: "reload" }));
+  const watched = targets.find((target) => target.tab === selected);
 
   const focusAddress = (address: HTMLInputElement) => {
     address.focus({ preventScroll: true });
@@ -44,37 +45,18 @@ export function useBrowserShortcuts() {
     focusSelected();
   }, [session, selected]);
 
-  const chooseTab = (direction: 1 | -1) => {
-    const next =
-      current === -1
-        ? direction === 1
-          ? targets[0]
-          : targets.at(-1)
-        : targets[(current + direction + targets.length) % targets.length];
-    if (next !== undefined) {
-      session.select(next.tab);
-    }
-  };
-
   useHotkeys(
     [
-      shortcut("Mod+[KeyT]", tabs && writes && (() => session.newTab())),
-      shortcut(
-        "Mod+[KeyW]",
-        tabs && writes && selected !== undefined && (() => session.closeTab(selected)),
+      shortcut("Mod+[KeyT]", acts.newTab),
+      shortcut("Mod+[KeyW]", acts.closeTab),
+      shortcut("Control+Tab", acts.nextTab),
+      shortcut("Control+Shift+Tab", acts.previousTab),
+      ...TAB_NUMBERS.map((number) =>
+        shortcut(`Mod+[Digit${number}]`, acts.numberedTabs[number - 1]),
       ),
-      shortcut("Control+Tab", tabs && targets.length > 1 && (() => chooseTab(1))),
-      shortcut("Control+Shift+Tab", tabs && targets.length > 1 && (() => chooseTab(-1))),
-      ...TAB_NUMBERS.map((number) => {
-        const target = number === 9 ? targets.at(-1) : targets[number - 1];
-        return shortcut(
-          `Mod+[Digit${number}]`,
-          tabs && target !== undefined && (() => session.select(target.tab)),
-        );
-      }),
       {
         hotkey: "Mod+[KeyL]",
-        options: { enabled: features.addressBar && writes },
+        options: { enabled: features.addressBar && open && access.tabs.write },
         callback: (event) => {
           const address = addressRef.current;
           if (address && !address.disabled) {
@@ -84,34 +66,12 @@ export function useBrowserShortcuts() {
           }
         },
       },
-      shortcut("Mod+[KeyR]", reload),
-      shortcut("F5", reload),
-      shortcut(
-        "F12",
-        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
-      ),
-      shortcut(
-        mac ? "Mod+Alt+[KeyI]" : "Control+Shift+[KeyI]",
-        open && features.devtools && (() => setDevtools({ ...devtools, open: !devtools.open })),
-      ),
-      shortcut(
-        mac ? "Mod+[BracketLeft]" : "Alt+ArrowLeft",
-        navigates &&
-          (() => {
-            if (watched.goesBack) {
-              session.go({ along: "back" });
-            }
-          }),
-      ),
-      shortcut(
-        mac ? "Mod+[BracketRight]" : "Alt+ArrowRight",
-        navigates &&
-          (() => {
-            if (watched.goesForward) {
-              session.go({ along: "forward" });
-            }
-          }),
-      ),
+      shortcut("Mod+[KeyR]", acts.reload),
+      shortcut("F5", acts.reload),
+      shortcut("F12", acts.toggleDevtools),
+      shortcut(mac ? "Mod+Alt+[KeyI]" : "Control+Shift+[KeyI]", acts.toggleDevtools),
+      shortcut(mac ? "Mod+[BracketLeft]" : "Alt+ArrowLeft", acts.back),
+      shortcut(mac ? "Mod+[BracketRight]" : "Alt+ArrowRight", acts.forward),
     ],
     {
       target: frame,
@@ -127,13 +87,13 @@ export function useBrowserShortcuts() {
   return frame;
 }
 
-function shortcut(hotkey: HotkeyChord, action: (() => void) | false): UseHotkeyDefinition {
+function shortcut(hotkey: HotkeyChord, act: Act): UseHotkeyDefinition {
   return {
     hotkey,
-    options: { enabled: action !== false },
+    options: { enabled: act !== undefined },
     callback(event) {
-      if (action) {
-        handle(event, action);
+      if (act !== undefined) {
+        handle(event, act);
       }
     },
   };

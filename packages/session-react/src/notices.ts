@@ -1,5 +1,8 @@
 import { toast } from "sonner";
-import { SessionError, type Session } from "@aperture-browser/session-client";
+import type { Session } from "@aperture-browser/session-client";
+import { failureText, type Notices } from "@aperture-browser/workbench-core";
+
+export { failureText };
 
 export interface SessionNotice {
   readonly level: "info" | "error";
@@ -7,22 +10,42 @@ export interface SessionNotice {
   readonly description?: string | undefined;
 }
 
-export function showNotice(notice: SessionNotice): void {
-  const options = notice.description === undefined ? {} : { description: notice.description };
-  if (notice.level === "error") {
-    toast.error(notice.message, options);
-  } else {
-    toast.success(notice.message, options);
-  }
+export function showNotice({ level, message, description }: SessionNotice): void {
+  toasts.tell({ kind: level === "error" ? "failed" : "done", message, description });
 }
 
-/** What a failed request to the session says, for a notice's second line. */
-export function failureText(cause: unknown): string {
-  if (cause instanceof SessionError) {
-    return cause.status === 403 ? "Your role in the session does not allow this." : cause.message;
-  }
-  return cause instanceof Error ? cause.message : "The session could not be reached.";
-}
+/** The workbench's notices as this page's toasts. */
+export const toasts: Notices = {
+  tell: ({ kind, message, description, action, lasts }, id) => {
+    const options = {
+      ...(id === undefined ? {} : { id }),
+      ...(description === undefined ? {} : { description }),
+      ...(lasts === undefined ? {} : { duration: lasts }),
+      ...(action === undefined ? {} : { action: { label: action.label, onClick: action.act } }),
+    };
+    switch (kind) {
+      case "news": {
+        toast(message, options);
+        break;
+      }
+      case "done": {
+        toast.success(message, options);
+        break;
+      }
+      case "failed": {
+        toast.error(message, options);
+        break;
+      }
+      case "underway": {
+        toast.loading(message, options);
+        break;
+      }
+    }
+  },
+  dismiss: (id) => {
+    toast.dismiss(id);
+  },
+};
 
 /**
  * Copies text to this browser's clipboard from a click, and tells how it went. A page may

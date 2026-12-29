@@ -26,10 +26,14 @@ import {
 } from "@aperture-browser/ui/components/dropdown-menu";
 import type { DrawerSide } from "@aperture-browser/ui/components/drawer";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { recordingRuns } from "../hooks/use-recordings.ts";
+import {
+  recordingRuns,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+  useWatchedTarget,
+} from "@aperture-browser/workbench-core";
 import { copyTextHere } from "../notices.ts";
-import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { sessionKeys } from "./phone-keyboard.tsx";

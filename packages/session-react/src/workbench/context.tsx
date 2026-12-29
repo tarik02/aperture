@@ -1,159 +1,54 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { createContext, useContext, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { toast } from "sonner";
-import type { Recording, Session, Target } from "@aperture-browser/session-client";
+import type { Session } from "@aperture-browser/session-client";
 import { useStream } from "@aperture-browser/ui/hooks/use-effect";
 import {
-  resolveSessionFeatures,
-  type ResolvedSessionFeatures,
-  type SessionFeatures,
-} from "../features.ts";
-import { useRememberedFit } from "../hooks/use-fit.ts";
-import {
-  recordingIsEdited,
-  recordingRuns,
-  useRecordings,
-  type RecordingsControl,
-} from "../hooks/use-recordings.ts";
-import { failureText, showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
-import type { ApertureTheme } from "../ui-root.tsx";
-import type { WorkbenchContribution } from "./contributions.ts";
+  useSession,
+  useWorkbenchState,
+  type WorkbenchHost,
+  type WorkbenchProviderProps,
+  type WorkbenchState,
+  WorkbenchStateProvider,
+} from "@aperture-browser/workbench-core";
+import { failureText, showNotice, toasts } from "../notices.ts";
 
-/** The theme, where the embedding page lets the workbench's menu change it. */
-export interface Appearance {
-  readonly theme: ApertureTheme;
-  readonly onThemeChange: (theme: ApertureTheme) => void;
-}
-
-export interface DevToolsState {
-  readonly open: boolean;
-  readonly dock: "bottom" | "right" | "left";
-}
-
-const CLOSED_DEVTOOLS: DevToolsState = { open: false, dock: "bottom" };
-
-export interface Workbench {
-  readonly features: ResolvedSessionFeatures;
+export interface Workbench extends WorkbenchState {
   readonly addressRef: RefObject<HTMLInputElement | null>;
-  readonly recordings: RecordingsControl;
-  readonly contributions: readonly WorkbenchContribution[];
-  /** The id of the recording or screenshot the gallery shows; none while it is closed. */
-  readonly viewed: string | undefined;
-  readonly view: (id: string | undefined) => void;
-  /** This client's inspector state for the watched tab. */
-  readonly devtools: DevToolsState;
-  readonly inspectors: ReadonlyMap<string, DevToolsState>;
-  readonly setDevtools: (state: DevToolsState) => void;
-  /** Whether this member draws over the picture, which then takes no input from it. */
-  readonly drawing: boolean;
-  readonly setDrawing: (drawing: boolean) => void;
-  readonly appearance: Appearance | undefined;
-  readonly targetFaviconUrl: (target: Target) => string | undefined;
 }
 
-const WorkbenchContext = createContext<Workbench | null>(null);
+const AddressContext = createContext<Workbench["addressRef"] | null>(null);
 
-export interface WorkbenchProviderProps {
-  readonly features?: SessionFeatures | undefined;
-  /** What the workbench's slots show; see `workbenchContributions` for its own. */
-  readonly contributions: readonly WorkbenchContribution[];
-  /**
-   * Whether targets take the size of this window unless the person switched that off.
-   * False leaves them the size they have until the person chooses another.
-   */
-  readonly fit?: boolean | undefined;
-  /** Lets the browser menu change the theme. */
-  readonly appearance?: Appearance | undefined;
-  /**
-   * A tab's icon, in place of the one the session fetches for its page. The session's
-   * own browser asks the page's site for it, which is told nothing of who watches.
-   */
-  readonly targetFaviconUrl?: ((target: Target) => string | undefined) | undefined;
-  readonly children?: ReactNode;
-}
+const HOST: WorkbenchHost = {
+  notices: toasts,
+  kept: {
+    screenshot: "It is in the recording menu and in the session's files.",
+    edit: "It is in the recording menu, next to the raw recording.",
+  },
+};
 
 /**
  * What the parts of a workbench share: the session's recordings, what is shown, and what
  * is contributed to the slots. The parts work anywhere below it, in any arrangement.
  */
-export function WorkbenchProvider({
-  features: given,
-  contributions,
-  fit = true,
-  appearance,
-  targetFaviconUrl,
-  children,
-}: WorkbenchProviderProps) {
-  const offered = useSessionSnapshot().features;
-  const features = useMemo(() => resolveSessionFeatures(given, offered), [given, offered]);
-  const recordings = useRecordings(features.recordings);
+export function WorkbenchProvider({ children, ...props }: WorkbenchProviderProps) {
+  const addressRef = useRef<HTMLInputElement>(null);
+  return (
+    <WorkbenchStateProvider {...props} host={HOST}>
+      <AddressContext.Provider value={addressRef}>
+        <PageBehavior>{children}</PageBehavior>
+      </AddressContext.Provider>
+    </WorkbenchStateProvider>
+  );
+}
+
+/** What a workbench does in a web page alone. */
+function PageBehavior({ children }: { readonly children?: ReactNode }) {
+  const { drawing, setDrawing } = useWorkbenchState();
   useClipboardNotices();
   useDropUploadNotices();
-  useFailureNotices();
-  useRecordingNotices(recordings);
-  usePageModeNotices();
-  useRememberedFit(fit);
-
-  const session = useSession();
-  const faviconUrl = targetFaviconUrl ?? session.faviconUrl;
-
-  const addressRef = useRef<HTMLInputElement>(null);
-  const [viewed, view] = useState<string | undefined>(undefined);
-  const target = useWatchedTarget()?.id;
-  const [inspectors, setInspectors] = useState<ReadonlyMap<string, DevToolsState>>(() => new Map());
-  const devtools = (target === undefined ? undefined : inspectors.get(target)) ?? CLOSED_DEVTOOLS;
-  const setDevtools = useCallback(
-    (state: DevToolsState) => {
-      if (target !== undefined) {
-        setInspectors((current) => new Map(current).set(target, state));
-      }
-    },
-    [target],
-  );
-  const [drawing, setDrawing] = useState(false);
   useEscapeEndsDrawing(drawing, setDrawing);
-
-  const value = useMemo(
-    () => ({
-      features,
-      addressRef,
-      recordings,
-      contributions,
-      viewed,
-      view,
-      devtools,
-      inspectors,
-      setDevtools,
-      drawing,
-      setDrawing,
-      appearance,
-      targetFaviconUrl: faviconUrl,
-    }),
-    [
-      features,
-      recordings,
-      contributions,
-      viewed,
-      devtools,
-      inspectors,
-      setDevtools,
-      drawing,
-      appearance,
-      faviconUrl,
-    ],
-  );
-  return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
+  return children;
 }
 
 /**
@@ -187,11 +82,12 @@ function useEscapeEndsDrawing(drawing: boolean, setDrawing: (drawing: boolean) =
 }
 
 export function useWorkbench(): Workbench {
-  const value = useContext(WorkbenchContext);
-  if (value === null) {
+  const state = useWorkbenchState();
+  const addressRef = useContext(AddressContext);
+  if (addressRef === null) {
     throw new Error("The workbench's parts are used outside a WorkbenchProvider");
   }
-  return value;
+  return useMemo(() => ({ ...state, addressRef }), [state, addressRef]);
 }
 
 /**
@@ -229,17 +125,6 @@ function useClipboardNotices() {
     [session],
   );
 }
-
-const NOT_DONE = {
-  go: "The page did not open",
-  close: "The tab was not closed",
-  moveTab: "The tab was not moved",
-  copyPicture: "The picture was not copied",
-  chooseFiles: "The page did not get the files",
-  follow: "That member is not followed",
-  setMode: "The tab is shown as it was",
-  setAutoClose: "The tab closes as it would have",
-} as const;
 
 function useDropUploadNotices() {
   const session = useSession();
@@ -283,89 +168,6 @@ function useDropUploadNotices() {
   );
 }
 
-function useFailureNotices() {
-  const session = useSession();
-
-  useStream(
-    () => session.effect.failures,
-    (failure) => {
-      showNotice({
-        level: "error",
-        message:
-          failure.asked === undefined ? "The session did not do that" : NOT_DONE[failure.asked],
-        description: failure.reason,
-      });
-    },
-    [session],
-  );
-}
-
-/**
- * A tab that goes by its holder is shown another way once this member holds it from
- * another kind of device, and the page it has stays as it loaded: a page that chose what
- * it looks like by the browser that asked for it is the other kind's until it loads again,
- * which a notice offers.
- */
-function usePageModeNotices() {
-  const session = useSession();
-  const before = useRef<{ id: string; mobile: boolean; url: string } | undefined>(undefined);
-
-  useStream(
-    () => {
-      before.current = undefined;
-      return session.effect.changes;
-    },
-    (snapshot) => {
-      const current = snapshot.targets.find((target) => target.tab === snapshot.selected);
-      const was = before.current;
-      if (current !== undefined && current.mobile === current.loadedMobile) {
-        toast.dismiss("aperture-session-page-mode");
-      }
-      if (was?.id === current?.id && was?.mobile === current?.mobile) {
-        return;
-      }
-      before.current =
-        current === undefined
-          ? undefined
-          : { id: current.id, mobile: current.mobile, url: current.url };
-      if (was !== undefined && current !== undefined && was.id !== current.id) {
-        toast.dismiss("aperture-session-page-mode");
-        return;
-      }
-      const holds =
-        snapshot.presence?.held.some(
-          (held) => held.tab === current?.tab && held.holder === snapshot.presence?.you,
-        ) ?? false;
-      if (
-        current === undefined ||
-        was === undefined ||
-        was.id !== current.id ||
-        current.mode !== "auto" ||
-        current.mobile === current.loadedMobile ||
-        !holds ||
-        // Nothing of the web is there to load again.
-        !/^https?:/u.test(was.url)
-      ) {
-        return;
-      }
-      toast(
-        current.mobile
-          ? "This tab is now shown as on a phone"
-          : "This tab is now shown as on a desktop",
-        {
-          id: "aperture-session-page-mode",
-          description: current.mobile
-            ? "Reload it if the page still has its desktop layout."
-            : "Reload it if the page still has its phone layout.",
-          duration: 8000,
-          action: { label: "Reload", onClick: () => session.go({ along: "reload" }) },
-        },
-      );
-    },
-    [session],
-  );
-}
-
 function copyByHand(session: Session, forms: Parameters<Session["copyHere"]>[0]) {
   const refused = () =>
     showNotice({ level: "error", message: "This browser did not take the copy" });
@@ -376,54 +178,4 @@ function copyByHand(session: Session, forms: Parameters<Session["copyHere"]>[0])
       refused();
     }
   }, refused);
-}
-
-/** Tells when a recording ends and when its edit is made, whoever started it. */
-function useRecordingNotices({ recordings }: RecordingsControl) {
-  const before = useRef<ReadonlyMap<string, Recording> | undefined>(undefined);
-
-  useEffect(() => {
-    const known = before.current;
-    before.current = new Map(recordings.map((recording) => [recording.id, recording]));
-    // The recordings there were when the page opened are no news.
-    if (known === undefined) {
-      return;
-    }
-    for (const recording of recordings) {
-      const was = known.get(recording.id);
-      if (was === undefined) {
-        continue;
-      }
-      if (recordingRuns(was) && recording.state === "finished") {
-        showNotice({
-          level: "info",
-          message: "Recording finished",
-          description: recordingIsEdited(recording)
-            ? "The raw recording is in the session's files. Its edit is being made."
-            : "The raw recording is in the session's files.",
-        });
-      }
-      if (recordingRuns(was) && recording.state === "failed") {
-        showNotice({
-          level: "error",
-          message: "Recording failed",
-          description: recording.failure ?? undefined,
-        });
-      }
-      if (recordingIsEdited(was) && recording.edit?.state === "finished") {
-        showNotice({
-          level: "info",
-          message: "Recording edit finished",
-          description: "It is in the recording menu, next to the raw recording.",
-        });
-      }
-      if (recordingIsEdited(was) && recording.edit?.state === "failed") {
-        showNotice({
-          level: "error",
-          message: "Recording edit failed",
-          description: recording.edit.failure ?? undefined,
-        });
-      }
-    }
-  }, [recordings]);
 }

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Bot, Hand, Hourglass, Radio } from "lucide-react";
 import type { Member, Presence } from "@aperture-browser/session-client";
 import { Avatar, AvatarBadge, AvatarFallback } from "@aperture-browser/ui/components/avatar";
@@ -10,17 +9,25 @@ import {
   PopoverTrigger,
 } from "@aperture-browser/ui/components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
-import { useNow } from "@aperture-browser/ui/hooks/use-now";
 import { cn } from "@aperture-browser/ui/utils";
-import { useLease, useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  ANSWER_WITHIN_SECONDS,
+  followedBy,
+  holderName,
+  holdsTab,
+  memberInitials,
+  memberLabel,
+  membersInOrder,
+  memberTint,
+  takesAtOnce,
+  useAnswerTime,
+  useLease,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 
 const VISIBLE_MEMBERS = 5;
-
-/** The session gives a tab to whoever asked when its holder has not answered for this long. */
-const ANSWER_WITHIN_SECONDS = 10;
-
-const ROLES = { view: "may watch", control: "may give input", admin: "admin" } as const;
 
 /** Who is in the session, as the old workbench showed its collaborators. */
 export function SessionPresence() {
@@ -33,19 +40,7 @@ export function SessionPresence() {
     return null;
   }
 
-  const holds = (member: Member) => presence.held.some((held) => held.holder === member.id);
-  const members = presence.members.toSorted((left, right) => {
-    if (left.id === presence.you) {
-      return -1;
-    }
-    if (right.id === presence.you) {
-      return 1;
-    }
-    if (holds(left) !== holds(right)) {
-      return holds(left) ? -1 : 1;
-    }
-    return left.name.localeCompare(right.name);
-  });
+  const members = membersInOrder(presence);
   const visible = members.slice(0, VISIBLE_MEMBERS);
   const overflow = members.length - visible.length;
 
@@ -120,20 +115,9 @@ function MemberButton({
   onFollow: ((member?: number) => void) | undefined;
 }) {
   const you = member.id === presence.you;
-  const followed = presence.members.find((one) => one.id === presence.you)?.follows === member.id;
-  const follower = member.follows === presence.you;
-  const held = presence.held.filter((one) => one.holder === member.id);
+  const followed = followedBy(presence) === member.id;
 
-  const details = [
-    you ? `${member.name} (you)` : member.name,
-    member.agent ? "automation" : member.role === undefined ? undefined : ROLES[member.role],
-    member.tab === undefined ? undefined : `watches tab ${member.tab}`,
-    held.length === 0 ? undefined : `holds tab ${held.map((one) => one.tab).join(", ")}`,
-    follower ? "follows you" : undefined,
-    followed ? "you follow them · click to stop" : undefined,
-    !you && !followed && onFollow !== undefined ? "click to follow them" : undefined,
-  ].filter((part) => part !== undefined);
-  const label = details.join(" · ");
+  const label = memberLabel(member, presence, onFollow !== undefined);
 
   const trigger =
     you || onFollow === undefined ? (
@@ -159,7 +143,7 @@ function MemberButton({
   return (
     <Tooltip>
       <TooltipTrigger render={trigger}>
-        <MemberAvatar member={member} holds={held.length > 0} />
+        <MemberAvatar member={member} holds={holdsTab(presence, member)} />
       </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
@@ -185,7 +169,7 @@ export function MemberAvatar({
         className="aperture:text-[0.625rem] aperture:font-medium aperture:text-white"
         style={{ backgroundColor: memberColor(member) }}
       >
-        {member.agent ? <Bot className="aperture:size-3.5" /> : initials(member.name)}
+        {member.agent ? <Bot className="aperture:size-3.5" /> : memberInitials(member.name)}
       </AvatarFallback>
       {holds ? (
         <AvatarBadge
@@ -210,7 +194,11 @@ export function MemberDot({ member, holds }: { member: Member; holds: boolean })
       style={{ backgroundColor: memberColor(member) }}
       title={holds ? `${member.name} holds this tab` : `${member.name} watches this tab`}
     >
-      {member.agent ? <Bot className="aperture:size-2.5" /> : initials(member.name).slice(0, 1)}
+      {member.agent ? (
+        <Bot className="aperture:size-2.5" />
+      ) : (
+        memberInitials(member.name).slice(0, 1)
+      )}
     </span>
   );
 }
@@ -240,9 +228,7 @@ export function LeaseOverlay() {
     return null;
   }
 
-  const name = holder?.agent ? automationName(holder) : (holder?.name ?? "Someone");
-  // An admin's asking takes the tab, and so does a person's from the automation.
-  const takes = lease.role === "admin" || holder?.agent === true;
+  const takes = takesAtOnce(lease);
 
   return (
     <div
@@ -252,7 +238,7 @@ export function LeaseOverlay() {
     >
       {holder === undefined ? null : <MemberAvatar member={holder} holds />}
       <span className="aperture:min-w-0 aperture:truncate">
-        <span className="aperture:font-medium">{name}</span> holds this tab
+        <span className="aperture:font-medium">{holderName(lease, true)}</span> holds this tab
       </span>
       {state === "you-asked" ? (
         <span className="aperture:flex aperture:h-6 aperture:shrink-0 aperture:items-center aperture:gap-1 aperture:rounded-full aperture:bg-muted aperture:px-2 aperture:text-muted-foreground">
@@ -285,9 +271,7 @@ function LeaseRequest({
   onAllow: () => void;
   onKeep: () => void;
 }) {
-  const now = useNow(true, 250);
-  const [startedAt] = useState(() => now || Date.now());
-  const left = Math.max(0, ANSWER_WITHIN_SECONDS - Math.floor(Math.max(0, now - startedAt) / 1000));
+  const left = useAnswerTime();
 
   return (
     <div
@@ -336,39 +320,8 @@ function LeaseRequest({
   );
 }
 
-/** What the automation is called when it acts for nobody: with the session's own token. */
-const OWN_AUTOMATION = "Agent";
-
-/**
- * What the automation is called where it holds a tab or points at something: automation
- * as such, and whose it is where it acts for someone. `opens` where a sentence starts
- * with it.
- */
-export function automationName(member: Member, opens = true): string {
-  if (member.name !== OWN_AUTOMATION) {
-    return `${member.name}'s automation`;
-  }
-  return opens ? "Automation" : "automation";
-}
-
-// None near the green that marks who holds a lease.
-const MEMBER_HUES = [12, 38, 70, 200, 230, 260, 290, 320, 350];
-
+/** The color a member is told by, as CSS has it. */
 export function memberColor(member: Member): string {
-  if (member.agent) {
-    return "oklch(0.45 0.02 260)";
-  }
-  let hash = 0;
-  for (const letter of member.name) {
-    hash = (hash * 31 + (letter.codePointAt(0) ?? 0)) % 9973;
-  }
-  return `oklch(0.55 0.15 ${MEMBER_HUES[hash % MEMBER_HUES.length]})`;
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/u)
-    .slice(0, 2)
-    .map((part) => Array.from(part)[0]?.toUpperCase() ?? "")
-    .join("");
+  const { lightness, chroma, hue } = memberTint(member);
+  return `oklch(${lightness} ${chroma} ${hue})`;
 }
