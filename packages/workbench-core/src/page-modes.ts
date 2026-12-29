@@ -10,7 +10,6 @@ export const PAGE_MODES: readonly {
   { mode: "mobile", label: "Mobile", detail: "As a phone's browser shows it." },
 ];
 
-/** How a tab's pages are shown, as its menu says it. */
 export function pageModeShown(target: Target | undefined): string {
   if (target?.mode === "auto") {
     return `Auto · ${target.mobile ? "mobile" : "desktop"}`;

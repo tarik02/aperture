@@ -16,14 +16,12 @@ export function holderName({ holder }: Lease, opens: boolean): string {
   return holder.agent ? automationName(holder, opens) : holder.name;
 }
 
-/** Something there is to do about the lease, or to know of it where it does nothing. */
 export interface LeaseItem {
   readonly kind: "view-only" | "take" | "release" | "allow" | "keep" | "asked";
   readonly label: string;
   readonly act: Act;
 }
 
-/** What this member may do about the lease of the watched tab. */
 export function useLeaseItems(): readonly LeaseItem[] {
   const session = useSession();
   const lease = useLease();

@@ -1,6 +1,5 @@
 import type { Member, Presence, Target } from "@aperture-browser/session-client";
 
-/** What a tab is called: a page may have no title. */
 export function tabLabel(target: Target): string {
   return target.title.trim() === "" ? simplifyUrl(target.url) : target.title;
 }
@@ -17,11 +16,8 @@ function simplifyUrl(url: string): string {
   }
 }
 
-/** Who else is at a tab. */
 export interface TabPresence {
-  /** The other members who watch or hold it, the holder first. */
   readonly watchers: readonly Member[];
-  /** The member who holds it, this one as well. */
   readonly holder: number | undefined;
   /** Someone asks this member for the tab: it says so also while another is watched. */
   readonly askedOfYou: boolean;

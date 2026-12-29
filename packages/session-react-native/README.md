@@ -1,6 +1,6 @@
 # @aperture-browser/session-react-native
 
-React Native components for watching and controlling one [Aperture](https://github.com/tarik02/aperture) session: its picture and input, or a small browser around them. On iPhones, Android, and on desktops that [`react-native-gpui`](https://github.com/streetwriters/react-native-gpui) draws.
+React Native components for watching and controlling one [Aperture](https://github.com/tarik02/aperture) session: the workbench with its tab strip, toolbar and menus, or the picture alone. On iPhones, Android, and on desktops that [`react-native-gpui`](https://github.com/streetwriters/react-native-gpui) draws.
 
 ```sh
 npm install @aperture-browser/session-react-native@beta effect
@@ -13,32 +13,64 @@ While Aperture is in beta its packages are under the dist-tag `beta`; a package 
 ```tsx
 import * as webrtc from "react-native-webrtc"; // or "@aperture-browser/gpui-webrtc"
 import Clipboard from "@react-native-clipboard/clipboard";
-import { nativePlatform, SessionBrowser } from "@aperture-browser/session-react-native";
+import { ApertureSession, nativePlatform } from "@aperture-browser/session-react-native";
 
 // Once, outside of components.
 const platform = nativePlatform({ webrtc, clipboard: Clipboard });
 
 // `admit` asks your backend for a ticket: `url` is the session's base, `token` the ticket.
 export function Browser({ admit }: { admit: () => Promise<{ url: string; token: string }> }) {
-  return <SessionBrowser platform={platform} admit={admit} name="Ada" />;
+  return <ApertureSession platform={platform} admit={admit} name="Ada" />;
 }
 ```
 
 Beside text, `clipboard` may have calls for marked-up text and pictures, and `files` picks a file for a page that asks for one: [the example for phones](../../examples/react-native/phone/index.js) gives all of it by Expo's libraries. For files the ticket has to give `uploads` and `downloads`.
 
-It is laid out by the room it has: as on a phone, with a bar at the foot and sheets for the tabs and the menu, or as in a window, with a row of tabs. Its colors follow the system's. Give it all of the screen, and the `insets` that `useSafeAreaInsets` of `react-native-safe-area-context` tells: it is drawn up to the edges and keeps clear of what the system has there.
+The picture and the sound come over WebRTC and are decoded and shown by the native library; no frame passes through JavaScript. The package brings no native module of its own.
 
-The picture and the sound come over WebRTC and are decoded and shown by the native library; no frame passes through JavaScript.
+## In an app
 
-**For a look of your own** put the parts together yourself, as `SessionBrowser` does:
+It takes the room it is given and is laid out by that, not by the screen: rows of tabs and tools above the page, fewer buttons where it is narrow, and on a phone the page with a bar at its foot. Menus, sheets and notices stay within its bounds, and several of them in one app do not disturb each other.
+
+- `insets` are what `useSafeAreaInsets` of `react-native-safe-area-context` tells: the workbench is drawn up to the edges of the screen and keeps clear of what the system has there.
+- `theme` is `light`, `dark` or `system`. `tokens` changes any of the colors, how round things are, and the fonts:
+
+  ```tsx
+  <ApertureSession tokens={{ dark: { primary: "#7c9cff" }, radius: 6, fonts: { sans: "Inter" } }} … />
+  ```
+
+- `features` turns parts of it off, such as `{ tabs: false, recordings: false }`.
+
+## Its parts
+
+The workbench is that of [`session-react`](../session-react): the same slots, and the same ids of what is in them. `contributions` adds to the slots, replaces what is in them and leaves things out.
+
+```tsx
+import { MenuItem, useWatchedTarget } from "@aperture-browser/session-react-native";
+
+function ShareItem() {
+  const watched = useWatchedTarget();
+  return <MenuItem icon="externalLink" title="Share" onPress={watched && (() => share(watched.url))} />;
+}
+
+<ApertureSession contributions={[{ id: "app.share", slot: "menu.browser", group: "tab", component: ShareItem }]} … />;
+```
+
+A contribution is made of what the workbench is made of: `MenuItem`, `MenuSub`, `MenuCheckboxItem` and `MenuRadioGroup`, `MenuButton`, `ContextMenu`, `HoverCard`, `Tooltip`, `Popover`, `Sheet`, `Button`, `Icon` and `Text`, with `useTheme` for its colors and `useNotices` to tell something. On a phone the same menus are sheets, whose submenus are pages.
+
+For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStrip`, `WorkbenchToolbar`, `BrowserViewport`, `PageMenu` and the others. `SessionWorkbench` below a `SessionProvider` is the workbench of a session that you connect yourself, within an `ApertureUIRoot` for its theme.
+
+**For a look of your own** take the picture alone:
 
 - `useKeptSession({ platform, admit })` keeps a session connected: it connects again with a new ticket, at the tab that was watched, and lets go while a phone has the app in the background.
-- `useSessionSnapshot(session)` has the tabs, who is there, and what the page asks for. `session` is that of [`session-client`](../session-client).
+- `useSnapshotOf(session)` has the tabs, who is there, and what the page asks for. `session` is that of [`session-client`](../session-client).
 - `<SessionPicture session platform />` is the picture with its input: fingers and the keyboard of a phone, the pointer, the wheel and the keys of a desktop. Its `ref` has `focus`, which brings up a phone's keyboard for a page that has no field.
 
-**What it does not do yet**
+## What it does not do yet
 
+- The session's files and what was recorded have no panel, there are no DevTools and no drawing over the page, and the tabs have no list on the side. Recordings and screenshots are made, and are in the session's files.
+- What is chosen in the menus, such as the fitting, is kept for as long as the app runs.
 - A file for a page is read into memory before it is sent.
-- Without UDP to the session's node there is no picture. `snapshot.picture.failure` says so, and `session.setPicture({ way: "video" })` tries again.
+- Without UDP to the session's node there is no picture. The workbench says so; `snapshot.picture.failure` has why, and `session.setPicture({ way: "video" })` tries again.
 
 [`examples/react-native`](../../examples/react-native) is an app for both kinds of systems.

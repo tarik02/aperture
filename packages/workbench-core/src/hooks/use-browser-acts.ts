@@ -5,13 +5,11 @@ import { useWorkbenchState } from "../workbench.tsx";
 /** How many tabs have a shortcut of their own; the last of them is for the last tab. */
 const NUMBERED = 9;
 
-/** What a browser's shortcuts do, whichever keys they are. */
 export interface BrowserActs {
   readonly newTab: Act;
   readonly closeTab: Act;
   readonly nextTab: Act;
   readonly previousTab: Act;
-  /** Goes to a tab by its place in the strip. */
   readonly numberedTabs: readonly Act[];
   readonly reload: Act;
   readonly back: Act;

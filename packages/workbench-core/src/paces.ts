@@ -14,7 +14,6 @@ export const PACES: readonly {
   { pace: "slow", label: "Slow", detail: "Unhurried travel and longer pauses, for demos." },
 ];
 
-/** Sets how the session's automation moves the pointer and types. */
 export function useSetPace(): (pace: Pace) => void {
   const session = useSession();
   const notices = useNotices();

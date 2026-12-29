@@ -6,25 +6,19 @@ import { useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbenchState } from "../workbench.tsx";
 import { recordingRuns } from "./use-recordings.ts";
 
-/** A recording that runs. */
 export interface RunningRecording {
   readonly recording: Recording;
-  /** What the tab it is of is called. */
   readonly name: string;
   readonly stop: Act;
 }
 
 export interface RecordingActs {
-  /** This member's role lets it record at all. */
   readonly allowed: boolean;
-  /** Starts a recording of the watched tab, unless one runs. */
   readonly record: Act;
-  /** Takes a screenshot of the watched tab, which the session keeps in its files. */
   readonly takeScreenshot: Act;
   readonly running: readonly RunningRecording[];
 }
 
-/** What there is to do about the session's recordings, with what fails told as notices. */
 export function useRecordingActs(): RecordingActs {
   const { recordings } = useWorkbenchState();
   const { connection, features, targets } = useSessionSnapshot();

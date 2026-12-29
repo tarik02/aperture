@@ -35,14 +35,11 @@ function shortLeft(milliseconds: number): string {
 }
 
 export interface AutoCloseLeft {
-  /** Its time runs, and does not stand while someone watches. */
   readonly running: boolean;
   readonly left: string;
-  /** It is about to close. */
   readonly soon: boolean;
 }
 
-/** How long a tab has left before it closes by itself; none for one that stays. */
 export function useAutoCloseLeft({ autoClose }: Target): AutoCloseLeft | undefined {
   const running = autoClose?.closesAt !== undefined;
   const now = useNow(running, 1000);
@@ -53,13 +50,11 @@ export function useAutoCloseLeft({ autoClose }: Target): AutoCloseLeft | undefin
   return { running, left: shortLeft(left), soon: running && left <= CLOSING_SOON_MS };
 }
 
-/** What a tab's preview says of the time it closes after. */
 export const autoCloseNote = ({ after, closesAt }: AutoClose) =>
   `Closes once unused for ${spokenTime(after)}${
     closesAt === undefined ? " · waits while someone watches" : ""
   }`;
 
-/** The seconds that so many minutes, as they are typed, are; none while that is no time. */
 export function typedMinutes(minutes: string): number | undefined {
   const seconds = Number(minutes) * 60;
   return seconds > 0 ? seconds : undefined;

@@ -73,7 +73,6 @@ export interface WorkbenchStateProviderProps extends WorkbenchProviderProps {
   readonly host: WorkbenchHost;
 }
 
-/** Holds what the parts of a workbench share, and tells what happens in the session. */
 export function WorkbenchStateProvider({ host, ...props }: WorkbenchStateProviderProps) {
   return (
     <WorkbenchHostContext.Provider value={host}>

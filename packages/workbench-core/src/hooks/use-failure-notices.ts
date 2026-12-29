@@ -14,7 +14,6 @@ const NOT_DONE: Readonly<Record<NonNullable<Failure["asked"]>, string>> = {
   setAutoClose: "The tab closes as it would have",
 };
 
-/** Tells what this member asked for and the session did not do. */
 export function useFailureNotices() {
   const session = useSession();
   const notices = useNotices();

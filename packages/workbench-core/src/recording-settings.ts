@@ -26,12 +26,9 @@ const DEFAULT_SETTINGS: RecordingSettings = {
   fps: 60,
 };
 
-/** One of the choices a setting has, with what it means. */
 interface Choice<Value> {
   readonly value: Value;
-  /** What the setting is said to be at. */
   readonly label: string;
-  /** What the choice is called, where that is more than the label. */
   readonly title?: string;
   readonly detail: string;
 }
@@ -59,7 +56,6 @@ export const IDLES: readonly Choice<EditSettings["idle"]>[] = [
 
 export const EDIT_RATES: readonly EditSettings["fps"][] = [30, 60];
 
-/** What a setting is at, by the choice it has. */
 export const choiceLabel = <Value>(choices: readonly Choice<Value>[], value: Value) =>
   choices.find((one) => one.value === value)?.label ?? "";
 

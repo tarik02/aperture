@@ -73,13 +73,11 @@ export function pictureStatus(picture: Picture): string {
   return parts.filter((part) => part !== undefined).join(" · ");
 }
 
-/** What each setting of the picture is at, as its menu says it. */
 export interface PictureShown {
   readonly way: string;
   readonly format: string;
   readonly quality: string;
   readonly fps: string;
-  /** The picture is video, which has a codec, a quality and a rate to choose. */
   readonly encoded: boolean;
 }
 
@@ -104,7 +102,6 @@ export function pictureShown({ way: at, settings, status }: Picture): PictureSho
   };
 }
 
-/** The size that is typed, within what a target may have; none while one side is missing. */
 export function parseSize(width: string, height: string): Size | undefined {
   if (width === "" || height === "") {
     return undefined;
@@ -114,7 +111,6 @@ export function parseSize(width: string, height: string): Size | undefined {
   return { width: clamp(Number(width)), height: clamp(Number(height)) };
 }
 
-/** What a size is told by among others. */
 export const sizeId = (size: Size) => `${size.width}x${size.height}`;
 
 export const formatScale = (scale: number) => String(Math.round(scale * 100) / 100);

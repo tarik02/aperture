@@ -8,11 +8,9 @@ export interface TabActs {
   readonly duplicate: Act;
   readonly close: Act;
   readonly closeOthers: Act;
-  /** Closes the tabs that come after it. */
   readonly closeAfter: Act;
 }
 
-/** What there is to do with a tab, from its menu. */
 export function useTabActs(target: Target | undefined): TabActs {
   const session = useSession();
   const { targets, selected } = useSessionSnapshot();

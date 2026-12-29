@@ -1,13 +1,11 @@
 import { createContext, useContext } from "react";
 import { SessionError } from "@aperture-browser/session-client";
 
-/** Something that can be done about what a notice says. */
 export interface NoticeAction {
   readonly label: string;
   readonly act: () => void;
 }
 
-/** Something to tell the person. */
 export interface Notice {
   /** `news` is neither good nor bad, and `underway` goes on for as long as it is told. */
   readonly kind: "news" | "done" | "failed" | "underway";
@@ -18,14 +16,12 @@ export interface Notice {
   readonly lasts?: number | undefined;
 }
 
-/** Tells notices, in the way of where the workbench is shown. */
 export interface Notices {
   /** Tells one, in place of the one told as the same `id`. */
   readonly tell: (notice: Notice, id?: string) => void;
   readonly dismiss: (id: string) => void;
 }
 
-/** What the parts of a workbench take of where it is shown. */
 export interface WorkbenchHost {
   readonly notices: Notices;
   /** Where to look for what was recorded, which not every workbench lists. */
