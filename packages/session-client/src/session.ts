@@ -868,7 +868,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "rtcRefused": {
-        fall(message.value.reason);
+        // One that comes once the picture comes another way refuses what was given up.
+        if (way === "video") {
+          fall(message.value.reason);
+        }
         break;
       }
       case "videoStatus": {
