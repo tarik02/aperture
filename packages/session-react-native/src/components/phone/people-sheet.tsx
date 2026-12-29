@@ -7,10 +7,10 @@ import {
   useSession,
   useSessionSnapshot,
 } from "@aperture-browser/workbench-core";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { Button } from "../../ui/button.tsx";
-import { Sheet } from "../../ui/sheet.tsx";
+import { Sheet, SheetScroll } from "../../ui/sheet.tsx";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
@@ -50,7 +50,7 @@ function People() {
     return null;
   }
   return (
-    <ScrollView
+    <SheetScroll
       contentContainerStyle={[styles.people, { paddingBottom: edges.bottom + 8 }]}
       style={styles.scrolled}
     >
@@ -84,13 +84,13 @@ function People() {
           </View>
         );
       })}
-    </ScrollView>
+    </SheetScroll>
   );
 }
 
 const styles = StyleSheet.create({
   head: { paddingBottom: 8, paddingHorizontal: 16 },
-  scrolled: { flexGrow: 0 },
+  scrolled: { flexGrow: 0, flexShrink: 1 },
   people: { paddingHorizontal: 16 },
   one: { alignItems: "center", flexDirection: "row", gap: 12, minHeight: 56 },
   words: { flex: 1 },

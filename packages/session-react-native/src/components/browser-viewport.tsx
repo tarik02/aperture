@@ -13,6 +13,7 @@ import { fade } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Button } from "../ui/button.tsx";
 import { Icon } from "../ui/icon.tsx";
+import { PortalHost } from "../ui/portal.tsx";
 import { Text } from "../ui/text.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { Card } from "./card.tsx";
@@ -35,8 +36,8 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
   const connection = useShownConnection();
   const reconnect = useReconnect();
   const { colors } = useTheme();
-  const { features, pictureRef, stageRef } = useWorkbench();
-  const { restoring, targets, selected, phone, features: access } = useSessionSnapshot();
+  const { features, marks, pictureRef, stageRef } = useWorkbench();
+  const { restoring, targets, selected, features: access } = useSessionSnapshot();
   const lease = useLease();
   const isOpen = connection.state === "open";
   const isBare = isOpen && restoring === undefined && targets.length === 0;
@@ -50,6 +51,13 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
         fits={false}
         platform={platform}
         session={session}
+        marks={
+          <>
+            {isOpen && features.presence ? <MemberPointers /> : null}
+            {isOpen && features.presence && lease.state === "view-only" ? <ViewOnly /> : null}
+            <PortalHost portal={marks} />
+          </>
+        }
         style={{ backgroundColor: fade(colors.muted, 0.4) }}
       >
         {isOpen && restoring !== undefined ? <Restored restoring={restoring} /> : null}
@@ -71,30 +79,29 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
           </View>
         ) : null}
         {isOpen && targets.length > 0 && !isWatching ? <Waiting text="Waiting for a tab" /> : null}
-        {isOpen && features.presence ? (
-          <>
-            <MemberPointers />
-            <LeaseOverlay />
-            {lease.state === "view-only" ? (
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.viewOnly,
-                  phone ? { top: 8 } : { bottom: 8 },
-                  { backgroundColor: fade(colors.background, 0.9), borderColor: colors.border },
-                ]}
-              >
-                <Icon name="eye" size={12} />
-                <Text size="xs" weight="500">
-                  View only
-                </Text>
-              </View>
-            ) : null}
-          </>
-        ) : null}
+        {isOpen && features.presence ? <LeaseOverlay /> : null}
         <WorkbenchSlot name="viewport" />
         <ConnectionOverlay connection={connection} reconnect={reconnect} />
       </SessionPicture>
+    </View>
+  );
+}
+
+function ViewOnly() {
+  const { colors } = useTheme();
+  const { phone } = useSessionSnapshot();
+  return (
+    <View
+      style={[
+        styles.viewOnly,
+        phone ? { top: 8 } : { bottom: 8 },
+        { backgroundColor: fade(colors.background, 0.9), borderColor: colors.border },
+      ]}
+    >
+      <Icon name="eye" size={12} />
+      <Text size="xs" weight="500">
+        View only
+      </Text>
     </View>
   );
 }

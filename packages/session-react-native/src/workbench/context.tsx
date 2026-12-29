@@ -17,6 +17,7 @@ import {
 } from "react";
 import type { TextInput } from "react-native";
 import type { SessionPictureHandle } from "../session-picture.tsx";
+import { type PortalStore, usePortalStore } from "../ui/portal.tsx";
 import type { ViewRef } from "../ui/surface.tsx";
 import { makeToasts, type ToastStore } from "../ui/toasts.ts";
 
@@ -25,6 +26,7 @@ interface Parts {
   readonly pictureRef: RefObject<SessionPictureHandle | null>;
   readonly stageRef: RefObject<ViewRef | null>;
   readonly toasts: ToastStore;
+  readonly marks: PortalStore;
   readonly focusSession: () => void;
 }
 
@@ -40,13 +42,14 @@ const KEPT: WorkbenchHost["kept"] = {
 export function WorkbenchProvider({ children, ...props }: WorkbenchProviderProps) {
   const [toasts] = useState(makeToasts);
   const host = useMemo<WorkbenchHost>(() => ({ notices: toasts, kept: KEPT }), [toasts]);
+  const marks = usePortalStore();
   const addressRef = useRef<ComponentRef<typeof TextInput>>(null);
   const pictureRef = useRef<SessionPictureHandle>(null);
   const stageRef = useRef<ViewRef>(null);
   const focusSession = useCallback(() => pictureRef.current?.focus(), []);
   const parts = useMemo(
-    () => ({ addressRef, pictureRef, stageRef, toasts, focusSession }),
-    [toasts, focusSession],
+    () => ({ addressRef, pictureRef, stageRef, toasts, marks, focusSession }),
+    [toasts, marks, focusSession],
   );
   return (
     <WorkbenchStateProvider {...props} host={host}>

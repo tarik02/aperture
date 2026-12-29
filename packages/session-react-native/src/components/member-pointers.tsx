@@ -1,4 +1,4 @@
-import { pictureBox } from "@aperture-browser/session-client";
+import { type Member, pictureBox } from "@aperture-browser/session-client";
 import {
   automationName,
   useMemberPointers,
@@ -6,9 +6,10 @@ import {
   useShownPointers,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { Icon } from "../ui/icon.tsx";
+import { EVENLY, useMove } from "../ui/motion.tsx";
 import { Text } from "../ui/text.tsx";
 import { memberColor } from "./members.tsx";
 
@@ -23,7 +24,6 @@ export function MemberPointers() {
   const scale = watched === undefined ? 1 : box.width / Math.max(watched.width, 1);
   return (
     <View
-      pointerEvents="none"
       style={styles.stage}
       onLayout={({ nativeEvent: { layout } }) =>
         setStage({ width: layout.width, height: layout.height })
@@ -39,26 +39,45 @@ export function MemberPointers() {
           ) {
             return null;
           }
-          const color = memberColor(member);
-          return (
-            <View
-              key={id}
-              style={[
-                styles.pointer,
-                { transform: [{ translateX: point.x * scale }, { translateY: point.y * scale }] },
-              ]}
-            >
-              <Icon name="mousePointerFilled" color={color} />
-              <View style={[styles.name, { backgroundColor: color }]}>
-                <Text color="#ffffff" lines={1} size="tiny" weight="500">
-                  {member.agent ? automationName(member) : member.name}
-                </Text>
-              </View>
-            </View>
-          );
+          return <Pointer key={id} member={member} x={point.x * scale} y={point.y * scale} />;
         })}
       </View>
     </View>
+  );
+}
+
+const FOLLOWS_MS = 75;
+
+function Pointer({
+  member,
+  x,
+  y,
+}: {
+  readonly member: Member;
+  readonly x: number;
+  readonly y: number;
+}) {
+  const move = useMove();
+  const across = useAnimatedValue(x);
+  const down = useAnimatedValue(y);
+  // The automation's is told as it moves, every step of it.
+  const duration = member.agent ? 0 : FOLLOWS_MS;
+  useEffect(() => {
+    move(across, x, { duration, easing: EVENLY });
+    move(down, y, { duration, easing: EVENLY });
+  }, [across, down, duration, move, x, y]);
+  const color = memberColor(member);
+  return (
+    <Animated.View
+      style={[styles.pointer, { transform: [{ translateX: across }, { translateY: down }] }]}
+    >
+      <Icon name="mousePointerFilled" color={color} />
+      <View style={[styles.name, { backgroundColor: color }]}>
+        <Text color="#ffffff" lines={1} size="tiny" weight="500">
+          {member.agent ? automationName(member) : member.name}
+        </Text>
+      </View>
+    </Animated.View>
   );
 }
 

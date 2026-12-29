@@ -58,6 +58,16 @@ function ShareItem() {
 
 A contribution is made of what the workbench is made of: `MenuItem`, `MenuSub`, `MenuCheckboxItem` and `MenuRadioGroup`, `MenuButton`, `ContextMenu`, `HoverCard`, `Tooltip`, `Popover`, `Sheet`, `Button`, `Icon` and `Text`, with `useTheme` for its colors and `useNotices` to tell something. On a phone the same menus are sheets, whose submenus are pages.
 
+What only shows on the page, such as a watermark in the slot `viewport`, goes into a `PictureMark`. It is laid beneath what takes the page's input: a view over that takes the right click and the wheel from the page on desktops, also with `pointerEvents="none"`. `SessionPicture` has `marks` for the same.
+
+```tsx
+const Watermark = () => (
+  <PictureMark>
+    <Text>Draft</Text>
+  </PictureMark>
+);
+```
+
 For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStrip`, `WorkbenchToolbar`, `BrowserViewport`, `PageMenu` and the others. `SessionWorkbench` below a `SessionProvider` is the workbench of a session that you connect yourself, within an `ApertureUIRoot` for its theme.
 
 **For a look of your own** take the picture alone:
@@ -69,7 +79,7 @@ For another arrangement give `children`, of `WorkbenchTitlebar`, `BrowserTabStri
 ## What it does not do yet
 
 - The session's files and what was recorded have no panel, there are no DevTools and no drawing over the page, and the tabs have no list on the side. Recordings and screenshots are made, and are in the session's files.
-- What is chosen in the menus, such as the fitting, is kept for as long as the app runs.
+- What is chosen in the menus, such as the fitting, is kept for as long as the app runs, unless `nativePlatform` is given a `storage`, as `AsyncStorage` is one.
 - A file for a page is read into memory before it is sent.
 - Without UDP to the session's node there is no picture. The workbench says so; `snapshot.picture.failure` has why, and `session.setPicture({ way: "video" })` tries again.
 

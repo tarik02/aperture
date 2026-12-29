@@ -19,7 +19,6 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type Color } from "../theme/color.ts";
-import { useReducedMotion } from "./motion.ts";
 import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
 
 export type ViewRef = ComponentRef<typeof View>;
@@ -41,7 +40,8 @@ export const NO_EDGES: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 export interface Surface {
   readonly room: Size;
   readonly edges: Edges;
-  readonly isStill: boolean;
+  /** How much of it the keyboard on the screen covers, from below. */
+  readonly covered: number;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
   readonly giveKeyboardBack: () => void;
@@ -60,6 +60,7 @@ export function useSurface(): Surface {
 export interface SurfaceViewProps extends Pick<ViewProps, "onKeyDownCapture"> {
   readonly ref?: RefObject<ViewRef | null> | undefined;
   readonly edges?: Edges | undefined;
+  readonly covered?: number | undefined;
   readonly color: Color;
   readonly style?: StyleProp<ViewStyle>;
   readonly onLayout?: ((event: LayoutChangeEvent) => void) | undefined;
@@ -72,6 +73,7 @@ const NOWHERE: Size = { width: 0, height: 0 };
 export function SurfaceView({
   ref,
   edges = NO_EDGES,
+  covered = 0,
   color,
   style,
   onLayout,
@@ -84,7 +86,6 @@ export function SurfaceView({
   const portal = usePortalStore();
   const [room, setRoom] = useState(NOWHERE);
 
-  const isStill = useReducedMotion();
   const locatePoint = useCallback(
     (x: number, y: number) => {
       const { x: left = 0, y: top = 0 } = view.current?.getBoundingClientRect() ?? {};
@@ -97,15 +98,15 @@ export function SurfaceView({
     () => ({
       room,
       edges,
+      covered,
       giveKeyboardBack,
-      isStill,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
         return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
       },
       locatePoint,
     }),
-    [room, edges, giveKeyboardBack, isStill, locatePoint],
+    [room, edges, covered, giveKeyboardBack, locatePoint],
   );
 
   return (

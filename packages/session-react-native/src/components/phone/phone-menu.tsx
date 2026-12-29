@@ -4,6 +4,7 @@ import {
   useSession,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
+import { use } from "react";
 import { StyleSheet, View } from "react-native";
 import { fade } from "../../theme/color.ts";
 import { useTheme } from "../../theme/theme.tsx";
@@ -24,6 +25,7 @@ import {
   PasteItem,
   SelectAllItem,
 } from "../toolbar-actions.tsx";
+import { PhoneContext } from "./phone-context.ts";
 
 export function PhoneQuickItems() {
   const session = useSession();
@@ -120,12 +122,13 @@ function QuickItem({
 export function PhoneTypeItem() {
   const { gives } = useInputState();
   const { focusSession } = useWorkbench();
+  const { hideBar } = use(PhoneContext);
+  const type = () => {
+    focusSession();
+    hideBar();
+  };
   return (
-    <MenuItem
-      icon="keyboard"
-      title="Type into the session"
-      onPress={gives ? focusSession : undefined}
-    />
+    <MenuItem icon="keyboard" title="Type into the session" onPress={gives ? type : undefined} />
   );
 }
 

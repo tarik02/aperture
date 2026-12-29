@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   createContext,
   type ReactNode,
   type Ref,
@@ -9,8 +10,9 @@ import {
   useState,
 } from "react";
 import { Animated, useAnimatedValue, type ViewProps } from "react-native";
+import { FADES, useMove } from "./motion.tsx";
 import { Portal } from "./portal.tsx";
-import { useSurface, type ViewRef } from "./surface.tsx";
+import type { ViewRef } from "./surface.tsx";
 
 const FADES_MS = 100;
 
@@ -40,14 +42,22 @@ export function Floats({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export interface FadingViewProps extends ViewProps {
+export interface FadingViewProps extends Omit<ViewProps, "style"> {
+  readonly style?: ComponentProps<typeof Animated.View>["style"];
   readonly ref?: Ref<ViewRef> | undefined;
   readonly isPlaced: boolean;
+  readonly duration?: number | undefined;
 }
 
-export function FadingView({ isPlaced, pointerEvents, style, ...view }: FadingViewProps) {
+export function FadingView({
+  isPlaced,
+  duration = FADES_MS,
+  pointerEvents,
+  style,
+  ...view
+}: FadingViewProps) {
   const { isShown, gone } = use(FloatedContext);
-  const { isStill } = useSurface();
+  const move = useMove();
   const opacity = useAnimatedValue(0);
   const isSeen = isShown && isPlaced;
   const ended = useEffectEvent(() => {
@@ -56,21 +66,12 @@ export function FadingView({ isPlaced, pointerEvents, style, ...view }: FadingVi
     }
   });
   useLayoutEffect(() => {
-    if (isStill) {
-      opacity.setValue(isSeen ? 1 : 0);
-      ended();
-      return;
-    }
-    Animated.timing(opacity, {
-      toValue: isSeen ? 1 : 0,
-      duration: FADES_MS,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        ended();
-      }
+    move(opacity, isSeen ? 1 : 0, {
+      duration,
+      easing: FADES,
+      onDone: () => ended(),
     });
-  }, [isSeen, isShown, isStill, opacity]);
+  }, [isSeen, isShown, duration, move, opacity]);
   return (
     <Animated.View
       {...view}

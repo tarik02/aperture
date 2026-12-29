@@ -1,24 +1,14 @@
-import { hostOf, type Target } from "@aperture-browser/session-client";
-import {
-  tabLabel,
-  tabPresence,
-  useInputState,
-  useSession,
-  useSessionSnapshot,
-} from "@aperture-browser/workbench-core";
+import { useInputState, useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
 import { useState } from "react";
-import { Image, ScrollView, StyleSheet, View } from "react-native";
-import { fade } from "../../theme/color.ts";
-import { useTheme } from "../../theme/theme.tsx";
-import { Button, IconButton } from "../../ui/button.tsx";
-import { Icon } from "../../ui/icon.tsx";
-import { Press } from "../../ui/press.tsx";
-import { Sheet } from "../../ui/sheet.tsx";
+import { StyleSheet, View } from "react-native";
+import { Button } from "../../ui/button.tsx";
+import { Sheet, SheetScroll } from "../../ui/sheet.tsx";
+import { useThumbSide } from "../../ui/side.ts";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
-import { useWorkbench } from "../../workbench/context.tsx";
-import { MemberDot } from "../members.tsx";
-import { TabFavicon } from "../tabs/tab-favicon.tsx";
+import { useTabOrder } from "../tabs/use-tab-order.ts";
+import { cardsIn } from "./cards.ts";
+import { TabCard } from "./tab-card.tsx";
 
 export interface TabSwitcherProps {
   readonly open: boolean;
@@ -27,7 +17,7 @@ export interface TabSwitcherProps {
 
 export function TabSwitcher({ open, onOpenChange }: TabSwitcherProps) {
   const session = useSession();
-  const { targets, selected } = useSessionSnapshot();
+  const { targets } = useSessionSnapshot();
   const { changes } = useInputState();
   const close = () => onOpenChange(false);
   const newTab = () => {
@@ -37,6 +27,7 @@ export function TabSwitcher({ open, onOpenChange }: TabSwitcherProps) {
 
   return (
     <Sheet
+      isTall
       head={
         <View style={styles.head}>
           <Text size="base" weight="500">
@@ -55,8 +46,6 @@ export function TabSwitcher({ open, onOpenChange }: TabSwitcherProps) {
       onClose={close}
     >
       <TabCards
-        selected={selected}
-        targets={targets}
         onSelect={(tab) => {
           session.select(tab);
           close();
@@ -66,128 +55,61 @@ export function TabSwitcher({ open, onOpenChange }: TabSwitcherProps) {
   );
 }
 
-function TabCards({
-  targets,
-  selected,
-  onSelect,
-}: {
-  readonly targets: readonly Target[];
-  readonly selected: number | undefined;
-  readonly onSelect: (tab: number) => void;
-}) {
-  const { edges } = useSurface();
-  return (
-    <ScrollView
-      contentContainerStyle={[styles.cards, { paddingBottom: edges.bottom + 12 }]}
-      style={styles.scrolled}
-    >
-      {targets.map((target) => (
-        <TabCard
-          key={target.tab}
-          isActive={target.tab === selected}
-          target={target}
-          onSelect={() => onSelect(target.tab)}
-        />
-      ))}
-    </ScrollView>
-  );
-}
-
-function TabCard({
-  target,
-  isActive,
-  onSelect,
-}: {
-  readonly target: Target;
-  readonly isActive: boolean;
-  readonly onSelect: () => void;
-}) {
+function TabCards({ onSelect }: { readonly onSelect: (tab: number) => void }) {
   const session = useSession();
-  const { colors, radii } = useTheme();
-  const { features, targetFaviconUrl } = useWorkbench();
+  const { edges } = useSurface();
+  const isAside = useThumbSide() !== "bottom";
+  const { targets, selected } = useSessionSnapshot();
   const { changes } = useInputState();
-  const { presence } = useSessionSnapshot();
-  const { watchers, holder } = tabPresence(target, features.presence ? presence : undefined);
-  const title = tabLabel(target);
-  const [now] = useState(Date.now);
-  const shape = target.height > 0 ? target.width / target.height : CARD_SHAPE;
+  const { order, dragged, lift, carry, drop } = useTabOrder();
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const [scrolled, setScrolled] = useState(0);
+  const places = cardsIn(room.width, targets.length, isAside);
 
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.card,
-          borderColor: isActive ? colors.primary : fade(colors.foreground, 0.1),
-          borderRadius: radii.xl,
-        },
-      ]}
+    <SheetScroll
+      contentContainerStyle={{ height: places.taken + edges.bottom + 16 }}
+      scrollEventThrottle={64}
+      style={styles.cards}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setRoom({ width: layout.width, height: layout.height })
+      }
+      onScroll={({ nativeEvent }) => setScrolled(nativeEvent.contentOffset.y)}
     >
-      <View style={styles.name}>
-        <TabFavicon src={targetFaviconUrl(target)} />
-        <Text lines={1} size="xs" style={styles.title} weight="500">
-          {title}
-        </Text>
-        <IconButton
-          hidesLabel
-          color={colors.mutedForeground}
-          icon="close"
-          label={`Close ${title}`}
-          onPress={changes ? () => session.closeTab(target.tab) : undefined}
-        />
-      </View>
-      <Press
-        label={`Switch to ${title}`}
-        role="tab"
-        state={{ selected: isActive }}
-        style={() => [styles.picture, { backgroundColor: colors.muted }]}
-        onPress={onSelect}
-      >
-        <Image
-          accessible={false}
-          fadeDuration={0}
-          source={{ uri: `${session.previewUrl(target.tab)}&shown=${now}` }}
-          style={[
-            { aspectRatio: shape },
-            shape > CARD_SHAPE ? { height: "100%" } : { width: "100%" },
-          ]}
-        />
-      </Press>
-      <View style={styles.foot}>
-        {target.mobile ? <Icon name="smartphone" color={colors.mutedForeground} size={12} /> : null}
-        <Text lines={1} size="xs" style={styles.title} tone="mutedForeground">
-          {hostOf(target.url)}
-        </Text>
-        {watchers.slice(0, 3).map((member) => (
-          <MemberDot key={member.id} holds={member.id === holder} member={member} />
-        ))}
-      </View>
-    </View>
+      {room.width === 0
+        ? null
+        : targets.map((target) => {
+            const at = order.indexOf(target.tab);
+            return (
+              <TabCard
+                key={target.tab}
+                canMove={changes && targets.length > 1}
+                isActive={target.tab === selected}
+                isDragged={target.tab === dragged}
+                isSeen={places.isSeen(at, scrolled, room.height)}
+                place={places.placeOf(at)}
+                size={places}
+                target={target}
+                onCarry={(place) => carry(target.tab, places.indexAt(place))}
+                onClose={changes ? () => session.closeTab(target.tab) : undefined}
+                onDrop={(place) => drop(target.tab, places.indexAt(place))}
+                onLift={() => lift(target.tab)}
+                onSelect={() => onSelect(target.tab)}
+              />
+            );
+          })}
+    </SheetScroll>
   );
 }
-
-const CARD_SHAPE = 4 / 3;
 
 const styles = StyleSheet.create({
   head: {
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingBottom: 12,
+    paddingBottom: 8,
     paddingLeft: 16,
     paddingRight: 12,
   },
-  scrolled: { flexGrow: 0 },
-  cards: { flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: 12 },
-  card: { borderWidth: 2, flexBasis: "45%", flexGrow: 1, maxWidth: "48.4%", overflow: "hidden" },
-  name: { alignItems: "center", flexDirection: "row", gap: 6, height: 40, paddingLeft: 10 },
-  title: { flex: 1 },
-  picture: { alignItems: "flex-start", aspectRatio: CARD_SHAPE, overflow: "hidden" },
-  foot: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 6,
-    height: 32,
-    paddingHorizontal: 10,
-  },
+  cards: { flex: 1 },
 });

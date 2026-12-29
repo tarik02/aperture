@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, useAnimatedValue, View } from "react-native";
+import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton } from "../button.tsx";
 import { Floats } from "../floats.tsx";
+import { useMove } from "../motion.tsx";
 import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface } from "../surface.tsx";
 import { Text } from "../text.tsx";
@@ -78,7 +79,7 @@ export function MenuSub({ isOff = false, width, children, ...look }: MenuSubProp
   );
 }
 
-const SLIDES_MS = 260;
+const SLIDES_MS = 300;
 
 interface SubPageProps {
   readonly title: string;
@@ -111,21 +112,20 @@ function SubPageView({
 }: SubPageProps & { readonly onGone: () => void }) {
   const { colors } = useTheme();
   const { room } = useSurface();
+  const move = useMove();
   const shown = useAnimatedValue(0);
   const gone = useEffectEvent(onGone);
 
   useEffect(() => {
-    Animated.timing(shown, {
-      toValue: isOpen ? 1 : 0,
+    move(shown, isOpen ? 1 : 0, {
       duration: SLIDES_MS,
-      easing: Easing.bezier(0.32, 0.72, 0, 1),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished && !isOpen) {
-        gone();
-      }
+      onDone: () => {
+        if (!isOpen) {
+          gone();
+        }
+      },
     });
-  }, [isOpen, shown]);
+  }, [isOpen, move, shown]);
 
   useBackButton(onBack, isOpen);
 

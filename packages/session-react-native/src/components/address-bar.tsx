@@ -6,6 +6,7 @@ import { TOUCHED } from "../platform.ts";
 import { fade } from "../theme/color.ts";
 import { SIZES } from "../theme/sizes.ts";
 import { useTheme } from "../theme/theme.tsx";
+import { Fill } from "../ui/fill.tsx";
 import { OFF } from "../ui/text.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 
@@ -34,7 +35,6 @@ export function AddressBar() {
       style={[
         styles.bar,
         {
-          backgroundColor: isLit ? lit : rest,
           borderColor: isLit ? fade(colors.input, 0.5) : "transparent",
           borderRadius: radii.lg,
         },
@@ -48,6 +48,7 @@ export function AddressBar() {
       onPointerEnter={over.enter}
       onPointerLeave={over.leave}
     >
+      <Fill isLit={isLit} lit={lit} rest={rest} style={{ borderRadius: radii.lg - 1 }} />
       <TextInput
         ref={addressRef}
         selectTextOnFocus

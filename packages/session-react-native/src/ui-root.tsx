@@ -2,6 +2,7 @@ import type { ApertureTheme } from "@aperture-browser/workbench-core";
 import { createContext, type ReactNode, use, useMemo } from "react";
 import type { Insets } from "react-native";
 import { ThemeProvider, type ThemeTokens } from "./theme/theme.tsx";
+import { MotionProvider } from "./ui/motion.tsx";
 import { type Edges, NO_EDGES } from "./ui/surface.tsx";
 
 export interface ApertureUIRootProps {
@@ -25,7 +26,9 @@ export function ApertureUIRoot({ theme, tokens, insets, children }: ApertureUIRo
   const edges = useMemo(() => ({ top, right, bottom, left }), [top, right, bottom, left]);
   return (
     <ThemeProvider theme={theme} tokens={tokens}>
-      <EdgesContext value={edges}>{children}</EdgesContext>
+      <MotionProvider>
+        <EdgesContext value={edges}>{children}</EdgesContext>
+      </MotionProvider>
     </ThemeProvider>
   );
 }

@@ -58,7 +58,13 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
   useImperativeHandle(
     ref,
     () => ({
-      focus: () => field.current?.focus(),
+      focus: () => {
+        // Android hides the keyboard of a field that keeps the focus, and has it back for none.
+        if (TOUCHED && field.current?.isFocused() === true) {
+          field.current.blur();
+        }
+        field.current?.focus();
+      },
       blur: () => field.current?.blur(),
     }),
     [],

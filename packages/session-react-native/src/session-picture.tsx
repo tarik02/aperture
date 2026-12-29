@@ -49,6 +49,8 @@ export interface SessionPictureProps {
    */
   readonly fits?: boolean | undefined;
   readonly style?: StyleProp<ViewStyle>;
+  /** What only shows, laid on the picture and beneath what takes its input. */
+  readonly marks?: ReactNode;
   /** Laid over the picture, such as the connection's state. */
   readonly children?: ReactNode;
 }
@@ -75,6 +77,10 @@ const held = (event: Modifiers) => {
 
 const NOWHERE: Size = { width: 0, height: 0 };
 
+/** A field that gets the focus that soon after a tap got it by that, and is typed into. */
+const FIELD_AFTER_TAP_MS = 1500;
+const FIELD_LEFT_MS = 300;
+
 /** All of the room, where only a rounding leaves some of it: it shows as a line. */
 const reaching = (taken: number, room: number) => (taken > 0 && room - taken < 2 ? room : taken);
 
@@ -89,13 +95,14 @@ export function SessionPicture({
   platform: { VideoView },
   fits = true,
   style,
+  marks,
   children,
 }: SessionPictureProps) {
   const snapshot = useSnapshotOf(session);
   const url = useVideoUrl(session);
   const [stage, setStage] = useState(NOWHERE);
   const keys = useRef<SessionKeysHandle>(null);
-  useImperativeHandle(ref, () => ({ focus: () => keys.current?.focus() }), []);
+  useImperativeHandle(ref, () => ({ focus: () => focus() }));
   const { input } = session;
 
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
@@ -125,22 +132,39 @@ export function SessionPicture({
     }
   }, [session, settled]);
 
-  // A field of the page that gets the focus is typed into, for which a phone has to bring
-  // up its keyboard; it goes when the page has none any more.
   const gives = snapshot.features.input.write;
-  const typing = useEffectEvent((isTyping: boolean) => {
+  const { typing } = snapshot;
+  const tapped = useRef(0);
+  const isForField = useRef(false);
+  const fieldLeft = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const followField = useEffectEvent(() => {
+    clearTimeout(fieldLeft.current);
     if (!TOUCHED || !gives) {
       return;
     }
-    if (isTyping) {
+    if (typing && Date.now() - tapped.current < FIELD_AFTER_TAP_MS) {
+      isForField.current = true;
       keys.current?.focus();
-    } else {
-      keys.current?.blur();
+    } else if (!typing && isForField.current) {
+      // Between one field and the next there is none for a moment.
+      fieldLeft.current = setTimeout(() => {
+        isForField.current = false;
+        keys.current?.blur();
+      }, FIELD_LEFT_MS);
     }
   });
-  useEffect(() => typing(snapshot.typing), [snapshot.typing]);
+  useEffect(() => followField(), [typing]);
+  useEffect(() => () => clearTimeout(fieldLeft.current), []);
+
+  const focus = () => {
+    isForField.current = typing;
+    keys.current?.focus();
+  };
 
   const finger = (phase: FingerPhase) => (event: GestureResponderEvent) => {
+    if (phase === "up") {
+      tapped.current = Date.now();
+    }
     for (const touch of event.nativeEvent.changedTouches) {
       input.finger(phase, {
         id: Number(touch.identifier),
@@ -217,6 +241,7 @@ export function SessionPicture({
           <VideoView streamURL={url} objectFit="cover" style={StyleSheet.absoluteFill} />
         </View>
       ) : null}
+      {marks}
       <View
         accessibilityLabel={watched?.title}
         style={[StyleSheet.absoluteFill, TOUCHED ? undefined : cursorOf(snapshot.cursor)]}

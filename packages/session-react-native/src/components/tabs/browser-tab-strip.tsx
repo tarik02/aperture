@@ -4,14 +4,22 @@ import {
   useSession,
   useSessionSnapshot,
 } from "@aperture-browser/workbench-core";
-import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import {
+  type ComponentRef,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Animated, ScrollView, StyleSheet, useAnimatedValue, View } from "react-native";
 import { TOUCHED } from "../../platform.ts";
 import { type Color, fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
 import { IconButton } from "../../ui/button.tsx";
 import { useHoverIntent } from "../../ui/hover-card.tsx";
 import { Floats } from "../../ui/floats.tsx";
+import { SETTLES, useMove } from "../../ui/motion.tsx";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import type { WheelEvent } from "../../wheel.ts";
@@ -19,6 +27,7 @@ import { useWorkbench } from "../../workbench/context.tsx";
 import { BrowserTab } from "./browser-tab.tsx";
 import { placesIn } from "./strip.ts";
 import { TabPreview } from "./tab-preview.tsx";
+import { SLIDES_MS } from "./use-tab-drag.ts";
 import { useTabOrder } from "./use-tab-order.ts";
 
 const NEW_WIDTH = SIZES.small + 4;
@@ -47,12 +56,8 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
   );
   const scroll = useStripScroll(room, Math.max(places.taken - room, 0));
 
-  // Only what stands elsewhere slides there: with another width all of them stand elsewhere.
-  const widthBefore = useRef(places.width);
-  const slides = widthBefore.current === places.width;
-  useEffect(() => {
-    widthBefore.current = places.width;
-  });
+  const slides = useJustChanged(order.join(" "));
+  const plus = useSlidAlong(Math.min(places.taken, room), slides);
 
   const recorded = recordings.recordings.filter(recordingRuns).map(({ tab }) => tab);
   const previewed = targets.find(({ tab }) => tab === hovered?.subject);
@@ -135,9 +140,9 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
           {scroll.hides.end ? <Fade color={color} side="right" /> : null}
         </View>
       )}
-      <View style={styles.new}>
+      <Animated.View style={[styles.new, { transform: [{ translateX: plus }] }]}>
         <IconButton icon="plus" iconSize={12} label="New tab" size={SIZES.small} onPress={newTab} />
-      </View>
+      </Animated.View>
       <Floats>
         {TOUCHED ||
         dragged !== undefined ||
@@ -151,10 +156,36 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
   );
 }
 
+/** True for as long as what slides for a change of `what` takes. */
+function useJustChanged(what: string): boolean {
+  const before = useRef({ what, at: Number.NEGATIVE_INFINITY });
+  if (before.current.what !== what) {
+    before.current = { what, at: performance.now() };
+  }
+  return performance.now() - before.current.at < SLIDES_MS;
+}
+
+/** What is to be added to a new place for it to be slid to from the one before. */
+function useSlidAlong(place: number, slides: boolean): Animated.Value {
+  const move = useMove();
+  const by = useAnimatedValue(0);
+  const before = useRef(place);
+  useLayoutEffect(() => {
+    const from = before.current - place;
+    before.current = place;
+    if (from !== 0) {
+      by.setValue(slides ? from : 0);
+      move(by, 0, { duration: SLIDES_MS, easing: SETTLES, isLaidOut: true });
+    }
+  }, [by, move, place, slides]);
+  return by;
+}
+
 function Fade({ color, side }: { readonly color: Color; readonly side: "left" | "right" }) {
   return (
     <View
-      pointerEvents="none"
+      // The wheel goes to the strip from here, and a press to the tab below.
+      pointerEvents="box-none"
       style={[
         styles.fade,
         { [side]: 0, backgroundImage: `linear-gradient(to ${side}, ${fade(color, 0)}, ${color})` },

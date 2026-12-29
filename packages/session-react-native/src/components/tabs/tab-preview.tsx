@@ -1,9 +1,10 @@
 import type { Target } from "@aperture-browser/session-client";
 import { tabLabel, useSession } from "@aperture-browser/workbench-core";
 import { useState } from "react";
-import { Image, StyleSheet, View } from "react-native";
+import { Animated, Image, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { HoverCardView } from "../../ui/hover-card.tsx";
+import { FADES, useMove } from "../../ui/motion.tsx";
 import { type Anchor, useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import { TabAutoCloseNote } from "./tab-auto-close.tsx";
@@ -11,6 +12,7 @@ import { TabAutoCloseNote } from "./tab-auto-close.tsx";
 const PICTURE_WIDTH = 640;
 const CARD_WIDTH = 320;
 const MOST_PICTURES = 64;
+const COMES_MS = 150;
 
 const lastPictures = new Map<string, string>();
 
@@ -59,6 +61,8 @@ function TabPicture({ target }: { readonly target: Target }) {
     return url.toString();
   });
   const [before] = useState(() => lastPictures.get(key));
+  const move = useMove();
+  const shown = useAnimatedValue(0);
   const page = {
     aspectRatio: target.height > 0 ? target.width / target.height : 16 / 9,
     width: "100%",
@@ -68,12 +72,15 @@ function TabPicture({ target }: { readonly target: Target }) {
       {before === undefined ? null : (
         <Image accessible={false} fadeDuration={0} source={{ uri: before }} style={page} />
       )}
-      <Image
+      <Animated.Image
         accessible={false}
         fadeDuration={0}
         source={{ uri }}
-        style={[styles.now, page]}
-        onLoad={() => remember(key, uri)}
+        style={[styles.now, page, { opacity: shown }]}
+        onLoad={() => {
+          remember(key, uri);
+          move(shown, 1, { duration: COMES_MS, easing: FADES });
+        }}
       />
     </View>
   );
