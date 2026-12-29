@@ -57,6 +57,7 @@ impl FilesTool {
                 address a file is fetched from or put to; where it serves itself, a file is \
                 at `/files/<path>` and an upload is put at `/uploads/<name>`."
                 .into(),
+            output_schema: None,
             input_schema: json!({
                 "type": "object",
                 "properties": {

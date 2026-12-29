@@ -82,7 +82,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
 
@@ -128,7 +128,7 @@ jobs:
             pnpm tools files cli --target "$target" --out files
           done
 
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: release-files-cli-${{ matrix.name }}
           path: files/*
@@ -148,16 +148,16 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32.1.1
 
       - uses: ./.github/actions/tools
 
       # The programs the runner's file is made of, for the next run; the files are not.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18.0.0
         with:
           name: aperture-browser
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -180,7 +180,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           pnpm tools smoke bundles files/aperture-runner-*.tar.zst files/aperture-chromium-*.tar.zst
 
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         if: inputs.version != ''
         with:
           name: release-files-bundles-${{ matrix.arch }}
@@ -198,7 +198,7 @@ jobs:
     if: inputs.version == ''
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
 
       - uses: ./.github/actions/tools
 
@@ -213,7 +213,7 @@ jobs:
           pnpm tools version set "$VERSION"
           git status --short
 
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           pattern: release-files-*
           merge-multiple: true

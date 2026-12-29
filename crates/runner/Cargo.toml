@@ -11,22 +11,23 @@ aperture-gateway.workspace = true
 aperture-release.workspace = true
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws"] }
-browse-capture = { git = "https://github.com/anomalyco/browse", rev = "be5528ff2194c8defab74d41e13abb7cb149548e" }
-browse-core = { git = "https://github.com/anomalyco/browse", rev = "be5528ff2194c8defab74d41e13abb7cb149548e" }
-browse-page = { git = "https://github.com/anomalyco/browse", rev = "be5528ff2194c8defab74d41e13abb7cb149548e" }
+browse-capture = { git = "https://github.com/anomalyco/browse", rev = "e65486d95cff47ce8e9ac264aff6e89045cbf1da" }
+browse-cdp = { git = "https://github.com/anomalyco/browse", rev = "e65486d95cff47ce8e9ac264aff6e89045cbf1da" }
+browse-core = { git = "https://github.com/anomalyco/browse", rev = "e65486d95cff47ce8e9ac264aff6e89045cbf1da" }
+browse-page = { git = "https://github.com/anomalyco/browse", rev = "e65486d95cff47ce8e9ac264aff6e89045cbf1da" }
 aperture-tunnel.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 fast-socks5 = "1"
 native-tls = "0.2"
 tokio-native-tls = "0.3"
 url = "2"
 ipnet = "2"
-browse-script = { git = "https://github.com/anomalyco/browse", rev = "be5528ff2194c8defab74d41e13abb7cb149548e" }
+browse-script = { git = "https://github.com/anomalyco/browse", rev = "e65486d95cff47ce8e9ac264aff6e89045cbf1da" }
 buffa = { version = "0.9", features = ["json"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive", "env"] }
-connectrpc = "0.9"
-if-addrs = "0.15"
+connectrpc = "0.10"
+if-addrs = "0.16"
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 gstreamer-allocators = "0.25"
@@ -35,8 +36,8 @@ parse-size = "1.1.0"
 percent-encoding = "2"
 png = "0.18"
 rustix = { version = "1", features = ["fs"] }
-rmcp = { version = "3.9.0", features = ["server", "transport-streamable-http-server"] }
-str0m = { version = "0.24.1", default-features = false, features = ["openssl"] }
+rmcp = { version = "3.17.1", features = ["server", "transport-streamable-http-server"] }
+str0m = { version = "0.26", default-features = false, features = ["openssl"] }
 thiserror.workspace = true
 futures-util.workspace = true
 libc.workspace = true
@@ -48,15 +49,15 @@ tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
-hickory-resolver = "0.26.3"
-rcgen = "0.14.10"
+hickory-resolver = "0.26.4"
+rcgen = "0.14.12"
 # The TLS of the client aperture-release downloads the browser with.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
-sha2 = "0.10"
-hmac = "0.12"
+sha2 = "0.11"
+hmac = "0.13"
 regex = "1"
 toml = "1"
 mime_guess = "2"
 
 [build-dependencies]
-connectrpc-build = "0.9"
+connectrpc-build = "0.10"

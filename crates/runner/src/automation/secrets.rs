@@ -142,6 +142,7 @@ impl DownloadTool {
                 `sha`, saves a secret a result showed masked, as it was, in place of evaluating \
                 anything: of the last 256 secrets masked in the session."
                 .into(),
+            output_schema: None,
             input_schema: schema,
         }
     }

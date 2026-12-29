@@ -585,35 +585,30 @@ export const makeProviders = Effect.fn("Providers.make")(function* () {
           );
           return Option.none<ActiveProvider>();
         }
-        return Option.map(
-          secret,
-          (opened): ActiveProvider => ({
-            id: provider.id,
-            name: provider.name,
-            ...(provider.kind === "oauth2" && provider.endpoints !== null
-              ? { kind: "oauth2", endpoints: provider.endpoints }
-              : { kind: "oidc", discoveryUrl: discoveryOf(provider.issuer) }),
-            clientId: provider.clientId,
-            clientSecret: Redacted.make(opened),
-            scopes: provider.scopes,
-            provision: provider.provision,
-            domains: provider.domains,
-            stored: true,
-          }),
-        );
+        return Option.map(secret, (opened): ActiveProvider => ({
+          id: provider.id,
+          name: provider.name,
+          ...(provider.kind === "oauth2" && provider.endpoints !== null
+            ? { kind: "oauth2", endpoints: provider.endpoints }
+            : { kind: "oidc", discoveryUrl: discoveryOf(provider.issuer) }),
+          clientId: provider.clientId,
+          clientSecret: Redacted.make(opened),
+          scopes: provider.scopes,
+          provision: provider.provision,
+          domains: provider.domains,
+          stored: true,
+        }));
       }),
     );
     return [
-      ...settings.providers.map(
-        (provider): ActiveProvider => ({
-          ...provider,
-          kind: "oidc",
-          scopes: SCOPES,
-          provision: settings.provisionPeople,
-          domains: settings.provisionDomains,
-          stored: false,
-        }),
-      ),
+      ...settings.providers.map((provider): ActiveProvider => ({
+        ...provider,
+        kind: "oidc",
+        scopes: SCOPES,
+        provision: settings.provisionPeople,
+        domains: settings.provisionDomains,
+        stored: false,
+      })),
       ...Arr.getSomes(added),
     ];
   });

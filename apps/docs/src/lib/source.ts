@@ -3,7 +3,7 @@ import { loader, type MetaData, type VirtualFile } from "fumadocs-core/source";
 import { pageSchema } from "fumadocs-core/source/schema";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineCollections } from "fumadocs-mdx/macro";
-import { remarkRepositoryLinks, remarkTitle, titleOf } from "./markdown.ts";
+import { remarkRepositoryLinks, remarkTitle } from "./markdown.ts";
 import { pages } from "./pages.ts";
 
 /**
@@ -15,8 +15,7 @@ export const files = defineCollections({
   dir: "../..",
   files: ["README.md", "docs/*.md", "packages/*/README.md"],
   async: true,
-  schema: ({ source }) =>
-    pageSchema.extend({ title: pageSchema.shape.title.default(titleOf(source) ?? "Aperture") }),
+  schema: pageSchema,
   mdxOptions: applyMdxPreset({
     remarkPlugins: (plugins) => [remarkTitle, remarkRepositoryLinks, remarkMdxMermaid, ...plugins],
   }),

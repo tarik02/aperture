@@ -6,10 +6,11 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+data-encoding.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 tar = "0.4"
 tokio.workspace = true
 tracing.workspace = true
-zstd = "0.13"
+zstd = "0.14"
