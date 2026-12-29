@@ -1,5 +1,4 @@
 import {
-  type ComponentProps,
   createContext,
   type ReactNode,
   type Ref,
@@ -42,16 +41,23 @@ export function Floats({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export interface FadingViewProps extends Omit<ViewProps, "style"> {
-  readonly style?: ComponentProps<typeof Animated.View>["style"];
+export interface FadingViewProps extends ViewProps {
   readonly ref?: Ref<ViewRef> | undefined;
   readonly isPlaced: boolean;
   readonly duration?: number | undefined;
+  /** Never moved with `isLaidOut`: all values of one view go by one driver, or it throws. */
+  readonly shift?: Shift | undefined;
+}
+
+export interface Shift {
+  readonly x: Animated.Value;
+  readonly y: Animated.Value;
 }
 
 export function FadingView({
   isPlaced,
   duration = FADES_MS,
+  shift,
   pointerEvents,
   style,
   ...view
@@ -77,7 +83,11 @@ export function FadingView({
       {...view}
       collapsable={false}
       pointerEvents={isShown ? pointerEvents : "none"}
-      style={[style, { opacity }]}
+      style={[
+        style,
+        { opacity },
+        shift && { transform: [{ translateX: shift.x }, { translateY: shift.y }] },
+      ]}
     />
   );
 }
