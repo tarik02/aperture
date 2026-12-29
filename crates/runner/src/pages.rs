@@ -91,7 +91,7 @@ const WORLD: &str = "aperture";
 /// Tells as well whether a field to write into has the focus, each time that changes. A
 /// frame tells of its own fields: a document whose focus is in a frame leaves the telling
 /// to the frame, which may be another page's, and says nothing of it.
-const SCRIPT: &str = r#"(() => {
+pub const SCRIPT: &str = r#"(() => {
   if (globalThis.apertureListens) return;
   globalThis.apertureListens = true;
   const writes = "textarea, input:not([type=button], [type=checkbox], [type=color], [type=file], [type=hidden], [type=image], [type=radio], [type=range], [type=reset], [type=submit])";
@@ -304,15 +304,50 @@ async fn show(
 }
 
 #[derive(Clone)]
+pub struct Bindings {
+    menus: broadcast::Sender<Menu>,
+    typing: broadcast::Sender<Typing>,
+    drag_target: broadcast::Sender<DragTarget>,
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        Self {
+            menus: broadcast::Sender::new(16),
+            typing: broadcast::Sender::new(16),
+            drag_target: broadcast::Sender::new(16),
+        }
+    }
+}
+
+impl Bindings {
+    pub fn called(&self, target: String, name: &str, payload: &str) {
+        match name {
+            CALL => match serde_json::from_str::<Menu>(payload) {
+                Ok(menu) => drop(self.menus.send(Menu { target, ..menu })),
+                Err(err) => warn!(page = target, %err, "a page's menu is not read"),
+            },
+            TYPING => drop(self.typing.send(Typing {
+                target,
+                editable: payload == "1",
+            })),
+            DRAG_TARGET => drop(self.drag_target.send(DragTarget {
+                target,
+                accepted: payload == "1",
+            })),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct Pages {
     browser: Browser,
     tabs: Tabs,
     /// Whether pages get the files they ask for.
     uploads: bool,
     open: watch::Sender<Vec<Open>>,
-    menus: broadcast::Sender<Menu>,
-    typing: broadcast::Sender<Typing>,
-    drag_target: broadcast::Sender<DragTarget>,
+    bindings: Bindings,
     /// The targets' pages by the DevTools session each is attached as.
     attached: Arc<watch::Sender<Vec<(String, String)>>>,
     /// Which ways the history of each target's page goes.
@@ -347,9 +382,10 @@ impl Pages {
             tabs,
             uploads,
             open: watch::Sender::new(Vec::new()),
-            menus: broadcast::Sender::new(16),
-            typing: broadcast::Sender::new(16),
-            drag_target: broadcast::Sender::new(16),
+            bindings: match &browser {
+                Browser::Native(native) => native.bindings().cloned().unwrap_or_default(),
+                Browser::Chromium(_) => Bindings::default(),
+            },
             attached: Arc::new(watch::Sender::new(Vec::new())),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
@@ -460,17 +496,17 @@ impl Pages {
 
     /// The menus pages are asked for, as they are.
     pub fn menus(&self) -> broadcast::Receiver<Menu> {
-        self.menus.subscribe()
+        self.bindings.menus.subscribe()
     }
 
     /// Whether a field to write into has the focus in a page, each time that changes.
     pub fn typing(&self) -> broadcast::Receiver<Typing> {
-        self.typing.subscribe()
+        self.bindings.typing.subscribe()
     }
 
     /// Whether the page accepts what is currently dragged over it, each time that changes.
     pub fn drag_target(&self) -> broadcast::Receiver<DragTarget> {
-        self.drag_target.subscribe()
+        self.bindings.drag_target.subscribe()
     }
 
     /// Answers a request with files, or with none, which leaves the page without. False
@@ -1162,23 +1198,13 @@ impl Follower {
                     open.push(asked);
                 });
             }
-            "Runtime.bindingCalled" if event.params["name"] == CALL => {
-                let said = event.params["payload"].as_str().unwrap_or_default();
-                // The page's own scripts do not reach the binding, which is of the
-                // runner's world: what is no menu is the runner's script gone wrong.
-                match serde_json::from_str::<Menu>(said) {
-                    // Nobody watching is fine.
-                    Ok(menu) => drop(self.pages.menus.send(Menu { target, ..menu })),
-                    Err(err) => warn!(page = target, %err, "a page's menu is not read"),
+            "Runtime.bindingCalled" => {
+                if let (Some(name), Some(payload)) = (
+                    event.params["name"].as_str(),
+                    event.params["payload"].as_str(),
+                ) {
+                    self.pages.bindings.called(target, name, payload);
                 }
-            }
-            "Runtime.bindingCalled" if event.params["name"] == TYPING => {
-                let editable = event.params["payload"] == "1";
-                drop(self.pages.typing.send(Typing { target, editable }));
-            }
-            "Runtime.bindingCalled" if event.params["name"] == DRAG_TARGET => {
-                let accepted = event.params["payload"] == "1";
-                drop(self.pages.drag_target.send(DragTarget { target, accepted }));
             }
             _ => {}
         }

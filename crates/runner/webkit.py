@@ -42,6 +42,12 @@ trust = Gio.TlsFileDatabase.new("/etc/aperture.pem")
 windows = {}
 requests = {}
 serial = itertools.count(1)
+page_script = """(() => {
+    const bind = name => payload => window.webkit.messageHandlers[name].postMessage(payload);
+    const apertureMenu = bind("apertureMenu");
+    const apertureTyping = bind("apertureTyping");
+    const apertureDragTarget = bind("apertureDragTarget");
+""" + Path("/etc/pages.js").read_text() + "})();"
 
 
 def send(message):
@@ -129,12 +135,23 @@ def tls_failed(view, url, cert, errors):
     return True
 
 
+def binding_called(_, value, key, name):
+    if key not in windows or not value.is_string():
+        return
+    payload = value.to_string()
+    if len(payload) <= 1024 * 1024:
+        send({"target": key, "binding": name, "payload": payload})
+
+
 def create(opener=None):
     key = uuid.uuid4().hex
     win = Gtk.Window(decorated=False)
     manager = WebKit.UserContentManager()
+    for name in ("apertureMenu", "apertureTyping", "apertureDragTarget"):
+        manager.connect(f"script-message-received::{name}", binding_called, key, name)
+        manager.register_script_message_handler(name, "aperture")
     manager.add_script(WebKit.UserScript.new_for_world(
-        "void 0", WebKit.UserContentInjectedFrames.ALL_FRAMES,
+        page_script, WebKit.UserContentInjectedFrames.ALL_FRAMES,
         WebKit.UserScriptInjectionTime.START, "aperture", None, None,
     ))
     args = {"related_view": windows[opener][1]} if opener else {"network_session": network}

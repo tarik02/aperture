@@ -25,7 +25,7 @@ use tokio::{
 use tokio_util::codec::{FramedRead, LinesCodec};
 
 use super::{Native, Page, Saved};
-use crate::pages::{Along, History, Request};
+use crate::pages::{Along, Bindings, History, Request};
 
 #[derive(Deserialize)]
 struct Window {
@@ -45,6 +45,11 @@ enum Message {
     Update {
         views: Vec<Window>,
         requests: Vec<Request>,
+    },
+    Binding {
+        target: String,
+        binding: String,
+        payload: String,
     },
     Download {
         saved: Saved,
@@ -100,6 +105,7 @@ impl View {
 
 struct WebKit {
     shared: PathBuf,
+    bindings: Bindings,
     commands: mpsc::Sender<Command>,
     views: watch::Receiver<Vec<Window>>,
     pages: watch::Receiver<Vec<Page>>,
@@ -133,14 +139,17 @@ pub(super) async fn connect(
     let (pages, ready) = watch::channel(Vec::new());
     let (downloads, _) = broadcast::channel(128);
     let saved = downloads.clone();
+    let bindings = Bindings::default();
+    let calls = bindings.clone();
     tokio::spawn(async move {
-        if let Err(err) = follow(stream, incoming, views, requests, saved).await {
+        if let Err(err) = follow(stream, incoming, views, requests, saved, calls).await {
             tracing::warn!("WebKit host connection ended: {err:#}");
         }
     });
     tokio::spawn(bind(current.clone(), compositor.windows(), pages));
     Ok(Arc::new(WebKit {
         shared: shared.to_owned(),
+        bindings,
         commands,
         views: current,
         pages: ready,
@@ -155,6 +164,7 @@ async fn follow(
     views: watch::Sender<Vec<Window>>,
     requests: watch::Sender<Vec<Request>>,
     downloads: broadcast::Sender<Saved>,
+    bindings: Bindings,
 ) -> anyhow::Result<()> {
     let (reader, mut writer) = stream.into_split();
     let mut messages = FramedRead::new(reader, LinesCodec::new_with_max_length(32 * 1024 * 1024));
@@ -178,6 +188,10 @@ async fn follow(
                             *previous = open;
                             true
                         });
+                        continue;
+                    }
+                    Message::Binding { target, binding, payload } => {
+                        bindings.called(target, &binding, &payload);
                         continue;
                     }
                     Message::Download {saved} => {let _ = downloads.send(saved); continue; }
@@ -258,6 +272,9 @@ impl Native for WebKit {
 
     fn pages(&self) -> watch::Receiver<Vec<Page>> {
         self.pages.clone()
+    }
+    fn bindings(&self) -> Option<&Bindings> {
+        Some(&self.bindings)
     }
     fn requests(&self) -> Option<watch::Receiver<Vec<Request>>> {
         Some(self.requests.clone())

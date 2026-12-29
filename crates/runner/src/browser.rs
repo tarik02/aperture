@@ -527,6 +527,8 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
     }
     if spec.engine == Engine::Firefox {
         files.push(("firefox.js", firefox_preferences(spec)));
+    } else if spec.engine == Engine::Webkit {
+        files.push(("pages.js", crate::pages::SCRIPT.to_owned()));
     }
     if spec.network.reaches_out() {
         // The machine's resolvers are not the session's, and are often on the machine's

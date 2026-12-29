@@ -54,6 +54,9 @@ pub trait Native: Send + Sync {
         Ok(())
     }
     async fn shutdown(&self) -> anyhow::Result<()>;
+    fn bindings(&self) -> Option<&crate::pages::Bindings> {
+        None
+    }
     fn requests(&self) -> Option<watch::Receiver<Vec<crate::pages::Request>>> {
         None
     }
