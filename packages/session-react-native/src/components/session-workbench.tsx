@@ -37,25 +37,11 @@ export interface SessionWorkbenchProps extends Omit<
   "contributions" | "children" | "features"
 > {
   readonly features?: ApertureSessionFeatures | undefined;
-  /**
-   * More for the workbench's slots, each in place of the workbench's own of the same id;
-   * or a function of the workbench's own that gives all there are to be.
-   */
   readonly contributions?: WorkbenchContributions | undefined;
   readonly style?: StyleProp<ViewStyle>;
-  /**
-   * Another arrangement of the workbench's parts, in place of the usual one: the title
-   * bar, the toolbar, the picture and the page's menu.
-   */
   readonly children?: ReactNode;
 }
 
-/**
- * One session as a browser to work in, below a `SessionProvider`: the tab strip with the
- * session's members, the toolbar with its menus, the picture, and the menu of a right click
- * in it. On a phone it is the picture with a bar at its foot. It takes the room it is given
- * and is laid out by that, not by the screen.
- */
 export function SessionWorkbench({
   contributions,
   features,

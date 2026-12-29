@@ -5,10 +5,8 @@ import { type Lease, useLease, useSession, useSessionSnapshot } from "./session.
 /** The session gives a tab to whoever asked when its holder has not answered for this long. */
 export const ANSWER_WITHIN_SECONDS = 10;
 
-/** Whether asking takes the tab: an admin's does, and anyone's from the automation. */
 export const takesAtOnce = ({ role, holder }: Lease) => role === "admin" || holder?.agent === true;
 
-/** Who holds the watched tab. `opens` where a sentence starts with it. */
 export function holderName({ holder }: Lease, opens: boolean): string {
   if (holder === undefined) {
     return opens ? "Someone" : "someone";

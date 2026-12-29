@@ -25,8 +25,7 @@ export function useTabOrder(): TabOrder {
   const tabs = useMemo(() => targets.map(({ tab }) => tab), [targets]);
   const told = tabs.join(" ");
 
-  // The session tells the new order, and until then it is taken for done. What it does not
-  // do it tells nothing of here, and the tab goes back.
+  // Until the session tells the new order it is taken for done.
   useEffect(() => {
     setCarried((before) => (before?.isHeld === true ? before : undefined));
   }, [told]);

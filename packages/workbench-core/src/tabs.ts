@@ -19,7 +19,6 @@ function simplifyUrl(url: string): string {
 export interface TabPresence {
   readonly watchers: readonly Member[];
   readonly holder: number | undefined;
-  /** Someone asks this member for the tab: it says so also while another is watched. */
   readonly askedOfYou: boolean;
 }
 
@@ -29,7 +28,6 @@ export function tabPresence(target: Target, presence: Presence | undefined): Tab
   }
   const held = presence.held.find((one) => one.tab === target.tab);
   const others = presence.members.filter((member) => member.id !== presence.you);
-  // Who drives the tab matters more than who watches it.
   const holding = others.filter((member) => member.id === held?.holder);
   const watching = others.filter(
     (member) => member.tab === target.tab && member.id !== held?.holder,

@@ -8,11 +8,6 @@ import { type Edges, NO_EDGES } from "./ui/surface.tsx";
 export interface ApertureUIRootProps {
   readonly theme?: ApertureTheme | undefined;
   readonly tokens?: ThemeTokens | undefined;
-  /**
-   * What the system has over the workbench's edges, such as `useSafeAreaInsets` of
-   * `react-native-safe-area-context` tells it: the workbench is drawn up to there, with
-   * nothing to press below it. None where the app keeps clear of the edges itself.
-   */
   readonly insets?: Insets | undefined;
   readonly children?: ReactNode;
 }

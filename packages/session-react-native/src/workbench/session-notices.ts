@@ -46,8 +46,7 @@ export function useDownloadNotices() {
     }
     const ended = downloads.filter(({ state }) => state === "done" || state === "failed");
     const news = ended.filter(({ id }) => seen?.includes(id) === false);
-    // The session tells who is there after what was downloaded: those there are by then had
-    // ended before. What ends while a phone lets go of the session is told once it is back.
+    // Those that are there before anybody is had ended before.
     if (seen === undefined || news.length > 0) {
       setSeen([...(seen ?? []), ...(seen === undefined ? ended : news).map(({ id }) => id)]);
     }

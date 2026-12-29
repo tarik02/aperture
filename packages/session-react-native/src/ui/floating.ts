@@ -67,7 +67,7 @@ export function useFloating({
   const { room } = useSurface();
   const ref = useRef<ViewRef>(null);
   const latest = useRef(0);
-  // Not a state, which React may draw a frame later: this it draws at once.
+  // Not a state, which React may draw a frame later.
   const [store] = useState(() => makeStore<Place | undefined>(undefined));
   const place = useStore(store);
   const maxHeight = place?.maxHeight ?? room.height;

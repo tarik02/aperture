@@ -35,7 +35,6 @@ export function MenuButton({
     const at = { x: nativeEvent.clientX, y: nativeEvent.clientY };
     [...levels.current].reverse().find((level) => level[what](at));
   };
-  // A mouse opens it as its button goes down, and may be let go on what is to be chosen.
   const byMouse: ViewProps = {
     onPointerDown: ({ nativeEvent }) => {
       if (nativeEvent.button === 0) {

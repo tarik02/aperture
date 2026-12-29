@@ -1,4 +1,3 @@
-/** A color as `#rrggbb`, or `#rrggbbaa` where something shows through it. */
 export type Color = `#${string}`;
 
 interface Rgba {
@@ -47,7 +46,6 @@ interface Oklch {
 const channel = (linear: number) =>
   255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055);
 
-/** What a screen shows of an `oklch()` of CSS, which React Native does not know. */
 export const colorOfOklch = ({ lightness, chroma, hue }: Oklch, alpha = 1): Color => {
   const angle = (hue * Math.PI) / 180;
   const a = chroma * Math.cos(angle);

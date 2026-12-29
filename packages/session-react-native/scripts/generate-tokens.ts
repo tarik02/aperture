@@ -5,7 +5,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { colorOfOklch } from "../src/theme/color.ts";
 
-// The colors of the web's workbench, as React Native takes them: `oklch()` is not known there.
 const TAKEN = [
   "background",
   "foreground",

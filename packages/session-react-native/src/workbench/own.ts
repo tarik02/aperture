@@ -50,12 +50,7 @@ import {
   TypeItem,
 } from "../components/toolbar-actions.tsx";
 
-/**
- * What the workbench puts into its own slots. An embedder's contribution with one of these
- * ids takes that one's place, and a function of this list can leave any of them out. They are
- * the web's, but for what this workbench has not: the files, what was kept of the session, the
- * tabs on the side, the inspector and drawing. Their ids are free for an app's own.
- */
+/** The web's, without what this workbench has not: those ids are free for an app's own. */
 export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "action.keyboard", slot: "toolbar.actions", order: 100, component: KeyboardAction },
   { id: "action.recording", slot: "toolbar.actions", order: 300, component: RecordingAction },

@@ -35,7 +35,6 @@ export function Pulse({
   return <Animated.View style={[style, { opacity: shown }]}>{children}</Animated.View>;
 }
 
-/** Grows and goes again and again, behind what asks to be seen. */
 export function Ping({ style }: { readonly style: StyleProp<ViewStyle> }) {
   const isStill = useStill();
   const gone = useAnimatedValue(0);

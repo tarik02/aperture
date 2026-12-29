@@ -25,9 +25,7 @@ const useAround = (): Around => {
 export interface SessionProviderProps {
   readonly session: Session;
   readonly platform: NativePlatform;
-  /** What keeps the session connected, as `useKeptSession` does: it tells how that goes. */
   readonly kept?: KeptSessionState | undefined;
-  /** Offered where the connection is closed; what `kept` has when left out. */
   readonly reconnect?: (() => void) | undefined;
   readonly children?: ReactNode;
 }

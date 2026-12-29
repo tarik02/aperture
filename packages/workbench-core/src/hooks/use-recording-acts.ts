@@ -66,7 +66,6 @@ export function useRecordingActs(): RecordingActs {
     running: running.map((recording) => ({
       recording,
       name: nameOf(recording.tab),
-      // One press: the edit is made as was last chosen here, which the menu shows.
       stop:
         recordings.busy || !allowed
           ? undefined

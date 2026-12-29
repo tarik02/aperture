@@ -29,7 +29,6 @@ export interface DevToolsState {
 
 const CLOSED_DEVTOOLS: DevToolsState = { open: false, dock: "bottom" };
 
-/** What the parts of a workbench share, wherever it is shown. */
 export interface WorkbenchState {
   readonly features: ResolvedSessionFeatures;
   readonly recordings: RecordingsControl;
