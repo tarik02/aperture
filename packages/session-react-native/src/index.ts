@@ -10,6 +10,7 @@ export {
   useSnapshotOf,
   useVideoUrl,
 } from "./hooks.ts";
+export type { NativePlayer, PlayerViewProps, VideoPlayer, VideoSource } from "./player.ts";
 export {
   type NativeParts,
   type NativePlatform,
@@ -47,6 +48,8 @@ export { BrowserViewport, type BrowserViewportProps } from "./components/browser
 export { SessionFilesButton } from "./components/files/files-button.tsx";
 export { FilesSheet, type FilesSheetProps } from "./components/files/files-sheet.tsx";
 export { FilesView, type FilesViewProps } from "./components/files/files-view.tsx";
+export { KeptGallery } from "./components/kept/kept-gallery.tsx";
+export { KeptItems } from "./components/kept/kept-items.tsx";
 export { LeaseOverlay } from "./components/lease-overlay.tsx";
 export { MemberAvatar, type MemberAvatarProps, MemberDot } from "./components/members.tsx";
 export * from "./components/page-menu.tsx";

@@ -12,6 +12,7 @@ import { useWorkbench } from "../../workbench/context.tsx";
 import { useFiles } from "../../workbench/files.ts";
 import { BrowserViewport } from "../browser-viewport.tsx";
 import { FilesSheet } from "../files/files-sheet.tsx";
+import { KeptGallery } from "../kept/kept-gallery.tsx";
 import { PageMenu } from "../page-menu.tsx";
 import { CompactContext } from "../toolbar.tsx";
 import { BarMark } from "./bar-mark.tsx";
@@ -26,7 +27,7 @@ type Opened = "address" | "tabs" | "people" | "menu";
 const RAIL_ROOM = 48;
 
 export function PhoneWorkbench() {
-  const { features } = useWorkbench();
+  const { features, viewed } = useWorkbench();
   const { edges, covered } = useSurface();
   const side = useThumbSide();
   const { connection, fileRequests } = useSessionSnapshot();
@@ -50,6 +51,7 @@ export function PhoneWorkbench() {
     stands ||
     opened !== undefined ||
     files.open ||
+    viewed !== undefined ||
     fileRequests.length > 0 ||
     lease.state === "asked-of-you" ||
     connection.state !== "open" ||
@@ -101,7 +103,7 @@ export function PhoneWorkbench() {
         />
         <FieldKeyboard
           isAboveBar={side === "bottom" && place === "shown"}
-          isHidden={opened !== undefined || files.open}
+          isHidden={opened !== undefined || files.open || viewed !== undefined}
           onBrought={phone.hideBar}
         />
         {features.tabs ? (
@@ -112,6 +114,7 @@ export function PhoneWorkbench() {
         ) : null}
         {features.files ? <FilesSheet files={files} /> : null}
         {features.pageMenu ? <PageMenu /> : null}
+        <KeptGallery />
       </CompactContext>
     </PhoneContext>
   );

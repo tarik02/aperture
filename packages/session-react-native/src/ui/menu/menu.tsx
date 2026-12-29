@@ -87,7 +87,7 @@ function MenuPopup({
   children,
   ...popup
 }: MenuProps & { readonly anchor: Anchor }) {
-  const { giveKeyboardBack } = useSurface();
+  const { giveKeyboardBack, closeByEscape } = useSurface();
   const layer = useRef<ViewRef>(null);
   const isShown = useIsShown();
   const own = useRef<OpenLevel[]>([]);
@@ -97,6 +97,10 @@ function MenuPopup({
     [onClose, levels],
   );
 
+  useEffect(
+    () => (isShown ? closeByEscape(() => levels.current.at(-1)?.takeKey("Escape")) : undefined),
+    [closeByEscape, isShown, levels],
+  );
   useEffect(() => {
     if (TOUCHED || !isShown) {
       return undefined;

@@ -47,7 +47,7 @@ export interface Surface {
   readonly closeByEscape: (close: () => void) => () => void;
 }
 
-const SurfaceContext = createContext<Surface | null>(null);
+export const SurfaceContext = createContext<Surface | null>(null);
 
 export function useSurface(): Surface {
   const surface = use(SurfaceContext);
@@ -65,6 +65,8 @@ export interface SurfaceViewProps extends Pick<ViewProps, "onKeyDownCapture"> {
   readonly style?: StyleProp<ViewStyle>;
   readonly onLayout?: ((event: LayoutChangeEvent) => void) | undefined;
   readonly giveKeyboardBack: () => void;
+  /** Over all that opens. */
+  readonly above?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -79,6 +81,7 @@ export function SurfaceView({
   onLayout,
   giveKeyboardBack,
   onKeyDownCapture,
+  above,
   children,
 }: SurfaceViewProps) {
   const own = useRef<ViewRef>(null);
@@ -146,6 +149,7 @@ export function SurfaceView({
         >
           {children}
           <PortalHost portal={portal} />
+          {above}
         </View>
       </PortalContext>
     </SurfaceContext>

@@ -22,6 +22,7 @@ import { workbenchContributions } from "../workbench/own.ts";
 import { usePictureNotices } from "../workbench/session-notices.ts";
 import { useBrowserShortcuts, useKeyboardOfTab } from "../workbench/shortcuts.ts";
 import { BrowserViewport } from "./browser-viewport.tsx";
+import { KeptGallery } from "./kept/kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
 import { BAR_ROOM } from "./phone/phone-bar.tsx";
 import { PhoneWorkbench } from "./phone/phone-workbench.tsx";
@@ -97,6 +98,7 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
       <LayoutContext value={layout}>
         <SurfaceView
           ref={view}
+          above={toaster ? <WorkbenchToaster /> : null}
           color={colors.background}
           covered={covered}
           edges={edges}
@@ -110,7 +112,6 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
         >
           {/* Not laid out one way first and then the other: the page would be as well. */}
           {width === undefined ? null : children}
-          {toaster ? <WorkbenchToaster /> : null}
         </SurfaceView>
       </LayoutContext>
     </SheetsContext>
@@ -149,6 +150,7 @@ function WorkbenchParts() {
       <WorkbenchToolbar />
       <BrowserViewport style={{ backgroundColor: colors.background }} />
       {features.pageMenu ? <PageMenu /> : null}
+      <KeptGallery />
     </View>
   );
 }

@@ -7,6 +7,7 @@ import {
   PageTextItems,
 } from "../components/page-menu.tsx";
 import { SessionFilesButton } from "../components/files/files-button.tsx";
+import { KeptItems } from "../components/kept/kept-items.tsx";
 import { PageModeItem } from "../components/page-mode.tsx";
 import {
   PhoneClipboardItem,
@@ -217,6 +218,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     group: "running",
     order: 300,
     component: RunningRecordingItems,
+  },
+  {
+    id: "recording.kept",
+    slot: "menu.recording",
+    group: "kept",
+    order: 400,
+    component: KeptItems,
   },
   {
     id: "recording.settings",

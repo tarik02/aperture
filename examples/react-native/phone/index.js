@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import { shareAsync } from "expo-sharing";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { createElement } from "react";
 import { StatusBar, useColorScheme } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +23,7 @@ const platform = nativePlatform({
     getImage: async () => (await Clipboard.getImageAsync({ format: "png" }))?.data ?? null,
     setImage: (base64) => Clipboard.setImageAsync(base64),
   },
+  player: { useVideoPlayer, VideoView },
   files: {
     pick: async ({ multiple }) => {
       const { assets } = await getDocumentAsync({ multiple });

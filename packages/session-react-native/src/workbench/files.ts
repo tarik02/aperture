@@ -1,7 +1,6 @@
 import type { FileRequest } from "@aperture-browser/session-client";
 import {
   type Act,
-  type FileKey,
   fileNameOf,
   type FilesPanel,
   failureText,
@@ -83,7 +82,7 @@ export interface Saving {
   readonly act: Act;
 }
 
-export function useSaving(key: FileKey): Saving | undefined {
+export function useSaving(path: string, address?: string): Saving | undefined {
   const session = useSession();
   const notices = useNotices();
   const save = usePlatform().files?.save;
@@ -91,9 +90,9 @@ export function useSaving(key: FileKey): Saving | undefined {
   if (save === undefined) {
     return undefined;
   }
-  const name = fileNameOf(key);
+  const name = fileNameOf(path);
   const run = async () => {
-    const url = session.fileUrl(key);
+    const url = address ?? session.fileUrl(path);
     setSaving(true);
     try {
       await save({ name, url });
