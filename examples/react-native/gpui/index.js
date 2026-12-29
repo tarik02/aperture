@@ -1,5 +1,7 @@
 import * as webrtc from "@aperture-browser/gpui-webrtc";
+import { errorCodes, isErrorWithCode, pick } from "@react-native-documents/picker";
 import { ApplicationMenu, Shortcut, useDesktopWindow } from "@react-native-gpui/core/desktop";
+import { dialog, download } from "@react-native-gpui/fs";
 import { createElement, useMemo } from "react";
 import { AppRegistry, TurboModuleRegistry } from "react-native";
 
@@ -15,6 +17,22 @@ const platform = nativePlatform({
     setString: (text) => Clipboard.setString(text),
   },
   shortcuts: Shortcut,
+  files: {
+    pick: ({ multiple }) =>
+      // Without a type it takes the one it has for the system, and has none for Linux.
+      pick({ type: "*/*", allowMultiSelection: multiple }).catch((error) => {
+        if (isErrorWithCode(error) && error.code === errorCodes.OPERATION_CANCELED) {
+          return [];
+        }
+        throw error;
+      }),
+    save: async ({ url, name }) => {
+      const path = await dialog.save({ defaultName: name });
+      if (path) {
+        await download(url, path);
+      }
+    },
+  },
 });
 
 // The usual menu, but for its Close: Command or Ctrl with W is to close a tab. An item with

@@ -8,8 +8,11 @@
   },
   "dependencies": {
     "@aperture-browser/gpui-webrtc": "file:../../../packages/gpui-webrtc",
+    "@react-native-documents/picker": "11.0.4",
     "@react-native-gpui/codegen": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/codegen",
     "@react-native-gpui/core": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/core",
+    "@react-native-gpui/documents-picker": "11.0.1",
+    "@react-native-gpui/fs": "0.0.1-alpha.2",
     "@react-native-gpui/hermes": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/hermes",
     "react": "19.3.0",
     "react-native": "0.89.1"
