@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { Engine } from "./schemas.ts";
 
 /** No token came with the request, or one that is nobody's. */
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()(
@@ -60,6 +61,13 @@ export class SnapshotNotFound extends Schema.TaggedError<SnapshotNotFound>()(
   "SnapshotNotFound",
   { id: Schema.String },
   { httpApiStatus: 404 },
+) {}
+
+/** A snapshot may only be used or replaced by a session of the same engine. */
+export class SnapshotEngineMismatch extends Schema.TaggedError<SnapshotEngineMismatch>()(
+  "SnapshotEngineMismatch",
+  { message: Schema.String, engine: Engine, snapshotEngine: Engine },
+  { httpApiStatus: 409 },
 ) {}
 
 /** The session is on another node than the request went to: `path` is where it is now. */

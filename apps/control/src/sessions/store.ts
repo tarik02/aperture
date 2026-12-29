@@ -1,4 +1,4 @@
-import type { DesiredState, ObservedState } from "@aperture-browser/control-api";
+import type { DesiredState, Engine, ObservedState } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
 import type { Reach } from "../store/reach.ts";
 import type * as Effect from "effect/Effect";
@@ -7,6 +7,7 @@ import type { Observation, Session } from "./schemas.ts";
 
 export interface NewSession {
   readonly id: string;
+  readonly engine: Engine;
   /** Who made it: always said of what is of no workspace, which is that account's own. */
   readonly accountId: string | null;
   readonly workspaceId: string | null;

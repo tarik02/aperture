@@ -1,4 +1,4 @@
-import type { Access } from "@aperture-browser/control-api";
+import type { Access, Engine } from "@aperture-browser/control-api";
 import { type BrowserInit, proto } from "@aperture-browser/executor-client";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -6,9 +6,13 @@ import { SettingOutOfBounds } from "../errors.ts";
 import { boundBy } from "./limits.ts";
 import type { Effective } from "./service.ts";
 
-/** What of a ticket's access the session's settings leave: what they turn off is taken away. */
-export const heldAccess = (access: Access, effective: Effective): Access => {
+/** What of a ticket's access the session's engine and settings allow. */
+export const heldAccess = (access: Access, effective: Effective, engine: Engine): Access => {
   const held: { -readonly [K in keyof Access]: Access[K] } = { ...access };
+  if (engine !== "chromium") {
+    delete held.sound;
+    delete held.cdp;
+  }
   const clipboard = effective.clipboard.value;
   if (clipboard === "off") {
     delete held.clipboard;
@@ -37,9 +41,10 @@ export const heldAccess = (access: Access, effective: Effective): Access => {
   return held;
 };
 
-/** The features a session's settings turn off, as the glossary names them. */
-const offOf = (effective: Effective) =>
+/** The features a session's engine or settings turn off, as the glossary names them. */
+const offOf = (effective: Effective, engine: Engine) =>
   new Set([
+    ...(engine === "chromium" ? [] : ["sound", "cdp", "devtools"]),
     ...(effective.clipboard.value === "off" ? ["clipboard"] : []),
     ...(effective.uploads.value === false ? ["uploads"] : []),
     ...(effective.downloads.value === false ? ["downloads"] : []),
@@ -48,13 +53,14 @@ const offOf = (effective: Effective) =>
 
 /**
  * What a session is to offer on a node, of what the node offers: nothing to say where the
- * settings turn none of it off, for all the node offers.
+ * engine and settings turn none of it off, for all the node offers.
  */
 export const featuresOn = (
   offered: ReadonlyArray<string> | undefined,
   effective: Effective,
+  engine: Engine,
 ): { on: Array<proto.Feature> } | undefined => {
-  const off = offOf(effective);
+  const off = offOf(effective, engine);
   if (offered === undefined || !offered.some((feature) => off.has(feature))) {
     return undefined;
   }

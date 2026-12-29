@@ -70,7 +70,7 @@ export const makeTickets = Effect.fn("Tickets.make")(function* () {
       sessionId: session.value.id,
       pinned: session.value.pinned,
     });
-    return heldAccess(ticket.access, effective);
+    return heldAccess(ticket.access, effective, session.value.engine);
   });
 
   const issue = Effect.fn("Tickets.issue")(function* (ticket: TicketRequest) {

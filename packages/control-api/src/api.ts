@@ -1,4 +1,5 @@
 import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
@@ -15,6 +16,7 @@ import { data, failure, Page } from "./envelope.ts";
 import {
   Access,
   DesiredState,
+  Engine,
   EventActor,
   EventDetail,
   EventKind,
@@ -55,6 +57,7 @@ const SessionNotFound = failure(Errors.SessionNotFound);
 const SettingInvalid = failure(Errors.SettingInvalid);
 const SettingOutOfBounds = failure(Errors.SettingOutOfBounds);
 const ShareNotFound = failure(Errors.ShareNotFound);
+const SnapshotEngineMismatch = failure(Errors.SnapshotEngineMismatch);
 const SnapshotNotFound = failure(Errors.SnapshotNotFound);
 const Unauthorized = failure(Errors.Unauthorized);
 const WorkspaceInUse = failure(Errors.WorkspaceInUse);
@@ -192,8 +195,11 @@ export const Node = Schema.Struct({
   alive: Schema.Boolean,
 });
 
+const ProfileEngine = Engine.pipe(Schema.withDecodingDefaultKey(Effect.succeed("chromium")));
+
 export const Session = Schema.Struct({
   id: Schema.String,
+  engine: ProfileEngine,
   /**
    * The account that made it. A session of no workspace is that account's own; one of a
    * workspace is the workspace's, and names none where nobody is known to have made it
@@ -232,6 +238,7 @@ export const Session = Schema.Struct({
 
 export const Snapshot = Schema.Struct({
   id: Schema.String,
+  engine: ProfileEngine,
   /** The account that made it, as a session's is. */
   accountId: Schema.NullOr(Schema.String),
   workspaceId: Schema.NullOr(Schema.String),
@@ -671,6 +678,8 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
     }),
     HttpApiEndpoint.post("create", "/sessions", {
       payload: Schema.Struct({
+        /** Fixed for the life of the profile. Defaults to Chromium, or the snapshot's engine. */
+        engine: Schema.optional(Engine),
         suspended: Schema.optional(Schema.Boolean),
         snapshotId: Schema.optional(Schema.NonEmptyString),
         label: Schema.optional(Schema.NonEmptyString),
@@ -681,7 +690,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         /**
          * Cookies, the storage of origins and the tabs for the session's browser to start
          * with, over what its snapshot has: what a session's `storage-state` route gives,
-         * and takes. Not for a session that is created suspended. The session is answered
+         * and takes. Only for Chromium sessions that start immediately. The session is answered
          * with as soon as its browser runs, as `restoring`: it is `running` once all of
          * the state is in, and `failed`, with `failure` saying why, where its browser did
          * not take it.
@@ -689,7 +698,15 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         storageState: Schema.optional(StorageState),
       }),
       success: data(Session).pipe(HttpApiSchema.status(201)),
-      error: [Forbidden, WorkspaceNotFound, SnapshotNotFound, NoNode, NodeRefused, QuotaExceeded],
+      error: [
+        Forbidden,
+        WorkspaceNotFound,
+        SnapshotNotFound,
+        SnapshotEngineMismatch,
+        NoNode,
+        NodeRefused,
+        QuotaExceeded,
+      ],
     }),
     HttpApiEndpoint.get("get", "/sessions/:id", {
       params: session,
@@ -873,13 +890,13 @@ export class SnapshotsGroup extends HttpApiGroup.make("snapshots")
         description: Schema.optional(Schema.NonEmptyString),
         tags: Schema.optional(Tags),
         /**
-         * A snapshot this one takes the place of: it is deleted once this is taken, and
+         * A snapshot of the same engine to replace: it is deleted once this is taken, and
          * what it was called, said to be and tagged with stays where nothing else is given.
          */
         replaces: Schema.optional(Schema.NonEmptyString),
       }),
       success: data(Snapshot).pipe(HttpApiSchema.status(201)),
-      error: [...ofNode, SnapshotNotFound],
+      error: [...ofNode, SnapshotNotFound, SnapshotEngineMismatch],
     }),
     HttpApiEndpoint.get("get", "/snapshots/:id", {
       params: { id: Schema.String },

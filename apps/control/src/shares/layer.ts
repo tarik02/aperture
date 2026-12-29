@@ -302,7 +302,7 @@ export const makeShares = Effect.fn("Shares.make")(function* () {
     const node =
       Option.isNone(session) || session.value.nodeId === null
         ? Option.none()
-        : yield* nodes.find(session.value.nodeId);
+        : yield* nodes.find(session.value.nodeId, session.value.engine);
     if (Option.isNone(node)) {
       return yield* new SessionHasNoNode({ id: share.sessionId });
     }

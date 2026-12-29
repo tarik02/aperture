@@ -2,16 +2,12 @@ import {
   type Access,
   type Caller,
   covers,
+  type Engine,
   type ObservedState,
   ProxyConfig,
   type SettingSource,
 } from "@aperture-browser/control-api";
-import {
-  type BrowserInit,
-  type LimitsInit,
-  proto,
-  type ProxyConfigInit,
-} from "@aperture-browser/executor-client";
+import { proto, type ProxyConfigInit } from "@aperture-browser/executor-client";
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -24,7 +20,6 @@ import {
   FileLinkInvalid,
   Forbidden,
   QuotaExceeded,
-  type NodeRefused,
   NoNode,
   SessionHasNoNode,
   SessionNotFound,
@@ -34,7 +29,7 @@ import {
 import { SYSTEM } from "../events/schemas.ts";
 import { Events } from "../events/service.ts";
 import * as Metrics from "../metrics.ts";
-import { asked } from "../nodes/asked.ts";
+import { asked, checkEngine, checkProfile, engineMismatch } from "../nodes/asked.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Nodes } from "../nodes/service.ts";
 import { browserOf, featuresOn } from "../policy/data.ts";
@@ -42,6 +37,8 @@ import { limitsOf } from "../policy/limits.ts";
 import { type Effective, Policy } from "../policy/service.ts";
 import type { Restart } from "../restarts/schemas.ts";
 import { RestartsStore } from "../restarts/store.ts";
+import type { Snapshot } from "../snapshots/schemas.ts";
+import { profileEngine } from "../snapshots/service.ts";
 import { SnapshotsStore } from "../snapshots/store.ts";
 import { Tickets } from "../tickets/service.ts";
 import { ownOf, reachOf } from "../store/reach.ts";
@@ -63,7 +60,11 @@ const STATES: Record<proto.SessionState, ObservedState | undefined> = {
 };
 
 /** What a node says of a session; nothing where it says a state this program does not know. */
-const observationOf = (session: proto.Session): Observation | undefined => {
+const observationOf = (session: proto.Session, engine: Engine): Observation | undefined => {
+  const failure = engineMismatch(engine, session.engine);
+  if (failure !== undefined) {
+    return { id: session.id, state: "failed", failure, asleep: false };
+  }
   const state = STATES[session.state];
   return state === undefined
     ? undefined
@@ -145,7 +146,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     session: proto.Session,
     restart: Option.Option<Restart>,
   ) {
-    const seen = observationOf(session);
+    const seen = observationOf(session, record.engine);
     if (seen === undefined) {
       return true;
     }
@@ -210,7 +211,10 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
 
   const placed = Effect.fn("Sessions.placed")(function* (caller: Caller, id: string) {
     const session = yield* owned(caller, id);
-    const node = session.nodeId === null ? Option.none<Node>() : yield* nodes.find(session.nodeId);
+    const node =
+      session.nodeId === null
+        ? Option.none<Node>()
+        : yield* nodes.find(session.nodeId, session.engine);
     if (Option.isNone(node)) {
       return yield* new SessionHasNoNode({ id });
     }
@@ -227,61 +231,67 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       ),
     );
 
-  /** The nodes a session of the snapshot may go to, among those a session may go to at all. */
-  const having = Effect.fn(function* (
-    caller: Caller,
-    snapshotId: string,
-    candidates: ReadonlyArray<Node>,
-  ) {
+  const readableSnapshot = Effect.fn(function* (caller: Caller, snapshotId: string) {
     const snapshot = Option.filter(yield* snapshots.find(snapshotId), (found) =>
       reaches(caller, found, { kind: "snapshots", id: found.id }),
     );
     if (Option.isNone(snapshot)) {
       return yield* new SnapshotNotFound({ id: snapshotId });
     }
-    const { shared, nodeId } = snapshot.value;
-    return candidates.filter((node) =>
-      shared ? node.offers?.sharesSnapshots === true : node.id === nodeId,
-    );
+    return snapshot.value;
   });
 
-  const place = (
-    candidates: ReadonlyArray<Node>,
-    wanted: {
-      readonly suspended: boolean;
-      readonly snapshotId: string | undefined;
-      readonly proxy: ProxyConfig | undefined;
-      readonly storageState: string | undefined;
-      readonly limits: (node: Node) => LimitsInit;
-      readonly features: (node: Node) => { on: Array<proto.Feature> } | undefined;
-      readonly browser: BrowserInit;
-    },
-  ): Effect.Effect<readonly [Node, proto.Session], NoNode | NodeRefused> => {
-    const [node, ...rest] = candidates;
-    if (node === undefined) {
-      return Effect.fail(new NoNode({ message: "no node is there to run a session" }));
-    }
-    return nodes
-      .executor(node)
-      .sessions.create({
-        suspended: wanted.suspended,
-        snapshotId: wanted.snapshotId,
-        limits: wanted.limits(node),
-        browser: wanted.browser,
-        ...(wanted.features(node) === undefined ? {} : { features: wanted.features(node) }),
-        ...(wanted.proxy === undefined ? {} : { proxy: toExecutor(wanted.proxy) }),
-        ...(wanted.storageState === undefined ? {} : { storageState: wanted.storageState }),
-      })
-      .pipe(
+  const place = Effect.fn("Sessions.place")(function* (
+    engine: Engine,
+    snapshot: Snapshot | undefined,
+    { suspended, proxy, storageState }: NewSessionOptions,
+    effective: Effective,
+  ) {
+    const request = {
+      engine,
+      snapshotId: snapshot?.id,
+      suspended,
+      browser: browserOf(effective),
+      ...(proxy === undefined ? {} : { proxy: toExecutor(proxy) }),
+      ...(storageState === undefined ? {} : { storageState: JSON.stringify(storageState) }),
+    };
+    for (const node of yield* nodes.candidates()) {
+      const offers = node.offers;
+      if (!offers?.engines.includes(engine)) {
+        continue;
+      }
+      if (
+        snapshot !== undefined &&
+        (snapshot.shared ? !offers.sharesSnapshots : node.id !== snapshot.nodeId)
+      ) {
+        continue;
+      }
+      const executor = nodes.executor(node);
+      const session = yield* Effect.gen(function* () {
+        // A node may have been downgraded since it advertised its engines.
+        if (engine !== "chromium" && !(yield* executor.get).engines.includes(engine)) {
+          return;
+        }
+        const features = featuresOn(offers.features, effective, engine);
+        return yield* executor.sessions.create({
+          ...request,
+          limits: limitsOf(effective, node),
+          ...(features === undefined ? {} : { features }),
+        });
+      }).pipe(
         asked(node),
-        Effect.map((session) => [node, session] as const),
         Effect.catchTag("NodeUnreachable", (error) =>
-          Effect.logWarning(`node ${node.name} did not take a session: ${error.message}`).pipe(
-            Effect.andThen(place(rest, wanted)),
-          ),
+          Effect.logWarning(`node ${node.name} did not take a session: ${error.message}`),
         ),
       );
-  };
+      if (session !== undefined) {
+        return [node, session] as const;
+      }
+    }
+    return yield* new NoNode({
+      message: `no node is available to run this ${engine} session`,
+    });
+  });
 
   /** The level a quota is told as said by: none of a node's, nor hidden, is one. */
   const quotaLevel = (source: SettingSource) =>
@@ -401,9 +411,11 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     if (options.snapshotId !== undefined && !covers(caller.scopes, "snapshots:read")) {
       return yield* new Forbidden({ message: "this token is not for snapshots:read" });
     }
-    const alive = yield* nodes.candidates();
-    const candidates =
-      options.snapshotId === undefined ? alive : yield* having(caller, options.snapshotId, alive);
+    const snapshot =
+      options.snapshotId === undefined
+        ? undefined
+        : yield* readableSnapshot(caller, options.snapshotId);
+    const engine = yield* profileEngine(snapshot, options.engine);
     const effective = yield* policy.of({
       workspaceId,
       accountId: account.id,
@@ -414,18 +426,10 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     // Refused at once, before its node is asked; and again as its record is written, alone
     // among the others of its workspace, so that no two at once get past a quota.
     yield* withinQuotas(effective, workspaceId, account.id, asked);
-    const placing = place(candidates, {
-      limits: (node) => limitsOf(effective, node),
-      features: (node) => featuresOn(node.offers?.features, effective),
-      browser: browserOf(effective),
-      suspended: options.suspended,
-      snapshotId: options.snapshotId,
-      proxy: options.proxy,
-      storageState:
-        options.storageState === undefined ? undefined : JSON.stringify(options.storageState),
-    });
+    const placing = place(engine, snapshot, options, effective);
     const recorded = (node: Node, session: proto.Session) =>
       Effect.gen(function* () {
+        yield* checkEngine(node, engine, session.engine);
         const created = session.createdAt;
         const at = yield* now;
         yield* store.alone(
@@ -434,11 +438,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
             withinQuotas(effective, workspaceId, account.id, asked),
             store.insert({
               id: session.id,
+              engine,
               accountId: account.id,
               workspaceId,
               nodeId: node.id,
               desiredState: options.suspended ? "suspended" : "running",
-              observedState: observationOf(session)?.state ?? "starting",
+              observedState: observationOf(session, engine)?.state ?? "starting",
               failure: session.failure ?? null,
               snapshotId: session.snapshotId ?? null,
               label: options.label ?? null,
@@ -465,7 +470,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     yield* events.record({
       kind: "session.created",
       ...about(made),
-      detail: { node: node.name, snapshotId: made.snapshotId, suspended: options.suspended },
+      detail: {
+        node: node.name,
+        engine,
+        snapshotId: made.snapshotId,
+        suspended: options.suspended,
+      },
     });
     return made;
   }, Metrics.sessionRequest("create"));
@@ -533,6 +543,8 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
 
   const resume = Effect.fn("Sessions.resume")(function* (caller: Caller, id: string) {
     const { session, node } = yield* placed(caller, id);
+    const executor = nodes.executor(node);
+    yield* checkProfile(node, executor, session);
     yield* restarts.forget(id);
     const effective = yield* policy.of({
       workspaceId: session.workspaceId,
@@ -558,7 +570,8 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
             }),
           ),
         );
-        yield* restore(nodes.executor(node).sessions.resume(id).pipe(asked(node))).pipe(
+        yield* restore(executor.sessions.resume(id).pipe(asked(node))).pipe(
+          Effect.tap((resumed) => checkEngine(node, session.engine, resumed.engine)),
           Effect.onError(() => Effect.ignore(store.desire(id, session.desiredState))),
         );
       }),
@@ -834,9 +847,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
   });
 
   const heard = Effect.fn("Sessions.heard")(function* (node: Node, session: proto.Session) {
-    const seen = observationOf(session);
     const record = yield* recordOn(node, session.id);
-    if (seen === undefined || Option.isNone(record)) {
+    if (Option.isNone(record)) {
+      return;
+    }
+    const seen = observationOf(session, record.value.engine);
+    if (seen === undefined) {
       return;
     }
     // What is heard was so when the node looked, and another may have asked it since: it
@@ -869,6 +885,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
     }
     if (
       session.state !== proto.SessionState.SUSPENDED ||
+      engineMismatch(record.engine, session.engine) !== undefined ||
       session.asleep ||
       record.desiredState !== "running"
     ) {
@@ -914,6 +931,7 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
       .sessions.resume(id)
       .pipe(
         asked(node),
+        Effect.tap((resumed) => checkEngine(node, record.engine, resumed.engine)),
         Effect.as(null),
         Effect.catch((error) => Effect.succeed(error.message)),
       );

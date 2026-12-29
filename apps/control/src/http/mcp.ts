@@ -144,6 +144,7 @@ const handlers = ControlTools.toLayer(
       "sessions.create": (asked) =>
         Effect.flatMap(calling("sessions:write"), (caller) =>
           sessions.create(caller, {
+            engine: asked.engine,
             suspended: false,
             snapshotId: asked.snapshot_id,
             label: asked.label,
