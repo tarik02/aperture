@@ -26,6 +26,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSnapshotOf, useVideoUrl } from "./hooks.ts";
+import { useOver } from "./over.ts";
 import { type NativePlatform, TOUCHED } from "./platform.ts";
 import { SessionKeys, type SessionKeysHandle } from "./session-keys.tsx";
 import type { WheelEvent } from "./wheel.ts";
@@ -168,6 +169,15 @@ export function SessionPicture({
       }
     };
 
+  const over = useOver((isOver) => {
+    if (!isOver) {
+      input.leave();
+    }
+  });
+  const moves = ({ nativeEvent }: PointerEvent) => {
+    over.enter();
+    input.move({ x: nativeEvent.offsetX, y: nativeEvent.offsetY });
+  };
   const byFinger: ViewProps = {
     // A finger that drags moves the page, and nothing around the picture.
     onStartShouldSetResponder: () => true,
@@ -180,9 +190,9 @@ export function SessionPicture({
   const byPointer = {
     onPointerDown: button(true),
     onPointerUp: button(false),
-    onPointerMove: ({ nativeEvent }: PointerEvent) =>
-      input.move({ x: nativeEvent.offsetX, y: nativeEvent.offsetY }),
-    onPointerLeave: input.leave,
+    onPointerEnter: moves,
+    onPointerMove: moves,
+    onPointerLeave: over.leave,
     onWheel: ({ nativeEvent }: WheelEvent) => {
       if (!nativeEvent.isPinch) {
         input.wheel(
