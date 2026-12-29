@@ -46,6 +46,7 @@ export { LeaseOverlay } from "./components/lease-overlay.tsx";
 export { MemberAvatar, type MemberAvatarProps, MemberDot } from "./components/members.tsx";
 export * from "./components/page-menu.tsx";
 export { PageModeItem } from "./components/page-mode.tsx";
+export { PictureMark } from "./components/picture-mark.tsx";
 export { PeopleSheet, type PeopleSheetProps } from "./components/phone/people-sheet.tsx";
 export { PhoneBar, type PhoneBarProps } from "./components/phone/phone-bar.tsx";
 export * from "./components/phone/phone-menu.tsx";

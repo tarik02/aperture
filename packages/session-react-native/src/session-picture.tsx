@@ -49,6 +49,8 @@ export interface SessionPictureProps {
    */
   readonly fits?: boolean | undefined;
   readonly style?: StyleProp<ViewStyle>;
+  /** What only shows, laid on the picture and beneath what takes its input. */
+  readonly marks?: ReactNode;
   /** Laid over the picture, such as the connection's state. */
   readonly children?: ReactNode;
 }
@@ -93,6 +95,7 @@ export function SessionPicture({
   platform: { VideoView },
   fits = true,
   style,
+  marks,
   children,
 }: SessionPictureProps) {
   const snapshot = useSnapshotOf(session);
@@ -238,6 +241,7 @@ export function SessionPicture({
           <VideoView streamURL={url} objectFit="cover" style={StyleSheet.absoluteFill} />
         </View>
       ) : null}
+      {marks}
       <View
         accessibilityLabel={watched?.title}
         style={[StyleSheet.absoluteFill, TOUCHED ? undefined : cursorOf(snapshot.cursor)]}

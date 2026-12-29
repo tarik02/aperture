@@ -22,6 +22,16 @@ export function Portal({ children }: { readonly children: ReactNode }) {
   if (portal === null) {
     throw new Error("The workbench's parts are used outside a SessionWorkbench");
   }
+  return <PortalInto portal={portal}>{children}</PortalInto>;
+}
+
+export function PortalInto({
+  portal,
+  children,
+}: {
+  readonly portal: PortalStore;
+  readonly children: ReactNode;
+}) {
   const id = useId();
   useLayoutEffect(
     () => portal.set(new Map(portal.get()).set(id, children)),
