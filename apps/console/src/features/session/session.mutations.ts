@@ -1,4 +1,4 @@
-import type { ProxyConfig } from "@aperture-browser/control-api";
+import type { Engine, ProxyConfig } from "@aperture-browser/control-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -17,6 +17,7 @@ const SESSION_ACTIONS = {
 } as const;
 
 type NewSessionOptions = {
+  engine?: Engine;
   snapshotId?: string;
   label?: string;
   workspaceId?: string;
