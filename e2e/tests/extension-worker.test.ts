@@ -32,10 +32,11 @@ const Shot = Schema.Array(Schema.Struct({ type: Schema.String }));
 const PRESSED = dataPage(`
   <title>Pressed</title>
   <body style="margin:0">
+    <button id="open" onclick="window.open('about:blank')">open</button>
     <button id="press" style="position:absolute;left:100px;top:100px;width:300px;height:200px">press</button>
     <script>
       window.pressed = 0;
-      document.addEventListener("pointerdown", () => (window.pressed += 1));
+      document.querySelector("#press").addEventListener("pointerdown", () => (window.pressed += 1));
     </script>
   </body>
 `);
@@ -178,7 +179,7 @@ suite(fresh)("a tab the session's extension leaves in another's window", (it) =>
 
       // A tab the session opens has a window of its own from the start: this one is
       // opened by the page, in the page's window.
-      yield* inTab(mcp, first, "(window.open('about:blank'), 1)");
+      yield* mcp.call("click", { tab: first, selector: "#open" });
       const opened = yield* until(
         "the tab the page opened being a target",
         runner.targets.pipe(
