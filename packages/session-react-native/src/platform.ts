@@ -30,7 +30,7 @@ export interface NativeParts {
   };
   /** Without one nothing is copied or pasted. */
   readonly clipboard?: NativeClipboard | undefined;
-  /** Without them a page that asks for a file can only be told that there is none. */
+  /** Without them files get in only where a desktop has them dropped, and none gets out. */
   readonly files?: NativeFiles | undefined;
   /**
    * Keeps what is chosen in the menus, as `AsyncStorage` does. Without one it is kept for as
