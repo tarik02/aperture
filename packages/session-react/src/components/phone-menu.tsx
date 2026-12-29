@@ -30,8 +30,8 @@ import {
   recordingRuns,
   useInputState,
   useSession,
-  useSessionSnapshot,
   useWatchedTarget,
+  useDrawToggle,
 } from "@aperture-browser/workbench-core";
 import { copyTextHere } from "../notices.ts";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -256,17 +256,11 @@ export function PhoneClipboardItem() {
 }
 
 export function PhoneDrawItem() {
-  const { features, drawing, setDrawing } = useWorkbench();
-  const members = useSessionSnapshot().presence?.members.length ?? 0;
-
-  // Nobody to draw for but oneself.
-  if (!features.presence || (members < 2 && !drawing)) {
-    return null;
-  }
-  return (
-    <DropdownMenuItem data-workbench-draw="" onClick={() => setDrawing(!drawing)}>
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
+    <DropdownMenuItem data-workbench-draw="" onClick={draw.toggle}>
       <Pencil />
-      {drawing ? "Stop drawing" : "Draw over the page for the others"}
+      {draw.label}
     </DropdownMenuItem>
   );
 }

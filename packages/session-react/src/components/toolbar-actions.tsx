@@ -37,9 +37,9 @@ import {
   useLeaseItems,
   useReconnect,
   useSession,
-  useSessionSnapshot,
   useTabSound,
   useWatchedTarget,
+  useDrawToggle,
 } from "@aperture-browser/workbench-core";
 import { copyTextHere, pasteHere } from "../notices.ts";
 import type { ApertureTheme } from "../ui-root.tsx";
@@ -81,20 +81,14 @@ export function KeyboardAction() {
 
 /** Draws over the picture for the others to see, instead of giving it input. */
 export function DrawAction() {
-  const { features, drawing, setDrawing } = useWorkbench();
-  const members = useSessionSnapshot().presence?.members.length ?? 0;
-
-  // Nobody to draw for but oneself.
-  if (!features.presence || (members < 2 && !drawing)) {
-    return null;
-  }
-  return (
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
     <ToolbarButton
-      label={drawing ? "Stop drawing" : "Draw over the page for the others"}
-      variant={drawing ? "secondary" : "ghost"}
-      aria-pressed={drawing}
+      label={draw.label}
+      variant={draw.isDrawing ? "secondary" : "ghost"}
+      aria-pressed={draw.isDrawing}
       data-workbench-draw=""
-      onClick={() => setDrawing(!drawing)}
+      onClick={draw.toggle}
     >
       <Pencil />
     </ToolbarButton>
