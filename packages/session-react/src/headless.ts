@@ -12,8 +12,11 @@ export {
   recordingIsEdited,
   recordingRuns,
   type RecordingsControl,
+  type RecordingTimeline,
   SessionProvider,
   type SessionProviderProps,
+  type TimelineEvent,
+  type TimelinePiece,
   type TabSound,
   type UploadInProgress,
   type UploadsControl,
@@ -21,6 +24,7 @@ export {
   useInputState,
   useLease,
   useReconnect,
+  useRecordingTimeline,
   useRecordings,
   useRememberedFit,
   useSession,
@@ -32,7 +36,6 @@ export {
 export { RestingSessions } from "./resting.tsx";
 export { connect, SessionError } from "@aperture-browser/session-client";
 export type * from "@aperture-browser/session-client";
-export * from "./hooks/use-timeline.ts";
 export {
   RuntimeProvider,
   useEffectCallback,

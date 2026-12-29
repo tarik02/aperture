@@ -7,7 +7,7 @@ export type FileKey = `uploads/${string}` | `downloads/${string}`;
 export const uploadKey = (name: string): FileKey => `uploads/${name}`;
 export const downloadKey = (name: string): FileKey => `downloads/${name}`;
 export const isUpload = (key: FileKey) => key.startsWith("uploads/");
-export const fileNameOf = (key: FileKey) => key.slice(key.indexOf("/") + 1);
+export const fileNameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 function speed(bytesPerSecond: number): string {
   const [unit, size] =
