@@ -34,27 +34,36 @@ const written = (forms: readonly ClipboardForm[], type: string) => {
   return form && new TextDecoder().decode(form.data);
 };
 
+/** The calls that put the forms on the clipboard here, the one that takes most of them first. */
+const waysToWrite = (native: NativeClipboard, forms: readonly ClipboardForm[]) => {
+  const { setHTML, setImage } = native;
+  const picture = forms.find((form) => form.type.startsWith("image/"));
+  const text = written(forms, TEXT);
+  const html = written(forms, HTML);
+  const ways: (() => Promise<void> | void)[] = [];
+  if (picture !== undefined && setImage !== undefined) {
+    ways.push(() => setImage(base64Encode(picture.data)));
+  }
+  if (html !== undefined && setHTML !== undefined) {
+    ways.push(() => setHTML(html, text ?? ""));
+  }
+  if (text !== undefined) {
+    ways.push(() => native.setString(text));
+  }
+  return ways;
+};
+
 /** Between the forms of a session's clipboard and a library that has a call for each. */
 export const clipboardOf = (native: NativeClipboard): PlatformClipboard => ({
-  // One call replaces what the one before put there: the richest that is taken is put, and
-  // a library may have a call that it refuses on some systems.
+  // One call replaces what the one before put there, so that only one is made: the first
+  // that is taken, as a library may have a call that it refuses on some systems.
   write: async (forms) => {
-    const picture = forms.find((form) => form.type.startsWith("image/"));
-    const text = written(forms, TEXT);
-    const html = written(forms, HTML);
-    const ways = [
-      picture && native.setImage && (() => native.setImage?.(base64Encode(picture.data))),
-      html !== undefined && native.setHTML && (() => native.setHTML?.(html, text ?? "")),
-      text !== undefined && (() => native.setString(text)),
-    ];
-    for (const way of ways) {
-      if (typeof way === "function") {
-        try {
-          await way();
-          return true;
-        } catch {
-          // The next one has less of it.
-        }
+    for (const write of waysToWrite(native, forms)) {
+      try {
+        await write();
+        return true;
+      } catch {
+        // The next one has less of it.
       }
     }
     return false;
