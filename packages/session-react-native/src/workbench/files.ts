@@ -93,14 +93,15 @@ export function useSaving(key: FileKey): Saving | undefined {
   }
   const name = fileNameOf(key);
   const run = async () => {
+    const url = session.fileUrl(key);
     setSaving(true);
     try {
-      await save({ name, url: session.fileUrl(key) });
+      await save({ name, url });
     } catch (cause) {
       notices.tell({
         kind: "failed",
         message: `${name} was not saved`,
-        description: failureText(cause),
+        description: failureText(cause).replaceAll(url, name),
       });
     } finally {
       setSaving(false);
