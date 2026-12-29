@@ -206,6 +206,8 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         send,
         keyboard,
         position: ({ x, y }) => position({ clientX: x, clientY: y }),
+        // The surfaces tell only of what begins on them, and they are the picture.
+        over: () => true,
         menuAt: wiring.menuAt,
         dismissMenu: wiring.dismissMenu,
         dragged: wiring.dragged,

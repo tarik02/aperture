@@ -1306,6 +1306,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     send,
     keyboard,
     position: placed,
+    over: ({ x, y }) => {
+      if (view === undefined) {
+        return false;
+      }
+      const { picture } = view;
+      return (
+        x >= picture.x &&
+        y >= picture.y &&
+        x < picture.x + picture.width &&
+        y < picture.y + picture.height
+      );
+    },
     menuAt: wiring.menuAt,
     dismissMenu: wiring.dismissMenu,
     dragged: wiring.dragged,

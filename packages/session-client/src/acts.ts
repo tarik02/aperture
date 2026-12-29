@@ -32,8 +32,8 @@ export interface KeyPress extends Modifiers {
 
 /**
  * What a person does to the watched tab, by whatever tells of it. Places are on this
- * screen, from the origin the picture's place is told from; what is outside of the
- * picture is outside of the tab's page.
+ * screen, from the origin the picture's place is told from. Nothing begins outside of the
+ * picture; a button or a finger that went down on it goes on wherever it goes.
  */
 export interface SessionInput {
   readonly move: (at: Point) => void;
@@ -76,6 +76,8 @@ export interface SessionInput {
 
 export interface ActsWiring extends FingersWiring {
   readonly keyboard: Keyboard;
+  /** Whether a place is on the picture. */
+  readonly over: (at: Point) => boolean;
   readonly dismissMenu: () => void;
   /** Fingers go into the tab as on a touchscreen, and not as the pointer and the wheel. */
   readonly touchscreen: () => boolean;
@@ -87,27 +89,50 @@ export interface Acts extends SessionInput {
 }
 
 export const makeActs = (wiring: ActsWiring): Acts => {
-  const { send, keyboard, position, menuAt, dismissMenu } = wiring;
+  const { send, keyboard, position, over, menuAt, dismissMenu } = wiring;
   const pointing = asPointer(wiring);
   const touching = asTouchscreen(wiring);
+  /** The buttons that went down on the picture and are still held. */
+  const held = new Set<PointerButton>();
+  /** The session was told of a pointer on the picture, and of no leaving since. */
+  let isThere = false;
+
+  const leave = () => {
+    isThere = false;
+    send({ case: "pointerLeave", value: {} });
+  };
 
   const text = (written: string, composing = false) =>
     send({ case: "text", value: { text: written, composing } });
 
   return {
     move: (place) => {
+      if (held.size === 0 && !over(place)) {
+        if (isThere) {
+          leave();
+        }
+        return;
+      }
       const at = position(place);
       if (at !== undefined) {
+        isThere = true;
         send({ case: "pointerMotion", value: at });
       }
     },
-    leave: () => send({ case: "pointerLeave", value: {} }),
+    leave,
     button: (place, button, pressed, modifiers) => {
       if (modifiers !== undefined) {
         keyboard.settle(modifiers);
       }
       if (pressed) {
         dismissMenu();
+      }
+      const isGoingOn = held.delete(button);
+      if (!isGoingOn && !over(place)) {
+        return;
+      }
+      if (pressed) {
+        held.add(button);
       }
       if (button === "right") {
         menuAt({ x: place.x, y: place.y });
@@ -121,7 +146,7 @@ export const makeActs = (wiring: ActsWiring): Acts => {
       if (modifiers !== undefined) {
         keyboard.settle(modifiers);
       }
-      const at = position(place);
+      const at = over(place) ? position(place) : undefined;
       if (at !== undefined) {
         const notch = NOTCH[unit];
         send({ case: "pointerScroll", value: { ...at, dx: by.x / notch, dy: by.y / notch } });
@@ -130,6 +155,10 @@ export const makeActs = (wiring: ActsWiring): Acts => {
     finger: (phase, finger) => {
       if (phase === "down") {
         dismissMenu();
+        // What else is told of a finger that did not go down here comes to nothing.
+        if (!over(finger)) {
+          return;
+        }
       }
       const fingers = wiring.touchscreen() ? touching : pointing;
       fingers[phase](finger);
@@ -203,6 +232,8 @@ export const makeActs = (wiring: ActsWiring): Acts => {
     text,
     releaseKeys: keyboard.releaseAll,
     end: () => {
+      held.clear();
+      isThere = false;
       keyboard.releaseAll();
       pointing.still();
       touching.still();
