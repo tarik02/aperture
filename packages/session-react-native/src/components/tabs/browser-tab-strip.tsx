@@ -65,7 +65,7 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
 
   const at = order.findIndex((tab) => tab === selected);
   const reveal = useEffectEvent(() => {
-    if (at >= 0 && dragged === undefined) {
+    if (room > 0 && at >= 0 && dragged === undefined) {
       scroll.reveal(places.leftOf(at), places.width);
     }
   });
@@ -195,6 +195,7 @@ function Fade({ color, side }: { readonly color: Color; readonly side: "left" | 
 function useStripScroll(room: number, furthest: number) {
   const view = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(0);
+  const asked = useRef(0);
   const [hides, setHides] = useState({ start: false, end: false });
 
   const look = () => {
@@ -204,13 +205,20 @@ function useStripScroll(room: number, furthest: number) {
       setHides({ start, end });
     }
   };
-  useEffect(look, [furthest]);
 
   const scrollTo = (x: number, animated = false) => {
     const to = Math.min(Math.max(x, 0), furthest);
     scrolled.current = to;
+    asked.current = to;
     view.current?.scrollTo({ x: to, animated });
   };
+  useEffect(() => {
+    // `react-native-gpui` draws no further than the end, but tells places as if it did.
+    if (Math.max(scrolled.current, asked.current) > furthest) {
+      scrollTo(scrolled.current);
+    }
+    look();
+  }, [furthest]);
   return {
     view,
     hides,
