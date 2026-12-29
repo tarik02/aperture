@@ -109,7 +109,7 @@ const whyNot = ({
   readonly hasChoice: boolean;
 }) => {
   if (!isKnown) {
-    return `Recordings cannot be played here.${isSaved ? " Download it instead." : ""}`;
+    return `This app does not play recordings.${isSaved ? " Download this one instead." : ""}`;
   }
   if (recording.failure !== null) {
     return recording.failure;
