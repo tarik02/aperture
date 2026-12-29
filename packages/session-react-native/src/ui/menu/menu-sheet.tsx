@@ -3,7 +3,13 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { PortalContext, PortalHost, usePortalStore } from "../portal.tsx";
 import { Sheet } from "../sheet.tsx";
 import { useSurface } from "../surface.tsx";
-import { MenuLevelContext, type MenuRoot, MenuRootContext, useMenuLevel } from "./level.ts";
+import {
+  MenuLevelContext,
+  type MenuRoot,
+  MenuRootContext,
+  type OpenLevel,
+  useMenuLevel,
+} from "./level.ts";
 
 const LEAST = 0.45;
 
@@ -36,7 +42,7 @@ function SheetPages({
   readonly children: ReactNode;
 }) {
   const pages = usePortalStore();
-  const levels = useRef<MenuRoot["levels"]["current"]>([]);
+  const levels = useRef<OpenLevel[]>([]);
   const root = useMemo<MenuRoot>(
     () => ({ isSheet: true, close: onClose, levels }),
     [onClose, levels],

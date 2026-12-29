@@ -1,6 +1,7 @@
 import type { Notice } from "@aperture-browser/workbench-core";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
+import { useOver } from "../over.ts";
 import type { Color } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Icon, type IconName } from "./icon.tsx";
@@ -84,6 +85,7 @@ function ToastCard({
   const { colors, radii } = useTheme();
   const look = useLook(kind);
   const [isHovered, setHovered] = useState(false);
+  const over = useOver(setHovered);
   const shown = useAnimatedValue(0);
   const dismiss = useEffectEvent(onDismiss);
 
@@ -116,8 +118,8 @@ function ToastCard({
           width,
         },
       ]}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
     >
       <View style={styles.said}>
         {kind === "underway" ? <Spinner color={look.text} /> : null}

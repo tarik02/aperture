@@ -2,14 +2,15 @@ import type { Placement } from "@floating-ui/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
+import { useOver } from "../over.ts";
 import { useFloating } from "./floating.ts";
+import { Floats } from "./floats.tsx";
 import { Popup } from "./popup.tsx";
-import { Portal } from "./portal.tsx";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 
 const SHOWS_AFTER_MS = 250;
-/** Long enough to reach the next one, which then takes the card over. */
-const HIDES_AFTER_MS = 80;
+// The next one is entered before this one is told to be left.
+const HIDES_AFTER_MS = 40;
 
 export interface Hovered<Subject> {
   readonly subject: Subject;
@@ -19,7 +20,7 @@ export interface Hovered<Subject> {
 export interface HoverIntent<Subject> {
   readonly hovered: Hovered<Subject> | undefined;
   readonly enter: (subject: Subject, view: ViewRef | null) => void;
-  readonly leave: () => void;
+  readonly leave: (subject: Subject) => void;
   readonly hide: () => void;
 }
 
@@ -30,6 +31,7 @@ export function useHoverIntent<Subject>(
   const { locate } = useSurface();
   const [hovered, setHovered] = useState<Hovered<Subject> | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const entered = useRef<Subject>(undefined);
   const isShown = hovered !== undefined;
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -41,11 +43,18 @@ export function useHoverIntent<Subject>(
     };
     return {
       hovered,
-      enter: (subject, view) =>
-        after(isShown ? 0 : showsAfter, () =>
-          locate(view, (anchor) => setHovered({ subject, anchor })),
-        ),
-      leave: () => after(hidesAfter, () => setHovered(undefined)),
+      enter: (subject, view) => {
+        entered.current = subject;
+        after(isShown ? 0 : showsAfter, () => {
+          const anchor = locate(view);
+          setHovered(anchor && { subject, anchor });
+        });
+      },
+      leave: (subject) => {
+        if (entered.current === subject) {
+          after(hidesAfter, () => setHovered(undefined));
+        }
+      },
       hide: () => {
         clearTimeout(timer.current);
         setHovered(undefined);
@@ -87,6 +96,7 @@ export interface HoverCardProps extends Omit<HoverCardViewProps, "anchor" | "chi
 export function HoverCard({ content, children, ...card }: HoverCardProps) {
   const view = useRef<ViewRef>(null);
   const { hovered, enter, leave, hide } = useHoverIntent<true>();
+  const over = useOver((isOver) => (isOver ? enter(true, view.current) : leave(true)));
   if (TOUCHED) {
     return children;
   }
@@ -95,17 +105,17 @@ export function HoverCard({ content, children, ...card }: HoverCardProps) {
       ref={view}
       collapsable={false}
       onPointerDown={hide}
-      onPointerEnter={() => enter(true, view.current)}
-      onPointerLeave={leave}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
     >
       {children}
-      {hovered === undefined ? null : (
-        <Portal>
+      <Floats>
+        {hovered === undefined ? null : (
           <HoverCardView {...card} anchor={hovered.anchor}>
             {content}
           </HoverCardView>
-        </Portal>
-      )}
+        )}
+      </Floats>
     </View>
   );
 }

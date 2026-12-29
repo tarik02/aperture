@@ -1,13 +1,28 @@
 import type { Placement } from "@floating-ui/core";
-import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type PointerEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { TOUCHED } from "../../platform.ts";
 import { useFloating } from "../floating.ts";
+import { Floats, useIsShown } from "../floats.tsx";
 import { Popup } from "../popup.tsx";
-import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
 import { useBackButton } from "../use-back-button.ts";
-import { MenuLevelContext, type MenuRoot, MenuRootContext, useMenuLevel } from "./level.ts";
+import {
+  MenuLevelContext,
+  type MenuRoot,
+  MenuRootContext,
+  type OpenLevel,
+  useMenuLevel,
+} from "./level.ts";
 import { MenuSheet } from "./menu-sheet.tsx";
 
 export const SheetsContext = createContext(false);
@@ -27,9 +42,9 @@ export function useMenu(): MenuState {
     () => ({
       anchor,
       isOpen: anchor !== undefined,
-      openAt: (view) => locate(view, setAnchor),
+      openAt: (view) => setAnchor(locate(view)),
       openAtPointer: ({ nativeEvent: { clientX, clientY } }) =>
-        locatePoint(clientX, clientY, setAnchor),
+        setAnchor(locatePoint(clientX, clientY)),
       close: () => setAnchor(undefined),
     }),
     [anchor, locate, locatePoint],
@@ -43,6 +58,7 @@ export interface MenuProps extends Pick<MenuState, "anchor"> {
   readonly gap?: number | undefined;
   readonly width?: number | undefined;
   readonly keepsSide?: boolean | undefined;
+  readonly levels?: RefObject<OpenLevel[]> | undefined;
   readonly head?: ReactNode;
   readonly foot?: ReactNode;
   readonly children: ReactNode;
@@ -62,57 +78,63 @@ export function Menu({ anchor, head, foot, ...menu }: MenuProps) {
       </MenuSheet>
     );
   }
-  return anchor === undefined ? null : (
-    <Portal>
-      <MenuPopup {...menu} anchor={anchor} />
-    </Portal>
-  );
+  return <Floats>{anchor === undefined ? null : <MenuPopup {...menu} anchor={anchor} />}</Floats>;
 }
 
-function MenuPopup({ onClose, children, ...popup }: MenuProps & { readonly anchor: Anchor }) {
+function MenuPopup({
+  levels: given,
+  onClose,
+  children,
+  ...popup
+}: MenuProps & { readonly anchor: Anchor }) {
   const { giveKeyboardBack } = useSurface();
   const layer = useRef<ViewRef>(null);
-  const levels = useRef<MenuRoot["levels"]["current"]>([]);
+  const isShown = useIsShown();
+  const own = useRef<OpenLevel[]>([]);
+  const levels = given ?? own;
   const root = useMemo<MenuRoot>(
     () => ({ isSheet: false, close: onClose, levels }),
     [onClose, levels],
   );
 
   useEffect(() => {
-    if (TOUCHED) {
+    if (TOUCHED || !isShown) {
       return undefined;
     }
     layer.current?.focus();
     return giveKeyboardBack;
-  }, [giveKeyboardBack]);
+  }, [giveKeyboardBack, isShown]);
 
   return (
     <MenuRootContext value={root}>
       <View
         ref={layer}
-        accessibilityViewIsModal
+        accessibilityViewIsModal={isShown}
         collapsable={false}
-        focusable={!TOUCHED}
+        focusable={!TOUCHED && isShown}
+        pointerEvents="box-none"
         style={[StyleSheet.absoluteFill, styles.layer]}
         onKeyDown={(event) => {
-          if (levels.current.at(-1)?.(event.nativeEvent.key) === true) {
+          if (levels.current.at(-1)?.takeKey(event.nativeEvent.key) === true) {
             event.preventDefault();
             event.stopPropagation();
           }
         }}
       >
-        <Pressable
-          accessibilityLabel="Close the menu"
-          focusable={false}
-          style={StyleSheet.absoluteFill}
-          onPointerDown={({ nativeEvent }) => {
-            // The other buttons press nothing, and are for what is below the menu.
-            if (nativeEvent.button > 0) {
-              onClose();
-            }
-          }}
-          onPress={onClose}
-        />
+        {isShown ? (
+          <Pressable
+            accessibilityLabel="Close the menu"
+            focusable={false}
+            style={StyleSheet.absoluteFill}
+            onPointerDown={({ nativeEvent }) => {
+              // The other buttons press nothing, and are for what is below the menu.
+              if (nativeEvent.button > 0) {
+                onClose();
+              }
+            }}
+            onPress={onClose}
+          />
+        ) : null}
         <MenuCard {...popup} onLeave={onClose}>
           {children}
         </MenuCard>
@@ -143,7 +165,7 @@ export function MenuCard({
   children,
 }: MenuCardProps) {
   const level = useMenuLevel(onLeave, beginsAtFirst);
-  useBackButton(onLeave);
+  useBackButton(onLeave, useIsShown());
   const floating = useFloating({ anchor, placement, gap, along, keepsSide });
   return (
     <MenuLevelContext value={level}>
@@ -171,7 +193,6 @@ export function MenuCard({
 const EDGES = 2;
 
 const styles = StyleSheet.create({
-  // The keyboard is in it, which its rows show.
   layer: { outlineColor: "transparent", outlineWidth: 0 },
   scrolled: { flexGrow: 0 },
   items: { padding: 4 },

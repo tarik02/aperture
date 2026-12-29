@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
   use,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type Color } from "../theme/color.ts";
+import { useReducedMotion } from "./motion.ts";
 import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
 
 export type ViewRef = ComponentRef<typeof View>;
@@ -39,8 +41,9 @@ export const NO_EDGES: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 export interface Surface {
   readonly room: Size;
   readonly edges: Edges;
-  readonly locate: (view: ViewRef | null, found: (anchor: Anchor) => void) => void;
-  readonly locatePoint: (x: number, y: number, found: (anchor: Anchor) => void) => void;
+  readonly isStill: boolean;
+  readonly locate: (view: ViewRef | null) => Anchor | undefined;
+  readonly locatePoint: (x: number, y: number) => Anchor;
   readonly giveKeyboardBack: () => void;
 }
 
@@ -81,25 +84,28 @@ export function SurfaceView({
   const portal = usePortalStore();
   const [room, setRoom] = useState(NOWHERE);
 
+  const isStill = useReducedMotion();
+  const locatePoint = useCallback(
+    (x: number, y: number) => {
+      const { x: left = 0, y: top = 0 } = view.current?.getBoundingClientRect() ?? {};
+      return { x: x - left, y: y - top, width: 0, height: 0 };
+    },
+    [view],
+  );
+
   const surface = useMemo<Surface>(
     () => ({
       room,
       edges,
       giveKeyboardBack,
-      // By the window, which tells where a view is seen: its place in the layout leaves out
-      // what it was moved by.
-      locate: (located, found) =>
-        view.current?.measureInWindow((left, top) =>
-          located?.measureInWindow((x, y, width, height) =>
-            found({ x: x - left, y: y - top, width, height }),
-          ),
-        ),
-      locatePoint: (x, y, found) =>
-        view.current?.measureInWindow((left, top) =>
-          found({ x: x - left, y: y - top, width: 0, height: 0 }),
-        ),
+      isStill,
+      locate: (located) => {
+        const box = located?.getBoundingClientRect();
+        return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
+      },
+      locatePoint,
     }),
-    [room, edges, giveKeyboardBack, view],
+    [room, edges, giveKeyboardBack, isStill, locatePoint],
   );
 
   return (

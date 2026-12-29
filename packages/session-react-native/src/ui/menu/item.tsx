@@ -1,12 +1,11 @@
 import type { Act } from "@aperture-browser/workbench-core";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { type AccessibilityRole, type AccessibilityState, StyleSheet, View } from "react-native";
 import { type Color, fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
 import { useTheme } from "../../theme/theme.tsx";
 import { Icon, type IconName } from "../icon.tsx";
 import { Press } from "../press.tsx";
-import type { ViewRef } from "../surface.tsx";
 import { OFF, Text } from "../text.tsx";
 import { type MenuRow, useMenuRoot, useMenuRow } from "./level.ts";
 
@@ -22,7 +21,6 @@ export interface RowLook {
 }
 
 interface MenuRowFaceProps extends RowLook {
-  readonly ref?: Ref<ViewRef> | undefined;
   readonly row: MenuRow;
   readonly role?: AccessibilityRole | undefined;
   readonly state?: AccessibilityState | undefined;
@@ -31,8 +29,7 @@ interface MenuRowFaceProps extends RowLook {
 }
 
 export function MenuRowFace({
-  ref,
-  row: { isHighlighted, isOpen, point },
+  row: { view, isHighlighted, isOpen, point },
   title,
   detail,
   icon,
@@ -56,7 +53,7 @@ export function MenuRowFace({
 
   return (
     <Press
-      ref={ref}
+      ref={view}
       keepsKeyboard
       label={value === undefined ? title : `${title}, ${value}`}
       role={role}
@@ -112,7 +109,7 @@ export function MenuRowFace({
   );
 }
 
-interface MenuRowViewProps extends Omit<MenuRowFaceProps, "ref" | "row"> {}
+interface MenuRowViewProps extends Omit<MenuRowFaceProps, "row"> {}
 
 function MenuRowView(props: MenuRowViewProps) {
   const { onPress } = props;
@@ -125,9 +122,7 @@ function MenuRowView(props: MenuRowViewProps) {
 }
 
 export interface MenuItemProps extends RowLook {
-  /** It is shown as one that does nothing now without. */
   readonly onPress: Act;
-  /** The menu stays open. */
   readonly stays?: boolean | undefined;
 }
 

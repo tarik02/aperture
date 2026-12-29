@@ -5,8 +5,9 @@ import {
   useSession,
   WorkbenchSlot,
 } from "@aperture-browser/workbench-core";
-import { useRef, useState } from "react";
-import { Animated, StyleSheet } from "react-native";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { Animated, StyleSheet, View } from "react-native";
+import { useOver } from "../../over.ts";
 import { TOUCHED } from "../../platform.ts";
 import { fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
@@ -27,6 +28,9 @@ import { type TabDragOptions, useTabDrag } from "./use-tab-drag.ts";
 
 const MIDDLE = 1;
 
+const widthOf = ({ current }: RefObject<ViewRef | null>) =>
+  current?.getBoundingClientRect().width ?? 0;
+
 export interface BrowserTabProps extends Omit<TabDragOptions, "canDrag"> {
   readonly target: Target;
   readonly isActive: boolean;
@@ -37,14 +41,11 @@ export interface BrowserTabProps extends Omit<TabDragOptions, "canDrag"> {
   readonly onEnter: (view: ViewRef | null) => void;
   readonly onLeave: () => void;
   readonly onHold: (isHeld: boolean) => void;
+  readonly onNatural: (width: number) => void;
   readonly onPress: () => void;
 }
 
-/**
- * One tab of the strip. The whole of it lights up under the pointer, with what is in it. Its
- * name and its buttons are beside each other and not within each other: what is within
- * something that is pressed is hidden from screen readers.
- */
+/** Its name and its buttons are beside each other: within a button they are hidden from screen readers. */
 export function BrowserTab({
   target,
   isActive,
@@ -55,6 +56,7 @@ export function BrowserTab({
   onEnter,
   onLeave,
   onHold,
+  onNatural,
   onPress,
   ...place
 }: BrowserTabProps) {
@@ -63,8 +65,19 @@ export function BrowserTab({
   const { targetFaviconUrl } = useWorkbench();
   const { open, changes } = useInputState();
   const view = useRef<ViewRef>(null);
+  const room = useRef<ViewRef>(null);
+  const written = useRef<ViewRef>(null);
   const menu = useMenu();
   const [isHovered, setHovered] = useState(false);
+  const over = useOver((isOver) => {
+    setHovered(isOver);
+    if (isOver) {
+      onEnter(view.current);
+    } else {
+      onLeave();
+    }
+  });
+  useLayoutEffect(() => onNatural(widthOf(view) - widthOf(room) + widthOf(written)));
   const { x, panHandlers, hold } = useTabDrag({
     ...place,
     canDrag: open && changes && canReorder,
@@ -110,14 +123,8 @@ export function BrowserTab({
           select();
         }
       }}
-      onPointerEnter={() => {
-        setHovered(true);
-        onEnter(view.current);
-      }}
-      onPointerLeave={() => {
-        setHovered(false);
-        onLeave();
-      }}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
       onPointerUp={({ nativeEvent }) => {
         if (nativeEvent.button === MIDDLE && isHovered && changes) {
           session.closeTab(target.tab);
@@ -152,9 +159,20 @@ export function BrowserTab({
           <Pulse style={[styles.mark, { backgroundColor: colors.destructive }]} />
         ) : null}
         {asksForFiles ? <Icon name="paperclip" color={ASKS} size={14} /> : null}
-        <Text color={tone} isOff={!open} lines={1} size="xs" style={styles.title}>
-          {title}
-        </Text>
+        <View ref={room} collapsable={false} style={styles.title}>
+          <Text color={tone} isOff={!open} lines={1} size="xs">
+            {title}
+          </Text>
+          <View aria-hidden pointerEvents="none" style={styles.ruler}>
+            <View style={styles.line}>
+              <View ref={written} collapsable={false}>
+                <Text lines={1} size="xs">
+                  {title}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </View>
         <WorkbenchSlot name="tab.marks" target={target} />
         <TabAutoCloseBadge target={target} />
       </Press>
@@ -187,6 +205,8 @@ const styles = StyleSheet.create({
   },
   dragged: { boxShadow: "0 4px 6px rgba(0, 0, 0, 0.1)", zIndex: 1 },
   name: { alignSelf: "stretch", flex: 1, gap: 6, minWidth: 0 },
-  title: { flex: 1 },
+  title: { flex: 1, minWidth: 0 },
+  ruler: { height: 0, left: 0, overflow: "hidden", position: "absolute", right: 0 },
+  line: { flexDirection: "row", width: 416 },
   mark: { borderRadius: 4, height: 8, width: 8 },
 });

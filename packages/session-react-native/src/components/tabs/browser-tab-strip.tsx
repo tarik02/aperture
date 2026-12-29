@@ -11,7 +11,8 @@ import { type Color, fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
 import { IconButton } from "../../ui/button.tsx";
 import { useHoverIntent } from "../../ui/hover-card.tsx";
-import { Portal } from "../../ui/portal.tsx";
+import { Floats } from "../../ui/floats.tsx";
+import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import type { WheelEvent } from "../../wheel.ts";
 import { useWorkbench } from "../../workbench/context.tsx";
@@ -32,12 +33,18 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
   const { targets, selected, presence, fileRequests } = useSessionSnapshot();
   const { features, recordings } = useWorkbench();
   const { changes } = useInputState();
+  const windowWidth = useSurface().room.width;
   const [width, setWidth] = useState(0);
+  const [natural, setNatural] = useState<ReadonlyMap<number, number>>(new Map());
   const { order, dragged, lift, carry, drop } = useTabOrder();
   const [isHeld, setHeld] = useState(false);
   const { hovered, enter, leave, hide } = useHoverIntent<number>();
   const room = Math.max(width - NEW_WIDTH, 0);
-  const places = placesIn(room, targets.length);
+  const places = placesIn(
+    room,
+    windowWidth,
+    targets.map(({ tab }) => natural.get(tab) ?? 0),
+  );
   const scroll = useStripScroll(room, Math.max(places.taken - room, 0));
 
   // Only what stands elsewhere slides there: with another width all of them stand elsewhere.
@@ -108,7 +115,14 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
                     onDrop={(left) => drop(target.tab, places.indexAt(left))}
                     onEnter={(view) => enter(target.tab, view)}
                     onHold={setHeld}
-                    onLeave={leave}
+                    onLeave={() => leave(target.tab)}
+                    onNatural={(asked) =>
+                      setNatural((before) =>
+                        before.get(target.tab) === asked
+                          ? before
+                          : new Map(before).set(target.tab, asked),
+                      )
+                    }
                     onLift={() => {
                       hide();
                       lift(target.tab);
@@ -124,15 +138,15 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
       <View style={styles.new}>
         <IconButton icon="plus" iconSize={12} label="New tab" size={SIZES.small} onPress={newTab} />
       </View>
-      {TOUCHED ||
-      dragged !== undefined ||
-      hovered === undefined ||
-      previewed === undefined ||
-      previewed.tab === selected ? null : (
-        <Portal>
+      <Floats>
+        {TOUCHED ||
+        dragged !== undefined ||
+        hovered === undefined ||
+        previewed === undefined ||
+        previewed.tab === selected ? null : (
           <TabPreview anchor={hovered.anchor} target={previewed} />
-        </Portal>
-      )}
+        )}
+      </Floats>
     </View>
   );
 }

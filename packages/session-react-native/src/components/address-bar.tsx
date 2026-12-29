@@ -1,6 +1,7 @@
 import { useAddress } from "@aperture-browser/workbench-core";
 import { useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
+import { useOver } from "../over.ts";
 import { TOUCHED } from "../platform.ts";
 import { fade } from "../theme/color.ts";
 import { SIZES } from "../theme/sizes.ts";
@@ -13,6 +14,7 @@ export function AddressBar() {
   const { addressRef, focusSession } = useWorkbench();
   const { colors, radii, fonts, isDark } = useTheme();
   const [isHovered, setHovered] = useState(false);
+  const over = useOver(setHovered);
   const [isFocused, setFocused] = useState(false);
   const canType = address.navigates;
   const isLit = isHovered && canType && !isFocused;
@@ -43,8 +45,8 @@ export function AddressBar() {
             }
           : undefined,
       ]}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
     >
       <TextInput
         ref={addressRef}

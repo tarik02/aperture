@@ -1,23 +1,26 @@
 import { type ReactNode, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useOver } from "../over.ts";
 import { TOUCHED } from "../platform.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { useFloating } from "./floating.ts";
-import { Portal } from "./portal.tsx";
+import { FadingView, Floats } from "./floats.tsx";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 import { Text } from "./text.tsx";
 
 export interface TooltipProps {
   readonly label: string;
   readonly side?: "top" | "bottom" | "left" | "right" | undefined;
+  readonly isOff?: boolean | undefined;
   readonly children: ReactNode;
 }
 
-export function Tooltip({ label, side = "bottom", children }: TooltipProps) {
+export function Tooltip({ label, side = "bottom", isOff = false, children }: TooltipProps) {
   const surface = useSurface();
   const view = useRef<ViewRef>(null);
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const hide = () => setAnchor(undefined);
+  const over = useOver((isOver) => setAnchor(isOver ? surface.locate(view.current) : undefined));
 
   if (TOUCHED) {
     return <View>{children}</View>;
@@ -27,15 +30,15 @@ export function Tooltip({ label, side = "bottom", children }: TooltipProps) {
       ref={view}
       collapsable={false}
       onPointerDown={hide}
-      onPointerEnter={() => surface.locate(view.current, setAnchor)}
-      onPointerLeave={hide}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
     >
       {children}
-      {anchor === undefined ? null : (
-        <Portal>
+      <Floats>
+        {isOff || anchor === undefined ? null : (
           <TooltipCard anchor={anchor} label={label} side={side} />
-        </Portal>
-      )}
+        )}
+      </Floats>
     </View>
   );
 }
@@ -56,8 +59,9 @@ function TooltipCard({
   const isBelow = floating.placement.startsWith("bottom");
   const pointsUpOrDown = isBelow || floating.placement.startsWith("top");
   return (
-    <View
-      collapsable={false}
+    <FadingView
+      ref={floating.ref}
+      isPlaced={floating.isPlaced}
       pointerEvents="none"
       style={[
         styles.card,
@@ -81,7 +85,7 @@ function TooltipCard({
       <Text size="xs" tone="background">
         {label}
       </Text>
-    </View>
+    </FadingView>
   );
 }
 

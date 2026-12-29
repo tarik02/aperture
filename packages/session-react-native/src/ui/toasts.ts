@@ -1,4 +1,5 @@
 import type { Notice, Notices } from "@aperture-browser/workbench-core";
+import { makeStore } from "./store.ts";
 
 export interface ToastNotice extends Notice {
   readonly onClose?: (() => void) | undefined;
@@ -17,36 +18,24 @@ export interface ToastStore extends Notices {
 const MOST = 3;
 
 export const makeToasts = (): ToastStore => {
-  let toasts: readonly Toast[] = [];
+  const { get, set, subscribe } = makeStore<readonly Toast[]>([]);
   let told = 0;
-  const listeners = new Set<() => void>();
-  const change = (next: readonly Toast[]) => {
-    toasts = next;
-    for (const listener of listeners) {
-      listener();
-    }
-  };
   return {
-    getSnapshot: () => toasts,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    getSnapshot: get,
+    subscribe,
     tell: (notice, id) => {
       told += 1;
       const toast: Toast = { ...notice, id: id ?? `notice-${told}` };
-      const isThere = toasts.some((one) => one.id === toast.id);
-      change(
+      const isThere = get().some((one) => one.id === toast.id);
+      set(
         isThere
-          ? toasts.map((one) => (one.id === toast.id ? toast : one))
-          : [...toasts, toast].slice(-MOST),
+          ? get().map((one) => (one.id === toast.id ? toast : one))
+          : [...get(), toast].slice(-MOST),
       );
     },
     dismiss: (id) => {
-      if (toasts.some((one) => one.id === id)) {
-        change(toasts.filter((one) => one.id !== id));
+      if (get().some((one) => one.id === id)) {
+        set(get().filter((one) => one.id !== id));
       }
     },
   };

@@ -6,8 +6,10 @@ import {
   Pressable,
   type StyleProp,
   StyleSheet,
+  type ViewProps,
   type ViewStyle,
 } from "react-native";
+import { useOver } from "../over.ts";
 import type { ViewRef } from "./surface.tsx";
 
 export interface PressState {
@@ -25,6 +27,7 @@ export interface PressProps {
   readonly onLongPress?: (() => void) | undefined;
   readonly onPressOut?: (() => void) | undefined;
   readonly onHover?: ((isHovered: boolean) => void) | undefined;
+  readonly pointer?: Pick<ViewProps, "onPointerDown" | "onPointerMove" | "onPointerUp"> | undefined;
   readonly keepsKeyboard?: boolean | undefined;
   readonly slop?: number | undefined;
   readonly style?: ((state: PressState) => StyleProp<ViewStyle>) | undefined;
@@ -40,6 +43,7 @@ export function Press({
   onLongPress,
   onPressOut,
   onHover,
+  pointer,
   keepsKeyboard = false,
   slop,
   style,
@@ -52,12 +56,13 @@ export function Press({
     isPressed,
     isOff,
   });
-  const over = (isNow: boolean) => () => {
+  const over = useOver((isNow) => {
     setOver(isNow);
     onHover?.(isNow);
-  };
+  });
   return (
     <Pressable
+      {...pointer}
       ref={ref}
       accessibilityLabel={label}
       accessibilityRole={role}
@@ -67,8 +72,8 @@ export function Press({
       focusable={!keepsKeyboard}
       hitSlop={slop}
       style={({ pressed }) => [styles.press, style?.(stateOf(pressed))]}
-      onHoverIn={over(true)}
-      onHoverOut={over(false)}
+      onHoverIn={over.enter}
+      onHoverOut={over.leave}
       onLongPress={onLongPress}
       onPress={onPress}
       onPressOut={onPressOut}

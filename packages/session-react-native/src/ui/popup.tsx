@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { type StyleProp, StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
+import { type StyleProp, StyleSheet, type ViewProps, type ViewStyle } from "react-native";
 import { fade } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import type { Floating } from "./floating.ts";
+import { FadingView } from "./floats.tsx";
 
 export interface PopupProps extends Pick<
   ViewProps,
@@ -17,9 +18,10 @@ export interface PopupProps extends Pick<
 export function Popup({ floating, style, isInert = false, children, ...view }: PopupProps) {
   const { colors, radii } = useTheme();
   return (
-    <View
+    <FadingView
       {...view}
-      collapsable={false}
+      ref={floating.ref}
+      isPlaced={floating.isPlaced}
       pointerEvents={isInert ? "none" : "auto"}
       style={[
         styles.popup,
@@ -34,7 +36,7 @@ export function Popup({ floating, style, isInert = false, children, ...view }: P
       onLayout={floating.onLayout}
     >
       {children}
-    </View>
+    </FadingView>
   );
 }
 

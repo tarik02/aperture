@@ -9,6 +9,7 @@ import {
 } from "@aperture-browser/workbench-core";
 import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useOver } from "../over.ts";
 import { TOUCHED } from "../platform.ts";
 import type { Color } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
@@ -30,7 +31,9 @@ export function SessionPresence({ color }: SessionPresenceProps) {
   const { colors } = useTheme();
   const { locate } = useSurface();
   const { presence } = useSessionSnapshot();
-  const [isSpread, setSpread] = useState(TOUCHED);
+  const [isOver, setOver] = useState(false);
+  const over = useOver(setOver);
+  const isSpread = isOver || TOUCHED;
   const button = useRef<ViewRef>(null);
   const [everyone, setEveryone] = useState<Anchor | undefined>(undefined);
   if (presence === undefined || presence.members.length === 0) {
@@ -44,15 +47,15 @@ export function SessionPresence({ color }: SessionPresenceProps) {
     <View
       accessibilityLabel="Members of the session"
       style={styles.members}
-      onPointerEnter={() => setSpread(true)}
-      onPointerLeave={() => setSpread(TOUCHED)}
+      onPointerEnter={over.enter}
+      onPointerLeave={over.leave}
     >
       {more > 0 ? (
         <Press
           ref={button}
           label={`${more} more members`}
           style={() => [styles.more, { backgroundColor: color, borderColor: colors.border }]}
-          onPress={() => locate(button.current, setEveryone)}
+          onPress={() => setEveryone(locate(button.current))}
         >
           <Text size="tiny" tone="mutedForeground">
             +{more}

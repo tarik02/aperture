@@ -12,29 +12,44 @@ import {
   useRef,
   useState,
 } from "react";
+import { useIsShown } from "../floats.tsx";
+import type { ViewRef } from "../surface.tsx";
 
 const OPENS_AFTER_MS = 100;
-/**
- * How long an open submenu stays while the pointer is on another row: on its way there it
- * may cross some.
- */
+/** The pointer may cross other rows on its way to an open submenu. */
 const STAYS_MS = 250;
 
 interface Row {
   readonly id: string;
   readonly opens: boolean;
+  readonly view: RefObject<ViewRef | null>;
   readonly choose: (by: ChosenBy) => void;
 }
 
 export type ChosenBy = "pointer" | "keyboard";
 
-type TakesKey = (key: string) => boolean;
+export interface OpenLevel {
+  readonly takeKey: (key: string) => boolean;
+  /** False where no row of it is there. */
+  readonly dragOver: (at: Point) => boolean;
+  readonly dropOn: (at: Point) => boolean;
+}
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+const covers = ({ current }: RefObject<ViewRef | null>, { x, y }: Point) => {
+  const box = current?.getBoundingClientRect();
+  return box !== undefined && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+};
 
 export interface MenuRoot {
   readonly isSheet: boolean;
   readonly close: () => void;
   /** The menus that are open, the deepest last: it has the keyboard. */
-  readonly levels: RefObject<TakesKey[]>;
+  readonly levels: RefObject<OpenLevel[]>;
 }
 
 export const MenuRootContext = createContext<MenuRoot | null>(null);
@@ -54,7 +69,6 @@ export interface MenuLevel {
   readonly point: (id: string, opens: boolean) => void;
   readonly keep: () => void;
   readonly enter: (row: Row) => () => void;
-  /** Changes as rows come and go, for all to say again in which order they stand. */
   readonly line: number;
   readonly standInLine: () => void;
 }
@@ -138,14 +152,46 @@ export function useMenuLevel(leave: () => void, beginsAtFirst = false): MenuLeve
   });
   const beginAtFirst = useEffectEvent(() => highlight(rows.current[0]?.id));
 
+  const point = (id: string, opens: boolean) => {
+    clearTimeout(intent.current);
+    highlight(id);
+    if (id !== opened && (opens || opened !== undefined)) {
+      intent.current = setTimeout(
+        () => open(opens ? id : undefined),
+        opened === undefined ? OPENS_AFTER_MS : STAYS_MS,
+      );
+    }
+  };
+  const dragOver = useEffectEvent((at: Point) => {
+    const row = rows.current.find(({ view }) => covers(view, at));
+    if (row !== undefined && row.id !== highlighted) {
+      point(row.id, row.opens);
+    }
+    return row !== undefined;
+  });
+
+  const isShown = useIsShown();
   useEffect(() => {
-    const takes: TakesKey = (key) => takeKey(key);
-    const { current } = levels;
-    current.push(takes);
-    return () => {
-      current.splice(current.indexOf(takes), 1);
+    if (!isShown) {
+      return undefined;
+    }
+    const level: OpenLevel = {
+      takeKey: (key) => takeKey(key),
+      dragOver: (at) => dragOver(at),
+      dropOn: (at) => {
+        const row = rows.current.find(({ view }) => covers(view, at));
+        if (row?.opens === false) {
+          row.choose("pointer");
+        }
+        return row !== undefined;
+      },
     };
-  }, [levels]);
+    const { current } = levels;
+    current.push(level);
+    return () => {
+      current.splice(current.indexOf(level), 1);
+    };
+  }, [levels, isShown]);
   useEffect(() => {
     if (beginsAtFirst) {
       beginAtFirst();
@@ -164,16 +210,7 @@ export function useMenuLevel(leave: () => void, beginsAtFirst = false): MenuLeve
         }
         open(id);
       },
-      point: (id, opens) => {
-        clearTimeout(intent.current);
-        highlight(id);
-        if (id !== opened && (opens || opened !== undefined)) {
-          intent.current = setTimeout(
-            () => open(opens ? id : undefined),
-            opened === undefined ? OPENS_AFTER_MS : STAYS_MS,
-          );
-        }
-      },
+      point,
       keep: () => {
         clearTimeout(intent.current);
         highlight(opened);
@@ -187,6 +224,7 @@ export function useMenuLevel(leave: () => void, beginsAtFirst = false): MenuLeve
 }
 
 export interface MenuRow {
+  readonly view: RefObject<ViewRef | null>;
   readonly isHighlighted: boolean;
   readonly isOpen: boolean;
   readonly point: () => void;
@@ -205,6 +243,7 @@ export function useMenuRow({
   readonly choose: (by: ChosenBy) => void;
 }): MenuRow {
   const id = useId();
+  const view = useRef<ViewRef>(null);
   const level = useLevel();
   const { enter, line, standInLine } = level;
   const chosen = useEffectEvent(choose);
@@ -213,9 +252,8 @@ export function useMenuRow({
     if (isOff) {
       return undefined;
     }
-    // Effects run in the order of what is drawn, so that all rows that say so at once stand
-    // as they are seen.
-    return enter({ id, opens, choose: (by) => chosen(by) });
+    // Effects run in the order of what is drawn: all rows enter anew, so that they stand so.
+    return enter({ id, opens, view, choose: (by) => chosen(by) });
   }, [enter, id, opens, isOff, line]);
   useLayoutEffect(() => {
     standInLine();
@@ -223,6 +261,7 @@ export function useMenuRow({
   }, [standInLine, isOff]);
 
   return {
+    view,
     isHighlighted: level.highlighted === id,
     isOpen: level.opened === id,
     point: () => level.point(id, opens),

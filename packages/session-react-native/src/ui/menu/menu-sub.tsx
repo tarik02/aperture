@@ -1,9 +1,10 @@
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton } from "../button.tsx";
+import { Floats } from "../floats.tsx";
 import { Portal } from "../portal.tsx";
-import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
+import { type Anchor, useSurface } from "../surface.tsx";
 import { Text } from "../text.tsx";
 import { useBackButton } from "../use-back-button.ts";
 import { MenuRowFace, type RowLook } from "./item.tsx";
@@ -20,7 +21,6 @@ export interface MenuSubProps extends RowLook {
 export function MenuSub({ isOff = false, width, children, ...look }: MenuSubProps) {
   const root = useMenuRoot();
   const { locate } = useSurface();
-  const view = useRef<ViewRef>(null);
   const [anchor, setAnchor] = useState<Anchor | undefined>(undefined);
   const [chosenBy, setChosenBy] = useState<ChosenBy>("pointer");
   const row = useMenuRow({
@@ -31,22 +31,19 @@ export function MenuSub({ isOff = false, width, children, ...look }: MenuSubProp
       row.open();
     },
   });
-  const { isOpen } = row;
+  const { isOpen, view } = row;
 
-  useEffect(() => {
-    if (isOpen) {
-      locate(view.current, setAnchor);
-    } else {
-      setAnchor(undefined);
+  useLayoutEffect(() => {
+    setAnchor(isOpen ? locate(view.current) : undefined);
+    if (!isOpen) {
       setChosenBy("pointer");
     }
-  }, [isOpen, locate]);
+  }, [isOpen, locate, view]);
 
   return (
     <>
       <MenuRowFace
         {...look}
-        ref={view}
         mark="chevronRight"
         row={row}
         state={{ expanded: isOpen }}
@@ -56,27 +53,27 @@ export function MenuSub({ isOff = false, width, children, ...look }: MenuSubProp
         <SubPage isOpen={isOpen} title={look.title} onBack={row.close}>
           {children}
         </SubPage>
-      ) : null}
-      {!root.isSheet && anchor !== undefined ? (
-        <Portal>
-          <MenuRootContext value={root}>
-            <MenuCard
-              // One pixel lower than the row, as the web's.
-              along={-4}
-              anchor={anchor}
-              beginsAtFirst={chosenBy === "keyboard"}
-              gap={0}
-              label={look.title}
-              placement="right-start"
-              width={width}
-              onLeave={row.close}
-              onPointerEnter={row.keep}
-            >
-              {children}
-            </MenuCard>
-          </MenuRootContext>
-        </Portal>
-      ) : null}
+      ) : (
+        <Floats>
+          {anchor === undefined ? null : (
+            <MenuRootContext value={root}>
+              <MenuCard
+                along={-4}
+                anchor={anchor}
+                beginsAtFirst={chosenBy === "keyboard"}
+                gap={0}
+                label={look.title}
+                placement="right-start"
+                width={width}
+                onLeave={row.close}
+                onPointerEnter={row.keep}
+              >
+                {children}
+              </MenuCard>
+            </MenuRootContext>
+          )}
+        </Floats>
+      )}
     </>
   );
 }

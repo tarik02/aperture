@@ -8,9 +8,10 @@ import {
   shift,
   size,
 } from "@floating-ui/core";
-import { useEffect, useState } from "react";
-import type { LayoutChangeEvent, ViewStyle } from "react-native";
-import { type Anchor, useSurface } from "./surface.tsx";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { ViewStyle } from "react-native";
+import { makeStore, useStore } from "./store.ts";
+import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 
 export interface FloatingOptions {
   readonly anchor: Anchor;
@@ -21,29 +22,39 @@ export interface FloatingOptions {
   readonly keepsSide?: boolean | undefined;
 }
 
-export interface Floating {
-  readonly style: ViewStyle;
-  readonly isPlaced: boolean;
-  readonly x: number;
-  readonly placement: Placement;
-  readonly maxHeight: number;
-  readonly onLayout: (event: LayoutChangeEvent) => void;
-}
-
 interface Place {
   readonly x: number;
   readonly y: number;
   readonly placement: Placement;
+  readonly maxHeight: number;
 }
+
+export interface Floating extends Place {
+  readonly ref: RefObject<ViewRef | null>;
+  readonly style: ViewStyle;
+  readonly isPlaced: boolean;
+  readonly onLayout: () => void;
+}
+
+const sizeOf = (view: ViewRef): Size => {
+  const { width, height } = view.getBoundingClientRect();
+  return { width, height };
+};
 
 const platformOf = (room: Size): Platform => ({
   getElementRects: ({ reference, floating }) => ({
     reference,
-    floating: { x: 0, y: 0, ...floating },
+    floating: { x: 0, y: 0, ...sizeOf(floating) },
   }),
   getClippingRect: () => ({ x: 0, y: 0, ...room }),
-  getDimensions: (element) => element,
+  getDimensions: sizeOf,
 });
+
+const isSame = (one: Place | undefined, other: Place) =>
+  one?.x === other.x &&
+  one.y === other.y &&
+  one.placement === other.placement &&
+  one.maxHeight === other.maxHeight;
 
 export function useFloating({
   anchor,
@@ -54,17 +65,23 @@ export function useFloating({
   keepsSide = false,
 }: FloatingOptions): Floating {
   const { room } = useSurface();
-  const [taken, setTaken] = useState<Size | undefined>(undefined);
-  const [place, setPlace] = useState<Place | undefined>(undefined);
-  const [maxHeight, setMaxHeight] = useState(room.height);
+  const ref = useRef<ViewRef>(null);
+  const latest = useRef(0);
+  // Not a state, which React may draw a frame later: this it draws at once.
+  const [store] = useState(() => makeStore<Place | undefined>(undefined));
+  const place = useStore(store);
+  const maxHeight = place?.maxHeight ?? room.height;
   const { x, y, width, height } = anchor;
 
-  useEffect(() => {
-    if (taken === undefined) {
-      return undefined;
+  const put = useCallback(async () => {
+    const view = ref.current;
+    if (view === null) {
+      return;
     }
-    let isWanted = true;
-    void computePosition({ x, y, width, height }, taken, {
+    latest.current += 1;
+    const turn = latest.current;
+    let highest = room.height;
+    const found = await computePosition({ x, y, width, height }, view, {
       platform: platformOf(room),
       placement,
       middleware: [
@@ -75,37 +92,29 @@ export function useFloating({
         size({
           padding: margin,
           apply: ({ availableHeight }) => {
-            if (isWanted) {
-              setMaxHeight(availableHeight);
-            }
+            highest = availableHeight;
           },
         }),
       ],
-    }).then((found) => {
-      if (isWanted) {
-        setPlace({ x: found.x, y: found.y, placement: found.placement });
-      }
     });
-    return () => {
-      isWanted = false;
-    };
-  }, [x, y, width, height, taken, room, placement, gap, along, margin, keepsSide]);
+    const next = { x: found.x, y: found.y, placement: found.placement, maxHeight: highest };
+    if (turn === latest.current && !isSame(store.get(), next)) {
+      store.set(next);
+    }
+  }, [x, y, width, height, room, placement, gap, along, margin, keepsSide, store]);
+
+  useLayoutEffect(() => {
+    void put();
+  }, [put, maxHeight]);
 
   return {
-    style: {
-      position: "absolute",
-      left: place?.x ?? 0,
-      top: place?.y ?? 0,
-      opacity: place === undefined ? 0 : 1,
-    },
-    isPlaced: place !== undefined,
+    ref,
     x: place?.x ?? 0,
+    y: place?.y ?? 0,
     placement: place?.placement ?? placement,
     maxHeight,
-    onLayout: ({ nativeEvent: { layout } }) => {
-      if (taken?.width !== layout.width || taken.height !== layout.height) {
-        setTaken({ width: layout.width, height: layout.height });
-      }
-    },
+    style: { left: place?.x ?? 0, position: "absolute", top: place?.y ?? 0 },
+    isPlaced: place !== undefined,
+    onLayout: () => void put(),
   };
 }

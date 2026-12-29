@@ -1,6 +1,6 @@
 import type { Snapshot } from "@aperture-browser/session-client";
 import { useInputState, useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use, useLayoutEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { MenuItem } from "../ui/menu/item.tsx";
@@ -27,14 +27,9 @@ export function PageMenu() {
     setLast(menu);
   }
 
-  useEffect(() => {
-    if (menu === undefined) {
-      setAnchor(undefined);
-      return;
-    }
-    locate(stageRef.current, (stage) =>
-      setAnchor({ x: stage.x + menu.x, y: stage.y + menu.y, width: 0, height: 0 }),
-    );
+  useLayoutEffect(() => {
+    const stage = menu && locate(stageRef.current);
+    setAnchor(stage && { x: stage.x + menu.x, y: stage.y + menu.y, width: 0, height: 0 });
   }, [menu, locate, stageRef]);
 
   const about = last?.link ?? last?.image ?? last?.text;

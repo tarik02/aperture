@@ -1,6 +1,6 @@
 import type { Act } from "@aperture-browser/workbench-core";
 import type { ReactNode, Ref } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { type Color, fade, mix } from "../theme/color.ts";
 import { SIZES } from "../theme/sizes.ts";
 import { type Theme, useTheme } from "../theme/theme.tsx";
@@ -67,7 +67,7 @@ const lookOff = ({ rest, active, text, border }: Look): Look => ({
   border: border && fade(border, OFF),
 });
 
-interface ButtonBase extends Pick<PressProps, "onLongPress" | "slop" | "state"> {
+interface ButtonBase extends Pick<PressProps, "onLongPress" | "pointer" | "slop" | "state"> {
   readonly ref?: Ref<ViewRef> | undefined;
   readonly variant?: ButtonVariant | undefined;
   readonly isOpen?: boolean | undefined;
@@ -147,32 +147,34 @@ export function IconButton({
   const theme = useTheme();
   const look = lookOf(variant, theme);
   const shown = color ?? look.text;
-  const button = (
-    <Press
-      {...press}
-      label={label}
-      state={{ ...press.state, expanded: isOpen ? true : press.state?.expanded }}
-      style={({ isHovered, isPressed }) => [
-        styles.icon,
-        {
-          backgroundColor: isHovered || isPressed || isOpen ? look.active : look.rest,
-          borderRadius: isRound ? size / 2 : theme.radii.md,
-          height: size,
-          width: size,
-        },
-      ]}
-    >
-      {icon === undefined ? null : (
-        <Icon
-          name={icon}
-          color={press.onPress === undefined ? fade(shown, OFF) : shown}
-          size={iconSize}
-        />
-      )}
-      {children}
-    </Press>
+  return (
+    // The button stays the same one as it opens something: a press may still be on it.
+    <Tooltip isOff={hidesLabel || isOpen} label={label}>
+      <Press
+        {...press}
+        label={label}
+        state={{ ...press.state, expanded: isOpen ? true : press.state?.expanded }}
+        style={({ isHovered, isPressed }) => [
+          styles.icon,
+          {
+            backgroundColor: isHovered || isPressed || isOpen ? look.active : look.rest,
+            borderRadius: isRound ? size / 2 : theme.radii.md,
+            height: size,
+            width: size,
+          },
+        ]}
+      >
+        {icon === undefined ? null : (
+          <Icon
+            name={icon}
+            color={press.onPress === undefined ? fade(shown, OFF) : shown}
+            size={iconSize}
+          />
+        )}
+        {children}
+      </Press>
+    </Tooltip>
   );
-  return hidesLabel || isOpen ? <View>{button}</View> : <Tooltip label={label}>{button}</Tooltip>;
 }
 
 const styles = StyleSheet.create({
