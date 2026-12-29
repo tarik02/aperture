@@ -1,5 +1,6 @@
 export type { KeyPress, PointerButton, SessionInput, WheelUnit } from "./acts.ts";
 export { connect, type Session } from "./connect.ts";
+export type { FileDrag } from "./drags.ts";
 export { SessionError } from "./errors.ts";
 export type { Finger, FingerPhase } from "./fingers.ts";
 export type { Modifiers } from "./keys.ts";
