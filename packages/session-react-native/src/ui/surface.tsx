@@ -45,6 +45,8 @@ export interface Surface {
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
   readonly giveKeyboardBack: () => void;
+  /** Has Escape close something for as long as it is open, whoever has the keyboard. */
+  readonly closeByEscape: (close: () => void) => () => void;
 }
 
 const SurfaceContext = createContext<Surface | null>(null);
@@ -78,8 +80,8 @@ export function SurfaceView({
   style,
   onLayout,
   giveKeyboardBack,
+  onKeyDownCapture,
   children,
-  ...keys
 }: SurfaceViewProps) {
   const own = useRef<ViewRef>(null);
   const view = ref ?? own;
@@ -94,19 +96,28 @@ export function SurfaceView({
     [view],
   );
 
+  const closers = useRef<readonly (() => void)[]>([]);
+  const closeByEscape = useCallback((close: () => void) => {
+    closers.current = [...closers.current, close];
+    return () => {
+      closers.current = closers.current.filter((one) => one !== close);
+    };
+  }, []);
+
   const surface = useMemo<Surface>(
     () => ({
       room,
       edges,
       covered,
       giveKeyboardBack,
+      closeByEscape,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
         return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
       },
       locatePoint,
     }),
-    [room, edges, covered, giveKeyboardBack, locatePoint],
+    [room, edges, covered, giveKeyboardBack, closeByEscape, locatePoint],
   );
 
   return (
@@ -121,7 +132,19 @@ export function SurfaceView({
             setRoom({ width, height });
             onLayout?.(event);
           }}
-          {...keys}
+          onKeyDownCapture={
+            onKeyDownCapture &&
+            ((event) => {
+              const close = closers.current.at(-1);
+              if (event.nativeEvent.key === "Escape" && close !== undefined) {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+                return;
+              }
+              onKeyDownCapture(event);
+            })
+          }
         >
           {children}
           <PortalHost portal={portal} />

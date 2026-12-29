@@ -1,5 +1,5 @@
 import type { Placement } from "@floating-ui/core";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { useFloating } from "./floating.ts";
@@ -34,8 +34,10 @@ function PopoverCard({
   const floating = useFloating({ anchor, placement });
   const isShown = useIsShown();
   useBackButton(onClose, isShown);
-  const { giveKeyboardBack } = useSurface();
+  const { giveKeyboardBack, closeByEscape } = useSurface();
   const layer = useRef<ViewRef>(null);
+  const close = useEffectEvent(onClose);
+  useEffect(() => (isShown ? closeByEscape(() => close()) : undefined), [closeByEscape, isShown]);
   useEffect(() => {
     if (TOUCHED || !isShown) {
       return undefined;
@@ -51,12 +53,6 @@ function PopoverCard({
       focusable={!TOUCHED && isShown}
       pointerEvents="box-none"
       style={[StyleSheet.absoluteFill, styles.layer]}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.key === "Escape") {
-          event.stopPropagation();
-          onClose();
-        }
-      }}
     >
       {isShown ? (
         <Pressable
