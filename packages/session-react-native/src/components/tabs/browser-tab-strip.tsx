@@ -243,5 +243,5 @@ const styles = StyleSheet.create({
   new: { justifyContent: TOUCHED ? "center" : "flex-end", paddingBottom: TOUCHED ? 0 : 2 },
   seen: { overflow: "hidden" },
   // Past the edge by one: `react-native-gpui` draws the last pixels of a gradient dark.
-  fade: { bottom: -1, position: "absolute", top: 0, width: FADES + 1 },
+  fade: { bottom: -1, position: "absolute", top: -1, width: FADES + 1 },
 });
