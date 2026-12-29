@@ -1,7 +1,7 @@
 //! Automation of the session's browser: the page, capture and script tools of `browse`, on
 //! the session's targets.
 //!
-//! `browse` drives a tab through its DevTools session and asks for little else: a tab to
+//! `browse` drives a tab through its driver and asks for little else: a tab to
 //! open, the tabs there are, and a place to keep state per tab. Its tabs are the session's
 //! targets here, numbered as they are first named.
 //!
@@ -32,7 +32,6 @@ use std::{
 use anyhow::{Context, bail};
 use aperture_runner::{Access, Area};
 use async_trait::async_trait;
-use browse_cdp::{Cdp, CdpTabDriver};
 use browse_core::{
     Browser, HandoffResult, TabDriver, TabId, TabInfo, TabOptions, TabState, Tool, ToolContext,
     ToolOutput, ToolSpec,
@@ -54,10 +53,10 @@ use self::{
     tools::{EmulateTool, PaceTool, RecordingTool, TabsTool},
 };
 use crate::{
-    cdp,
     files::Downloads,
     idle::{self, Ask, IdleTabs},
     live::record::Recordings,
+    native::Browser as SessionBrowser,
     pace::{Pace, Paced},
     pages::Pages,
     presence::{Identity, MemberId, Membership, Presence},
@@ -94,8 +93,8 @@ const READS_ONLY: &[&str] = &[
 
 const INSTRUCTIONS: &str = "A browser session. Its pages are tabs: `tabs` lists them, \
     `navigate` without a `tab` opens one and returns its id, and every other tool takes \
-    that `tab`. A tab is named by its number or by its DevTools target id. A tab shows its \
-    pages as on a desktop or as on a phone, which `tabs` tells and sets. Read a page with \
+    that `tab`. A tab is named by its number or by its target id. In Chromium, `tabs` also \
+    sets whether a page is shown as on a desktop or on a phone. Read a page with \
     `snapshot`, which gives elements refs that `click`, `fill` and the other tools take, or \
     look at it with `screenshot`. `recording` films a tab into the session's files, which \
     `files` lists, and `pace` says how your pointer moves in what is filmed. A file chooser a \
@@ -211,7 +210,7 @@ struct Calling {
 impl Automation {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        browser: cdp::Client,
+        browser: SessionBrowser,
         targets: watch::Receiver<Vec<Target>>,
         shown: crate::targets::Tabs,
         recordings: Recordings,
@@ -235,6 +234,7 @@ impl Automation {
         });
         let mut tools: Vec<Arc<dyn Tool>> = vec![
             Arc::new(TabsTool {
+                page_mode: session.browser.cdp().is_some(),
                 targets: targets.clone(),
                 shown: shown.clone(),
                 idle: idle.clone(),
@@ -645,7 +645,7 @@ async fn settle(callers: Weak<Mutex<HashMap<String, Calling>>>) {
 }
 
 struct Session {
-    browser: cdp::Client,
+    browser: SessionBrowser,
     targets: watch::Receiver<Vec<Target>>,
     shown: crate::targets::Tabs,
     recordings: Recordings,
@@ -723,69 +723,53 @@ async fn session_for(
 }
 
 impl Session {
-    /// The tab a target is, by the number the session gave it.
-    fn tab_of(&self, target: &Target) -> TabId {
-        let id = TabId::from(target.tab);
+    fn registered(&self, tab: TabId) -> anyhow::Result<(Target, Arc<TabState>)> {
+        let targets = self.targets.borrow();
         let mut tabs = self.tabs.lock().expect("not poisoned");
-        tabs.by_id.entry(id).or_insert_with(|| Tab {
+        let Some(target) = targets.iter().find(|t| TabId::from(t.tab) == tab) else {
+            if tabs.by_id.contains_key(&tab) {
+                bail!("tab {tab} is closed");
+            }
+            bail!("no tab {tab}; `tabs` lists the tabs there are");
+        };
+        let fresh = || Tab {
             target: target.id.clone(),
             state: Arc::default(),
-        });
-        id
-    }
-
-    /// The target a tab is, while the target lasts.
-    fn target_of(&self, tab: TabId) -> anyhow::Result<Target> {
-        // A tab may be named by its number before anything listed it.
-        let targets = self.targets.borrow().clone();
-        for target in &targets {
-            self.tab_of(target);
+        };
+        let current = tabs.by_id.entry(tab).or_insert_with(fresh);
+        if current.target != target.id {
+            *current = fresh();
         }
-        let id = self
-            .tabs
-            .lock()
-            .expect("not poisoned")
-            .by_id
-            .get(&tab)
-            .map(|tab| tab.target.clone())
-            .with_context(|| format!("no tab {tab}; `tabs` lists the tabs there are"))?;
-        self.targets
-            .borrow()
-            .iter()
-            .find(|target| target.id == id)
-            .cloned()
-            .with_context(|| format!("tab {tab} is closed"))
+        Ok((target.clone(), current.state.clone()))
     }
 
-    /// The tab's DevTools session: the same one for as long as it lasts and whoever acts
+    /// The tab's driver: the same one for as long as it lasts and whoever acts
     /// in the tab, as the page tools keep what they know of the page with it.
     async fn attached(&self, tab: TabId) -> anyhow::Result<Attachment> {
-        let target = self.target_of(tab)?;
-        let slot = self.state(tab).await?.get_or_insert(Slot::default).await;
+        let (target, state) = self.registered(tab)?;
+        self.idle.used(target.tab);
+        let slot = state.get_or_insert(Slot::default).await;
         let mut current = slot.lock().await;
         if let Some(attached) = current.as_ref().filter(|a| a.session.is_attached()) {
             return Ok(attached.clone());
         }
-        let session = TabSession::attach(
-            self.browser.clone(),
+        let attached = TabSession::attach(
+            &self.browser,
             self.targets.clone(),
             self.recordings.clone(),
             self.pace.clone(),
-            target.id,
+            &target,
             self.presence.clone(),
         )
         .await?;
-        let attached = Attachment {
-            driver: CdpTabDriver::new(session.clone()),
-            session,
-        };
+        anyhow::ensure!(attached.session.is_attached(), "the tab detached");
         *current = Some(attached.clone());
         Ok(attached)
     }
 
-    fn info(&self, target: &Target) -> TabInfo {
+    fn info(target: &Target) -> TabInfo {
         TabInfo {
-            tab: self.tab_of(target),
+            tab: TabId::from(target.tab),
             url: target.url.clone(),
             title: target.title.clone(),
             lent: false,
@@ -843,7 +827,7 @@ impl Session {
         let opened = opened.context("the new tab closed")?;
         // What the automation opens it acts in next.
         self.shown.watch(opened.tab);
-        let tab = self.tab_of(&opened);
+        let tab = TabId::from(opened.tab);
 
         // A site that is slow to answer is one that is slow to load.
         let went = first != url
@@ -856,26 +840,25 @@ impl Session {
                 Err(_) => false,
             };
 
-        let cdp = self.attached(tab).await?.session;
+        let previous = if self.browser.cdp().is_none() {
+            "about:blank"
+        } else {
+            first
+        };
+        let went = went || previous != first;
+        let session = self.attached(tab).await?.session;
         let deadline = Instant::now() + LOAD_WITHIN;
         // The browser answers just before the page takes the empty one's place, and the empty
         // one has loaded. An address that gives no page, as of a download, leaves it there.
         let comes_by = Instant::now() + COMES_WITHIN;
         let mut title = None;
         loop {
-            let state = cdp
-                .send(
-                    "Runtime.evaluate",
-                    json!({
-                        "expression": "[document.readyState, document.URL, document.title]",
-                        "returnByValue": true,
-                    }),
-                    None,
-                )
-                .await;
-            let loaded = state.is_ok_and(|state| {
-                let said = &state["result"]["value"];
-                let came = went && said[1] != first;
+            let state = session.evaluate("[document.readyState, document.URL, document.title]");
+            let Ok(state) = tokio::time::timeout_at(deadline, state).await else {
+                break;
+            };
+            let loaded = state.is_some_and(|said| {
+                let came = went && said[1] != previous;
                 if came {
                     title = said[2].as_str().map(str::to_owned);
                 }
@@ -893,15 +876,15 @@ impl Session {
                 shown.all(|target| {
                     // One without a title is told of by its address.
                     let titled = match title.as_str() {
-                        "" => target.title != first,
+                        "" => target.title != previous,
                         title => target.title == title,
                     };
-                    target.url != first && titled
+                    target.url != previous && titled
                 })
             });
             let _ = timeout(COMES_WITHIN, told).await;
         }
-        self.target_of(tab).map(|target| self.info(&target))
+        self.registered(tab).map(|(target, _)| Self::info(&target))
     }
 }
 
@@ -913,15 +896,12 @@ impl Browser for Session {
 
     async fn tabs(&self) -> anyhow::Result<Vec<TabInfo>> {
         let targets = self.targets.borrow().clone();
-        Ok(targets.iter().map(|target| self.info(target)).collect())
+        Ok(targets.iter().map(Self::info).collect())
     }
 
     async fn close_tab(&self, tab: TabId) -> anyhow::Result<()> {
-        let target = self.target_of(tab)?;
-        self.browser
-            .call("Target.closeTarget", json!({ "targetId": target.id }))
-            .await?;
-        Ok(())
+        let (target, _) = self.registered(tab)?;
+        self.pages.close(&target.id).await
     }
 
     async fn tab_driver(&self, tab: TabId) -> anyhow::Result<Arc<dyn TabDriver>> {
@@ -929,16 +909,9 @@ impl Browser for Session {
     }
 
     async fn state(&self, tab: TabId) -> anyhow::Result<Arc<TabState>> {
-        if let Ok(tab) = u32::try_from(tab) {
-            self.idle.used(tab);
-        }
-        self.tabs
-            .lock()
-            .expect("not poisoned")
-            .by_id
-            .get(&tab)
-            .map(|tab| tab.state.clone())
-            .with_context(|| format!("no tab {tab}"))
+        let (target, state) = self.registered(tab)?;
+        self.idle.used(target.tab);
+        Ok(state)
     }
 
     async fn handoff(&self, _tab: TabId, _message: &str) -> anyhow::Result<HandoffResult> {
@@ -972,7 +945,7 @@ impl Browser for Session {
         let Some(named) = named else {
             bail!("no tab {name}; `tabs` lists the tabs there are");
         };
-        Ok(self.tab_of(&named))
+        Ok(TabId::from(named.tab))
     }
 }
 

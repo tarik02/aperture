@@ -5,6 +5,7 @@ export {
   type BrowserInit,
   type CreateSession,
   type CreateSnapshot,
+  type Engine,
   Executor,
   type ExecutorClient,
   layer,

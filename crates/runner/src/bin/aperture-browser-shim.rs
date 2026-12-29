@@ -57,6 +57,12 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    if let Some(certutil) = std::env::var_os("APERTURE_CERTUTIL")
+        && let Err(err) = firefox(certutil.as_ref())
+    {
+        eprintln!("failed to prepare Firefox: {err}");
+        return ExitCode::FAILURE;
+    }
     if let Err(err) = start_relays(
         proxy_port,
         egress.into(),
@@ -87,12 +93,54 @@ fn main() -> ExitCode {
     }
 }
 
+// Do profile writes only after entering the browser sandbox, on the mounted overlay.
+fn firefox(certutil: &Path) -> io::Result<()> {
+    let mut prefs = std::fs::read_to_string("/etc/firefox.js")?;
+    if Path::new("/profile/sessionstore.jsonlz4").is_file() {
+        prefs.push_str("user_pref(\"browser.sessionstore.resume_session_once\", true);\n");
+    }
+    std::fs::write("/profile/user.js", prefs)?;
+    std::fs::create_dir_all("/profile/chrome")?;
+    std::fs::write(
+        "/profile/chrome/userChrome.css",
+        ":root { --window-min-width: 1px !important; } #navigator-toolbox, #fullscr-toggler {display:none!important}",
+    )?;
+    let run = |args: &[&str]| -> io::Result<()> {
+        let status = Command::new(certutil)
+            .args(["-d", "sql:/profile"])
+            .args(args)
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!("certutil {}: {status}", args[0])));
+        }
+        Ok(())
+    };
+    if !Path::new("/profile/cert9.db").exists() {
+        run(&["-N", "--empty-password"])?;
+    } else if Command::new(certutil)
+        .args(["-d", "sql:/profile", "-L", "-n", "Aperture session"])
+        .output()?
+        .status
+        .success()
+    {
+        run(&["-D", "-n", "Aperture session"])?;
+    }
+    run(&[
+        "-A",
+        "-n",
+        "Aperture session",
+        "-t",
+        "C,,",
+        "-i",
+        "/etc/aperture.pem",
+    ])
+}
+
 struct Listeners {
     outbound: TcpListener,
-    inbound: UnixListener,
+    inbound: Vec<(UnixListener, u16)>,
     dns: Option<(TcpListener, UdpSocket, PathBuf)>,
     egress: PathBuf,
-    devtools_port: u16,
 }
 
 /// Binds all relay listeners before the browser starts, then drives them on a single
@@ -109,8 +157,16 @@ fn start_relays(
 
     // The socket an earlier run left; binding says what else is in the way.
     let _ = std::fs::remove_file(&devtools);
-    let inbound = UnixListener::bind(devtools)?;
-    inbound.set_nonblocking(true)?;
+    let mut inbound = vec![(UnixListener::bind(&devtools)?, devtools_port)];
+    if std::env::var_os("APERTURE_CERTUTIL").is_some() {
+        inbound.push((
+            UnixListener::bind(devtools.with_file_name("marionette.sock"))?,
+            2828,
+        ));
+    }
+    for (listener, _) in &inbound {
+        listener.set_nonblocking(true)?;
+    }
 
     let dns = match names {
         Some(names) => {
@@ -129,7 +185,6 @@ fn start_relays(
         inbound,
         dns,
         egress,
-        devtools_port,
     };
     std::thread::spawn(move || {
         runtime.block_on(serve(listeners));
@@ -143,12 +198,8 @@ async fn serve(listeners: Listeners) {
         inbound,
         dns,
         egress,
-        devtools_port,
     } = listeners;
     let Ok(outbound) = tokio::net::TcpListener::from_std(outbound) else {
-        return;
-    };
-    let Ok(inbound) = tokio::net::UnixListener::from_std(inbound) else {
         return;
     };
     tokio::spawn(async move {
@@ -169,20 +220,25 @@ async fn serve(listeners: Listeners) {
             });
         }
     });
-    tokio::spawn(async move {
-        loop {
-            let Some((mut connection, _)) = accepted(inbound.accept().await).await else {
-                continue;
-            };
-            tokio::spawn(async move {
-                // Refused until the browser listens; whoever connects tries again.
-                if let Ok(mut browser) = TcpStream::connect(("127.0.0.1", devtools_port)).await {
-                    let _ = browser.set_nodelay(true);
-                    let _ = copy_both(&mut browser, &mut connection).await;
-                }
-            });
-        }
-    });
+    for (listener, port) in inbound {
+        let Ok(inbound) = tokio::net::UnixListener::from_std(listener) else {
+            return;
+        };
+        tokio::spawn(async move {
+            loop {
+                let Some((mut connection, _)) = accepted(inbound.accept().await).await else {
+                    continue;
+                };
+                tokio::spawn(async move {
+                    // Refused until the browser listens; whoever connects tries again.
+                    if let Ok(mut browser) = TcpStream::connect(("127.0.0.1", port)).await {
+                        let _ = browser.set_nodelay(true);
+                        let _ = copy_both(&mut browser, &mut connection).await;
+                    }
+                });
+            }
+        });
+    }
     if let Some((streams, datagrams, names)) = dns {
         if let Ok(streams) = tokio::net::TcpListener::from_std(streams) {
             let asked_of = names.clone();

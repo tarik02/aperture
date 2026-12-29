@@ -15,6 +15,7 @@ mod files;
 mod idle;
 mod live;
 mod names;
+mod native;
 mod pace;
 mod pages;
 mod presence;
@@ -30,7 +31,7 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use aperture_runner::{Cdp, Live, Phase, Spec, Status, lock_path, spec_path, write_status};
+use aperture_runner::{Engine, Live, Phase, Spec, Status, lock_path, spec_path, write_status};
 use clap::Parser;
 use tokio::{
     process::Child,
@@ -40,7 +41,7 @@ use tokio::{
 };
 use tracing::{info, warn};
 
-use crate::{alone::Front, live::record::Recordings};
+use crate::{alone::Front, live::record::Recordings, native::Browser};
 
 const TARGET_READY_WITHIN: Duration = Duration::from_secs(30);
 /// How long the browser has to bring back a page of the session's last run, or to open one,
@@ -66,7 +67,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let mut stop = Stop::new()?;
 
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let (spec, front): (Spec, _) = match &arguments[..] {
+    let (mut spec, front): (Spec, _) = match &arguments[..] {
         // Its own name is what the first argument stands for here.
         [first, ..] if first == "serve" => {
             let mut serve = alone::Serve::parse_from(&arguments);
@@ -81,7 +82,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         [first, second, ..] if first == "browser" && second == "install" => {
             let install = alone::Install::parse_from(&arguments[1..]);
             let dir = tokio::select! {
-                installed = aperture_runner::downloaded::install(install.release.as_deref()) => installed?,
+                installed = aperture_runner::downloaded::install(install.engine, install.release.as_deref()) => installed?,
                 () = stop.asked() => return Ok(ExitCode::SUCCESS),
             };
             println!("{}", dir.display());
@@ -108,6 +109,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
+    spec.features = spec.features.for_engine(spec.engine);
     let runtime_dir = spec.runtime_dir.clone();
 
     // Held until the runner exits, see `aperture_runner::is_alive`. Whoever looks holds it
@@ -230,6 +232,7 @@ async fn run(
     let policy = egress::Policy::new(&spec.egress_allow)?;
     let certificates = certificates::Certificates::new()?;
     let certificate_key = certificates.key_hash();
+    let root = certificates.trust()?;
     let egress = egress::Egress::new(policy, &spec.proxy, certificates)?;
     let names_socket = sockets.join("names.sock");
     let resolves_names = spec.network.reaches_out();
@@ -292,8 +295,12 @@ async fn run(
     // Before the browser starts: its extension reports as soon as it runs.
     let extension_socket = sockets.join("extension.sock");
     let extension_dir = spec.runtime_dir.join("extension");
-    extension::unpack(&extension_dir, spec.features.sound)
-        .context("failed to write the extension")?;
+    match spec.engine {
+        Engine::Chromium => extension::unpack(&extension_dir, spec.features.sound)?,
+        Engine::Firefox => native::firefox::unpack(&extension_dir)?,
+        Engine::Webkit => {}
+    }
+    fs::create_dir_all(spec.files_dir.join(files::DOWNLOADS))?;
     let sound = live::sound::Sound::new();
     let registry = targets::Registry::bind(
         &extension_socket,
@@ -315,6 +322,7 @@ async fn run(
         egress_socket: &egress_socket,
         names_socket: &names_socket,
         certificate_key: &certificate_key,
+        root: &root,
         shared: &shared,
         render_node: compositor.render_node(),
     };
@@ -357,12 +365,13 @@ impl Session {
         browser: &mut Child,
         stop: &mut Stop,
     ) -> anyhow::Result<()> {
-        let cdp = tokio::select! {
-            cdp = browser::endpoint(devtools_socket) => cdp?,
+        let connect = native::connect(spec, devtools_socket, self.compositor.clone());
+        let (driver, cdp) = tokio::select! {
+            result = timeout(Duration::from_secs(60), connect) => result.context("browser connection timed out")??,
             exit = browser.wait() => bail!("the browser exited while starting: {}", exit?),
             () = stop.asked() => return Ok(()),
         };
-        let live = self.serve_live(spec, &cdp).await?;
+        let live = self.serve_live(spec, driver.clone()).await?;
         status.live = Some(live.clone());
 
         // A session is running once there is a page to show.
@@ -400,8 +409,8 @@ impl Session {
         }
         info!(session = %spec.session_id, "session running");
         // Whoever reads the status serves the endpoint to those who reach the session.
-        status.cdp = spec.features.cdp.then(|| cdp.clone());
-        status.devtools = spec.features.devtools.then(|| cdp.clone());
+        status.cdp = cdp.clone().filter(|_| spec.features.cdp);
+        status.devtools = cdp.clone().filter(|_| spec.features.devtools);
         status.phase = Phase::Running;
         write_status(&spec.runtime_dir, status)?;
         if let Some(front) = front {
@@ -422,6 +431,7 @@ impl Session {
         let mut windows = self.compositor.windows();
         tokio::select! {
             exit = browser.wait() => bail!("the browser exited: {}", exit?),
+            () = driver.disconnected() => bail!("lost the browser control connection"),
             failed = ended(services) => return Err(failed),
             // The channel closes when the compositor's thread ends.
             _ = async { while windows.changed().await.is_ok() {} } => bail!("the compositor stopped"),
@@ -439,7 +449,20 @@ impl Session {
         if let Some(recordings) = &self.recordings {
             recordings.stop_all().await;
         }
-        browser::close(&cdp, browser).await;
+        if let Some(cdp) = cdp {
+            browser::close(&cdp, browser).await;
+        } else if let Browser::Native(native) = driver {
+            timeout(Duration::from_secs(15), async {
+                native.shutdown().await?;
+                anyhow::ensure!(
+                    browser.wait().await?.success(),
+                    "the browser failed to exit cleanly"
+                );
+                anyhow::Ok(())
+            })
+            .await
+            .context("the browser did not shut down in time")??;
+        }
         if let Some(idle) = &self.idle {
             idle.mark();
         }
@@ -544,14 +567,11 @@ impl Session {
 
     /// Connects to the browser and serves the session's live endpoints. Gives where they
     /// are reached.
-    async fn serve_live(&mut self, spec: &Spec, cdp: &Cdp) -> anyhow::Result<Live> {
-        let devtools = cdp::connect(cdp)
-            .await
-            .context("failed to connect to the browser")?;
-        self.registry.attach(devtools.clone());
+    async fn serve_live(&mut self, spec: &Spec, driver: Browser) -> anyhow::Result<Live> {
+        self.registry.attach(&driver);
         let downloads = files::follow_downloads(
             self.registry.tabs().events().clone(),
-            devtools.clone(),
+            driver.clone(),
             &spec.files_dir,
             spec.features.downloads,
         )
@@ -566,7 +586,7 @@ impl Session {
             ));
         }
         let pages = pages::Pages::follow(
-            devtools.clone(),
+            driver.clone(),
             tabs.clone(),
             targets(),
             spec.features.uploads,
@@ -577,7 +597,7 @@ impl Session {
             live::record::Sources {
                 streams: streams.clone(),
                 compositor: self.compositor.clone(),
-                browser: devtools.clone(),
+                browser: driver.cdp().cloned(),
                 targets: targets(),
                 sound: self.sound.clone(),
             },
@@ -599,7 +619,7 @@ impl Session {
         idle.run(targets(), presence.present(), pages.clone());
         self.idle = Some(idle.clone());
         let automation = Arc::new(automation::Automation::new(
-            devtools.clone(),
+            driver.clone(),
             targets(),
             tabs.clone(),
             recordings.clone(),
@@ -613,7 +633,7 @@ impl Session {
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
         let served = live::Live {
-            browser: devtools,
+            browser: driver.cdp().cloned(),
             compositor: self.compositor.clone(),
             streams,
             targets: targets(),

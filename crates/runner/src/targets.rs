@@ -85,7 +85,7 @@ pub enum Mode {
 /// A page and the window that shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
-    /// The page's DevTools target id, which is another one each time the session runs.
+    /// The page's id for this run: a CDP target, BiDi context or WebKit view.
     pub id: String,
     /// The tab's number, which stays the tab's when the session is suspended and resumed.
     pub tab: u32,
@@ -759,8 +759,31 @@ impl Registry {
         Ok(Self { inner, browser })
     }
 
-    pub fn attach(&self, browser: cdp::Client) {
-        self.browser.send_replace(Some(browser));
+    pub fn attach(&self, browser: &crate::native::Browser) {
+        match browser {
+            crate::native::Browser::Chromium(client) => {
+                self.browser.send_replace(Some(client.clone()));
+            }
+            crate::native::Browser::Native(native) => {
+                let mut pages = native.pages();
+                let mut windows = self.inner.compositor.windows();
+                let inner = self.inner.clone();
+                tokio::spawn(async move {
+                    loop {
+                        {
+                            let _turn = inner.reconciling.lock().await;
+                            inner.native_pages(&pages.borrow_and_update());
+                        }
+                        loop {
+                            tokio::select! {
+                                changed = pages.changed() => if changed.is_ok() { break } else { return },
+                                changed = windows.changed() => if changed.is_ok() { inner.publish(); } else { return },
+                            }
+                        }
+                    }
+                });
+            }
+        }
         let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
             sleep(RETURN_WITHIN).await;
@@ -791,6 +814,38 @@ impl Registry {
 }
 
 impl Inner {
+    fn native_pages(&self, views: &[crate::native::Page]) {
+        let mut state = self.state.lock().expect("not poisoned");
+        state.bindings.clear();
+        let mut pages = Vec::new();
+        for view in views {
+            let window = i64::from(view.window.0);
+            state.bindings.insert(
+                window,
+                Binding {
+                    window: view.window,
+                    settled: true,
+                    tab: window,
+                    opener: None,
+                },
+            );
+            pages.push(Page {
+                id: view.id.clone(),
+                title: view.title.clone(),
+                url: view.url.clone(),
+                opener: view.opener.clone(),
+                window: Some(window),
+                aside: false,
+            });
+        }
+        let (_, placed) = state.settle(&pages);
+        drop(state);
+        for (window, viewport) in placed {
+            self.compositor.set_viewport(window, viewport);
+        }
+        self.publish();
+    }
+
     /// Changes how a target is shown: `change` is given the target, its page's viewport
     /// as it is and the one a tab starts with, and gives the viewport the target's window
     /// gets when that is another. False when there is no such target.

@@ -1,9 +1,9 @@
-//! The session's browser: Chromium in a sandbox of its own, from its start to its end.
+//! The session's browser: one engine in a sandbox of its own, from its start to its end.
 
 use std::{fs, path::Path, process::Stdio, time::Duration};
 
 use anyhow::Context;
-use aperture_runner::{Cdp, DEVTOOLS_AUTHORITY, Spec, Tcp, Udp};
+use aperture_runner::{Cdp, DEVTOOLS_AUTHORITY, Engine, Spec, Tcp, Udp};
 use futures_util::SinkExt;
 use tokio::{
     process::{Child, Command},
@@ -137,7 +137,7 @@ pub struct Given<'a> {
     pub egress_socket: &'a Path,
     /// Where the session answers the names a browser with a network of its own asks for.
     pub names_socket: &'a Path,
-    /// What names the key of the session's own certificates.
+    pub root: &'a str,
     pub certificate_key: &'a str,
     /// What the sandbox shares with the outside to put its own sockets in.
     pub shared: &'a Path,
@@ -168,12 +168,7 @@ const KEPT_FROM_OUTSIDE: [&str; 2] = ["recordings", "screenshots"];
 pub fn start(spec: &Spec, given: &Given) -> anyhow::Result<Child> {
     let profile = &spec.profile;
     // What a browser that did not end well left, and takes for another one running.
-    for name in [
-        "SingletonLock",
-        "SingletonSocket",
-        "SingletonCookie",
-        "DevToolsActivePort",
-    ] {
+    for name in spec.engine.process_files() {
         let left = profile.upper.join(name);
         match fs::remove_file(&left) {
             Ok(()) => {}
@@ -190,13 +185,18 @@ pub fn start(spec: &Spec, given: &Given) -> anyhow::Result<Child> {
 
     // Chromium looks for native messaging hosts in its profile, and starts the host inside
     // the sandbox.
-    let hosts = profile.upper.join("NativeMessagingHosts");
-    fs::create_dir_all(&hosts)?;
-    fs::write(
-        hosts.join(format!("{}.json", extension::NATIVE_HOST)),
-        serde_json::to_vec_pretty(&extension::native_host_manifest(&spec.tools.native_host))?,
-    )?;
-
+    if spec.engine == Engine::Chromium {
+        let hosts = profile.upper.join("NativeMessagingHosts");
+        fs::create_dir_all(&hosts)?;
+        fs::write(
+            hosts.join(format!("{}.json", extension::NATIVE_HOST)),
+            serde_json::to_vec_pretty(&extension::native_host_manifest(&spec.tools.native_host))?,
+        )?;
+    }
+    let program = spec
+        .tools
+        .browser(spec.engine)
+        .with_context(|| format!("{} is not installed", spec.engine.name()))?;
     let mut command = network(spec)?;
     sandbox(&mut command, spec, given, &home)?;
     command
@@ -208,10 +208,31 @@ pub fn start(spec: &Spec, given: &Given) -> anyhow::Result<Child> {
         .arg(DEVTOOLS_PORT.to_string())
         .args(spec.network.reaches_out().then_some(given.names_socket))
         .arg("--")
-        .arg(&spec.tools.chromium)
-        .args(arguments(spec, given))
-        .env_clear()
-        .stdin(Stdio::null());
+        .arg(program);
+    match spec.engine {
+        Engine::Chromium => {
+            command.args(arguments(spec, given));
+        }
+        Engine::Firefox => {
+            command.args([
+                "--kiosk",
+                "--no-remote",
+                "--remote-debugging-port",
+                "9222",
+                "--marionette",
+                "--profile",
+                PROFILE,
+            ]);
+            command.args(&spec.browser_args);
+        }
+        Engine::Webkit => {
+            command
+                .arg(given.shared)
+                .arg(serde_json::to_string(&spec.browser)?)
+                .arg(serde_json::to_string(&spec.features)?);
+        }
+    }
+    command.env_clear().stdin(Stdio::null());
     own(&mut command, libc::SIGKILL);
     command
         .spawn()
@@ -296,6 +317,60 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         }
     }
     etc(command, spec, given, home)?;
+    if spec.engine != Engine::Chromium {
+        for path in [
+            "/sys/block",
+            "/sys/bus",
+            "/sys/class",
+            "/sys/dev",
+            "/sys/devices",
+        ] {
+            command.args(["--dir", path]);
+        }
+        command.args([
+            "--setenv",
+            "PATH",
+            "/usr/bin:/bin",
+            "--setenv",
+            "GTK_A11Y",
+            "none",
+            "--setenv",
+            "GDK_BACKEND",
+            "wayland",
+            "--setenv",
+            "GSETTINGS_BACKEND",
+            "memory",
+        ]);
+        if render_node.is_none() {
+            command.args(["--setenv", "GSK_RENDERER", "cairo"]);
+        }
+        let program = spec
+            .tools
+            .browser(spec.engine)
+            .context("no browser executable")?;
+        if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
+            command.arg("--ro-bind").arg(program).arg(program);
+        }
+        if spec.engine == Engine::Firefox {
+            let certutil = spec
+                .tools
+                .certutil
+                .as_ref()
+                .context("Firefox requires certutil")?;
+            if !SYSTEM_ROOTS.iter().any(|root| certutil.starts_with(root)) {
+                command.arg("--ro-bind").arg(certutil).arg(certutil);
+            }
+            command
+                .args([
+                    "--setenv",
+                    "MOZ_ENABLE_WAYLAND",
+                    "1",
+                    "--setenv",
+                    "APERTURE_CERTUTIL",
+                ])
+                .arg(certutil);
+        }
+    }
     if let Some(node) = render_node {
         // The device, and what tells its driver which GPU it is.
         command.arg("--dev-bind").arg(node).arg(node);
@@ -321,22 +396,20 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         }
     }
     command.arg("--dir").arg(sockets);
-    command
-        .arg("--bind")
-        .arg(display)
-        .arg(display)
-        .arg("--bind")
-        .arg(extension_socket)
-        .arg(extension_socket)
-        .arg("--ro-bind")
-        .arg(extension)
-        .arg(extension)
-        .arg("--ro-bind")
-        .arg(&spec.tools.native_host)
-        .arg(&spec.tools.native_host)
-        .arg("--bind")
-        .arg(egress_socket)
-        .arg(egress_socket);
+    command.arg("--bind").arg(display).arg(display);
+    if spec.engine == Engine::Chromium {
+        command
+            .arg("--bind")
+            .arg(extension_socket)
+            .arg(extension_socket)
+            .arg("--ro-bind")
+            .arg(&spec.tools.native_host)
+            .arg(&spec.tools.native_host);
+    }
+    if spec.engine != Engine::Webkit {
+        command.arg("--ro-bind").arg(extension).arg(extension);
+    }
+    command.arg("--bind").arg(egress_socket).arg(egress_socket);
     if spec.network.reaches_out() {
         command.arg("--bind").arg(names_socket).arg(names_socket);
     }
@@ -449,6 +522,12 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
         // know.
         ("hosts", "127.0.0.1 localhost\n::1 localhost\n".to_owned()),
     ];
+    if spec.engine != Engine::Chromium {
+        files.push(("aperture.pem", given.root.to_owned()));
+    }
+    if spec.engine == Engine::Firefox {
+        files.push(("firefox.js", firefox_preferences(spec)));
+    }
     if spec.network.reaches_out() {
         // The machine's resolvers are not the session's, and are often on the machine's
         // loopback, which is not the browser's.
@@ -473,7 +552,50 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
         Some(_) => GPU_ETC,
         None => &[],
     };
+    let trust = if spec.engine == Engine::Chromium {
+        None
+    } else {
+        std::env::var_os("SSL_CERT_FILE")
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .chain(
+                [
+                    "/etc/ssl/certs/ca-certificates.crt",
+                    "/etc/ssl/certs/ca-bundle.crt",
+                    "/etc/pki/tls/certs/ca-bundle.crt",
+                    "/etc/ssl/ca-bundle.pem",
+                    "/etc/ssl/cert.pem",
+                ]
+                .map(std::path::PathBuf::from),
+            )
+            .filter_map(|path| path.canonicalize().ok())
+            .find(|path| path.is_file())
+    };
+    if let Some(bundle) = &trust {
+        // A symlink in the host's certs directory can point outside the sandbox.
+        command
+            .arg("--ro-bind")
+            .arg(bundle)
+            .arg("/etc/ssl/cert.pem");
+        command.args([
+            "--symlink",
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/certs/ca-certificates.crt",
+            "--symlink",
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/certs/ca-bundle.crt",
+            "--setenv",
+            "SSL_CERT_FILE",
+            "/etc/ssl/cert.pem",
+            "--setenv",
+            "NIX_SSL_CERT_FILE",
+            "/etc/ssl/cert.pem",
+        ]);
+    }
     for name in MACHINE_ETC.iter().chain(gpu) {
+        if trust.is_some() && matches!(*name, "ssl/certs" | "ssl/cert.pem") {
+            continue;
+        }
         let shown = Path::new("/etc").join(name);
         // Where it is and not where a link says: the link's own path may not be in the
         // sandbox.
@@ -494,6 +616,65 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
     }
     command.args(["--remount-ro", "/etc"]);
     Ok(())
+}
+
+fn firefox_preferences(spec: &Spec) -> String {
+    let mut prefs = serde_json::json!({
+        "network.proxy.type": 1,
+        "network.proxy.socks": "127.0.0.1",
+        "network.proxy.socks_port": PROXY_PORT,
+        "network.proxy.socks_version": 5,
+        "network.proxy.socks_remote_dns": true,
+        "network.proxy.socks5_remote_dns": true,
+        "network.proxy.no_proxies_on": "",
+        "network.proxy.allow_hijacking_localhost": true,
+        "network.trr.mode": 5,
+        "network.captive-portal-service.enabled": false,
+        "network.connectivity-service.enabled": false,
+        "browser.shell.checkDefaultBrowser": false,
+        "browser.startup.homepage_override.mstone": "ignore",
+        "browser.aboutwelcome.enabled": false,
+        "browser.startup.homepage": "about:blank",
+        "browser.startup.page": 3,
+        "browser.sessionstore.restore_on_demand": false,
+        "browser.sessionstore.resume_from_crash": true,
+        "browser.tabs.warnOnClose": false,
+        "browser.warnOnQuit": false,
+        "browser.link.open_newwindow": 2,
+        "browser.link.open_newwindow.restriction": 0,
+        "focusmanager.testmode": false,
+        "datareporting.policy.dataSubmissionPolicyBypassNotification": true,
+        "browser.newtabpage.enabled": false,
+        "signon.rememberSignons": false,
+        "dom.disable_beforeunload": true,
+        "dom.w3c_touch_events.enabled": 1,
+        "remote.bidi.dismiss_file_pickers.enabled": true,
+        "toolkit.legacyUserProfileCustomizations.stylesheets": true,
+        "browser.download.folderList": 2,
+        "browser.download.dir": "/files/downloads",
+        "browser.download.alwaysOpenPanel": false,
+        "browser.download.useDownloadDir": true,
+        "marionette.port": 2828
+    });
+    let options = spec.browser;
+    if options.instant_scrolling {
+        prefs["general.smoothScroll"] = false.into();
+    }
+    if options.reduced_motion {
+        prefs["ui.prefersReducedMotion"] = 1.into();
+    }
+    if options.autoplay {
+        prefs["media.autoplay.default"] = 0.into();
+    }
+    if options.overlay_scrollbars {
+        prefs["widget.gtk.overlay-scrollbars.enabled"] = true.into();
+    }
+    prefs
+        .as_object()
+        .expect("preferences")
+        .iter()
+        .map(|(key, value)| format!("user_pref(\"{key}\",{value});\n"))
+        .collect()
 }
 
 /// What Chromium is started with.

@@ -16,12 +16,13 @@ use tracing::{debug, warn};
 
 use crate::{
     cdp,
+    native::Browser,
     targets::{Like, Tabs, Target},
 };
 
 /// A page asked for files. The browser shows no dialog of its own: whoever uses the
 /// session answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub id: u64,
     /// The page's target.
@@ -304,7 +305,7 @@ async fn show(
 
 #[derive(Clone)]
 pub struct Pages {
-    browser: cdp::Client,
+    browser: Browser,
     tabs: Tabs,
     /// Whether pages get the files they ask for.
     uploads: bool,
@@ -336,7 +337,7 @@ struct Open {
 impl Pages {
     /// Attaches the pages of `targets` as they come, and follows what they ask for.
     pub fn follow(
-        browser: cdp::Client,
+        browser: Browser,
         tabs: Tabs,
         mut targets: watch::Receiver<Vec<Target>>,
         uploads: bool,
@@ -352,9 +353,14 @@ impl Pages {
             attached: Arc::new(watch::Sender::new(Vec::new())),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
+        let Browser::Chromium(browser) = browser else {
+            pages.follow_native();
+            return pages;
+        };
         let mut follower = Follower {
             // Before any page is attached, so no event of one is missed.
             events: browser.events(),
+            browser,
             pages: pages.clone(),
             asked: 0,
             frames: Vec::new(),
@@ -384,8 +390,40 @@ impl Pages {
         pages
     }
 
+    fn follow_native(&self) {
+        let Browser::Native(browser) = &self.browser else {
+            return;
+        };
+        let history = self.history.clone();
+        let mut pages = browser.pages();
+        tokio::spawn(async move {
+            loop {
+                let next = pages
+                    .borrow_and_update()
+                    .iter()
+                    .map(|page| (page.id.clone(), page.history))
+                    .collect();
+                history.send_if_modified(|old| {
+                    if *old == next {
+                        return false;
+                    }
+                    *old = next;
+                    true
+                });
+                if pages.changed().await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
     /// The requests of pages for files that nobody answered yet.
     pub fn requests(&self) -> watch::Receiver<Vec<Request>> {
+        if let Browser::Native(browser) = &self.browser
+            && let Some(requests) = browser.requests()
+        {
+            return requests;
+        }
         let mut open = self.open.subscribe();
         let (told, requests) = watch::channel(Vec::new());
         tokio::spawn(async move {
@@ -411,6 +449,11 @@ impl Pages {
 
     /// The requests of pages for files that nobody answered yet, as they are now.
     pub fn open_requests(&self) -> Vec<Request> {
+        if let Browser::Native(browser) = &self.browser
+            && let Some(requests) = browser.requests()
+        {
+            return requests.borrow().clone();
+        }
         let open = self.open.borrow();
         open.iter().map(|open| open.request.clone()).collect()
     }
@@ -433,6 +476,12 @@ impl Pages {
     /// Answers a request with files, or with none, which leaves the page without. False
     /// where the request was answered already, or its page has gone.
     pub async fn answer(&self, id: u64, files: Vec<PathBuf>) -> Result<bool, cdp::Error> {
+        if let Browser::Native(browser) = &self.browser {
+            return browser
+                .answer(id, files)
+                .await
+                .map_err(|err| cdp::Error::Refused(err.to_string()));
+        }
         let mut asked = None;
         self.open.send_if_modified(|open| {
             let at = open.iter().position(|open| open.request.id == id);
@@ -446,6 +495,8 @@ impl Pages {
             return Ok(true);
         }
         self.browser
+            .cdp()
+            .ok_or(cdp::Error::Gone)?
             .call_in(
                 Some(&asked.session),
                 "DOM.setFileInputFiles",
@@ -489,6 +540,10 @@ impl Pages {
     async fn call(&self, target: &str, method: &str, params: Value) -> anyhow::Result<Value> {
         // A page is told of as a target a moment before it is attached here: what is
         // asked of it right then waits that moment.
+        let browser = self
+            .browser
+            .cdp()
+            .context("this page operation requires Chromium")?;
         let mut attached = self.attached.subscribe();
         let of_target = |attached: &Vec<(String, String)>| {
             let found = attached.iter().find(|(attached, _)| attached == target);
@@ -507,7 +562,7 @@ impl Pages {
             .ok()
             .flatten()
             .context("the page is not attached")?;
-        Ok(self.browser.call_in(Some(&session), method, params).await?)
+        Ok(browser.call_in(Some(&session), method, params).await?)
     }
 
     /// Which ways the history of each target's page goes, as it changes.
@@ -537,6 +592,7 @@ impl Pages {
         // A page asked for before the tab is shown as on a phone would be a desktop's:
         // the tab opens empty, and goes to its page once it is shown as it is to be.
         let first = match (url.is_empty(), phone) {
+            (true, _) if self.browser.cdp().is_none() => "about:blank",
             (true, _) => NEW_TAB,
             (false, true) => "about:blank",
             (false, false) => url,
@@ -564,14 +620,38 @@ impl Pages {
         like: Option<Like>,
         after: Option<u32>,
     ) -> anyhow::Result<String> {
+        let browser = match &self.browser {
+            Browser::Native(browser) => {
+                crate::native::check_navigation(url)?;
+                ensure!(
+                    !like.is_some_and(|like| like.mobile),
+                    "mobile emulation requires Chromium"
+                );
+                let page = {
+                    let _opening = self.tabs.opening().await;
+                    let id = browser.open().await?;
+                    if let Some(like) = like {
+                        self.tabs.expect(id.clone(), like);
+                    }
+                    if let Some(after) = after {
+                        self.tabs.place_after(id.clone(), after);
+                    }
+                    id
+                };
+                if url != "about:blank" {
+                    browser.navigate(&page, url).await?;
+                }
+                return Ok(page);
+            }
+            Browser::Chromium(client) => client,
+        };
         match self.tabs.open(url, like, after).await {
             Ok(page) => Ok(page),
             Err(err) => {
                 warn!("a tab did not open in a window of its own, so it is moved to one: {err:#}");
                 // The browser may tell of the tab before it answers with it.
                 let _opening = self.tabs.opening().await;
-                let made = self
-                    .browser
+                let made = browser
                     .call("Target.createTarget", json!({ "url": url }))
                     .await?;
                 let page = made["targetId"]
@@ -591,6 +671,10 @@ impl Pages {
 
     /// Takes the target's page to `url`, whatever it is, once it is shown as its tab is.
     pub async fn navigate(&self, target: &str, url: &str) -> anyhow::Result<()> {
+        if let Browser::Native(browser) = &self.browser {
+            crate::native::check_navigation(url)?;
+            return browser.navigate(target, url).await;
+        }
         self.call(target, "Page.navigate", json!({ "url": url }))
             .await?;
         Ok(())
@@ -598,9 +682,10 @@ impl Pages {
 
     /// Takes note of which ways the history of a page goes now.
     async fn look_back(&self, target: &str, session: &str) {
-        let told = self
-            .browser
-            .call_in(Some(session), "Page.getNavigationHistory", json!({}));
+        let Some(browser) = self.browser.cdp() else {
+            return;
+        };
+        let told = browser.call_in(Some(session), "Page.getNavigationHistory", json!({}));
         // A page that is gone has no history to tell.
         let Ok(told) = told.await else {
             return;
@@ -618,7 +703,11 @@ impl Pages {
     /// Closes the target's tab.
     /// Whether the browser has a page that may come to be a tab.
     pub async fn any(&self) -> anyhow::Result<bool> {
-        let listed = self.browser.call("Target.getTargets", json!({})).await?;
+        let browser = match &self.browser {
+            Browser::Native(browser) => return Ok(!browser.pages().borrow().is_empty()),
+            Browser::Chromium(client) => client,
+        };
+        let listed = browser.call("Target.getTargets", json!({})).await?;
         let any = listed["targetInfos"]
             .as_array()
             .into_iter()
@@ -633,7 +722,11 @@ impl Pages {
     }
 
     pub async fn close(&self, target: &str) -> anyhow::Result<()> {
-        self.browser
+        let browser = match &self.browser {
+            Browser::Native(browser) => return browser.close(target).await,
+            Browser::Chromium(client) => client,
+        };
+        browser
             .call("Target.closeTarget", json!({ "targetId": target }))
             .await?;
         Ok(())
@@ -641,6 +734,9 @@ impl Pages {
 
     /// Takes the target's page along its history.
     pub async fn go(&self, target: &str, along: Along) -> anyhow::Result<()> {
+        if let Browser::Native(browser) = &self.browser {
+            return browser.go(target, along).await;
+        }
         let step = match along {
             Along::Reload => {
                 self.call(target, "Page.reload", json!({})).await?;
@@ -704,6 +800,9 @@ impl Pages {
     /// asked, as one that is gone, or goes elsewhere while it is: that says nothing of
     /// the page there is after.
     pub async fn icon(&self, target: &str) -> anyhow::Result<Option<(&'static str, Vec<u8>)>> {
+        if self.browser.cdp().is_none() {
+            return Ok(None);
+        }
         let asked = json!({
             "expression": ICON_OF_PAGE,
             "returnByValue": true,
@@ -832,6 +931,7 @@ fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
 
 /// What follows the pages for [`Pages`].
 struct Follower {
+    browser: cdp::Client,
     pages: Pages,
     events: cdp::Events,
     /// How many requests for files there were, which numbers them.
@@ -884,7 +984,7 @@ impl Follower {
     /// Attaches a page that is new, shown as its tab is before anything is asked of it.
     async fn attach(&mut self, target: &Target) {
         let page = &target.id;
-        match attach(&self.pages.browser, page).await {
+        match attach(&self.browser, page).await {
             Ok(session) => {
                 self.show(target, &session, true).await;
                 self.pages.look_back(page, &session).await;
@@ -905,7 +1005,7 @@ impl Follower {
             self.shown.insert(target.id.clone(), now);
             return;
         }
-        let browser = &self.pages.browser;
+        let browser = &self.browser;
         if self.agent.is_none() {
             let told = browser.call("Browser.getVersion", json!({})).await;
             self.agent = told
@@ -1003,7 +1103,7 @@ impl Follower {
                     && phone_shown
                     && let Some(agent) = &self.agent
                 {
-                    let browser = &self.pages.browser;
+                    let browser = &self.browser;
                     let told = browser.call_in(
                         Some(&session),
                         "Emulation.setUserAgentOverride",
@@ -1020,7 +1120,7 @@ impl Follower {
                 else {
                     return;
                 };
-                match attach_frame(&self.pages.browser, frame).await {
+                match attach_frame(&self.browser, frame).await {
                     Ok(()) => self.frames.push((target, frame.to_owned())),
                     Err(err) => warn!(
                         page = target,

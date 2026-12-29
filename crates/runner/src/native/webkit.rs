@@ -1,0 +1,340 @@
+//! The GTK host identifies the view that owns each toplevel. Its WebPage id is only
+//! for attaching the inspector: it changes on a cross-site process swap.
+mod inspector;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use anyhow::{Context, bail};
+use aperture_compositor::{Handle, WindowInfo};
+use async_trait::async_trait;
+use browse_core::TabDriver;
+use futures_util::TryStreamExt;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::{
+    io::AsyncWriteExt,
+    net::UnixStream,
+    sync::{broadcast, mpsc, oneshot, watch},
+    time::{sleep, timeout},
+};
+
+use tokio_util::codec::{FramedRead, LinesCodec};
+
+use super::{Native, Page, Saved};
+use crate::pages::{Along, History, Request};
+
+#[derive(Deserialize)]
+struct Window {
+    id: String,
+    page: u64,
+    loading: bool,
+    title: String,
+    url: String,
+    opener: Option<String>,
+    back: bool,
+    forward: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Message {
+    Update {
+        views: Vec<Window>,
+        requests: Vec<Request>,
+    },
+    Download {
+        saved: Saved,
+    },
+    Failure {
+        error: String,
+    },
+    Reply {
+        result: Value,
+    },
+}
+
+struct Command {
+    message: Value,
+    reply: oneshot::Sender<anyhow::Result<Value>>,
+}
+
+#[derive(Clone)]
+struct View {
+    updates: watch::Receiver<Vec<Window>>,
+    commands: mpsc::Sender<Command>,
+    id: String,
+}
+
+impl View {
+    async fn changed(&mut self) -> anyhow::Result<()> {
+        self.updates.changed().await?;
+        anyhow::ensure!(
+            self.updates.borrow().iter().any(|w| w.id == self.id),
+            "the view has closed"
+        );
+        Ok(())
+    }
+
+    async fn navigate(&self, url: &str) -> anyhow::Result<()> {
+        call(
+            &self.commands,
+            json!({"action":"navigate","target":self.id,"url":url}),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn traverse(&self, delta: i32) -> anyhow::Result<bool> {
+        Ok(call(
+            &self.commands,
+            json!({"action":"traverse","target":self.id,"delta":delta}),
+        )
+        .await?
+            == true)
+    }
+}
+
+struct WebKit {
+    shared: PathBuf,
+    commands: mpsc::Sender<Command>,
+    views: watch::Receiver<Vec<Window>>,
+    pages: watch::Receiver<Vec<Page>>,
+    requests: watch::Receiver<Vec<Request>>,
+    downloads: broadcast::Sender<Saved>,
+}
+
+pub(super) async fn connect(
+    _: &aperture_runner::Spec,
+    shared: &Path,
+    compositor: Handle,
+) -> anyhow::Result<Arc<dyn Native>> {
+    let socket = shared.join("webkit.sock");
+    let stream = loop {
+        match UnixStream::connect(&socket).await {
+            Ok(stream) => break stream,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                sleep(Duration::from_millis(40)).await
+            }
+            Err(err) => return Err(err.into()),
+        }
+    };
+    let (commands, incoming) = mpsc::channel(32);
+    let (views, current) = watch::channel(Vec::new());
+    let (requests, asked) = watch::channel(Vec::new());
+    let (pages, ready) = watch::channel(Vec::new());
+    let (downloads, _) = broadcast::channel(128);
+    let saved = downloads.clone();
+    tokio::spawn(async move {
+        if let Err(err) = follow(stream, incoming, views, requests, saved).await {
+            tracing::warn!("WebKit host connection ended: {err:#}");
+        }
+    });
+    tokio::spawn(bind(current.clone(), compositor.windows(), pages));
+    Ok(Arc::new(WebKit {
+        shared: shared.to_owned(),
+        commands,
+        views: current,
+        pages: ready,
+        requests: asked,
+        downloads,
+    }))
+}
+
+async fn follow(
+    stream: UnixStream,
+    mut commands: mpsc::Receiver<Command>,
+    views: watch::Sender<Vec<Window>>,
+    requests: watch::Sender<Vec<Request>>,
+    downloads: broadcast::Sender<Saved>,
+) -> anyhow::Result<()> {
+    let (reader, mut writer) = stream.into_split();
+    let mut messages = FramedRead::new(reader, LinesCodec::new_with_max_length(32 * 1024 * 1024));
+    let mut pending = None;
+    loop {
+        tokio::select! {
+            command = commands.recv(), if pending.is_none() => {
+                let Some(command) = command else { break };
+                let mut encoded = serde_json::to_vec(&command.message)?;
+                encoded.push(b'\n');
+                writer.write_all(&encoded).await?;
+                pending = Some(command.reply);
+            }
+            next = messages.try_next() => {
+                let Some(line) = next? else { break };
+                let result = match serde_json::from_str::<Message>(&line)? {
+                    Message::Update { views: list, requests: open } => {
+                        views.send_replace(list);
+                        requests.send_if_modified(|previous| {
+                            if *previous == open { return false; }
+                            *previous = open;
+                            true
+                        });
+                        continue;
+                    }
+                    Message::Download {saved} => {let _ = downloads.send(saved); continue; }
+                    Message::Failure { error } => Err(anyhow::Error::msg(error)),
+                    Message::Reply { result } => Ok(result),
+                };
+                let _ = pending.take().context("unexpected reply from WebKit")?.send(result);
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn bind(
+    mut views: watch::Receiver<Vec<Window>>,
+    mut windows: watch::Receiver<Vec<WindowInfo>>,
+    pages: watch::Sender<Vec<Page>>,
+) {
+    loop {
+        let next = {
+            let shown = windows.borrow_and_update();
+            views
+                .borrow_and_update()
+                .iter()
+                .filter_map(|view| {
+                    let label = format!("me.aperture.{}", view.id);
+                    let mut matched = shown.iter().filter(|w| w.app_id == label);
+                    let window = matched.next()?.id;
+                    if matched.next().is_some() {
+                        return None;
+                    }
+                    Some(Page {
+                        id: view.id.clone(),
+                        window,
+                        title: view.title.clone(),
+                        url: view.url.clone(),
+                        opener: view.opener.clone(),
+                        history: History {
+                            back: view.back,
+                            forward: view.forward,
+                        },
+                    })
+                })
+                .collect()
+        };
+        pages.send_if_modified(|old| {
+            if *old == next {
+                return false;
+            }
+            *old = next;
+            true
+        });
+        tokio::select! {
+            changed = views.changed() => if changed.is_err() { break },
+            changed = windows.changed() => if changed.is_err() { break },
+        }
+    }
+}
+
+async fn call(commands: &mpsc::Sender<Command>, message: Value) -> anyhow::Result<Value> {
+    let (reply, result) = oneshot::channel();
+    timeout(Duration::from_secs(10), async {
+        commands
+            .send(Command { message, reply })
+            .await
+            .context("WebKit host is gone")?;
+        result.await.context("WebKit did not answer")?
+    })
+    .await
+    .context("WebKit took too long to answer")?
+}
+
+#[async_trait]
+impl Native for WebKit {
+    fn downloads(&self) -> broadcast::Receiver<Saved> {
+        self.downloads.subscribe()
+    }
+
+    fn pages(&self) -> watch::Receiver<Vec<Page>> {
+        self.pages.clone()
+    }
+    fn requests(&self) -> Option<watch::Receiver<Vec<Request>>> {
+        Some(self.requests.clone())
+    }
+    async fn open(&self) -> anyhow::Result<String> {
+        let id = call(&self.commands, json!({"action":"open"}))
+            .await?
+            .as_str()
+            .context("no WebKit view")?
+            .to_owned();
+        let mut pages = self.pages.clone();
+        timeout(
+            Duration::from_secs(10),
+            pages.wait_for(|pages| pages.iter().any(|page| page.id == id)),
+        )
+        .await
+        .context("WebKit did not map the new window")??;
+        Ok(id)
+    }
+    async fn close(&self, id: &str) -> anyhow::Result<()> {
+        call(&self.commands, json!({"action":"close","target":id})).await?;
+        Ok(())
+    }
+    async fn navigate(&self, id: &str, url: &str) -> anyhow::Result<()> {
+        call(
+            &self.commands,
+            json!({"action":"navigate","target":id,"url":url}),
+        )
+        .await?;
+        Ok(())
+    }
+    async fn go(&self, id: &str, along: Along) -> anyhow::Result<()> {
+        let action = match along {
+            Along::Back => "back",
+            Along::Forward => "forward",
+            Along::Reload => "reload",
+        };
+        call(&self.commands, json!({"action":action,"target":id})).await?;
+        Ok(())
+    }
+    async fn attach(&self, id: &str) -> anyhow::Result<Arc<dyn TabDriver>> {
+        let page = || {
+            self.views
+                .borrow()
+                .iter()
+                .find(|view| view.id == id)
+                .map(|view| view.page)
+                .context("the WebKit view closed")
+        };
+        for _ in 0..3 {
+            let current = page()?;
+            let attached = inspector::attach(
+                &self.shared,
+                current,
+                View {
+                    updates: self.views.clone(),
+                    commands: self.commands.clone(),
+                    id: id.into(),
+                },
+            )
+            .await;
+            if page()? == current {
+                return attached;
+            }
+        }
+        bail!("the WebKit view kept navigating")
+    }
+    async fn answer(&self, id: u64, files: Vec<PathBuf>) -> anyhow::Result<bool> {
+        Ok(call(
+            &self.commands,
+            json!({"action":"answer","id":id,"files":files}),
+        )
+        .await?
+            == true)
+    }
+    async fn shutdown(&self) -> anyhow::Result<()> {
+        call(&self.commands, json!({"action":"shutdown"})).await?;
+        Ok(())
+    }
+}

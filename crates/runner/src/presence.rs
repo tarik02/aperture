@@ -380,6 +380,15 @@ impl Presence {
         }
     }
 
+    pub fn focus(&self, id: MemberId, tab: u32, window: WindowId) -> bool {
+        let mut state = self.state.lock().expect("not poisoned");
+        if !self.hold_in(&mut state, id, tab, false) {
+            return false;
+        }
+        self.compositor.focus(window);
+        true
+    }
+
     /// Input from a member to a tab. It goes to the tab when the member holds it; a tab
     /// nobody holds is taken by anything but the pointer passing over it. Tells whether
     /// it went.

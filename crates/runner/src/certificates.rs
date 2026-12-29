@@ -10,7 +10,10 @@ use std::{
 
 use anyhow::Context;
 use base64::Engine as _;
-use rcgen::{CertificateParams, KeyPair, PublicKeyData};
+use rcgen::{
+    BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose,
+    PublicKeyData,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_native_tls::{TlsAcceptor, TlsStream};
@@ -20,15 +23,28 @@ const KEPT: usize = 256;
 
 pub struct Certificates {
     key: KeyPair,
+    authority: KeyPair,
+    root: CertificateParams,
     made: Mutex<HashMap<String, TlsAcceptor>>,
 }
 
 impl Certificates {
     pub fn new() -> anyhow::Result<Arc<Self>> {
+        let mut root = CertificateParams::default();
+        root.distinguished_name
+            .push(DnType::CommonName, "Aperture session");
+        root.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        root.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         Ok(Arc::new(Self {
+            authority: KeyPair::generate()?,
+            root,
             key: KeyPair::generate().context("the session's key was not made")?,
             made: Mutex::default(),
         }))
+    }
+
+    pub fn trust(&self) -> anyhow::Result<String> {
+        Ok(self.root.clone().self_signed(&self.authority)?.pem())
     }
 
     /// What names the key to a browser: the hash of its public half, as Chromium's
@@ -52,7 +68,10 @@ impl Certificates {
         if let Some(acceptor) = made.get(name) {
             return Ok(acceptor.clone());
         }
-        let certificate = CertificateParams::new([name.to_owned()])?.self_signed(&self.key)?;
+        let issuer = Issuer::from_params(&self.root, &self.authority);
+        let mut params = CertificateParams::new([name.to_owned()])?;
+        params.distinguished_name.push(DnType::CommonName, name);
+        let certificate = params.signed_by(&self.key, &issuer)?;
         let identity = native_tls::Identity::from_pkcs8(
             certificate.pem().as_bytes(),
             self.key.serialize_pem().as_bytes(),

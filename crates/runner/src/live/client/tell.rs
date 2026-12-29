@@ -160,6 +160,7 @@ impl Client {
             upload_most: *self.upload_most.borrow_and_update(),
             touch: true,
             rest: true,
+            page_mode: Some(self.live.browser.is_some()),
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

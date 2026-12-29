@@ -24,6 +24,7 @@ use crate::{
 
 /// The session's tabs: which there are, opening one, closing one, and how one is shown.
 pub(super) struct TabsTool {
+    pub page_mode: bool,
     pub targets: tokio::sync::watch::Receiver<Vec<Target>>,
     pub shown: targets::Tabs,
     pub idle: IdleTabs,
@@ -158,6 +159,10 @@ impl Tool for TabsTool {
                 let mode = asked
                     .mode
                     .context("pass the `mode`: auto, desktop or mobile")?;
+                anyhow::ensure!(
+                    self.page_mode || mode != Mode::Mobile,
+                    "mobile emulation requires Chromium"
+                );
                 let tabs = ctx.browser.tabs().await?;
                 let named = tabs.into_iter().find(|listed| listed.tab == tab);
                 let target = named.and_then(|tab| tab.chosen).context("no such tab")?;
@@ -295,7 +300,7 @@ impl Tool for EmulateTool {
                 };
                 if asked.get("mobile").and_then(Value::as_bool) == Some(true) {
                     bail!(
-                        "viewport mobile is not taken: `tabs` `mode` `mobile` shows the tab as on a phone"
+                        "viewport mobile is not taken: only Chromium offers mobile emulation, via `tabs` `mode` `mobile`"
                     );
                 }
                 let scale = match asked.get("deviceScaleFactor") {
