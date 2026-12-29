@@ -85,7 +85,7 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
           </Text>
         </View>
       ) : (
-        <View style={{ width: Math.min(places.taken, room) }}>
+        <View style={[styles.seen, { width: Math.min(places.taken, room) }]}>
           <ScrollView
             ref={scroll.view}
             horizontal
@@ -186,7 +186,7 @@ function Fade({ color, side }: { readonly color: Color; readonly side: "left" | 
       pointerEvents="box-none"
       style={[
         styles.fade,
-        { [side]: 0, backgroundImage: `linear-gradient(to ${side}, ${fade(color, 0)}, ${color})` },
+        { [side]: -1, backgroundImage: `linear-gradient(to ${side}, ${fade(color, 0)}, ${color})` },
       ]}
     />
   );
@@ -241,5 +241,7 @@ const styles = StyleSheet.create({
   strip: { alignItems: "stretch", flex: 1, flexDirection: "row", minWidth: 0 },
   none: { justifyContent: "center", paddingLeft: 8, paddingRight: 4 },
   new: { justifyContent: TOUCHED ? "center" : "flex-end", paddingBottom: TOUCHED ? 0 : 2 },
-  fade: { bottom: 0, position: "absolute", top: 0, width: FADES },
+  seen: { overflow: "hidden" },
+  // Past the edge by one: `react-native-gpui` draws the last pixels of a gradient dark.
+  fade: { bottom: -1, position: "absolute", top: 0, width: FADES + 1 },
 });
