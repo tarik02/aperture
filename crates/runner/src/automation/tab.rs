@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// How long the automation waits for a tab a person drives before it gives up on it.
-const TAB_FREE_WITHIN: Duration = Duration::from_secs(15);
+pub(super) const TAB_FREE_WITHIN: Duration = Duration::from_secs(15);
 /// How long the page gets to take in input the compositor delivered, before the command
 /// that caused it counts as done.
 const INPUT_SETTLES_WITHIN: Duration = Duration::from_millis(500);

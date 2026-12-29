@@ -1033,6 +1033,22 @@ impl Browser for Acting {
         self.session.handoff(tab, message).await
     }
 
+    // browse drops a pointer sample that waits longer than one step of the gesture.
+    // Wait before the gesture starts; each input still checks the lease on delivery.
+    async fn check_input(&self, tab: TabId, _action: &str) -> Result<(), String> {
+        let tab = u32::try_from(tab).map_err(|_| format!("no tab {tab}"))?;
+        let deadline = Instant::now() + tab::TAB_FREE_WITHIN;
+        while let Some(holder) = self.session.presence.held_by_another(self.member.id, tab) {
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "tab {tab} is driven by {holder} right now; try again when they are done"
+                ));
+            }
+            sleep(Duration::from_millis(200)).await;
+        }
+        Ok(())
+    }
+
     async fn human_input(&self, tab: TabId) -> bool {
         self.session.human_input(tab).await
     }

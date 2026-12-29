@@ -568,6 +568,7 @@ impl Tool for RecordingTool {
                     let target = self.0.annotated(id)?;
                     let tab = ctx.browser.resolve_tab(&json!(target))?;
                     let page = browse_page::state::tab(&ctx, tab).await?.page(&ctx).await?;
+                    ctx.check_input(tab, kind, false).await?;
                     Some(TabPointer {
                         session: super::session_for(&ctx, &page).await?,
                         page,
