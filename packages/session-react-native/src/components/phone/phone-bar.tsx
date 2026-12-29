@@ -34,12 +34,10 @@ const PILL = 48;
 const GAP = 6;
 const SWIPED_AFTER = 20;
 
-/** How much of the picture's foot the bar takes, with room around it. */
 export const BAR_ROOM = PILL + 3 * GAP;
 
 export interface PhoneBarProps {
   readonly side: Side;
-  /** Beside the picture, where the screen leaves that empty, and not over it. */
   readonly stands: boolean;
   readonly isAway: boolean;
   readonly isEditing: boolean;
@@ -105,58 +103,60 @@ export function PhoneBar({
               }
       }
     >
-      <Glass handlers={swipe} style={isRail ? styles.rail : styles.pill}>
-        {isEditing ? (
-          <PhoneAddress onDone={() => onEdit(false)} />
-        ) : (
-          <>
-            <WorkbenchSlot name="toolbar.start" />
-            {features.navigation ? (
-              <IconButton
-                hidesLabel
-                isRound
-                icon="arrowLeft"
-                label="Back"
-                size={PRESSED}
-                onPress={
-                  changes && watched?.goesBack === true
-                    ? () => session.go({ along: "back" })
-                    : undefined
-                }
-              />
-            ) : null}
-            {features.addressBar ? (
-              <AddressButton isRail={isRail} onEdit={() => onEdit(true)} />
-            ) : isRail ? null : (
-              <View style={styles.rest} />
-            )}
-            {isRail ? null : people}
-            <WorkbenchSlot name="toolbar.end" />
-            {features.tabs ? <TabsButton count={targets.length} onPress={onTabs} /> : null}
-            {features.menus ? (
-              <View>
-                <MenuButton
+      <View style={isRail ? undefined : styles.across}>
+        <Glass handlers={swipe} style={isRail ? styles.rail : styles.pill}>
+          {isEditing ? (
+            <PhoneAddress onDone={() => onEdit(false)} />
+          ) : (
+            <>
+              <WorkbenchSlot name="toolbar.start" />
+              {features.navigation ? (
+                <IconButton
+                  hidesLabel
                   isRound
-                  foot={<PhoneQuickItems />}
-                  icon="moreHorizontal"
-                  label="Menu"
+                  icon="arrowLeft"
+                  label="Back"
                   size={PRESSED}
-                  onOpenChange={phone.onMenu}
-                >
-                  <PhoneContext value={phone}>
-                    <CompactContext value>
-                      <WorkbenchMenuSlot name="menu.phone" />
-                    </CompactContext>
-                  </PhoneContext>
-                </MenuButton>
-                <MenuDot />
-              </View>
-            ) : null}
-          </>
-        )}
-      </Glass>
-      {/* Below the rail and not in it: its buttons stay where they are as people come and go. */}
-      {isRail && people !== null ? <View style={styles.below}>{people}</View> : null}
+                  onPress={
+                    changes && watched?.goesBack === true
+                      ? () => session.go({ along: "back" })
+                      : undefined
+                  }
+                />
+              ) : null}
+              {features.addressBar ? (
+                <AddressButton isRail={isRail} onEdit={() => onEdit(true)} />
+              ) : isRail ? null : (
+                <View style={styles.rest} />
+              )}
+              {isRail ? null : people}
+              <WorkbenchSlot name="toolbar.end" />
+              {features.tabs ? <TabsButton count={targets.length} onPress={onTabs} /> : null}
+              {features.menus ? (
+                <View>
+                  <MenuButton
+                    isRound
+                    foot={<PhoneQuickItems />}
+                    icon="moreHorizontal"
+                    label="Menu"
+                    size={PRESSED}
+                    onOpenChange={phone.onMenu}
+                  >
+                    <PhoneContext value={phone}>
+                      <CompactContext value>
+                        <WorkbenchMenuSlot name="menu.phone" />
+                      </CompactContext>
+                    </PhoneContext>
+                  </MenuButton>
+                  <MenuDot />
+                </View>
+              ) : null}
+            </>
+          )}
+        </Glass>
+        {/* Below the rail and not in it: its buttons stay where they are as people come and go. */}
+        {isRail && people !== null ? <View style={styles.below}>{people}</View> : null}
+      </View>
     </Comes>
   );
 }
@@ -233,6 +233,7 @@ function PhoneAddress({ onDone }: { readonly onDone: () => void }) {
     <>
       <TextInput
         autoFocus
+        disableFullscreenUI
         selectTextOnFocus
         accessibilityLabel="Address"
         autoCapitalize="none"
@@ -319,7 +320,8 @@ function TabsButton({ count, onPress }: { readonly count: number; readonly onPre
 const styles = StyleSheet.create({
   pill: { flexDirection: "row", gap: 2, height: PILL, paddingHorizontal: 4, width: "100%" },
   rail: { gap: 2, paddingVertical: 4, width: PILL },
-  below: { marginTop: 4 },
+  across: { width: "100%" },
+  below: { marginTop: 4, position: "absolute", top: "100%" },
   dotPlace: { position: "absolute", right: 6, top: 6 },
   dot: { borderRadius: 4, height: 8, width: 8 },
   rest: { flex: 1 },

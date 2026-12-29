@@ -7,24 +7,20 @@ export interface NoticeAction {
 }
 
 export interface Notice {
-  /** `news` is neither good nor bad, and `underway` goes on for as long as it is told. */
   readonly kind: "news" | "done" | "failed" | "underway";
   readonly message: string;
   readonly description?: string | undefined;
   readonly action?: NoticeAction | undefined;
-  /** For how many milliseconds; as long as others when left out. */
   readonly lasts?: number | undefined;
 }
 
 export interface Notices {
-  /** Tells one, in place of the one told as the same `id`. */
   readonly tell: (notice: Notice, id?: string) => void;
   readonly dismiss: (id: string) => void;
 }
 
 export interface WorkbenchHost {
   readonly notices: Notices;
-  /** Where to look for what was recorded, which not every workbench lists. */
   readonly kept: {
     readonly screenshot: string;
     readonly edit: string;

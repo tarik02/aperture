@@ -13,7 +13,7 @@ import { WorkbenchMenuSlot } from "../workbench/menu-slot.tsx";
 
 type PageMenuAsked = NonNullable<Snapshot["menu"]>;
 
-/** What the menu was asked for on, which the session forgets as the menu closes. */
+/** The session forgets it as the menu closes. */
 const AskedContext = createContext<PageMenuAsked | undefined>(undefined);
 
 export function PageMenu() {

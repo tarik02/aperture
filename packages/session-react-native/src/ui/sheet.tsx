@@ -54,7 +54,6 @@ export function SheetScroll(props: ScrollViewProps) {
   return <ScrollView keyboardShouldPersistTaps="handled" {...props} scrollEnabled={scrolls} />;
 }
 
-/** Keeps what is below a sheet's body at the foot of what is seen of the sheet. */
 export function SheetFoot({ children }: { readonly children: ReactNode }) {
   const { seen, stops } = useSheet();
   const [least = 0, most = least] = stops;
@@ -86,7 +85,6 @@ export interface SheetProps {
   readonly onClose: () => void;
   readonly onClosed?: (() => void) | undefined;
   readonly head?: ReactNode;
-  /** It opens half of the way up, and is dragged up for the rest. */
   readonly isTall?: boolean | undefined;
   readonly children: ReactNode;
 }

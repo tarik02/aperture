@@ -40,7 +40,11 @@ export function PhoneQuickItems() {
     <View
       style={[
         styles.quick,
-        { borderTopColor: fade(colors.foreground, 0.08), paddingBottom: edges.bottom + 8 },
+        {
+          backgroundColor: colors.popover,
+          borderTopColor: fade(colors.foreground, 0.08),
+          paddingBottom: edges.bottom + 8,
+        },
       ]}
     >
       {features.navigation ? (

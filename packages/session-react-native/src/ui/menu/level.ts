@@ -30,7 +30,6 @@ export type ChosenBy = "pointer" | "keyboard";
 
 export interface OpenLevel {
   readonly takeKey: (key: string) => boolean;
-  /** False where no row of it is there. */
   readonly dragOver: (at: Point) => boolean;
   readonly dropOn: (at: Point) => boolean;
 }

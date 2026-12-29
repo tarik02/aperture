@@ -1,7 +1,6 @@
 import { createContext, type ReactNode, use, useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, type EasingFunction } from "react-native";
 
-/** As a sheet of a phone's own moves. */
 export const SLIDES = Easing.bezier(0.32, 0.72, 0, 1);
 export const SETTLES = Easing.bezier(0.25, 1, 0.5, 1);
 export const FADES = Easing.bezier(0.25, 0.1, 0.25, 1);
@@ -9,7 +8,6 @@ export const EVENLY: EasingFunction = (at) => at;
 
 const StillContext = createContext(false);
 
-/** Whether the person asked the system for less motion. */
 export const useStill = (): boolean => use(StillContext);
 
 export function MotionProvider({ children }: { readonly children: ReactNode }) {
@@ -32,7 +30,6 @@ export interface MoveOptions {
 
 export type Move = (value: Animated.Value, to: number, options: MoveOptions) => void;
 
-/** Moves values over a time, or at once for who asked for less motion. */
 export function useMove(): Move {
   const isStill = useStill();
   return useCallback(

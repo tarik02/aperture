@@ -15,7 +15,6 @@ import { useSwipe } from "./swipe.ts";
 const SWIPED_AFTER = 8;
 const MOST_MEMBERS = 3;
 
-/** Stands for the bar while it is away. Swiped out of the picture it is gone as well. */
 export function BarMark({
   side,
   isThere,

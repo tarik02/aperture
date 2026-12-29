@@ -11,7 +11,6 @@ export interface StripPlaces {
   readonly indexAt: (left: number) => number;
 }
 
-/** All tabs are as wide as they would be on average, and as there is room for. */
 export const placesIn = (
   room: number,
   windowWidth: number,

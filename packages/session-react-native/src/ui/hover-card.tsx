@@ -106,7 +106,6 @@ export function HoverCardView({
 const FADES_MS = 150;
 const GOES_OVER_MS = 200;
 
-/** From one of several to the next it moves, in place of being there at once. */
 function useGoesOver({ isPlaced, x, y }: Floating): Shift {
   const move = useMove();
   const across = useAnimatedValue(0);

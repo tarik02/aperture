@@ -37,8 +37,7 @@ export function PhoneWorkbench() {
   const change = (what: Opened) => (isOpen: boolean) =>
     setOpened((before) => (isOpen ? what : before === what ? undefined : before));
 
-  // The keyboard of what is typed into the workbench itself covers the page, which keeps its
-  // size until that keyboard has gone.
+  // The page is laid out anew for a keyboard that types into it, and for no other.
   const [keepsSize, setKeepsSize] = useState(false);
   if (opened !== undefined && !keepsSize) {
     setKeepsSize(true);
@@ -58,7 +57,10 @@ export function PhoneWorkbench() {
   const [place, setPlace] = useBarPlace(stays);
   const phone = useMemo(
     () => ({
-      hideBar: () => setPlace("away"),
+      hideBar: () => {
+        setOpened(undefined);
+        setPlace("away");
+      },
       onMenu: change("menu"),
       files: { label: files.label, setOpen: files.setOpen },
     }),

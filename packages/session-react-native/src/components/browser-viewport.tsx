@@ -27,11 +27,7 @@ export interface BrowserViewportProps {
   readonly style?: StyleProp<ViewStyle>;
 }
 
-/**
- * The picture with what the workbench lays over it: the connection's state, the lease, and
- * what is contributed to `viewport`. It keeps its size whatever is over it, or the page
- * would be laid out anew.
- */
+/** It keeps its size whatever is over it, or the page would be laid out anew. */
 export function BrowserViewport({ style }: BrowserViewportProps) {
   const session = useSession();
   const platform = usePlatform();
@@ -50,7 +46,7 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
     <View ref={stageRef} collapsable={false} style={[styles.stage, style]}>
       <SessionPicture
         ref={pictureRef}
-        // The workbench says whether the tab takes this size, as it was chosen here.
+        // The workbench does that itself, by what was chosen in its menu.
         fits={false}
         platform={platform}
         session={session}

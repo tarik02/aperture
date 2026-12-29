@@ -16,7 +16,6 @@ const inwards = (side: Side, { dx, dy }: PanResponderGestureState) => {
   }
 };
 
-/** A swipe into the picture or out of it, which presses nothing of what it began on. */
 export function useSwipe(side: Side, swiped: (isInward: boolean) => void, after: number) {
   const now = useRef({ side, swiped });
   now.current = { side, swiped };

@@ -5,6 +5,5 @@ import { SETTINGS_KEY } from "./recording-settings.ts";
 
 export type { ChoiceStorage };
 
-/** Has `storage` keep what the workbench remembers; done once what it has is known. */
 export const rememberIn = (storage: ChoiceStorage): Promise<void> =>
   recallChoices(storage, [FIT_KEY, POINTERS_KEY, SETTINGS_KEY]);

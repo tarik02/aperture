@@ -52,6 +52,7 @@ export function AddressBar() {
       <TextInput
         ref={addressRef}
         selectTextOnFocus
+        disableFullscreenUI
         accessibilityLabel="Address"
         autoCapitalize="none"
         autoComplete="off"

@@ -86,12 +86,11 @@ export function TabCard({
         <View
           style={{
             backgroundColor: colors.muted,
-            borderRadius: 0,
             height: size.pictureHeight,
             overflow: "hidden",
           }}
         >
-          <TabPicture isAsked={isSeen} target={target} width={size.width} />
+          <TabPicture isAsked={isSeen} size={size} target={target} />
         </View>
         <CardFoot target={target} />
       </Press>
@@ -146,14 +145,13 @@ function CardFoot({ target }: { readonly target: Target }) {
 
 const PICTURE_EVERY_MS = 4000;
 
-/** Asked for again every while; the one before stays until the next one is there. */
 function TabPicture({
   target,
-  width,
+  size: { width, pictureHeight },
   isAsked,
 }: {
   readonly target: Target;
-  readonly width: number;
+  readonly size: Pick<CardPlaces, "width" | "pictureHeight">;
   readonly isAsked: boolean;
 }) {
   const session = useSession();
@@ -167,14 +165,17 @@ function TabPicture({
     const timer = setInterval(ask, PICTURE_EVERY_MS);
     return () => clearInterval(timer);
   }, [isAsked]);
-  const shape = target.height > 0 ? target.width / target.height : 1;
+  const scale = Math.max(
+    width / Math.max(target.width, 1),
+    pictureHeight / Math.max(target.height, 1),
+  );
   return pictures.map((at) => (
     <Image
       key={at}
       accessible={false}
       fadeDuration={0}
       source={{ uri: `${session.previewUrl(target.tab)}&shown=${at}` }}
-      style={[styles.picture, { height: width / shape, width }]}
+      style={[styles.picture, { height: target.height * scale, width: target.width * scale }]}
       onLoad={() => setPictures((before) => before.filter((one) => one >= at))}
     />
   ));
@@ -192,7 +193,7 @@ const styles = StyleSheet.create({
     paddingRight: 40,
   },
   title: { flex: 1 },
-  close: { position: "absolute", right: 4, top: 2 },
+  close: { position: "absolute", right: 0, top: 0 },
   picture: { left: 0, position: "absolute", top: 0 },
   foot: { alignItems: "center", flexDirection: "row", gap: 6, height: 32, paddingHorizontal: 10 },
   small: { fontSize: 11, lineHeight: 14 },

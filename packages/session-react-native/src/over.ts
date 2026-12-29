@@ -7,10 +7,7 @@ export interface Over {
   readonly leave: () => void;
 }
 
-/**
- * Tells whether the pointer is over a view. Below a view that takes no pointer
- * `react-native-gpui` has every move leave and enter again, which is told as neither.
- */
+/** Below a view that takes no pointer `react-native-gpui` has each move leave and enter again. */
 export function useOver(tell: (isOver: boolean) => void): Over {
   const now = useRef(tell);
   now.current = tell;

@@ -14,16 +14,11 @@ export interface ApertureSessionProps
     KeptSessionOptions,
     Omit<ApertureUIRootProps, "children">,
     Omit<SessionWorkbenchProps, "appearance"> {
-  /** With it, the browser menu offers to change the theme. */
   readonly onThemeChange?: ((theme: ApertureTheme) => void) | undefined;
   readonly onSession?: ((session: Session | null) => void) | undefined;
 }
 
-/**
- * The workbench of one session: connects to it, keeps it connected with a new ticket each
- * time, shows it, and ends the connection when unmounted. Another session is another
- * component: key it by the session.
- */
+/** Another session is another component: key it by the session. */
 export function ApertureSession({
   platform,
   admit,

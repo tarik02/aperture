@@ -6,7 +6,6 @@ import { FADES, useMove } from "./motion.tsx";
 
 const LIGHTS_MS = 150;
 
-/** What is behind a thing that is pressed, and goes over to another color under the pointer. */
 export function Fill({
   isLit,
   rest,

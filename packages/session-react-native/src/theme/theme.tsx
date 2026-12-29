@@ -14,7 +14,6 @@ export interface Fonts {
 export interface ThemeTokens {
   readonly light?: Partial<Tokens> | undefined;
   readonly dark?: Partial<Tokens> | undefined;
-  /** How round a button is; the rest is as round in proportion. */
   readonly radius?: number | undefined;
   readonly fonts?: Partial<Fonts> | undefined;
 }

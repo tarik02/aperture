@@ -116,6 +116,7 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
       autoComplete="off"
       autoCorrect={false}
       caretHidden
+      disableFullscreenUI
       contextMenuHidden
       importantForAutofill="no"
       spellCheck={false}

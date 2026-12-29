@@ -25,7 +25,6 @@ const FloatedContext = createContext<Floated>({ isShown: true, gone: () => undef
 /** False while it fades: it is still there, and takes nothing any more. */
 export const useIsShown = (): boolean => use(FloatedContext).isShown;
 
-/** What floats over the workbench, there until its `FadingView` has faded. */
 export function Floats({ children }: { readonly children: ReactNode }) {
   const isAround = useIsShown();
   const [last, setLast] = useState<ReactNode>(null);

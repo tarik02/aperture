@@ -1,4 +1,3 @@
-/** The wheel, which React Native has no type for: only desktops tell of it. */
 export interface WheelEvent {
   readonly nativeEvent: {
     readonly offsetX: number;
@@ -13,3 +12,11 @@ export interface WheelEvent {
     readonly metaKey: boolean;
   };
 }
+
+/** A notch of a mouse is three lines, and as much as 120 pixels of a trackpad. */
+const LINE_PIXELS = 40;
+
+export const wheelPixels = ({ nativeEvent: { deltaX, deltaY, deltaMode } }: WheelEvent) => {
+  const each = deltaMode === 0 ? 1 : LINE_PIXELS;
+  return { x: deltaX * each, y: deltaY * each };
+};
