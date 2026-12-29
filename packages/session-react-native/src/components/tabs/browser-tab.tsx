@@ -13,6 +13,7 @@ import { fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
 import { useTheme } from "../../theme/theme.tsx";
 import { Icon } from "../../ui/icon.tsx";
+import { Fill } from "../../ui/fill.tsx";
 import { asksForMenu } from "../../ui/menu/context-menu.tsx";
 import { Menu, useMenu } from "../../ui/menu/menu.tsx";
 import { Press } from "../../ui/press.tsx";
@@ -90,7 +91,7 @@ export function BrowserTab({
   const isRaised = isActive || isDragged;
   const title = tabLabel(target);
   const tone = isActive ? colors.foreground : colors.mutedForeground;
-  const rest = isHovered ? colors.muted : fade(colors.muted, 0.55);
+  const corners = { borderTopLeftRadius: radii.lg - 1, borderTopRightRadius: radii.lg - 1 };
   const wasPressed = useRef(false);
   const select = () => {
     onPress();
@@ -104,7 +105,7 @@ export function BrowserTab({
       style={[
         styles.tab,
         {
-          backgroundColor: isRaised ? colors.background : rest,
+          backgroundColor: isRaised ? colors.background : undefined,
           borderColor: isRaised ? colors.border : "transparent",
           borderTopLeftRadius: radii.lg,
           borderTopRightRadius: radii.lg,
@@ -131,6 +132,14 @@ export function BrowserTab({
         }
       }}
     >
+      {isRaised ? null : (
+        <Fill
+          isLit={isHovered}
+          lit={colors.muted}
+          rest={fade(colors.muted, 0.55)}
+          style={corners}
+        />
+      )}
       <Press
         keepsKeyboard
         label={title}
@@ -163,7 +172,7 @@ export function BrowserTab({
           <Text color={tone} isOff={!open} lines={1} size="xs">
             {title}
           </Text>
-          <View aria-hidden pointerEvents="none" style={styles.ruler}>
+          <View aria-hidden style={styles.ruler}>
             <View style={styles.line}>
               <View ref={written} collapsable={false}>
                 <Text lines={1} size="xs">

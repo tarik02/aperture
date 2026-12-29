@@ -12,15 +12,24 @@ export interface PopupProps extends Pick<
   readonly floating: Floating;
   readonly style?: StyleProp<ViewStyle>;
   readonly isInert?: boolean | undefined;
+  readonly duration?: number | undefined;
   readonly children: ReactNode;
 }
 
-export function Popup({ floating, style, isInert = false, children, ...view }: PopupProps) {
+export function Popup({
+  floating,
+  style,
+  isInert = false,
+  duration,
+  children,
+  ...view
+}: PopupProps) {
   const { colors, radii } = useTheme();
   return (
     <FadingView
       {...view}
       ref={floating.ref}
+      duration={duration}
       isPlaced={floating.isPlaced}
       pointerEvents={isInert ? "none" : "auto"}
       style={[

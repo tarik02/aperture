@@ -10,6 +10,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useOver } from "../over.ts";
+import type { Color } from "../theme/color.ts";
+import { Fill } from "./fill.tsx";
 import type { ViewRef } from "./surface.tsx";
 
 export interface PressState {
@@ -18,7 +20,15 @@ export interface PressState {
   readonly isOff: boolean;
 }
 
+export interface PressFill {
+  readonly rest: Color | undefined;
+  readonly lit: Color;
+  readonly radius: number;
+  readonly isOn?: boolean | undefined;
+}
+
 export interface PressProps {
+  readonly fill?: PressFill | undefined;
   readonly ref?: Ref<ViewRef> | undefined;
   readonly label: string;
   readonly role?: AccessibilityRole | undefined;
@@ -36,6 +46,7 @@ export interface PressProps {
 
 export function Press({
   ref,
+  fill,
   label,
   role = "button",
   state,
@@ -78,7 +89,22 @@ export function Press({
       onPress={onPress}
       onPressOut={onPressOut}
     >
-      {typeof children === "function" ? ({ pressed }) => children(stateOf(pressed)) : children}
+      {({ pressed }) => {
+        const now = stateOf(pressed);
+        return (
+          <>
+            {fill === undefined ? null : (
+              <Fill
+                isLit={now.isHovered || pressed || fill.isOn === true}
+                lit={fill.lit}
+                rest={fill.rest}
+                style={{ borderRadius: fill.radius }}
+              />
+            )}
+            {typeof children === "function" ? children(now) : children}
+          </>
+        );
+      }}
     </Pressable>
   );
 }

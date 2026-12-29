@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { PanResponder, type PanResponderGestureState, useAnimatedValue } from "react-native";
-import { move } from "./motion.ts";
+import { useMove } from "./motion.tsx";
 import type { Side } from "./side.ts";
-import { useSurface } from "./surface.tsx";
 
-const MOVES_MS = 400;
+const COMES_MS = 450;
+const GOES_MS = 400;
 const BEGINS_AFTER = 6;
 const FLUNG = 0.5;
 
@@ -47,7 +47,7 @@ const restsAt = (stops: readonly number[], seen: number, speed: number): number 
 
 export function useSheetDrag(options: SheetDragOptions) {
   const { stops, isOpen } = options;
-  const { isStill } = useSurface();
+  const move = useMove();
   const seen = useAnimatedValue(0);
   const [stop, setStop] = useState(0);
   const [isDragged, setDragged] = useState(false);
@@ -59,10 +59,8 @@ export function useSheetDrag(options: SheetDragOptions) {
   now.current = { ...options, target, scrolls };
 
   const settle = useEffectEvent(() =>
-    move(seen, {
-      to: target,
-      duration: MOVES_MS,
-      isStill,
+    move(seen, target, {
+      duration: isOpen ? COMES_MS : GOES_MS,
       onDone: () => {
         if (!isOpen) {
           options.onClosed();

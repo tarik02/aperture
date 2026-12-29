@@ -11,9 +11,8 @@ import {
 } from "react-native";
 import { fade } from "../../theme/color.ts";
 import { useTheme } from "../../theme/theme.tsx";
-import { move } from "../../ui/motion.ts";
+import { useMove } from "../../ui/motion.tsx";
 import type { Side } from "../../ui/side.ts";
-import { useSurface } from "../../ui/surface.tsx";
 
 const COMES_MS = 300;
 
@@ -59,12 +58,9 @@ export function Comes({
   readonly style?: StyleProp<ViewStyle>;
   readonly children: ReactNode;
 }) {
-  const { isStill } = useSurface();
+  const move = useMove();
   const shown = useAnimatedValue(isThere ? 1 : 0);
-  useEffect(
-    () => move(shown, { to: isThere ? 1 : 0, duration: COMES_MS, isStill }),
-    [isThere, isStill, shown],
-  );
+  useEffect(() => move(shown, isThere ? 1 : 0, { duration: COMES_MS }), [isThere, move, shown]);
   const away = shown.interpolate({
     inputRange: [0, 1],
     outputRange: [side === "left" ? -from : from, 0],

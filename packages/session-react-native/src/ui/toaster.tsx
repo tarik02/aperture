@@ -7,12 +7,14 @@ import { useTheme } from "../theme/theme.tsx";
 import { Icon, type IconName } from "./icon.tsx";
 import { Press } from "./press.tsx";
 import { Spinner } from "./spinner.tsx";
+import { SETTLES, useMove } from "./motion.tsx";
 import { useSurface } from "./surface.tsx";
 import { Text } from "./text.tsx";
 import type { Toast, ToastStore } from "./toasts.ts";
 
 const LASTS_MS = 4000;
-const COMES_MS = 200;
+const COMES_MS = 400;
+const GOES_MS = 200;
 
 interface Look {
   readonly back: Color;
@@ -55,31 +57,45 @@ export function Toaster({ toasts, above = 0 }: ToasterProps) {
   const { room, edges, covered } = useSurface();
   const shown = useSyncExternalStore(toasts.subscribe, toasts.getSnapshot, toasts.getSnapshot);
   const width = Math.min(356, room.width - 2 * MARGIN);
-  return (
+  const [kept, setKept] = useState<readonly Toast[]>(shown);
+  const came = shown.filter(({ id }) => kept.every((one) => one.id !== id));
+  if (came.length > 0) {
+    setKept([...kept, ...came]);
+  }
+  return kept.length === 0 ? null : (
     <View
       pointerEvents="box-none"
       style={[styles.stack, { bottom: Math.max(MARGIN, Math.max(edges.bottom, covered) + above) }]}
     >
-      {shown.map((toast) => (
-        <ToastCard
-          key={toast.id}
-          toast={toast}
-          width={width}
-          onDismiss={() => toasts.dismiss(toast.id)}
-        />
-      ))}
+      {kept.map((last) => {
+        const toast = shown.find(({ id }) => id === last.id);
+        return (
+          <ToastCard
+            key={last.id}
+            isShown={toast !== undefined}
+            toast={toast ?? last}
+            width={width}
+            onDismiss={() => toasts.dismiss(last.id)}
+            onGone={() => setKept((before) => before.filter(({ id }) => id !== last.id))}
+          />
+        );
+      })}
     </View>
   );
 }
 
 function ToastCard({
   toast,
+  isShown,
   width,
   onDismiss,
+  onGone,
 }: {
   readonly toast: Toast;
+  readonly isShown: boolean;
   readonly width: number;
   readonly onDismiss: () => void;
+  readonly onGone: () => void;
 }) {
   const { kind, message, description, action, lasts = LASTS_MS, onClose } = toast;
   const { colors, radii } = useTheme();
@@ -89,9 +105,21 @@ function ToastCard({
   const shown = useAnimatedValue(0);
   const dismiss = useEffectEvent(onDismiss);
 
-  useEffect(() => {
-    Animated.timing(shown, { toValue: 1, duration: COMES_MS, useNativeDriver: true }).start();
-  }, [shown]);
+  const move = useMove();
+  const gone = useEffectEvent(onGone);
+  useEffect(
+    () =>
+      move(shown, isShown ? 1 : 0, {
+        duration: isShown ? COMES_MS : GOES_MS,
+        easing: SETTLES,
+        onDone: () => {
+          if (!isShown) {
+            gone();
+          }
+        },
+      }),
+    [isShown, move, shown],
+  );
 
   const isStaying = isHovered || kind === "underway" || lasts === Number.POSITIVE_INFINITY;
   useEffect(() => {
@@ -105,6 +133,7 @@ function ToastCard({
   return (
     <Animated.View
       accessibilityLiveRegion="polite"
+      pointerEvents={isShown ? "auto" : "none"}
       style={[
         styles.toast,
         {
@@ -178,7 +207,8 @@ function ToastCard({
 const CLOSE = 20;
 
 const styles = StyleSheet.create({
-  stack: { alignItems: "center", gap: 14, left: 0, position: "absolute", right: 0 },
+  // No wider than what is in it: beside it the wheel is the page's.
+  stack: { alignSelf: "center", gap: 14, position: "absolute" },
   toast: {
     alignItems: "center",
     borderWidth: 1,

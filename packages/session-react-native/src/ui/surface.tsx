@@ -19,7 +19,6 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type Color } from "../theme/color.ts";
-import { useReducedMotion } from "./motion.ts";
 import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
 
 export type ViewRef = ComponentRef<typeof View>;
@@ -43,7 +42,6 @@ export interface Surface {
   readonly edges: Edges;
   /** How much of it the keyboard on the screen covers, from below. */
   readonly covered: number;
-  readonly isStill: boolean;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
   readonly giveKeyboardBack: () => void;
@@ -88,7 +86,6 @@ export function SurfaceView({
   const portal = usePortalStore();
   const [room, setRoom] = useState(NOWHERE);
 
-  const isStill = useReducedMotion();
   const locatePoint = useCallback(
     (x: number, y: number) => {
       const { x: left = 0, y: top = 0 } = view.current?.getBoundingClientRect() ?? {};
@@ -103,14 +100,13 @@ export function SurfaceView({
       edges,
       covered,
       giveKeyboardBack,
-      isStill,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
         return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
       },
       locatePoint,
     }),
-    [room, edges, covered, giveKeyboardBack, isStill, locatePoint],
+    [room, edges, covered, giveKeyboardBack, locatePoint],
   );
 
   return (

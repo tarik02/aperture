@@ -1,8 +1,9 @@
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
-import { Animated, Easing, PanResponder, useAnimatedValue } from "react-native";
+import { PanResponder, useAnimatedValue } from "react-native";
 import { TOUCHED } from "../../platform.ts";
+import { SETTLES, useMove } from "../../ui/motion.tsx";
 
-const SLIDES_MS = 250;
+export const SLIDES_MS = 250;
 const DRAGS_AFTER = 5;
 const EDGE = 24;
 const SCROLLS_BY = 8;
@@ -30,6 +31,7 @@ export interface TabDragOptions {
 
 export function useTabDrag(options: TabDragOptions) {
   const { left, isDragged, slides } = options;
+  const move = useMove();
   const x = useAnimatedValue(left);
   const now = useRef(options);
   now.current = options;
@@ -39,13 +41,8 @@ export function useTabDrag(options: TabDragOptions) {
       return;
     }
     if (slides) {
-      Animated.timing(x, {
-        toValue: left,
-        duration: SLIDES_MS,
-        easing: Easing.bezier(0.25, 1, 0.5, 1),
-        // Where a tab is has to be known to whoever asks for it, as its preview does.
-        useNativeDriver: false,
-      }).start();
+      // Laid out, as a tab's preview has to know where it is.
+      move(x, left, { duration: SLIDES_MS, easing: SETTLES, isLaidOut: true });
     } else {
       x.setValue(left);
     }

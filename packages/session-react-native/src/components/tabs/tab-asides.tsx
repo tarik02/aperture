@@ -81,13 +81,8 @@ function TabButton({
       keepsKeyboard
       label={label}
       slop={TOUCHED ? 10 : 0}
-      style={({ isHovered, isPressed }) => [
-        styles.button,
-        {
-          backgroundColor: isHovered || isPressed ? fade(colors.foreground, 0.08) : undefined,
-          borderRadius: radii.sm,
-        },
-      ]}
+      fill={{ rest: undefined, lit: fade(colors.foreground, 0.08), radius: radii.sm }}
+      style={() => styles.button}
       onPress={onPress}
     >
       <Icon name={icon} color={onPress === undefined ? fade(color, OFF) : color} size={12} />

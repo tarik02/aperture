@@ -9,7 +9,7 @@ import {
   size,
 } from "@floating-ui/core";
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { ViewStyle } from "react-native";
+import type { Animated } from "react-native";
 import { makeStore, useStore } from "./store.ts";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 
@@ -31,7 +31,11 @@ interface Place {
 
 export interface Floating extends Place {
   readonly ref: RefObject<ViewRef | null>;
-  readonly style: ViewStyle;
+  readonly style: {
+    readonly position: "absolute";
+    readonly left: number | Animated.Value;
+    readonly top: number | Animated.Value;
+  };
   readonly isPlaced: boolean;
   readonly onLayout: () => void;
 }

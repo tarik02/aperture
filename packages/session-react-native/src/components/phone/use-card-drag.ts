@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from "react";
-import { Animated, Easing, PanResponder, useAnimatedValue } from "react-native";
-import { move } from "../../ui/motion.ts";
+import { Animated, PanResponder, useAnimatedValue } from "react-native";
+import { SETTLES, useMove } from "../../ui/motion.tsx";
 import { useSheet } from "../../ui/sheet.tsx";
-import { useSurface } from "../../ui/surface.tsx";
 import type { CardPlace } from "./cards.ts";
 
 const SLIDES_MS = 250;
@@ -28,13 +27,13 @@ export interface CardDragOptions {
 /** Swiped across a card is closed, and held first it is moved to another place. */
 export function useCardDrag(options: CardDragOptions) {
   const { place, isDragged } = options;
-  const { isStill } = useSurface();
+  const move = useMove();
   const { isHeld } = useSheet();
   const x = useAnimatedValue(place.x);
   const y = useAnimatedValue(place.y);
   const swiped = useAnimatedValue(0);
-  const now = useRef({ ...options, isStill });
-  now.current = { ...options, isStill };
+  const now = useRef({ ...options, move });
+  now.current = { ...options, move };
   const back = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(back.current), []);
 
@@ -43,7 +42,7 @@ export function useCardDrag(options: CardDragOptions) {
       [x, place.x],
       [y, place.y],
     ] as const) {
-      move(value, { to, duration: SLIDES_MS, easing: Easing.bezier(0.25, 1, 0.5, 1), isStill });
+      move(value, to, { duration: SLIDES_MS, easing: SETTLES });
     }
   });
   useEffect(() => {
@@ -56,14 +55,9 @@ export function useCardDrag(options: CardDragOptions) {
     let from: CardPlace = { x: 0, y: 0 };
     let carried = from;
     let isMoving = false;
-    const goBack = () =>
-      move(swiped, {
-        to: 0,
-        duration: GOES_MS,
-        isStill: now.current.isStill,
-      });
+    const goBack = () => now.current.move(swiped, 0, { duration: GOES_MS });
     const end = (by: number, speed: number) => {
-      const { width, onDrop, onClose, isStill: still } = now.current;
+      const { width, onDrop, onClose } = now.current;
       isHeld.current = false;
       if (isMoving) {
         onDrop(carried);
@@ -74,10 +68,8 @@ export function useCardDrag(options: CardDragOptions) {
         goBack();
         return;
       }
-      move(swiped, {
-        to: Math.sign(by) * (width + 32),
+      now.current.move(swiped, Math.sign(by) * (width + 32), {
         duration: GOES_MS,
-        isStill: still,
         onDone: onClose,
       });
       back.current = setTimeout(goBack, CLOSES_WITHIN_MS);

@@ -3,7 +3,7 @@ import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton } from "../button.tsx";
 import { Floats } from "../floats.tsx";
-import { move } from "../motion.ts";
+import { useMove } from "../motion.tsx";
 import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface } from "../surface.tsx";
 import { Text } from "../text.tsx";
@@ -79,7 +79,7 @@ export function MenuSub({ isOff = false, width, children, ...look }: MenuSubProp
   );
 }
 
-const SLIDES_MS = 260;
+const SLIDES_MS = 300;
 
 interface SubPageProps {
   readonly title: string;
@@ -111,22 +111,21 @@ function SubPageView({
   children,
 }: SubPageProps & { readonly onGone: () => void }) {
   const { colors } = useTheme();
-  const { room, isStill } = useSurface();
+  const { room } = useSurface();
+  const move = useMove();
   const shown = useAnimatedValue(0);
   const gone = useEffectEvent(onGone);
 
   useEffect(() => {
-    move(shown, {
-      to: isOpen ? 1 : 0,
+    move(shown, isOpen ? 1 : 0, {
       duration: SLIDES_MS,
-      isStill,
       onDone: () => {
         if (!isOpen) {
           gone();
         }
       },
     });
-  }, [isOpen, isStill, shown]);
+  }, [isOpen, move, shown]);
 
   useBackButton(onBack, isOpen);
 

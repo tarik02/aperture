@@ -7,12 +7,13 @@ import {
   useSession,
   useSessionSnapshot,
 } from "@aperture-browser/workbench-core";
-import { useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useOver } from "../over.ts";
 import { TOUCHED } from "../platform.ts";
 import type { Color } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
+import { FADES, useMove } from "../ui/motion.tsx";
 import { Popover } from "../ui/popover.tsx";
 import { Press } from "../ui/press.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../ui/surface.tsx";
@@ -22,6 +23,8 @@ import { useWorkbench } from "../workbench/context.tsx";
 import { MemberAvatar } from "./members.tsx";
 
 const VISIBLE_MEMBERS = 5;
+const OVERLAP = -8;
+const SPREADS_MS = 200;
 
 export interface SessionPresenceProps {
   readonly color: Color;
@@ -34,6 +37,17 @@ export function SessionPresence({ color }: SessionPresenceProps) {
   const [isOver, setOver] = useState(false);
   const over = useOver(setOver);
   const isSpread = isOver || TOUCHED;
+  const move = useMove();
+  const beside = useAnimatedValue(isSpread ? 0 : OVERLAP);
+  useEffect(
+    () =>
+      move(beside, isSpread ? 0 : OVERLAP, {
+        duration: SPREADS_MS,
+        easing: FADES,
+        isLaidOut: true,
+      }),
+    [beside, isSpread, move],
+  );
   const button = useRef<ViewRef>(null);
   const [everyone, setEveryone] = useState<Anchor | undefined>(undefined);
   if (presence === undefined || presence.members.length === 0) {
@@ -63,15 +77,15 @@ export function SessionPresence({ color }: SessionPresenceProps) {
         </Press>
       ) : null}
       {visible.map((member, at) => (
-        <View
+        <Animated.View
           key={member.id}
-          style={[
-            { zIndex: visible.length - at },
-            (at > 0 || more > 0) && !isSpread ? styles.overlapping : undefined,
-          ]}
+          style={{
+            marginLeft: at > 0 || more > 0 ? beside : 0,
+            zIndex: visible.length - at,
+          }}
         >
           <MemberButton member={member} presence={presence} ring={color} />
-        </View>
+        </Animated.View>
       ))}
       <Popover
         anchor={everyone}
@@ -146,7 +160,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 28,
   },
-  overlapping: { marginLeft: -8 },
   more: {
     borderRadius: 14,
     borderWidth: 1,

@@ -99,10 +99,15 @@ export function Button({
       {...press}
       label={title}
       state={{ ...press.state, expanded: isOpen ? true : press.state?.expanded }}
-      style={({ isHovered, isPressed }) => [
+      fill={{
+        rest: look.rest,
+        lit: look.active,
+        isOn: isOpen,
+        radius: isRound ? height / 2 : theme.radii.md,
+      }}
+      style={() => [
         styles.button,
         {
-          backgroundColor: isHovered || isPressed || isOpen ? look.active : look.rest,
           borderColor: look.border ?? "transparent",
           borderRadius: isRound ? height / 2 : theme.radii.md,
           height,
@@ -154,10 +159,15 @@ export function IconButton({
         {...press}
         label={label}
         state={{ ...press.state, expanded: isOpen ? true : press.state?.expanded }}
-        style={({ isHovered, isPressed }) => [
+        fill={{
+          rest: look.rest,
+          lit: look.active,
+          isOn: isOpen,
+          radius: isRound ? size / 2 : theme.radii.md,
+        }}
+        style={() => [
           styles.icon,
           {
-            backgroundColor: isHovered || isPressed || isOpen ? look.active : look.rest,
             borderRadius: isRound ? size / 2 : theme.radii.md,
             height: size,
             width: size,

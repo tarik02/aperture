@@ -1,13 +1,15 @@
 import type { Placement } from "@floating-ui/core";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type StyleProp, View, type ViewStyle } from "react-native";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Easing, type StyleProp, useAnimatedValue, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { useOver } from "../over.ts";
-import { useFloating } from "./floating.ts";
+import { type Floating, useFloating } from "./floating.ts";
 import { Floats } from "./floats.tsx";
+import { useMove } from "./motion.tsx";
 import { Popup } from "./popup.tsx";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 
+const GOES_OVER = Easing.bezier(0, 0, 0.2, 1);
 const SHOWS_AFTER_MS = 250;
 // The next one is entered before this one is told to be left.
 const HIDES_AFTER_MS = 40;
@@ -82,10 +84,29 @@ export function HoverCardView({
 }: HoverCardViewProps) {
   const floating = useFloating({ anchor, placement, gap, margin });
   return (
-    <Popup isInert floating={floating} style={style}>
+    <Popup isInert duration={FADES_MS} floating={useGoesOver(floating)} style={style}>
       {children}
     </Popup>
   );
+}
+
+const FADES_MS = 150;
+const GOES_OVER_MS = 200;
+
+/** From one of several to the next it moves, in place of being there at once. */
+function useGoesOver(floating: Floating): Floating {
+  const { isPlaced, x, y } = floating;
+  const move = useMove();
+  const left = useAnimatedValue(0);
+  const top = useAnimatedValue(0);
+  const wasPlaced = useRef(false);
+  useLayoutEffect(() => {
+    const duration = wasPlaced.current ? GOES_OVER_MS : 0;
+    wasPlaced.current = isPlaced;
+    move(left, x, { duration, easing: GOES_OVER, isLaidOut: true });
+    move(top, y, { duration, easing: GOES_OVER, isLaidOut: true });
+  }, [isPlaced, left, move, top, x, y]);
+  return { ...floating, style: { ...floating.style, left, top } };
 }
 
 export interface HoverCardProps extends Omit<HoverCardViewProps, "anchor" | "children"> {
