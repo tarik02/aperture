@@ -8,12 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { type PointerEvent, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { type PointerEvent, Pressable, StyleSheet, View } from "react-native";
 import { TOUCHED } from "../../platform.ts";
 import { useFloating } from "../floating.ts";
 import { Floats, useIsShown } from "../floats.tsx";
 import { KeyboardContext, useKeyboardOf } from "../keyboard.ts";
 import { Popup } from "../popup.tsx";
+import { Scroll } from "../scroll.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
 import { useBackButton } from "../use-back-button.ts";
 import {
@@ -171,7 +172,7 @@ export function MenuCard({
         floating={floating}
         onPointerEnter={onPointerEnter}
       >
-        <ScrollView
+        <Scroll
           contentContainerStyle={styles.items}
           keyboardShouldPersistTaps="handled"
           style={[
@@ -180,7 +181,7 @@ export function MenuCard({
           ]}
         >
           {children}
-        </ScrollView>
+        </Scroll>
       </Popup>
     </MenuLevelContext>
   );
