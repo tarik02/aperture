@@ -36,6 +36,7 @@ export interface BrowserTabProps extends Omit<TabDragOptions, "canDrag"> {
   readonly presence: Presence | undefined;
   readonly onEnter: (view: ViewRef | null) => void;
   readonly onLeave: () => void;
+  readonly onHold: (isHeld: boolean) => void;
   readonly onPress: () => void;
 }
 
@@ -53,6 +54,7 @@ export function BrowserTab({
   presence,
   onEnter,
   onLeave,
+  onHold,
   onPress,
   ...place
 }: BrowserTabProps) {
@@ -128,9 +130,11 @@ export function BrowserTab({
         style={() => styles.name}
         onLongPress={() => {
           hold();
+          onHold(true);
           menu.openAt(view.current);
         }}
         onPress={open ? select : undefined}
+        onPressOut={() => onHold(false)}
       >
         <TabFavicon src={targetFaviconUrl(target)} />
         {isRecorded ? (

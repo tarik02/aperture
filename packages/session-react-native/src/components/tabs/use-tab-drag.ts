@@ -25,7 +25,7 @@ export interface TabDragOptions {
   readonly slides: boolean;
   readonly onLift: () => void;
   readonly onCarry: (left: number) => void;
-  readonly onDrop: () => void;
+  readonly onDrop: (left: number) => void;
 }
 
 export function useTabDrag(options: TabDragOptions) {
@@ -57,11 +57,12 @@ export function useTabDrag(options: TabDragOptions) {
     let from = 0;
     let scrolledFrom = 0;
     let by = 0;
+    let at = 0;
     let edging: ReturnType<typeof setInterval> | undefined;
 
     const follow = () => {
       const { strip, last, onCarry } = now.current;
-      const at = Math.min(Math.max(from + by + strip.scrolled.current - scrolledFrom, 0), last);
+      at = Math.min(Math.max(from + by + strip.scrolled.current - scrolledFrom, 0), last);
       x.setValue(at);
       onCarry(at);
     };
@@ -82,7 +83,7 @@ export function useTabDrag(options: TabDragOptions) {
     const end = () => {
       clearInterval(edging);
       isHeld = false;
-      now.current.onDrop();
+      now.current.onDrop(at);
     };
     const { panHandlers } = PanResponder.create({
       // Another touch, which has to rest for itself.
@@ -97,6 +98,8 @@ export function useTabDrag(options: TabDragOptions) {
       onPanResponderGrant: () => {
         const { strip, onLift } = now.current;
         from = now.current.left;
+        by = 0;
+        at = from;
         scrolledFrom = strip.scrolled.current;
         x.stopAnimation();
         onLift();

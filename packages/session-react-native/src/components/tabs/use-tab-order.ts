@@ -15,7 +15,7 @@ export interface TabOrder {
   readonly dragged: number | undefined;
   readonly lift: (tab: number) => void;
   readonly carry: (tab: number, to: number) => void;
-  readonly drop: () => void;
+  readonly drop: (tab: number, to: number) => void;
 }
 
 export function useTabOrder(): TabOrder {
@@ -50,11 +50,7 @@ export function useTabOrder(): TabOrder {
       setCarried((before) =>
         before?.tab === tab && before.to === to ? before : { tab, to, isHeld: true },
       ),
-    drop: () => {
-      if (carried === undefined) {
-        return;
-      }
-      const { tab, to } = carried;
+    drop: (tab, to) => {
       if (tabs.indexOf(tab) === to) {
         setCarried(undefined);
         return;

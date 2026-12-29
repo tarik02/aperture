@@ -5,6 +5,7 @@ import { useFloating } from "./floating.ts";
 import { Popup } from "./popup.tsx";
 import { Portal } from "./portal.tsx";
 import type { Anchor } from "./surface.tsx";
+import { useBackButton } from "./use-back-button.ts";
 
 export interface PopoverProps {
   readonly label: string;
@@ -30,6 +31,7 @@ function PopoverCard({
   children,
 }: PopoverProps & { readonly anchor: Anchor }) {
   const floating = useFloating({ anchor, placement });
+  useBackButton(onClose);
   return (
     <View accessibilityViewIsModal style={StyleSheet.absoluteFill}>
       <Pressable

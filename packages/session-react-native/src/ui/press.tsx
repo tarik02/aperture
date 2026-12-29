@@ -23,6 +23,7 @@ export interface PressProps {
   readonly state?: AccessibilityState | undefined;
   readonly onPress: Act;
   readonly onLongPress?: (() => void) | undefined;
+  readonly onPressOut?: (() => void) | undefined;
   readonly onHover?: ((isHovered: boolean) => void) | undefined;
   readonly keepsKeyboard?: boolean | undefined;
   readonly slop?: number | undefined;
@@ -37,6 +38,7 @@ export function Press({
   state,
   onPress,
   onLongPress,
+  onPressOut,
   onHover,
   keepsKeyboard = false,
   slop,
@@ -69,6 +71,7 @@ export function Press({
       onHoverOut={over(false)}
       onLongPress={onLongPress}
       onPress={onPress}
+      onPressOut={onPressOut}
     >
       {typeof children === "function" ? ({ pressed }) => children(stateOf(pressed)) : children}
     </Pressable>

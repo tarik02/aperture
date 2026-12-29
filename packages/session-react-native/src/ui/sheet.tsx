@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react";
 import {
   Animated,
-  BackHandler,
   Easing,
   Keyboard,
   PanResponder,
@@ -14,6 +13,7 @@ import { fade } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Portal } from "./portal.tsx";
 import { useSurface } from "./surface.tsx";
+import { useBackButton } from "./use-back-button.ts";
 
 const MOVES_MS = 260;
 const MOVES = Easing.bezier(0.32, 0.72, 0, 1);
@@ -57,7 +57,6 @@ function SheetView({ label, isOpen, onClose, onClosed, head, least = 0, children
   const { room, edges } = useSurface();
   const [height, setHeight] = useState(room.height / 2);
   const shown = useAnimatedValue(0);
-  const close = useEffectEvent(onClose);
   const closed = useEffectEvent(() => onClosed?.());
 
   useEffect(() => {
@@ -76,16 +75,7 @@ function SheetView({ label, isOpen, onClose, onClosed, head, least = 0, children
     });
   }, [isOpen, shown]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      return undefined;
-    }
-    const listening = BackHandler.addEventListener("hardwareBackPress", () => {
-      close();
-      return true;
-    });
-    return () => listening.remove();
-  }, [isOpen]);
+  useBackButton(onClose, isOpen);
 
   const drag = useMemo(
     () =>

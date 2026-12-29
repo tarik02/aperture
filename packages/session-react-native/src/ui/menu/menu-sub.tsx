@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { Animated, BackHandler, Easing, StyleSheet, useAnimatedValue, View } from "react-native";
+import { Animated, Easing, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton } from "../button.tsx";
 import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
 import { Text } from "../text.tsx";
+import { useBackButton } from "../use-back-button.ts";
 import { MenuRowFace, type RowLook } from "./item.tsx";
 import { type ChosenBy, MenuRootContext, useMenuRoot, useMenuRow } from "./level.ts";
 import { MenuPage } from "./menu-sheet.tsx";
@@ -115,7 +116,6 @@ function SubPageView({
   const { room } = useSurface();
   const shown = useAnimatedValue(0);
   const gone = useEffectEvent(onGone);
-  const back = useEffectEvent(onBack);
 
   useEffect(() => {
     Animated.timing(shown, {
@@ -128,15 +128,9 @@ function SubPageView({
         gone();
       }
     });
-    if (!isOpen) {
-      return undefined;
-    }
-    const listening = BackHandler.addEventListener("hardwareBackPress", () => {
-      back();
-      return true;
-    });
-    return () => listening.remove();
   }, [isOpen, shown]);
+
+  useBackButton(onBack, isOpen);
 
   return (
     <Animated.View

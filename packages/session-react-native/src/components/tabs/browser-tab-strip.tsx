@@ -34,6 +34,7 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
   const { changes } = useInputState();
   const [width, setWidth] = useState(0);
   const { order, dragged, lift, carry, drop } = useTabOrder();
+  const [isHeld, setHeld] = useState(false);
   const { hovered, enter, leave, hide } = useHoverIntent<number>();
   const room = Math.max(width - NEW_WIDTH, 0);
   const places = placesIn(room, targets.length);
@@ -77,7 +78,8 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
             ref={scroll.view}
             horizontal
             contentContainerStyle={{ width: places.taken }}
-            scrollEnabled={dragged === undefined}
+            // Android's own scrolling takes a finger that moves before a drag can begin.
+            scrollEnabled={!isHeld && dragged === undefined}
             scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
             onScroll={({ nativeEvent }) => {
@@ -103,8 +105,9 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
                     target={target}
                     width={places.width}
                     onCarry={(left) => carry(target.tab, places.indexAt(left))}
-                    onDrop={drop}
+                    onDrop={(left) => drop(target.tab, places.indexAt(left))}
                     onEnter={(view) => enter(target.tab, view)}
+                    onHold={setHeld}
                     onLeave={leave}
                     onLift={() => {
                       hide();

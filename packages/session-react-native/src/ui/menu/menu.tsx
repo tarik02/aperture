@@ -6,6 +6,7 @@ import { useFloating } from "../floating.ts";
 import { Popup } from "../popup.tsx";
 import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
+import { useBackButton } from "../use-back-button.ts";
 import { MenuLevelContext, type MenuRoot, MenuRootContext, useMenuLevel } from "./level.ts";
 import { MenuSheet } from "./menu-sheet.tsx";
 
@@ -142,6 +143,7 @@ export function MenuCard({
   children,
 }: MenuCardProps) {
   const level = useMenuLevel(onLeave, beginsAtFirst);
+  useBackButton(onLeave);
   const floating = useFloating({ anchor, placement, gap, along, keepsSide });
   return (
     <MenuLevelContext value={level}>
