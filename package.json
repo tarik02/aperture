@@ -19,6 +19,6 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "pnpm": "11.27.1"
+    "pnpm": "11.29.1"
   }
 }

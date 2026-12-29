@@ -57,12 +57,10 @@ export const makeWorkspaces = Effect.fn("Workspaces.make")(function* () {
   const list = Effect.fn("Workspaces.list")(function* (caller: Caller) {
     const mine = Option.isNone(caller.account) ? [] : yield* store.of(caller.account.value.id);
     const all = caller.admin
-      ? (yield* store.list()).map(
-          (workspace): Joined => ({
-            workspace,
-            role: mine.find((one) => one.workspace.id === workspace.id)?.role ?? null,
-          }),
-        )
+      ? (yield* store.list()).map((workspace): Joined => ({
+          workspace,
+          role: mine.find((one) => one.workspace.id === workspace.id)?.role ?? null,
+        }))
       : (mine satisfies ReadonlyArray<Joined>);
     // A token held to resources is told of the workspaces it names, and of no other.
     const { resources } = caller;

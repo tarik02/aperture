@@ -26,7 +26,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6.1.1
         with:
-          version: 11.27.1
+          version: 11.29.1
 
       - uses: actions/setup-node@v7.2.0
         with:
@@ -69,7 +69,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6.1.1
         with:
-          version: 11.27.1
+          version: 11.29.1
 
       # No registry-url: it writes an empty auth token to .npmrc, which can stop the
       # OIDC token exchange that trusted publishing relies on.

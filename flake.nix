@@ -23,8 +23,6 @@
         nodeRuntime = pkgs.nodejs_26;
         pnpmLatest = pkgs.pnpm_11.override {
           nodejs-slim = nodeRuntime;
-          version = "11.27.1";
-          hash = "sha256-1Q+IQeZ+8LHYLnyQskBlbHygTV8aoz8GEIAHyB/XZ2Y=";
         };
 
         browserFonts = [
@@ -283,7 +281,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-tVbaBmPRIKLKQBnHmfH1q4tnjA6hLIkbJpaQz3tGhCM=";
+          hash = "sha256-eMA50g8jO6UWx5BVWhlU5vdUzPAaAxDbKhnJKS2rz0c=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the
@@ -301,7 +299,7 @@
           env.CI = "true";
           buildPhase = ''
             runHook preBuild
-            # pnpm 11.27.1 shims use `command -p`, which finds nothing in the sandbox.
+            # pnpm 11 shims use `command -p`, which finds nothing in the sandbox.
             find . -path '*/node_modules/.bin/*' -type f -exec sed -i 's/command -p //g' {} +
             pnpm --filter @aperture-browser/workbench build
             runHook postBuild
@@ -468,6 +466,13 @@
             "git+https://github.com/anomalyco/psychoscript?rev=0dec2e3196072e559439b90e69416b3b641874e3#0dec2e3196072e559439b90e69416b3b641874e3" =
               "sha256-/hzEAuHe0J138OzQ3Eu1Jr8J+BJdUi1Mwdd0KofnAgo=";
           };
+          # Crane runs cargo package on every crate in the checkout, including this vendored one.
+          overrideVendorGitCheckout =
+            packages: checkout:
+            if lib.any (package: package.name == "psychoscript") packages then
+              checkout.overrideAttrs { postPatch = "rm rust/vendor/wgpu-hal/Cargo.toml.orig"; }
+            else
+              checkout;
         };
 
         programsBuild = {
