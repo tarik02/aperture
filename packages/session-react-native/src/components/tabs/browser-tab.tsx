@@ -78,6 +78,7 @@ export function BrowserTab({
   const title = tabLabel(target);
   const tone = isActive ? colors.foreground : colors.mutedForeground;
   const rest = isHovered ? colors.muted : fade(colors.muted, 0.55);
+  const wasPressed = useRef(false);
   const select = () => {
     onPress();
     session.select(target.tab);
@@ -105,6 +106,7 @@ export function BrowserTab({
           onPress();
           menu.openAtPointer(event);
         } else if (!TOUCHED && event.nativeEvent.button === 0 && open && !isActive) {
+          wasPressed.current = true;
           select();
         }
       }}
@@ -133,7 +135,16 @@ export function BrowserTab({
           onHold(true);
           menu.openAt(view.current);
         }}
-        onPress={open ? select : undefined}
+        onPress={
+          open
+            ? () => {
+                if (!wasPressed.current) {
+                  select();
+                }
+                wasPressed.current = false;
+              }
+            : undefined
+        }
         onPressOut={() => onHold(false)}
       >
         <TabFavicon src={targetFaviconUrl(target)} />

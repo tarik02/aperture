@@ -68,7 +68,7 @@ export function PictureAction() {
 export function BrowserMenuAction() {
   const isCompact = useCompactToolbar();
   return (
-    <MenuButton icon="moreVertical" label="Browser menu" width={240}>
+    <MenuButton icon="moreVertical" label="Browser menu" width={256}>
       {/* A menu is drawn outside of the toolbar, see `Portal`. */}
       <CompactContext value={isCompact}>
         <WorkbenchMenuSlot name="menu.browser" />
