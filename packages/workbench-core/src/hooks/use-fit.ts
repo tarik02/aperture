@@ -4,7 +4,7 @@ import type { Session } from "@aperture-browser/session-client";
 import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 
-const FIT_KEY = "aperture.session.fit";
+export const FIT_KEY = "aperture.session.fit";
 
 const isBoolean = Schema.is(Schema.Boolean);
 

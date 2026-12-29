@@ -1,4 +1,5 @@
 import type { Platform } from "@aperture-browser/session-client";
+import { type ChoiceStorage, rememberIn } from "@aperture-browser/workbench-core";
 import type { ComponentType } from "react";
 import { Dimensions, Platform as System, type StyleProp, type ViewStyle } from "react-native";
 import { clipboardOf, type NativeClipboard } from "./clipboard.ts";
@@ -30,6 +31,11 @@ export interface NativeParts {
   readonly clipboard?: NativeClipboard | undefined;
   /** Without them a page that asks for a file can only be told that there is none. */
   readonly files?: NativeFiles | undefined;
+  /**
+   * Keeps what is chosen in the menus, as `AsyncStorage` does. Without one it is kept for as
+   * long as the app runs.
+   */
+  readonly storage?: ChoiceStorage | undefined;
   /** Whether this is a phone; by the system and the size of its screen when left out. */
   readonly phone?: boolean | undefined;
 }
@@ -37,6 +43,8 @@ export interface NativeParts {
 export interface NativePlatform extends Platform {
   readonly VideoView: ComponentType<VideoViewProps>;
   readonly files: NativeFiles | undefined;
+  /** Done once `storage` has told what it keeps; none without one. */
+  readonly remembered: Promise<void> | undefined;
 }
 
 /** A finger is what points here, and a keyboard comes up on the screen. */
@@ -55,6 +63,7 @@ export const nativePlatform = ({
   webrtc,
   clipboard,
   files,
+  storage,
   phone,
 }: NativeParts): NativePlatform => ({
   // The client uses of these what they have in common with a browser's.
@@ -64,6 +73,7 @@ export const nativePlatform = ({
   phone: phone ?? onPhone(),
   clipboard: clipboard && clipboardOf(clipboard),
   files,
+  remembered: storage && rememberIn(storage),
 });
 
 /** The address a stream is shown by, which only the library that brought it knows. */

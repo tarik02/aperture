@@ -4,7 +4,7 @@ import {
   type WorkbenchContributions,
   type WorkbenchProviderProps,
 } from "@aperture-browser/workbench-core";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, Suspense, use, useMemo, useState } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { useCovered } from "../covered.ts";
 import { TOUCHED } from "../platform.ts";
@@ -67,12 +67,24 @@ export function SessionWorkbench({
     [contributions],
   );
   return (
-    <WorkbenchProvider {...provider} contributions={resolved} features={features}>
-      <WorkbenchFrame style={style} toaster={features?.toaster}>
-        {children ?? <WorkbenchParts />}
-      </WorkbenchFrame>
-    </WorkbenchProvider>
+    <Suspense fallback={null}>
+      <Remembered>
+        <WorkbenchProvider {...provider} contributions={resolved} features={features}>
+          <WorkbenchFrame style={style} toaster={features?.toaster}>
+            {children ?? <WorkbenchParts />}
+          </WorkbenchFrame>
+        </WorkbenchProvider>
+      </Remembered>
+    </Suspense>
   );
+}
+
+function Remembered({ children }: { readonly children: ReactNode }) {
+  const { remembered } = usePlatform();
+  if (remembered !== undefined) {
+    use(remembered);
+  }
+  return children;
 }
 
 const NARROW = 600;

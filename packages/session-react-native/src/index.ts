@@ -117,6 +117,7 @@ export {
   type Appearance,
   type ApertureSessionFeatures,
   type ApertureTheme,
+  type ChoiceStorage,
   type InputState,
   type Lease,
   type LeaseState,

@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import type { EditRecording, RecordingOptions } from "@aperture-browser/session-client";
 import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 
-const SETTINGS_KEY = "aperture.session.recording";
+export const SETTINGS_KEY = "aperture.session.recording";
 
 /** How an edit is made, as the workbench offers it. */
 export interface EditSettings {

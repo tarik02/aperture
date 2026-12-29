@@ -20,6 +20,7 @@ export * from "./paces.ts";
 export * from "./page-modes.ts";
 export * from "./picture.ts";
 export * from "./recording-settings.ts";
+export * from "./remembered.ts";
 export * from "./session.tsx";
 export * from "./slot.tsx";
 export * from "./tabs.ts";
