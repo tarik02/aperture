@@ -4,7 +4,7 @@ export default defineConfig({
   pack: {
     entry: { index: "src/index.ts", headless: "src/headless.ts" },
     platform: "browser",
-    dts: { eager: true },
+    dts: true,
     sourcemap: true,
     deps: {
       alwaysBundle: [/^@aperture-browser\/ui(\/|$)/],

@@ -45,7 +45,7 @@ jobs:
       pr: ${{ steps.pr.outputs.pr }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7.0.0
+      - uses: actions/checkout@v7.0.1
 
       - uses: ./.github/actions/tools
 

@@ -7,11 +7,11 @@ license.workspace = true
 [dependencies]
 bytes = "1.12.2"
 futures-util.workspace = true
-object_store = { version = "0.14.2", features = ["aws"] }
+object_store = { version = "0.14.3", features = ["aws"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "rt", "io-util"] }
 tracing.workspace = true
-url = "2.5.8"
+url = "2.5.9"
 uuid.workspace = true

@@ -8,19 +8,19 @@ license.workspace = true
 anyhow.workspace = true
 aperture-tunnel.workspace = true
 axum = { version = "0.8", features = ["ws"] }
-base64 = "0.22"
+base64 = "0.23"
 futures-util.workspace = true
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-jsonwebtoken = "9"
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 percent-encoding = "2"
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 subtle = "2"
 tokio.workspace = true
 tokio-tungstenite.workspace = true
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.7", features = ["cors"] }
 tracing.workspace = true
 uuid.workspace = true

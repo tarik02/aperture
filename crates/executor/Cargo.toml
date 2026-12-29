@@ -13,7 +13,7 @@ axum = { version = "0.8", features = ["ws"] }
 buffa = { version = "0.9", features = ["json"] }
 buffa-types = { version = "0.9", features = ["json"] }
 clap = { version = "4", features = ["derive", "env"] }
-connectrpc = { version = "0.9", features = ["axum"] }
+connectrpc = { version = "0.10", features = ["axum"] }
 futures-util.workspace = true
 humantime = "2.4.0"
 libc.workspace = true
@@ -28,4 +28,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [build-dependencies]
-connectrpc-build = "0.9"
+connectrpc-build = "0.10"
