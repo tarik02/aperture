@@ -19,6 +19,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type Color } from "../theme/color.ts";
+import { KeyboardContext } from "./keyboard.ts";
 import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
 
 export type ViewRef = ComponentRef<typeof View>;
@@ -43,11 +44,10 @@ export interface Surface {
   readonly covered: number;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
-  readonly giveKeyboardBack: () => void;
   readonly closeByEscape: (close: () => void) => () => void;
 }
 
-export const SurfaceContext = createContext<Surface | null>(null);
+const SurfaceContext = createContext<Surface | null>(null);
 
 export function useSurface(): Surface {
   const surface = use(SurfaceContext);
@@ -110,7 +110,6 @@ export function SurfaceView({
       room,
       edges,
       covered,
-      giveKeyboardBack,
       closeByEscape,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
@@ -118,39 +117,41 @@ export function SurfaceView({
       },
       locatePoint,
     }),
-    [room, edges, covered, giveKeyboardBack, closeByEscape, locatePoint],
+    [room, edges, covered, closeByEscape, locatePoint],
   );
 
   return (
     <SurfaceContext value={surface}>
       <PortalContext value={portal}>
-        <View
-          ref={view}
-          collapsable={false}
-          style={[styles.surface, { backgroundColor: color }, style]}
-          onLayout={(event) => {
-            const { width, height } = event.nativeEvent.layout;
-            setRoom({ width, height });
-            onLayout?.(event);
-          }}
-          onKeyDownCapture={
-            onKeyDownCapture &&
-            ((event) => {
-              const close = closers.current.at(-1);
-              if (event.nativeEvent.key === "Escape" && close !== undefined) {
-                event.preventDefault();
-                event.stopPropagation();
-                close();
-                return;
-              }
-              onKeyDownCapture(event);
-            })
-          }
-        >
-          {children}
-          <PortalHost portal={portal} />
-          {above}
-        </View>
+        <KeyboardContext value={giveKeyboardBack}>
+          <View
+            ref={view}
+            collapsable={false}
+            style={[styles.surface, { backgroundColor: color }, style]}
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout;
+              setRoom({ width, height });
+              onLayout?.(event);
+            }}
+            onKeyDownCapture={
+              onKeyDownCapture &&
+              ((event) => {
+                const close = closers.current.at(-1);
+                if (event.nativeEvent.key === "Escape" && close !== undefined) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  close();
+                  return;
+                }
+                onKeyDownCapture(event);
+              })
+            }
+          >
+            {children}
+            <PortalHost portal={portal} />
+            {above}
+          </View>
+        </KeyboardContext>
       </PortalContext>
     </SurfaceContext>
   );

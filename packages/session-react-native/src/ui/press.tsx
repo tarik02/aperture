@@ -1,5 +1,5 @@
 import type { Act } from "@aperture-browser/workbench-core";
-import { type ReactNode, type Ref, use, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import {
   type AccessibilityRole,
   type AccessibilityState,
@@ -12,7 +12,7 @@ import {
 import { useOver } from "../over.ts";
 import type { Color } from "../theme/color.ts";
 import { Fill } from "./fill.tsx";
-import { PressedContext } from "./pressed.ts";
+import { useKeyboardGivenBack } from "./keyboard.ts";
 import type { ViewRef } from "./surface.tsx";
 
 export interface PressState {
@@ -72,7 +72,7 @@ export function Press({
     setOver(isNow);
     onHover?.(isNow);
   });
-  const takeKeyboard = use(PressedContext);
+  const keyboard = useKeyboardGivenBack();
   return (
     <Pressable
       {...pointer}
@@ -85,15 +85,13 @@ export function Press({
       focusable={!keepsKeyboard}
       hitSlop={slop}
       style={({ pressed }) => [styles.press, style?.(stateOf(pressed))]}
+      onBlur={keyboard.lost}
+      onFocus={keyboard.got}
       onHoverIn={over.enter}
       onHoverOut={over.leave}
       onLongPress={onLongPress}
       onPress={onPress}
       onPressOut={onPressOut}
-      onPointerUp={(event) => {
-        pointer?.onPointerUp?.(event);
-        takeKeyboard?.();
-      }}
     >
       {({ pressed }) => {
         const now = stateOf(pressed);

@@ -1,11 +1,11 @@
 import type { Placement } from "@floating-ui/core";
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { useFloating } from "./floating.ts";
 import { Floats, useIsShown } from "./floats.tsx";
+import { KeyboardContext, useKeyboardOf } from "./keyboard.ts";
 import { Popup } from "./popup.tsx";
-import { PressedContext } from "./pressed.ts";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 import { useBackButton } from "./use-back-button.ts";
 
@@ -35,22 +35,16 @@ function PopoverCard({
   const floating = useFloating({ anchor, placement });
   const isShown = useIsShown();
   useBackButton(onClose, isShown);
-  const { giveKeyboardBack, closeByEscape } = useSurface();
   const layer = useRef<ViewRef>(null);
-  const takeKeyboard = useCallback(() => layer.current?.focus(), []);
+  const takeKeyboard = useKeyboardOf(layer, isShown);
+  const { closeByEscape } = useSurface();
   const close = useEffectEvent(onClose);
   useEffect(() => (isShown ? closeByEscape(() => close()) : undefined), [closeByEscape, isShown]);
-  useEffect(() => {
-    if (TOUCHED || !isShown) {
-      return undefined;
-    }
-    takeKeyboard();
-    return giveKeyboardBack;
-  }, [takeKeyboard, giveKeyboardBack, isShown]);
   return (
     <View
       ref={layer}
-      accessibilityViewIsModal={isShown}
+      // Until it is gone: react-native-gpui gives the keyboard back to this layer otherwise.
+      accessibilityViewIsModal
       collapsable={false}
       focusable={!TOUCHED && isShown}
       pointerEvents="box-none"
@@ -65,7 +59,7 @@ function PopoverCard({
         />
       ) : null}
       <Popup accessibilityLabel={label} floating={floating} style={[styles.card, style]}>
-        <PressedContext value={TOUCHED ? undefined : takeKeyboard}>{children}</PressedContext>
+        <KeyboardContext value={takeKeyboard}>{children}</KeyboardContext>
       </Popup>
     </View>
   );

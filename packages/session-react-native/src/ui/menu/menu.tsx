@@ -13,6 +13,7 @@ import { type PointerEvent, Pressable, ScrollView, StyleSheet, View } from "reac
 import { TOUCHED } from "../../platform.ts";
 import { useFloating } from "../floating.ts";
 import { Floats, useIsShown } from "../floats.tsx";
+import { KeyboardContext, useKeyboardOf } from "../keyboard.ts";
 import { Popup } from "../popup.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
 import { useBackButton } from "../use-back-button.ts";
@@ -87,7 +88,6 @@ function MenuPopup({
   children,
   ...popup
 }: MenuProps & { readonly anchor: Anchor }) {
-  const { giveKeyboardBack, closeByEscape } = useSurface();
   const layer = useRef<ViewRef>(null);
   const isShown = useIsShown();
   const own = useRef<OpenLevel[]>([]);
@@ -97,23 +97,19 @@ function MenuPopup({
     [onClose, levels],
   );
 
+  const takeKeyboard = useKeyboardOf(layer, isShown);
+  const { closeByEscape } = useSurface();
   useEffect(
     () => (isShown ? closeByEscape(() => levels.current.at(-1)?.takeKey("Escape")) : undefined),
     [closeByEscape, isShown, levels],
   );
-  useEffect(() => {
-    if (TOUCHED || !isShown) {
-      return undefined;
-    }
-    layer.current?.focus();
-    return giveKeyboardBack;
-  }, [giveKeyboardBack, isShown]);
 
   return (
     <MenuRootContext value={root}>
       <View
         ref={layer}
-        accessibilityViewIsModal={isShown}
+        // Until it is gone: react-native-gpui gives the keyboard back to this layer otherwise.
+        accessibilityViewIsModal
         collapsable={false}
         focusable={!TOUCHED && isShown}
         pointerEvents="box-none"
@@ -139,9 +135,11 @@ function MenuPopup({
             onPress={onClose}
           />
         ) : null}
-        <MenuCard {...popup} onLeave={onClose}>
-          {children}
-        </MenuCard>
+        <KeyboardContext value={takeKeyboard}>
+          <MenuCard {...popup} onLeave={onClose}>
+            {children}
+          </MenuCard>
+        </KeyboardContext>
       </View>
     </MenuRootContext>
   );

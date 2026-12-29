@@ -1,10 +1,9 @@
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { FadingView, useIsShown } from "./floats.tsx";
-import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
-import { PressedContext } from "./pressed.ts";
-import { type Surface, SurfaceContext, useSurface, type ViewRef } from "./surface.tsx";
+import { KeyboardContext, useKeyboardOf } from "./keyboard.ts";
+import { useSurface, type ViewRef } from "./surface.tsx";
 import { useBackButton } from "./use-back-button.ts";
 
 export interface DialogProps {
@@ -19,60 +18,44 @@ export interface DialogProps {
 
 /** What it is in is `Floats`, which has it fade as it goes. */
 export function Dialog({ label, style, onKey, onPointerMove, onClose, children }: DialogProps) {
-  const surface = useSurface();
-  const { giveKeyboardBack, closeByEscape } = surface;
+  const { closeByEscape } = useSurface();
   const isShown = useIsShown();
   const layer = useRef<ViewRef>(null);
-  const portal = usePortalStore();
-  const takeKeyboard = useCallback(() => layer.current?.focus(), []);
+  const takeKeyboard = useKeyboardOf(layer, isShown);
   const close = useEffectEvent(onClose);
   useBackButton(onClose, isShown);
   useEffect(() => (isShown ? closeByEscape(() => close()) : undefined), [closeByEscape, isShown]);
-  useEffect(() => {
-    if (TOUCHED || !isShown) {
-      return undefined;
-    }
-    takeKeyboard();
-    return giveKeyboardBack;
-  }, [takeKeyboard, giveKeyboardBack, isShown]);
-  const inside = useMemo<Surface>(
-    () => ({ ...surface, giveKeyboardBack: takeKeyboard }),
-    [surface, takeKeyboard],
-  );
 
   return (
     <View
       ref={layer}
-      accessibilityViewIsModal={isShown}
+      // Until it is gone: react-native-gpui gives the keyboard back to this layer otherwise.
+      accessibilityViewIsModal
       collapsable={false}
       focusable={!TOUCHED && isShown}
       pointerEvents="box-none"
       style={[StyleSheet.absoluteFill, styles.layer]}
-      onKeyDown={(event) => {
+      // Before a button in it, which has the keyboard once it was pressed.
+      onKeyDownCapture={(event) => {
         if (onKey?.(event.nativeEvent.key) === true) {
           event.preventDefault();
           event.stopPropagation();
         }
       }}
     >
-      <SurfaceContext value={inside}>
-        <PortalContext value={portal}>
-          <PressedContext value={TOUCHED ? undefined : takeKeyboard}>
-            <FadingView isPlaced style={[StyleSheet.absoluteFill, styles.shade]}>
-              <Pressable
-                accessibilityLabel="Close"
-                focusable={false}
-                style={StyleSheet.absoluteFill}
-                onPress={onClose}
-              />
-              <View accessibilityLabel={label} style={style} onPointerMove={onPointerMove}>
-                {children}
-              </View>
-            </FadingView>
-          </PressedContext>
-          <PortalHost portal={portal} />
-        </PortalContext>
-      </SurfaceContext>
+      <KeyboardContext value={takeKeyboard}>
+        <FadingView isPlaced style={[StyleSheet.absoluteFill, styles.shade]}>
+          <Pressable
+            accessibilityLabel="Close"
+            focusable={false}
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+          />
+          <View accessibilityLabel={label} style={style} onPointerMove={onPointerMove}>
+            {children}
+          </View>
+        </FadingView>
+      </KeyboardContext>
     </View>
   );
 }
