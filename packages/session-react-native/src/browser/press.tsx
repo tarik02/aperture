@@ -22,7 +22,10 @@ export interface PressProps {
   readonly onPress: () => void;
 }
 
-/** Anything that is pressed: it shows that a finger or the pointer is on it. */
+/**
+ * Anything that is pressed: it shows that a finger or the pointer is on it. What is in it
+ * shows by its color whether it can be.
+ */
 export function Press({
   name,
   role = "button",
@@ -44,7 +47,6 @@ export function Press({
         styles.press,
         style,
         pressed || (isHovered && !disabled) ? { backgroundColor: colors.pressed } : undefined,
-        disabled ? styles.disabled : undefined,
       ]}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
@@ -63,11 +65,12 @@ export interface IconButtonProps extends Omit<PressProps, "children" | "style"> 
 
 export function IconButton({ icon, isFaint = false, ...props }: IconButtonProps) {
   const colors = useColors();
+  const color = isFaint ? colors.faint : colors.text;
   return (
     <Press {...props} style={styles.icon}>
       <Icon
         name={icon}
-        color={isFaint ? colors.faint : colors.text}
+        color={props.disabled === true ? colors.off : color}
         size={isFaint ? SIZES.icon - 4 : SIZES.icon}
       />
     </Press>
@@ -82,7 +85,8 @@ export interface TextButtonProps extends Omit<PressProps, "children" | "style"> 
 
 export function TextButton({ icon, isMain = false, ...props }: TextButtonProps) {
   const colors = useColors();
-  const color = isMain ? colors.onStrong : colors.text;
+  const enabled = isMain ? colors.onStrong : colors.text;
+  const color = props.disabled === true ? colors.off : enabled;
   return (
     <Press
       {...props}
@@ -98,7 +102,6 @@ export function TextButton({ icon, isMain = false, ...props }: TextButtonProps) 
 
 const styles = StyleSheet.create({
   press: { alignItems: "center", flexDirection: "row" },
-  disabled: { opacity: 0.35 },
   icon: {
     borderRadius: SIZES.button / 2,
     height: SIZES.button,

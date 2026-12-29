@@ -53,25 +53,25 @@ export function PhoneMenu({ session, platform, watched, isOpen, onClose, onType 
     {
       name: "Forward",
       icon: "forward",
-      disabled: !changes || !watched.goesForward,
+      isOff: !changes || !watched.goesForward,
       act: () => session.go({ along: "forward" }),
     },
     {
       name: "Reload",
       icon: "reload",
-      disabled: !changes,
+      isOff: !changes,
       act: () => session.go({ along: "reload" }),
     },
     {
       name: "Copy link",
       icon: "link",
-      disabled: place === "" || platform.clipboard === undefined,
+      isOff: place === "" || platform.clipboard === undefined,
       act: () => copyText(session, place),
     },
     {
       name: "New tab",
       icon: "newTab",
-      disabled: !features.tabs.write,
+      isOff: !features.tabs.write,
       act: () => session.newTab(),
     },
   ];

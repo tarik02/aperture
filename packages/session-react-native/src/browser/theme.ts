@@ -10,6 +10,8 @@ const LIGHT = {
   pressed: "#e5e5e5",
   text: "#0a0a0a",
   faint: "#737373",
+  /** What cannot be pressed now. */
+  off: "#bdbdbd",
   line: "#e5e5e5",
   strong: "#171717",
   onStrong: "#fafafa",
@@ -22,6 +24,7 @@ const DARK: Colors = {
   pressed: "#404040",
   text: "#fafafa",
   faint: "#a1a1a1",
+  off: "#595959",
   line: "#2e2e2e",
   strong: "#e5e5e5",
   onStrong: "#171717",
