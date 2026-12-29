@@ -54,6 +54,13 @@ def send(message):
     channel.sendall(json.dumps(message, ensure_ascii=False).encode() + b"\n")
 
 
+def committed_uri(view):
+    if not view.is_loading():
+        return None
+    item = view.get_back_forward_list().get_current_item()
+    return item.get_uri()[:65536] if item else ""
+
+
 def publish(*_):
     send({
         "views": [
@@ -63,6 +70,7 @@ def publish(*_):
                 "loading": view.is_loading(),
                 "title": (view.get_title() or "")[:4096],
                 "url": (view.get_uri() or "")[:65536],
+                "committed": committed_uri(view),
                 "opener": opener,
                 "back": view.can_go_back(),
                 "forward": view.can_go_forward(),

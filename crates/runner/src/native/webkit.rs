@@ -34,6 +34,7 @@ struct Window {
     loading: bool,
     title: String,
     url: String,
+    committed: Option<String>,
     opener: Option<String>,
     back: bool,
     forward: bool,
@@ -227,7 +228,7 @@ async fn bind(
                         id: view.id.clone(),
                         window,
                         title: view.title.clone(),
-                        url: view.url.clone(),
+                        url: view.committed.as_ref().unwrap_or(&view.url).clone(),
                         opener: view.opener.clone(),
                         history: History {
                             back: view.back,
