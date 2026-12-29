@@ -225,7 +225,8 @@ export const makeActs = (wiring: ActsWiring): Acts => {
         keyboard.press(one, true);
       }
       keyboard.tap(code);
-      for (const one of codes.toReversed()) {
+      // By no `toReversed`, which React Native's engine does not have.
+      for (const one of [...codes].reverse()) {
         keyboard.press(one, false);
       }
     },
