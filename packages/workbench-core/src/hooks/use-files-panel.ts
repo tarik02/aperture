@@ -4,11 +4,9 @@ import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbenchState } from "../workbench.tsx";
 import { type UploadsControl, useUploads } from "./use-uploads.ts";
 
-/** For how long what was dropped onto the page is told of as new. */
 const NEW_FOR_MS = 4500;
 
 export interface FilesPanelOptions {
-  /** Whether it opens for what was downloaded before this member came as well. */
   readonly opensForEarlier?: boolean | undefined;
 }
 
@@ -18,20 +16,12 @@ export interface FilesPanel {
   readonly uploads: UploadsControl;
   /** The latest first. */
   readonly downloads: readonly Download[];
-  /** What the page of the watched tab asks for. */
   readonly request: FileRequest | undefined;
-  /** How many files are on their way. */
   readonly busy: number;
-  /** The names of what was just dropped onto the page. */
   readonly arrived: readonly string[];
   readonly label: string;
 }
 
-/**
- * The session's files as a panel that is opened from somewhere: whether it is open, which
- * it is by itself when a page asks for a file and when a download is done, and what tells
- * of it where it is opened from.
- */
 export function useFilesPanel({ opensForEarlier = false }: FilesPanelOptions = {}): FilesPanel {
   const { downloads, fileRequests, selected } = useSessionSnapshot();
   const { features } = useWorkbenchState();

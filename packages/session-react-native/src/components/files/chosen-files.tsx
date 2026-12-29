@@ -5,7 +5,6 @@ import { useTheme } from "../../theme/theme.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Text } from "../../ui/text.tsx";
 
-/** What is done with the files that are chosen, below the list. */
 export function ChosenFiles({
   choice: { chosen, set },
   removal,

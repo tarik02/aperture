@@ -8,7 +8,6 @@ import { useWorkbenchState } from "../workbench.tsx";
 import type { FilesPanel } from "./use-files-panel.ts";
 import type { UploadsControl } from "./use-uploads.ts";
 
-/** What a page that asks for files is given of those that were uploaded. */
 export interface FileAnswer {
   readonly chosen: readonly string[];
   readonly toggle: (name: string) => void;
@@ -47,10 +46,7 @@ export function useFileAnswer({
   };
 }
 
-/**
- * Puts files into the session and tells of each that did not get there. Files picked while
- * a page asks are the answer, as they are in a browser of one's own.
- */
+/** Files picked while a page asks are the answer, as they are in a browser of one's own. */
 export function usePutFiles({
   upload,
 }: UploadsControl): (files: readonly File[], answers: FileRequest | undefined) => Promise<void> {

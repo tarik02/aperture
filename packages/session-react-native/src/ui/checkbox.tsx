@@ -9,7 +9,6 @@ import { Press } from "./press.tsx";
 export interface CheckboxProps {
   readonly label: string;
   readonly isChecked: boolean | "mixed";
-  /** `isRange` where Shift was held, for all from the last one to this. */
   readonly onChange: (isChecked: boolean, isRange: boolean) => void;
 }
 

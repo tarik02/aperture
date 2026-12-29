@@ -7,7 +7,6 @@ import { Text } from "../../ui/text.tsx";
 import type { Files } from "../../workbench/files.ts";
 import { ASKS } from "../tabs/tab-asides.tsx";
 
-/** What a page asks for, and the ways to answer it. */
 export function FileRequestBar({
   request,
   answer,

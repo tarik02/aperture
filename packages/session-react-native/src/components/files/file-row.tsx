@@ -26,7 +26,6 @@ import { Text } from "../../ui/text.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { type Saving, useSaving } from "../../workbench/files.ts";
 
-/** Something came that was not there before. */
 export const ARRIVED: Color = "#00bc7d";
 
 export interface RowActs {

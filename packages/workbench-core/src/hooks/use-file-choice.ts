@@ -4,20 +4,15 @@ import { useWorkbenchState } from "../workbench.tsx";
 import type { FilesPanel } from "./use-files-panel.ts";
 
 export interface FileChoice {
-  /** Those that can be chosen, in the order they are listed. */
   readonly uploads: readonly FileKey[];
   readonly downloads: readonly FileKey[];
-  /** Those of them that are chosen, in the same order. */
   readonly chosen: readonly FileKey[];
   readonly set: (keys: readonly FileKey[], isChosen: boolean) => void;
   /** Sets one, or with `isRange` all from the last one that was set to it. */
   readonly mark: (key: FileKey, isChosen: boolean, isRange?: boolean) => void;
 }
 
-/**
- * Which files are chosen to be done something with at once. `drags` where files of this
- * member's are dragged onto the page, for which it chooses those it may not remove as well.
- */
+/** With `drags` also those that this member may not remove, but drags onto the page. */
 export function useFileChoice(
   { uploads, downloads, request }: FilesPanel,
   drags: boolean,

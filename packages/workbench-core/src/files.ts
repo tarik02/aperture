@@ -2,7 +2,6 @@ import type { Download, FileRequest } from "@aperture-browser/session-client";
 import { formatBytes } from "./formats.ts";
 import type { UploadInProgress } from "./hooks/use-uploads.ts";
 
-/** A file by its path in the session's files. */
 export type FileKey = `uploads/${string}` | `downloads/${string}`;
 
 export const uploadKey = (name: string): FileKey => `uploads/${name}`;

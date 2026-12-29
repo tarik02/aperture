@@ -9,11 +9,8 @@ const SETTLE_INTERVAL_MS = 50;
 // Sites like Discord clear their drag overlay if no `dragover` arrives for ~1 s.
 const KEEPALIVE_INTERVAL_MS = 250;
 
-/** What is dragged over the picture, as far as that is known before it is dropped. */
 export type Dragged =
-  /** Files of the session's own, by their paths there. */
   | { readonly kind: "session"; readonly paths: readonly string[] }
-  /** Files from outside of it, by their media types. */
   | { readonly kind: "os"; readonly types: readonly string[] }
   | { readonly kind: "text" };
 
@@ -41,19 +38,14 @@ export interface DragsWiring {
 
 /** A drag over the picture, which the page sees live. Places are the watched target's. */
 export interface Drags {
-  /** What is dragged now. */
   readonly kind: () => Dragged["kind"] | undefined;
   readonly enter: (at: Point, dragged: Dragged) => void;
   /** Told again while the pointer rests, it keeps the page's own drop overlay open. */
   readonly move: (at: Point) => void;
   readonly leave: () => void;
-  /** Lets go of the session's own files, which the page was told of as they came. */
   readonly drop: (at: Point) => void;
-  /** Lets go of files from outside, which the page gets once they are in the session. */
   readonly dropFiles: (at: Point, files: readonly File[]) => void;
-  /** Files that were dropped are on their way, and the page's drag is held until then. */
   readonly isHeld: () => boolean;
-  /** Gives up what `isHeld` tells of. */
   readonly cancel: () => void;
 }
 
@@ -316,7 +308,6 @@ export interface FileDrag {
   readonly drop: (at: Point, files: readonly File[]) => void;
 }
 
-/** `within` has the place in the watched target for one on the screen. */
 export const makeFileDrag = (drags: Drags, within: (at: Point) => Point | undefined): FileDrag => {
   let pulse: ReturnType<typeof setInterval> | undefined;
   const leave = () => {

@@ -16,7 +16,6 @@ import { incoming, type IncomingFile } from "../file-drop.ts";
 import { usePlatform } from "../session.tsx";
 
 export interface Files extends FilesPanel {
-  /** Has files picked and puts them into the session; none where the app has no picker. */
   readonly pick: { readonly act: Act } | undefined;
   readonly put: (files: readonly IncomingFile[]) => void;
 }
@@ -26,7 +25,6 @@ interface Waiting {
   readonly answers: FileRequest | undefined;
 }
 
-/** The session's files, for as long as there is something that they are opened from. */
 export function useFiles(): Files {
   const panel = useFilesPanel();
   const { request, uploads } = panel;
@@ -85,7 +83,6 @@ export interface Saving {
   readonly act: Act;
 }
 
-/** Takes a file out of the session; none where the app cannot. */
 export function useSaving(key: FileKey): Saving | undefined {
   const session = useSession();
   const notices = useNotices();

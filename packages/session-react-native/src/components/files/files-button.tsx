@@ -17,10 +17,6 @@ const WIDTH = 354;
 const HIGHEST = 512;
 const AROUND = 96;
 
-/**
- * The session's files, from a button of the toolbar. The panel opens by itself when a page
- * asks for a file and when a download is done.
- */
 export function SessionFilesButton() {
   const files = useFiles();
   const { open, setOpen, label } = files;

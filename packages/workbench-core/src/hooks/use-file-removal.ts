@@ -7,13 +7,10 @@ import type { FileChoice } from "./use-file-choice.ts";
 import type { FilesPanel } from "./use-files-panel.ts";
 
 export interface FileRemoval {
-  /** The one file whose removal waits to be confirmed. */
   readonly asked: FileKey | undefined;
   readonly ask: (key: FileKey | undefined) => void;
   readonly remove: (key: FileKey) => void;
-  /** Those of the chosen files that this member may remove. */
   readonly removable: readonly FileKey[];
-  /** How far the removal of these is. */
   readonly step: "none" | "asked" | "underway";
   readonly askForChosen: (isAsked: boolean) => void;
   readonly removeChosen: () => Promise<void>;

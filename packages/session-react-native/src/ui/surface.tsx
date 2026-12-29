@@ -44,7 +44,6 @@ export interface Surface {
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
   readonly giveKeyboardBack: () => void;
-  /** Has Escape close something for as long as it is open, whoever has the keyboard. */
   readonly closeByEscape: (close: () => void) => () => void;
 }
 

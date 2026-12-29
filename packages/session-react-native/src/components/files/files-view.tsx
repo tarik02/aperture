@@ -27,7 +27,6 @@ export interface FilesViewProps {
   readonly isSheet?: boolean | undefined;
 }
 
-/** What was put into the session for its browser to take, and what that downloaded. */
 export function FilesView({ files, isSheet = false }: FilesViewProps) {
   const { uploads, downloads, request, arrived, pick } = files;
   const { colors, radii } = useTheme();

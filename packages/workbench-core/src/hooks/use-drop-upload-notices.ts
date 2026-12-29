@@ -3,7 +3,6 @@ import { countedFiles, percent } from "../files.ts";
 import { failureText, useNotices } from "../notices.ts";
 import { useSession } from "../session.tsx";
 
-/** Tells how files that were dropped or pasted onto the page get into the session. */
 export function useDropUploadNotices() {
   const session = useSession();
   const notices = useNotices();

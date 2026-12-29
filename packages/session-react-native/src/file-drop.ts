@@ -16,7 +16,6 @@ interface FileDragEvent {
   readonly nativeEvent: Point & { readonly files: readonly DroppedFile[] };
 }
 
-/** A file on its way into the session, to be read once it is sent. */
 export interface IncomingFile {
   readonly name: string;
   readonly read: () => Promise<File>;
@@ -45,7 +44,6 @@ export interface FileDropOptions {
   readonly onDrop: (at: Point, files: readonly IncomingFile[]) => void;
 }
 
-/** Files dragged from the system onto the view that is given `handlers`. */
 export function useFileDrop({ isOn, onOver, onLeave, onDrop }: FileDropOptions) {
   const [isOver, setOver] = useState(false);
   const over = ({ nativeEvent: { x, y, files } }: FileDragEvent) => {
