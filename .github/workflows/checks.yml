@@ -124,6 +124,7 @@ jobs:
             pnpm --filter @aperture-browser/session-client generate
             pnpm --filter @aperture-browser/executor-client generate
             pnpm --filter @aperture-browser/control generate
+            pnpm --filter @aperture-browser/session-react-native generate
           '
 
       - name: Verify nothing changed
