@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { Animated, PanResponder, useAnimatedValue } from "react-native";
+import { makeSpeed, wentBy } from "../../ui/finger.ts";
 import { SETTLES, useMove } from "../../ui/motion.tsx";
 import { useSheet } from "../../ui/sheet.tsx";
 import type { CardPlace } from "./cards.ts";
@@ -24,7 +25,6 @@ export interface CardDragOptions {
   readonly onClose: () => void;
 }
 
-/** Swiped across a card is closed, and held first it is moved to another place. */
 export function useCardDrag(options: CardDragOptions) {
   const { place, isDragged } = options;
   const move = useMove();
@@ -55,15 +55,16 @@ export function useCardDrag(options: CardDragOptions) {
     let from: CardPlace = { x: 0, y: 0 };
     let carried = from;
     let isMoving = false;
+    const speed = makeSpeed();
     const goBack = () => now.current.move(swiped, 0, { duration: GOES_MS });
-    const end = (by: number, speed: number) => {
+    const end = (by: number) => {
       const { width, onDrop, onClose } = now.current;
       isHeld.current = false;
       if (isMoving) {
         onDrop(carried);
         return;
       }
-      const flung = Math.abs(speed) > FLUNG && Math.sign(speed) === Math.sign(by);
+      const flung = speed.now() * Math.sign(by) > FLUNG;
       if (!flung && Math.abs(by) < width * SWIPE_CLOSES) {
         goBack();
         return;
@@ -90,6 +91,7 @@ export function useCardDrag(options: CardDragOptions) {
       onShouldBlockNativeResponder: () => true,
       onPanResponderGrant: () => {
         isHeld.current = isMoving;
+        speed.begin();
         from = now.current.place;
         carried = from;
         if (isMoving) {
@@ -105,11 +107,19 @@ export function useCardDrag(options: CardDragOptions) {
           y.setValue(carried.y);
           now.current.onCarry(carried);
         } else {
+          speed.add(dx);
           swiped.setValue(dx);
         }
       },
-      onPanResponderRelease: (_event, { dx, vx }) => end(dx, vx),
-      onPanResponderTerminate: () => end(0, 0),
+      onPanResponderRelease: (event, gesture) => {
+        const { dx, dy } = wentBy(event, gesture);
+        speed.add(dx);
+        if (isMoving) {
+          carried = { x: from.x + dx, y: from.y + dy };
+        }
+        end(dx);
+      },
+      onPanResponderTerminate: () => end(0),
     });
     return {
       panHandlers: responder.panHandlers,

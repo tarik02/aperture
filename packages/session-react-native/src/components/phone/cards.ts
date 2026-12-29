@@ -13,7 +13,6 @@ export interface CardPlaces {
   readonly width: number;
   readonly pictureHeight: number;
   readonly height: number;
-  /** Of all of them. */
   readonly taken: number;
   readonly placeOf: (index: number) => CardPlace;
   readonly indexAt: (place: CardPlace) => number;

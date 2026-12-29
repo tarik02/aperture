@@ -10,7 +10,6 @@ import { Comes, Glass } from "./glass.tsx";
 
 const KEYBOARD_COMES_MS = 500;
 
-/** Offers the keyboard for a field of the page that no finger gave the focus. */
 export function FieldKeyboard({
   isHidden,
   isAboveBar,

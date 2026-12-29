@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from "react";
 import { PanResponder, useAnimatedValue } from "react-native";
 import { TOUCHED } from "../../platform.ts";
+import { wentBy } from "../../ui/finger.ts";
 import { SETTLES, useMove } from "../../ui/motion.tsx";
 
 export const SLIDES_MS = 250;
@@ -106,7 +107,11 @@ export function useTabDrag(options: TabDragOptions) {
         follow();
         scrollAtEdge();
       },
-      onPanResponderRelease: end,
+      onPanResponderRelease: (event, gesture) => {
+        by = wentBy(event, gesture).dx;
+        follow();
+        end();
+      },
       onPanResponderTerminate: end,
     });
     return {

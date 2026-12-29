@@ -16,7 +16,7 @@ import type { Side } from "../../ui/side.ts";
 
 const COMES_MS = 300;
 
-/** What the bar and its mark are made of; nothing blurs a video that is below it. */
+/** Nearly opaque, as nothing blurs a video that is below. */
 export function Glass({
   handlers,
   style,
@@ -44,7 +44,6 @@ export function Glass({
   );
 }
 
-/** Comes in over the picture from the bar's edge, and goes to it. */
 export function Comes({
   isThere,
   side,
