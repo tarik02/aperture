@@ -1,6 +1,7 @@
 export { ApertureSession, type ApertureSessionProps } from "./aperture-session.tsx";
 export { ApertureUIRoot, type ApertureUIRootProps } from "./ui-root.tsx";
 export type { NativeClipboard } from "./clipboard.ts";
+export type { NativeShortcuts } from "./edit-keys.ts";
 export { giveFiles, type NativeFiles, type PickedFile } from "./files.ts";
 export {
   type KeptSessionOptions,

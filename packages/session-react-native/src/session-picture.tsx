@@ -92,7 +92,7 @@ const reaching = (taken: number, room: number) => (taken > 0 && room - taken < 2
 export function SessionPicture({
   ref,
   session,
-  platform: { VideoView },
+  platform: { VideoView, shortcuts },
   fits = true,
   style,
   marks,
@@ -247,7 +247,7 @@ export function SessionPicture({
         style={[StyleSheet.absoluteFill, TOUCHED ? undefined : cursorOf(snapshot.cursor)]}
         {...(TOUCHED ? byFinger : byPointer)}
       />
-      {gives ? <SessionKeys ref={keys} session={session} /> : null}
+      {gives ? <SessionKeys ref={keys} session={session} shortcuts={shortcuts} /> : null}
       {children}
     </View>
   );
