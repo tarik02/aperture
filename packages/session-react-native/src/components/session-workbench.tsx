@@ -13,6 +13,7 @@ import { mix } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { useEdges } from "../ui-root.tsx";
 import { SheetsContext } from "../ui/menu/menu.tsx";
+import { useThumbSide } from "../ui/side.ts";
 import { SurfaceView } from "../ui/surface.tsx";
 import { Toaster } from "../ui/toaster.tsx";
 import { useWorkbench, WorkbenchProvider } from "../workbench/context.tsx";
@@ -26,7 +27,7 @@ import {
 import { useBrowserShortcuts, useKeyboardOfTab } from "../workbench/shortcuts.ts";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { PageMenu } from "./page-menu.tsx";
-import { BAR_HEIGHT } from "./phone/phone-bar.tsx";
+import { BAR_ROOM } from "./phone/phone-bar.tsx";
 import { PhoneWorkbench } from "./phone/phone-workbench.tsx";
 import { WorkbenchTitlebar } from "./titlebar.tsx";
 import { WorkbenchToolbar } from "./toolbar.tsx";
@@ -99,7 +100,7 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
   const { colors } = useTheme();
   const { phone } = usePlatform();
   const edges = useEdges();
-  const { toasts, focusSession } = useWorkbench();
+  const { focusSession } = useWorkbench();
   const { view, covered, measure } = useCovered();
   const [width, setWidth] = useState<number | undefined>(undefined);
   const onShortcut = useBrowserShortcuts();
@@ -117,6 +118,7 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
         <SurfaceView
           ref={view}
           color={colors.background}
+          covered={covered}
           edges={edges}
           giveKeyboardBack={focusSession}
           style={style}
@@ -128,11 +130,18 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
         >
           {/* Not laid out one way first and then the other: the page would be as well. */}
           {width === undefined ? null : children}
-          {toaster ? <Toaster above={isPhone ? BAR_HEIGHT : 0} toasts={toasts} /> : null}
+          {toaster ? <WorkbenchToaster /> : null}
         </SurfaceView>
       </LayoutContext>
     </SheetsContext>
   );
+}
+
+function WorkbenchToaster() {
+  const { toasts } = useWorkbench();
+  const { isPhone } = useLayout();
+  const isFoot = useThumbSide() === "bottom";
+  return <Toaster above={isPhone && isFoot ? BAR_ROOM : 0} toasts={toasts} />;
 }
 
 function WorkbenchParts() {

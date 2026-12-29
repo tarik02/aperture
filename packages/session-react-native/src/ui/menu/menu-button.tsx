@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { PointerEvent, ViewProps } from "react-native";
 import { TOUCHED } from "../../platform.ts";
 import { IconButton, type IconButtonProps } from "../button.tsx";
@@ -11,6 +11,7 @@ export interface MenuButtonProps
   extends
     Omit<IconButtonProps, "children" | "onPress" | "isOpen" | "pointer" | "ref" | "hidesLabel">,
     Pick<MenuProps, "width" | "placement" | "head" | "foot"> {
+  readonly onOpenChange?: ((isOpen: boolean) => void) | undefined;
   readonly children: ReactNode;
 }
 
@@ -20,12 +21,15 @@ export function MenuButton({
   placement = "bottom-end",
   head,
   foot,
+  onOpenChange,
   children,
   ...button
 }: MenuButtonProps) {
   const view = useRef<ViewRef>(null);
   const menu = useMenu();
   const levels = useRef<OpenLevel[]>([]);
+  const told = useEffectEvent((isOpen: boolean) => onOpenChange?.(isOpen));
+  useEffect(() => told(menu.isOpen), [menu.isOpen]);
   const isHeld = useRef(false);
   const tell = (what: "dragOver" | "dropOn", { nativeEvent }: PointerEvent) => {
     const at = { x: nativeEvent.clientX, y: nativeEvent.clientY };

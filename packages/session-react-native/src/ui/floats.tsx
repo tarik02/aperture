@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { Animated, useAnimatedValue, type ViewProps } from "react-native";
+import { FADES, move } from "./motion.ts";
 import { Portal } from "./portal.tsx";
 import { useSurface, type ViewRef } from "./surface.tsx";
 
@@ -56,19 +57,12 @@ export function FadingView({ isPlaced, pointerEvents, style, ...view }: FadingVi
     }
   });
   useLayoutEffect(() => {
-    if (isStill) {
-      opacity.setValue(isSeen ? 1 : 0);
-      ended();
-      return;
-    }
-    Animated.timing(opacity, {
-      toValue: isSeen ? 1 : 0,
+    move(opacity, {
+      to: isSeen ? 1 : 0,
       duration: FADES_MS,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        ended();
-      }
+      easing: FADES,
+      isStill,
+      onDone: () => ended(),
     });
   }, [isSeen, isShown, isStill, opacity]);
   return (

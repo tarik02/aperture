@@ -52,13 +52,13 @@ export interface ToasterProps {
 }
 
 export function Toaster({ toasts, above = 0 }: ToasterProps) {
-  const { room, edges } = useSurface();
+  const { room, edges, covered } = useSurface();
   const shown = useSyncExternalStore(toasts.subscribe, toasts.getSnapshot, toasts.getSnapshot);
   const width = Math.min(356, room.width - 2 * MARGIN);
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.stack, { bottom: Math.max(MARGIN, edges.bottom) + above }]}
+      style={[styles.stack, { bottom: Math.max(MARGIN, Math.max(edges.bottom, covered) + above) }]}
     >
       {shown.map((toast) => (
         <ToastCard

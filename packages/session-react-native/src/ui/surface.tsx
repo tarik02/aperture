@@ -41,6 +41,8 @@ export const NO_EDGES: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 export interface Surface {
   readonly room: Size;
   readonly edges: Edges;
+  /** How much of it the keyboard on the screen covers, from below. */
+  readonly covered: number;
   readonly isStill: boolean;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
@@ -60,6 +62,7 @@ export function useSurface(): Surface {
 export interface SurfaceViewProps extends Pick<ViewProps, "onKeyDownCapture"> {
   readonly ref?: RefObject<ViewRef | null> | undefined;
   readonly edges?: Edges | undefined;
+  readonly covered?: number | undefined;
   readonly color: Color;
   readonly style?: StyleProp<ViewStyle>;
   readonly onLayout?: ((event: LayoutChangeEvent) => void) | undefined;
@@ -72,6 +75,7 @@ const NOWHERE: Size = { width: 0, height: 0 };
 export function SurfaceView({
   ref,
   edges = NO_EDGES,
+  covered = 0,
   color,
   style,
   onLayout,
@@ -97,6 +101,7 @@ export function SurfaceView({
     () => ({
       room,
       edges,
+      covered,
       giveKeyboardBack,
       isStill,
       locate: (located) => {
@@ -105,7 +110,7 @@ export function SurfaceView({
       },
       locatePoint,
     }),
-    [room, edges, giveKeyboardBack, isStill, locatePoint],
+    [room, edges, covered, giveKeyboardBack, isStill, locatePoint],
   );
 
   return (

@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
-import { Animated, Easing, StyleSheet, useAnimatedValue, View } from "react-native";
+import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton } from "../button.tsx";
 import { Floats } from "../floats.tsx";
+import { move } from "../motion.ts";
 import { Portal } from "../portal.tsx";
 import { type Anchor, useSurface } from "../surface.tsx";
 import { Text } from "../text.tsx";
@@ -110,22 +111,22 @@ function SubPageView({
   children,
 }: SubPageProps & { readonly onGone: () => void }) {
   const { colors } = useTheme();
-  const { room } = useSurface();
+  const { room, isStill } = useSurface();
   const shown = useAnimatedValue(0);
   const gone = useEffectEvent(onGone);
 
   useEffect(() => {
-    Animated.timing(shown, {
-      toValue: isOpen ? 1 : 0,
+    move(shown, {
+      to: isOpen ? 1 : 0,
       duration: SLIDES_MS,
-      easing: Easing.bezier(0.32, 0.72, 0, 1),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished && !isOpen) {
-        gone();
-      }
+      isStill,
+      onDone: () => {
+        if (!isOpen) {
+          gone();
+        }
+      },
     });
-  }, [isOpen, shown]);
+  }, [isOpen, isStill, shown]);
 
   useBackButton(onBack, isOpen);
 

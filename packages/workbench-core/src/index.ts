@@ -6,6 +6,7 @@ export * from "./formats.ts";
 export * from "./hooks/use-actions.ts";
 export * from "./hooks/use-address.ts";
 export * from "./hooks/use-answer-time.ts";
+export * from "./hooks/use-bar-place.ts";
 export * from "./hooks/use-browser-acts.ts";
 export * from "./hooks/use-fit.ts";
 export * from "./hooks/use-member-pointers.ts";
