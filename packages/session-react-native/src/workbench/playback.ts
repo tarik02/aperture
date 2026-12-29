@@ -64,6 +64,10 @@ export function usePlayback(
   }, [player]);
 
   const seek = (to: number) => {
+    // Android goes on by itself from the end otherwise.
+    if (!player.playing) {
+      player.pause();
+    }
     player.currentTime = to;
     setTime(to);
   };

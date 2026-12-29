@@ -14,13 +14,19 @@ import type { NativePlayer } from "../../player.ts";
 import { usePlatform } from "../../session.tsx";
 import { fade } from "../../theme/color.ts";
 import { useTheme } from "../../theme/theme.tsx";
-import { IconButton } from "../../ui/button.tsx";
 import { Press } from "../../ui/press.tsx";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import { useLayout } from "../../workbench/layout.ts";
 import { type Playback, TICK_MS, usePlayback } from "../../workbench/playback.ts";
-import { Bar, BAR_HEIGHT, barButton, type BarState, SaveButton } from "./bars.tsx";
+import {
+  Bar,
+  BAR_HEIGHT,
+  BarButton,
+  type BarState,
+  SaveButton,
+  useKeyboardAfterPress,
+} from "./bars.tsx";
 import { EditAgain } from "./edit-again.tsx";
 import { Track } from "./track.tsx";
 
@@ -236,8 +242,7 @@ function PlayerBar({
     >
       {isPhone ? <View style={styles.trackRow}>{track}</View> : null}
       <View style={styles.row}>
-        <IconButton
-          {...barButton}
+        <BarButton
           icon={isPlaying ? "pause" : "play"}
           label={isPlaying ? "Pause" : "Play"}
           onPress={toggle}
@@ -249,8 +254,7 @@ function PlayerBar({
         {video.hasEdit ? <EditOrRaw isRaw={video.isRaw} onChoose={video.setRaw} /> : null}
         <View style={styles.buttons}>
           <EditAgain recording={recording} onOpenChange={onMenu} />
-          <IconButton
-            {...barButton}
+          <BarButton
             icon={isMuted ? "volumeOff" : "volume"}
             label={isMuted ? "Unmute" : "Mute"}
             onPress={onMuted && (() => onMuted(!isMuted))}
@@ -275,6 +279,7 @@ function EditOrRaw({
   readonly onChoose: (isRaw: boolean) => void;
 }) {
   const { colors, radii } = useTheme();
+  const pointer = useKeyboardAfterPress();
   return (
     <View
       accessibilityLabel="Which video is played"
@@ -290,6 +295,7 @@ function EditOrRaw({
           <Press
             key={choice.title}
             label={choice.label}
+            pointer={pointer}
             role="radio"
             slop={TOUCHED ? 8 : undefined}
             state={{ checked: isChosen }}

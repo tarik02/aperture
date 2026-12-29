@@ -1,10 +1,9 @@
 import type { Recording } from "@aperture-browser/session-client";
 import { useEditAgain } from "@aperture-browser/workbench-core";
-import { IconButton } from "../../ui/button.tsx";
 import { MenuItem, MenuLabel, MenuSeparator } from "../../ui/menu/item.tsx";
 import { MenuButton } from "../../ui/menu/menu-button.tsx";
 import { EditSettingsItems } from "../recording-menu.tsx";
-import { barButton } from "./bars.tsx";
+import { BarButton, barButton } from "./bars.tsx";
 
 export function EditAgain({
   recording,
@@ -20,8 +19,7 @@ export function EditAgain({
   const { settings, choose, isMaking, make } = again;
   if (make === undefined) {
     return (
-      <IconButton
-        {...barButton}
+      <BarButton
         icon="scissors"
         label={isMaking ? "The edit is being made" : "Edit again…"}
         onPress={undefined}

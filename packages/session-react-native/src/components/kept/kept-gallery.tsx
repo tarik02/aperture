@@ -12,14 +12,13 @@ import { useRef, useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { fade } from "../../theme/color.ts";
 import { useTheme } from "../../theme/theme.tsx";
-import { IconButton } from "../../ui/button.tsx";
 import { Dialog } from "../../ui/dialog.tsx";
 import { Floats } from "../../ui/floats.tsx";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { useLayout } from "../../workbench/layout.ts";
-import { Bar, BAR_HEIGHT, barButton, SaveButton } from "./bars.tsx";
+import { Bar, BAR_HEIGHT, BarButton, SaveButton } from "./bars.tsx";
 import { KeptList } from "./kept-list.tsx";
 import { KeptFacts } from "./kept-parts.tsx";
 import { RecordingView, type RecordingViewHandle } from "./recording-view.tsx";
@@ -126,16 +125,15 @@ function Gallery() {
       >
         <Title isPhone={isPhone} kept={shown} />
         {shown?.kind === "screenshot" ? <SaveButton file={shown.screenshot.file} /> : null}
-        <IconButton {...barButton} icon="chevronLeft" label="Newer" onPress={woken(newer)} />
-        <IconButton {...barButton} icon="chevronRight" label="Older" onPress={woken(older)} />
-        <IconButton
-          {...barButton}
+        <BarButton icon="chevronLeft" label="Newer" onPress={woken(newer)} />
+        <BarButton icon="chevronRight" label="Older" onPress={woken(older)} />
+        <BarButton
           icon="panelRight"
           isOpen={isListed}
           label="All recordings and screenshots"
           onPress={() => setListed(!isListed)}
         />
-        <IconButton {...barButton} icon="close" label="Close" onPress={close} />
+        <BarButton icon="close" label="Close" onPress={close} />
       </Bar>
       {isListed ? (
         <KeptList

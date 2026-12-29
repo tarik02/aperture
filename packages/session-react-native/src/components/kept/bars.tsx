@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, use, useEffect } from "react";
 import {
   Animated,
   type StyleProp,
@@ -12,7 +12,9 @@ import { fade } from "../../theme/color.ts";
 import { SIZES } from "../../theme/sizes.ts";
 import { useTheme } from "../../theme/theme.tsx";
 import { IconButton, type IconButtonProps } from "../../ui/button.tsx";
+import { KeyboardContext } from "../../ui/keyboard.ts";
 import { FADES, useMove } from "../../ui/motion.tsx";
+import type { PressProps } from "../../ui/press.tsx";
 import { Spinner } from "../../ui/spinner.tsx";
 import { useSaving } from "../../workbench/files.ts";
 
@@ -62,20 +64,29 @@ export const barButton = {
   size: SIZES.small,
 } satisfies Partial<IconButtonProps>;
 
+/** The keyboard is the player's again once something was pressed: Space would press it once more. */
+export function useKeyboardAfterPress(): PressProps["pointer"] {
+  const giveKeyboardBack = use(KeyboardContext);
+  return TOUCHED ? undefined : { onPointerUp: giveKeyboardBack };
+}
+
+export function BarButton(button: Omit<IconButtonProps, "pointer" | "size" | "iconSize">) {
+  return <IconButton {...barButton} {...button} pointer={useKeyboardAfterPress()} />;
+}
+
 export function SaveButton({ file, url }: { readonly file: string; readonly url?: string }) {
   const saving = useSaving(file, url);
   if (saving === undefined) {
     return null;
   }
   return (
-    <IconButton
-      {...barButton}
+    <BarButton
       icon={saving.isSaving ? undefined : "download"}
       label="Download"
       onPress={saving.act}
     >
       {saving.isSaving ? <Spinner size={barButton.iconSize} /> : null}
-    </IconButton>
+    </BarButton>
   );
 }
 
