@@ -1,4 +1,5 @@
 import type { Session, Target } from "@aperture-browser/session-client";
+import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSessionSnapshot } from "../hooks.ts";
 import { Icon } from "./icon.tsx";
@@ -49,14 +50,19 @@ interface TabProps {
 function Tab({ session, target, isSelected, onClose }: TabProps) {
   const colors = useColors();
   const title = titleOf(target);
+  const [isHovered, setHovered] = useState(false);
+  const pointed = isHovered ? colors.pressed : undefined;
   return (
     // Android makes no view of one with nothing to draw, and one that has something to draw
     // later has no round corners then.
     <View
       collapsable={false}
-      style={[styles.tab, isSelected ? { backgroundColor: colors.back } : undefined]}
+      style={[styles.tab, { backgroundColor: isSelected ? colors.back : pointed }]}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     >
       <Press
+        isPlain
         name={title}
         role="tab"
         state={{ selected: isSelected }}

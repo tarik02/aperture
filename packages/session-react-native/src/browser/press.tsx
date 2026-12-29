@@ -17,6 +17,8 @@ export interface PressProps {
   readonly role?: AccessibilityRole | undefined;
   readonly state?: AccessibilityState | undefined;
   readonly disabled?: boolean | undefined;
+  /** What it stands in shows that the pointer is on it. */
+  readonly isPlain?: boolean | undefined;
   readonly style?: StyleProp<ViewStyle>;
   readonly children: ReactNode;
   readonly onPress: () => void;
@@ -31,6 +33,7 @@ export function Press({
   role = "button",
   state,
   disabled = false,
+  isPlain = false,
   style,
   children,
   onPress,
@@ -46,7 +49,9 @@ export function Press({
       style={({ pressed }) => [
         styles.press,
         style,
-        pressed || (isHovered && !disabled) ? { backgroundColor: colors.pressed } : undefined,
+        !isPlain && (pressed || (isHovered && !disabled))
+          ? { backgroundColor: colors.pressed }
+          : undefined,
       ]}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
