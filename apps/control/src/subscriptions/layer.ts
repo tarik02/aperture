@@ -81,22 +81,19 @@ export const makeSubscriptions = Effect.fn("Subscriptions.make")(function* () {
       : { sealed: yield* vault.seal(secret, id), previousUntil: yield* after(ROTATES_FOR) };
     const renewed = yield* store.renew(id, { expiresAt, secret: rotated }, at);
     yield* wake;
-    return Option.map(
-      renewed,
-      ({ cursor, lastDeliveryAt }): Subscribed => ({
-        id,
-        refreshBefore: expiresAt.toISOString(),
-        cursor,
-        // Whatever it missed is told to the endpoint, in its place among the events.
-        truncated: false,
-        deliveryStatus: {
-          active: !live.value.suspended,
-          lastDeliveryAt: lastDeliveryAt?.toISOString() ?? null,
-          // Renewing tries again at once: what is told is how it went until now.
-          lastError: live.value.lastError,
-        },
-      }),
-    );
+    return Option.map(renewed, ({ cursor, lastDeliveryAt }): Subscribed => ({
+      id,
+      refreshBefore: expiresAt.toISOString(),
+      cursor,
+      // Whatever it missed is told to the endpoint, in its place among the events.
+      truncated: false,
+      deliveryStatus: {
+        active: !live.value.suspended,
+        lastDeliveryAt: lastDeliveryAt?.toISOString() ?? null,
+        // Renewing tries again at once: what is told is how it went until now.
+        lastError: live.value.lastError,
+      },
+    }));
   });
 
   const subscribe = Effect.fn("Subscriptions.subscribe")(function* (

@@ -10,7 +10,7 @@ use std::{
 use anyhow::Context;
 use aperture_compositor::{Button, Input, WindowId};
 use async_trait::async_trait;
-use browse_core::{Cdp, CdpError, CdpEvent};
+use browse_cdp::{Cdp, CdpError, CdpEvent};
 use serde_json::{Value, json};
 use tokio::{
     sync::{broadcast, watch},
@@ -29,16 +29,12 @@ use crate::{
 };
 
 /// How long the automation waits for a tab a person drives before it gives up on it.
-const TAB_FREE_WITHIN: Duration = Duration::from_secs(15);
+pub(super) const TAB_FREE_WITHIN: Duration = Duration::from_secs(15);
 /// How long the page gets to take in input the compositor delivered, before the command
 /// that caused it counts as done.
 const INPUT_SETTLES_WITHIN: Duration = Duration::from_millis(500);
 /// How long a key typed out is held down at most: no longer than half the wait for the next.
 const KEY_HELD: Duration = Duration::from_millis(35);
-/// Commands of the tab's own, beside DevTools': `text` typed out on the window's keyboard
-/// at the session's pace, and the pointer put at `x`,`y` at once.
-pub(super) const TYPE_KEYS: &str = "Aperture.typeKeys";
-pub(super) const POINT_AT: &str = "Aperture.pointAt";
 /// About how far apart `browse` sends the samples of the pointer's travel.
 const TRAVEL_STEP: Duration = Duration::from_micros(12_500);
 /// Input that came this soon after the input before it is of one gesture with it, and
@@ -231,7 +227,7 @@ impl TabSession {
     /// goes down and up, with Shift where it needs it, and without waiting for the page
     /// to take one in before the next, as `browse` does, which would take a frame or more
     /// a key. A character no key types is inserted.
-    pub async fn type_keys(&self, text: &str, pace: Pace) -> Result<(), CdpError> {
+    pub async fn type_keys(&self, text: &str) -> Result<(), CdpError> {
         let actor = self.actor();
         let came = Instant::now();
         let mut turn = self.turn.lock().await;
@@ -242,7 +238,9 @@ impl TabSession {
             )));
         };
         self.take(&mut turn, actor, tab, came).await?;
-        let gaps = pace
+        let gaps = self
+            .pace
+            .get()
             .keystrokes(text)
             .unwrap_or_else(|| vec![Duration::ZERO; text.chars().count()]);
         let shift = evdev_code("ShiftLeft").expect("a key of the keyboard");
@@ -485,8 +483,8 @@ impl TabSession {
 impl From<cdp::Error> for CdpError {
     fn from(err: cdp::Error) -> Self {
         match err {
-            cdp::Error::Refused(message) => Self::Protocol(message),
-            cdp::Error::Detached => Self::Protocol(err.to_string()),
+            cdp::Error::Refused(message) => Self::from_raw(message),
+            cdp::Error::Detached => Self::Detached(err.to_string()),
             cdp::Error::Gone => Self::Disconnected,
         }
     }
@@ -500,23 +498,6 @@ impl Cdp for TabSession {
         params: Value,
         session_id: Option<&str>,
     ) -> Result<Value, CdpError> {
-        match method {
-            TYPE_KEYS => {
-                let text = params["text"].as_str().unwrap_or_default();
-                let pace = self.pace.get();
-                self.type_keys(text, pace).await?;
-                return Ok(json!({}));
-            }
-            POINT_AT => {
-                let (x, y) = (params["x"].as_f64(), params["y"].as_f64());
-                let (Some(x), Some(y)) = (x, y) else {
-                    return Err(CdpError::Protocol("point at x and y".into()));
-                };
-                self.point_at(x, y).await?;
-                return Ok(json!({}));
-            }
-            _ => {}
-        }
         let actor = self.actor();
         let came = Instant::now();
         let mut turn = if method.starts_with("Input.") && session_id.is_none() {

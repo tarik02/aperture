@@ -673,7 +673,7 @@ fn resume_path(
     hasher.update(b"\0");
     hasher.update(length.to_le_bytes());
     hasher.update(mtime_nanos.to_le_bytes());
-    let key = format!("{:x}", hasher.finalize());
+    let key = data_encoding::HEXLOWER.encode(&hasher.finalize());
     Some(cache.join(key))
 }
 

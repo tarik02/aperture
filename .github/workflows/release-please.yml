@@ -33,14 +33,14 @@ jobs:
       # pull request have its checks.
       - name: Create GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
       - name: Run Release Please
         id: release
-        uses: googleapis/release-please-action@v5.0.0
+        uses: googleapis/release-please-action@v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: .github/release-please-config.json

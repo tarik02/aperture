@@ -17,7 +17,7 @@ use std::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use browse_capture::redaction::looks_like_token_segment;
 use browse_core::{Content, ToolOutput, ToolSpec};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use regex::{Captures, Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::json;
@@ -500,6 +500,7 @@ impl Redaction {
 
 /// A tool's spec as the session offers it, saying what it masks.
 pub(super) fn described(mut spec: ToolSpec) -> ToolSpec {
+    spec.output_schema = None;
     if !REVEALS.contains(&spec.name.as_str()) {
         return spec;
     }

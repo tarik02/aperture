@@ -51,6 +51,10 @@ async fn main() -> anyhow::Result<ExitCode> {
         .with_target(false)
         .without_time()
         .init();
+    #[expect(
+        deprecated,
+        reason = "the CLI cross-builds with ring and only a C compiler"
+    )]
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("nothing installed a provider before");

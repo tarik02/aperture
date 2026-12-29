@@ -1058,14 +1058,12 @@ fn focus_at(pieces: &[Piece], event: &Event, video: Video) -> Option<Focus> {
         }
         let (left, top) = (x.max(0.0), y.max(0.0));
         let (right, bottom) = ((x + w).min(width), (y + h).min(height));
-        (right > left && bottom > top).then(|| {
-            (
-                (left + right) / 2.0,
-                (top + bottom) / 2.0,
-                right - left,
-                bottom - top,
-            )
-        })
+        (right > left && bottom > top).then_some((
+            (left + right) / 2.0,
+            (top + bottom) / 2.0,
+            right - left,
+            bottom - top,
+        ))
     };
 
     let at = event.span();
