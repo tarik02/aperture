@@ -2,7 +2,7 @@ import type { Session } from "@aperture-browser/session-client";
 import { useState } from "react";
 import { Linking } from "react-native";
 import { useSessionSnapshot } from "../hooks.ts";
-import { type Action, Notice } from "./parts.tsx";
+import { type Action, Notice } from "./notice.tsx";
 
 /** Tells of each download that ends while somebody is here, and opens it. */
 export function Downloaded({ session }: { readonly session: Session }) {
@@ -32,8 +32,10 @@ export function Downloaded({ session }: { readonly session: Session }) {
   };
   return (
     <Notice
+      icon={isDone ? "download" : "warning"}
       text={isDone ? `${name} was downloaded` : `${name} was not downloaded`}
-      actions={[...(isDone ? [open] : []), { name: "Close", act: close }]}
+      actions={isDone ? [open] : []}
+      onClose={close}
     />
   );
 }

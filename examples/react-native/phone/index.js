@@ -2,7 +2,8 @@ import { registerRootComponent } from "expo";
 import * as Clipboard from "expo-clipboard";
 import { getDocumentAsync } from "expo-document-picker";
 import { createElement } from "react";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar, useColorScheme } from "react-native";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as webrtc from "react-native-webrtc";
 
 import { App, nativePlatform } from "./app/app.js";
@@ -27,10 +28,13 @@ const platform = nativePlatform({
   },
 });
 
-registerRootComponent(() =>
-  createElement(
-    SafeAreaProvider,
-    null,
-    createElement(SafeAreaView, { style: { flex: 1 } }, createElement(App, { platform })),
-  ),
-);
+const Screen = () => {
+  const insets = useSafeAreaInsets();
+  const barStyle = useColorScheme() === "dark" ? "light-content" : "dark-content";
+  return [
+    createElement(StatusBar, { key: "bar", barStyle }),
+    createElement(App, { key: "app", platform, insets }),
+  ];
+};
+
+registerRootComponent(() => createElement(SafeAreaProvider, null, createElement(Screen)));

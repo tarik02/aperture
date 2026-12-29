@@ -2,7 +2,7 @@ import type { FileRequest, Session } from "@aperture-browser/session-client";
 import { useEffect, useEffectEvent, useState } from "react";
 import { giveFiles, type NativeFiles, type PickedFile } from "../files.ts";
 import { useSessionSnapshot } from "../hooks.ts";
-import { type Action, Notice } from "./parts.tsx";
+import { type Action, Notice } from "./notice.tsx";
 
 /** What was picked for a page. */
 interface Picked {
@@ -56,7 +56,11 @@ export function FileAsked({ session, files, onFailed }: FileAskedProps) {
   const dismiss: Action = { name: "Dismiss", act: () => session.chooseFiles(asking.id, []) };
   if (files === undefined || !features.uploads.write) {
     return (
-      <Notice text="The page asks for a file, which cannot be given here" actions={[dismiss]} />
+      <Notice
+        icon="file"
+        text="The page asks for a file, which cannot be given here"
+        actions={[dismiss]}
+      />
     );
   }
   const pick = async () => {
@@ -71,6 +75,7 @@ export function FileAsked({ session, files, onFailed }: FileAskedProps) {
   };
   return (
     <Notice
+      icon="file"
       text="The page asks for a file"
       actions={[{ name: "Choose", act: () => void pick() }, dismiss]}
     />

@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import {
+  type Insets,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useColorScheme,
+  View,
+} from "react-native";
 import { type Admission, type NativePlatform, SessionBrowser } from "../src/index.ts";
 
 export { nativePlatform } from "../src/index.ts";
@@ -20,10 +28,12 @@ export interface AppProps {
   readonly platform: NativePlatform;
   /** A link to open at once, for whoever starts the app from a script. */
   readonly link?: string | undefined;
+  /** What the system has over the edges of the screen. */
+  readonly insets?: Insets | undefined;
 }
 
 /** Asks for a link to a session, and shows the session. */
-export function App({ platform, link = "" }: AppProps) {
+export function App({ platform, link = "", insets }: AppProps) {
   const isDark = useColorScheme() === "dark";
   const color = isDark ? "#fafafa" : "#18181b";
   const [written, setWritten] = useState(link);
@@ -58,6 +68,7 @@ export function App({ platform, link = "" }: AppProps) {
           platform={platform}
           // An app with a backend asks it for a new ticket here.
           admit={async () => admission}
+          insets={insets}
           name="React Native"
         />
       )}

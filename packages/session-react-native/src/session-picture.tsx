@@ -6,7 +6,15 @@ import {
   type Session,
   type Size,
 } from "@aperture-browser/session-client";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import {
   type GestureResponderEvent,
   PixelRatio,
@@ -21,7 +29,16 @@ import { useSessionSnapshot, useVideoUrl } from "./hooks.ts";
 import { type NativePlatform, TOUCHED } from "./platform.ts";
 import { SessionKeys, type SessionKeysHandle } from "./session-keys.tsx";
 
+export interface SessionPictureHandle {
+  /**
+   * Gives the keyboard to the session, which brings one up on a phone: also for a page that
+   * takes keys without a field.
+   */
+  readonly focus: () => void;
+}
+
 export interface SessionPictureProps {
+  readonly ref?: Ref<SessionPictureHandle> | undefined;
   readonly session: Session;
   readonly platform: NativePlatform;
   /**
@@ -72,12 +89,16 @@ const held = (event: Modifiers) => {
 
 const NOWHERE: Size = { width: 0, height: 0 };
 
+/** All of the room, where only a rounding leaves some of it: it shows as a line. */
+const reaching = (taken: number, room: number) => (taken > 0 && room - taken < 2 ? room : taken);
+
 /**
  * The watched tab's picture and its input: fingers and the keyboard of a phone, the
  * pointer, the wheel and the keys of a desktop. The picture is shown at the tab's own size,
  * and smaller where there is no room for that.
  */
 export function SessionPicture({
+  ref,
   session,
   platform: { VideoView },
   fits = true,
@@ -88,10 +109,13 @@ export function SessionPicture({
   const url = useVideoUrl(session);
   const [stage, setStage] = useState(NOWHERE);
   const keys = useRef<SessionKeysHandle>(null);
+  useImperativeHandle(ref, () => ({ focus: () => keys.current?.focus() }), []);
   const { input } = session;
 
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
-  const { width, height } = watched === undefined ? NOWHERE : pictureBox(stage, watched);
+  const box = watched === undefined ? NOWHERE : pictureBox(stage, watched);
+  const width = reaching(box.width, stage.width);
+  const height = reaching(box.height, stage.height);
   const x = Math.floor((stage.width - width) / 2);
   const y = Math.floor((stage.height - height) / 2);
 
@@ -194,7 +218,8 @@ export function SessionPicture({
     >
       {url !== undefined && watched !== undefined ? (
         <View pointerEvents="none" style={[styles.picture, { left: x, top: y, width, height }]}>
-          <VideoView streamURL={url} objectFit="contain" style={StyleSheet.absoluteFill} />
+          {/* The place has the tab's shape, which the video has but for a pixel or two. */}
+          <VideoView streamURL={url} objectFit="cover" style={StyleSheet.absoluteFill} />
         </View>
       ) : null}
       <View

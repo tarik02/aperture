@@ -1,86 +1,68 @@
-import type { Session } from "@aperture-browser/session-client";
-import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
-import { AddressBar } from "./browser/address-bar.tsx";
-import { Notices } from "./browser/notices.tsx";
-import { Notice, useColors } from "./browser/parts.tsx";
-import { Tabs } from "./browser/tabs.tsx";
+import { useState } from "react";
+import { type Insets, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { NarrowLayout, WideLayout } from "./browser/layouts.tsx";
+import { Connecting } from "./browser/notices.tsx";
+import { useColors } from "./browser/theme.ts";
 import { useCovered } from "./covered.ts";
-import {
-  type KeptSessionOptions,
-  type KeptSessionState,
-  useKeptSession,
-  useSessionSnapshot,
-} from "./hooks.ts";
-import type { NativePlatform } from "./platform.ts";
-import { SessionPicture } from "./session-picture.tsx";
+import { type KeptSessionOptions, useKeptSession } from "./hooks.ts";
 
 export interface SessionBrowserProps extends KeptSessionOptions {
   readonly style?: StyleProp<ViewStyle>;
+  /**
+   * What the system has over the browser's edges, such as `useSafeAreaInsets` of
+   * `react-native-safe-area-context` tells it: the browser is drawn up to there, with nothing
+   * to press below it. None where the app keeps clear of the edges itself.
+   */
+  readonly insets?: Insets | undefined;
 }
+
+/** Below this width there is no room for a row of tabs. */
+const NARROW = 600;
 
 /**
  * A session as a small browser: its tabs, the address, and the picture. It shows how the
- * parts of this package go together, for an app that draws its own around them.
+ * parts of this package go together, for an app that draws its own around them. It is laid
+ * out by the room it is given: as on a phone, or as in a window.
  */
-export function SessionBrowser({ style, ...options }: SessionBrowserProps) {
+export function SessionBrowser({ style, insets, ...options }: SessionBrowserProps) {
+  const { platform } = options;
   const colors = useColors();
   const kept = useKeptSession(options);
   const { view: browser, covered, measure } = useCovered();
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  // A phone on its side is wide, and has no height to spare for two bars.
+  const isNarrow = platform.phone || (width !== undefined && width < NARROW);
+  const Layout = isNarrow ? NarrowLayout : WideLayout;
+  const { top = 0, right = 0, bottom = 0, left = 0 } = insets ?? {};
 
   return (
     <View
       ref={browser}
-      style={[styles.browser, { backgroundColor: colors.back, paddingBottom: covered }, style]}
-      onLayout={measure}
+      style={[styles.browser, { backgroundColor: colors.back }, style]}
+      onLayout={({ nativeEvent }) => {
+        setWidth(nativeEvent.layout.width);
+        measure();
+      }}
     >
       {kept.session === undefined ? (
-        <View style={styles.picture} />
+        <View style={styles.beginning}>
+          <Connecting kept={kept} />
+        </View>
       ) : (
-        <Shown session={kept.session} platform={options.platform} />
+        <Layout
+          kept={kept}
+          session={kept.session}
+          platform={platform}
+          edges={{ top, right, bottom, left }}
+          covered={covered}
+        />
       )}
-      <Connecting kept={kept} />
     </View>
   );
 }
 
-/** How far the connection is, while there is none. */
-function Connecting({ kept: { state, reason, reconnect } }: { readonly kept: KeptSessionState }) {
-  if (state === "open") {
-    return null;
-  }
-  if (state === "connecting") {
-    return <Notice text="Connecting to the session" />;
-  }
-  return (
-    <Notice
-      text={`Not connected to the session${reason === undefined ? "" : `: ${reason}`}`}
-      actions={[{ name: "Reconnect", act: reconnect }]}
-    />
-  );
-}
-
-interface ShownProps {
-  readonly session: Session;
-  readonly platform: NativePlatform;
-}
-
-function Shown({ session, platform }: ShownProps) {
-  const { targets, selected } = useSessionSnapshot(session);
-  const watched = targets.find((target) => target.tab === selected);
-
-  return (
-    <>
-      <Tabs session={session} />
-      {watched === undefined ? null : (
-        <AddressBar key={watched.tab} session={session} watched={watched} />
-      )}
-      <SessionPicture session={session} platform={platform} style={styles.picture} />
-      <Notices session={session} platform={platform} />
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
-  browser: { flex: 1 },
-  picture: { flex: 1 },
+  // What is over the page, such as a sheet, stays within the browser.
+  browser: { flex: 1, overflow: "hidden" },
+  beginning: { alignItems: "center", flex: 1, justifyContent: "center", padding: 16 },
 });

@@ -26,13 +26,15 @@ export function Browser({ admit }: { admit: () => Promise<{ url: string; token: 
 
 Beside text, `clipboard` may have calls for marked-up text and pictures, and `files` picks a file for a page that asks for one: [the example for phones](../../examples/react-native/phone/index.js) gives all of it by Expo's libraries. For files the ticket has to give `uploads` and `downloads`.
 
+It is laid out by the room it has: as on a phone, with a bar at the foot and sheets for the tabs and the menu, or as in a window, with a row of tabs. Its colors follow the system's. Give it all of the screen, and the `insets` that `useSafeAreaInsets` of `react-native-safe-area-context` tells: it is drawn up to the edges and keeps clear of what the system has there.
+
 The picture and the sound come over WebRTC and are decoded and shown by the native library; no frame passes through JavaScript.
 
 **For a look of your own** put the parts together yourself, as `SessionBrowser` does:
 
 - `useKeptSession({ platform, admit })` keeps a session connected: it connects again with a new ticket, at the tab that was watched, and lets go while a phone has the app in the background.
 - `useSessionSnapshot(session)` has the tabs, who is there, and what the page asks for. `session` is that of [`session-client`](../session-client).
-- `<SessionPicture session platform />` is the picture with its input: fingers and the keyboard of a phone, the pointer, the wheel and the keys of a desktop.
+- `<SessionPicture session platform />` is the picture with its input: fingers and the keyboard of a phone, the pointer, the wheel and the keys of a desktop. Its `ref` has `focus`, which brings up a phone's keyboard for a page that has no field.
 
 **What it does not do yet**
 
