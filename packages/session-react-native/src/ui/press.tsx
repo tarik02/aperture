@@ -12,6 +12,7 @@ import {
 import { useOver } from "../over.ts";
 import type { Color } from "../theme/color.ts";
 import { Fill } from "./fill.tsx";
+import { useKeyboardGivenBack } from "./keyboard.ts";
 import type { ViewRef } from "./surface.tsx";
 
 export interface PressState {
@@ -71,6 +72,7 @@ export function Press({
     setOver(isNow);
     onHover?.(isNow);
   });
+  const keyboard = useKeyboardGivenBack();
   return (
     <Pressable
       {...pointer}
@@ -83,6 +85,8 @@ export function Press({
       focusable={!keepsKeyboard}
       hitSlop={slop}
       style={({ pressed }) => [styles.press, style?.(stateOf(pressed))]}
+      onBlur={keyboard.lost}
+      onFocus={keyboard.got}
       onHoverIn={over.enter}
       onHoverOut={over.leave}
       onLongPress={onLongPress}

@@ -4,6 +4,7 @@ import { TOUCHED } from "../platform.ts";
 import { fade } from "../theme/color.ts";
 import { SIZES } from "../theme/sizes.ts";
 import { useTheme } from "../theme/theme.tsx";
+import { useKeyboardGivenBack } from "./keyboard.ts";
 
 export interface FieldProps {
   readonly label: string;
@@ -17,6 +18,7 @@ export interface FieldProps {
 export function Field({ label, value, inputMode, onChange, onSubmit, onEscape }: FieldProps) {
   const { colors, radii, fonts, isDark } = useTheme();
   const [isFocused, setFocused] = useState(false);
+  const keyboard = useKeyboardGivenBack();
   return (
     <TextInput
       selectTextOnFocus
@@ -36,9 +38,15 @@ export function Field({ label, value, inputMode, onChange, onSubmit, onEscape }:
         },
       ]}
       value={value}
-      onBlur={() => setFocused(false)}
+      onBlur={() => {
+        setFocused(false);
+        keyboard.lost();
+      }}
       onChangeText={onChange}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        setFocused(true);
+        keyboard.got();
+      }}
       onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key === "Escape") {
           onEscape?.();

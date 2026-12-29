@@ -19,6 +19,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type Color } from "../theme/color.ts";
+import { KeyboardContext } from "./keyboard.ts";
 import { PortalContext, PortalHost, usePortalStore } from "./portal.tsx";
 
 export type ViewRef = ComponentRef<typeof View>;
@@ -43,7 +44,6 @@ export interface Surface {
   readonly covered: number;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
-  readonly giveKeyboardBack: () => void;
 }
 
 const SurfaceContext = createContext<Surface | null>(null);
@@ -98,33 +98,34 @@ export function SurfaceView({
       room,
       edges,
       covered,
-      giveKeyboardBack,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
         return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
       },
       locatePoint,
     }),
-    [room, edges, covered, giveKeyboardBack, locatePoint],
+    [room, edges, covered, locatePoint],
   );
 
   return (
     <SurfaceContext value={surface}>
       <PortalContext value={portal}>
-        <View
-          ref={view}
-          collapsable={false}
-          style={[styles.surface, { backgroundColor: color }, style]}
-          onLayout={(event) => {
-            const { width, height } = event.nativeEvent.layout;
-            setRoom({ width, height });
-            onLayout?.(event);
-          }}
-          {...keys}
-        >
-          {children}
-          <PortalHost portal={portal} />
-        </View>
+        <KeyboardContext value={giveKeyboardBack}>
+          <View
+            ref={view}
+            collapsable={false}
+            style={[styles.surface, { backgroundColor: color }, style]}
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout;
+              setRoom({ width, height });
+              onLayout?.(event);
+            }}
+            {...keys}
+          >
+            {children}
+            <PortalHost portal={portal} />
+          </View>
+        </KeyboardContext>
       </PortalContext>
     </SurfaceContext>
   );

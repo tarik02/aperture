@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
+import { KeyboardContext } from "./keyboard.ts";
 import { makeStore, type Store, useStore } from "./store.ts";
 
 export type PortalStore = Store<ReadonlyMap<string, ReactNode>>;
@@ -16,13 +17,18 @@ export const usePortalStore = (): PortalStore =>
 
 export const PortalContext = createContext<PortalStore | null>(null);
 
-/** Drawn by the `PortalHost`: a context has to be given within the children, or around it. */
+/** Drawn by the `PortalHost`: any other context has to be given within the children, or around it. */
 export function Portal({ children }: { readonly children: ReactNode }) {
   const portal = use(PortalContext);
+  const giveKeyboardBack = use(KeyboardContext);
   if (portal === null) {
     throw new Error("The workbench's parts are used outside a SessionWorkbench");
   }
-  return <PortalInto portal={portal}>{children}</PortalInto>;
+  return (
+    <PortalInto portal={portal}>
+      <KeyboardContext value={giveKeyboardBack}>{children}</KeyboardContext>
+    </PortalInto>
+  );
 }
 
 export function PortalInto({

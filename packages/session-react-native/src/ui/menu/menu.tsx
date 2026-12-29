@@ -4,7 +4,6 @@ import {
   type ReactNode,
   type RefObject,
   use,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -13,6 +12,7 @@ import { type PointerEvent, Pressable, ScrollView, StyleSheet, View } from "reac
 import { TOUCHED } from "../../platform.ts";
 import { useFloating } from "../floating.ts";
 import { Floats, useIsShown } from "../floats.tsx";
+import { KeyboardContext, useKeyboardOf } from "../keyboard.ts";
 import { Popup } from "../popup.tsx";
 import { type Anchor, useSurface, type ViewRef } from "../surface.tsx";
 import { useBackButton } from "../use-back-button.ts";
@@ -87,7 +87,6 @@ function MenuPopup({
   children,
   ...popup
 }: MenuProps & { readonly anchor: Anchor }) {
-  const { giveKeyboardBack } = useSurface();
   const layer = useRef<ViewRef>(null);
   const isShown = useIsShown();
   const own = useRef<OpenLevel[]>([]);
@@ -97,19 +96,14 @@ function MenuPopup({
     [onClose, levels],
   );
 
-  useEffect(() => {
-    if (TOUCHED || !isShown) {
-      return undefined;
-    }
-    layer.current?.focus();
-    return giveKeyboardBack;
-  }, [giveKeyboardBack, isShown]);
+  const takeKeyboard = useKeyboardOf(layer, isShown);
 
   return (
     <MenuRootContext value={root}>
       <View
         ref={layer}
-        accessibilityViewIsModal={isShown}
+        // Until it is gone: react-native-gpui gives the keyboard back to this layer otherwise.
+        accessibilityViewIsModal
         collapsable={false}
         focusable={!TOUCHED && isShown}
         pointerEvents="box-none"
@@ -135,9 +129,11 @@ function MenuPopup({
             onPress={onClose}
           />
         ) : null}
-        <MenuCard {...popup} onLeave={onClose}>
-          {children}
-        </MenuCard>
+        <KeyboardContext value={takeKeyboard}>
+          <MenuCard {...popup} onLeave={onClose}>
+            {children}
+          </MenuCard>
+        </KeyboardContext>
       </View>
     </MenuRootContext>
   );

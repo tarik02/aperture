@@ -1,10 +1,12 @@
 import type { Placement } from "@floating-ui/core";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { TOUCHED } from "../platform.ts";
 import { useFloating } from "./floating.ts";
 import { Floats, useIsShown } from "./floats.tsx";
+import { KeyboardContext, useKeyboardOf } from "./keyboard.ts";
 import { Popup } from "./popup.tsx";
-import type { Anchor } from "./surface.tsx";
+import type { Anchor, ViewRef } from "./surface.tsx";
 import { useBackButton } from "./use-back-button.ts";
 
 export interface PopoverProps {
@@ -31,11 +33,17 @@ function PopoverCard({
   const floating = useFloating({ anchor, placement });
   const isShown = useIsShown();
   useBackButton(onClose, isShown);
+  const layer = useRef<ViewRef>(null);
+  const takeKeyboard = useKeyboardOf(layer, isShown);
   return (
     <View
-      accessibilityViewIsModal={isShown}
+      ref={layer}
+      // Until it is gone: react-native-gpui gives the keyboard back to this layer otherwise.
+      accessibilityViewIsModal
+      collapsable={false}
+      focusable={!TOUCHED && isShown}
       pointerEvents="box-none"
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, styles.layer]}
     >
       {isShown ? (
         <Pressable
@@ -46,10 +54,13 @@ function PopoverCard({
         />
       ) : null}
       <Popup accessibilityLabel={label} floating={floating} style={styles.card}>
-        {children}
+        <KeyboardContext value={takeKeyboard}>{children}</KeyboardContext>
       </Popup>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ card: { gap: 8, padding: 10 } });
+const styles = StyleSheet.create({
+  layer: { outlineColor: "transparent", outlineWidth: 0 },
+  card: { gap: 8, padding: 10 },
+});
