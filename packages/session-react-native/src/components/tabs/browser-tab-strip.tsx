@@ -1,0 +1,198 @@
+import {
+  recordingRuns,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
+import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { TOUCHED } from "../../platform.ts";
+import { type Color, fade } from "../../theme/color.ts";
+import { SIZES } from "../../theme/sizes.ts";
+import { IconButton } from "../../ui/button.tsx";
+import { useHoverIntent } from "../../ui/hover-card.tsx";
+import { Portal } from "../../ui/portal.tsx";
+import { Text } from "../../ui/text.tsx";
+import type { WheelEvent } from "../../wheel.ts";
+import { useWorkbench } from "../../workbench/context.tsx";
+import { BrowserTab } from "./browser-tab.tsx";
+import { placesIn } from "./strip.ts";
+import { TabPreview } from "./tab-preview.tsx";
+import { useTabOrder } from "./use-tab-order.ts";
+
+const NEW_WIDTH = SIZES.small + 4;
+const FADES = 20;
+
+export interface BrowserTabStripProps {
+  readonly color: Color;
+}
+
+export function BrowserTabStrip({ color }: BrowserTabStripProps) {
+  const session = useSession();
+  const { targets, selected, presence, fileRequests } = useSessionSnapshot();
+  const { features, recordings } = useWorkbench();
+  const { changes } = useInputState();
+  const [width, setWidth] = useState(0);
+  const { order, dragged, lift, carry, drop } = useTabOrder();
+  const { hovered, enter, leave, hide } = useHoverIntent<number>();
+  const room = Math.max(width - NEW_WIDTH, 0);
+  const places = placesIn(room, targets.length);
+  const scroll = useStripScroll(room, Math.max(places.taken - room, 0));
+
+  // Only what stands elsewhere slides there: with another width all of them stand elsewhere.
+  const widthBefore = useRef(places.width);
+  const slides = widthBefore.current === places.width;
+  useEffect(() => {
+    widthBefore.current = places.width;
+  });
+
+  const recorded = recordings.recordings.filter(recordingRuns).map(({ tab }) => tab);
+  const previewed = targets.find(({ tab }) => tab === hovered?.subject);
+  const newTab = changes ? () => session.newTab() : undefined;
+
+  const at = order.findIndex((tab) => tab === selected);
+  const reveal = useEffectEvent(() => {
+    if (at >= 0 && dragged === undefined) {
+      scroll.reveal(places.leftOf(at), places.width);
+    }
+  });
+  useEffect(() => reveal(), [selected, room, targets.length]);
+
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={styles.strip}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      {...scroll.wheel}
+    >
+      {targets.length === 0 ? (
+        <View style={styles.none}>
+          <Text size="xs" tone="mutedForeground">
+            No tabs
+          </Text>
+        </View>
+      ) : (
+        <View style={{ width: Math.min(places.taken, room) }}>
+          <ScrollView
+            ref={scroll.view}
+            horizontal
+            contentContainerStyle={{ width: places.taken }}
+            scrollEnabled={dragged === undefined}
+            scrollEventThrottle={16}
+            showsHorizontalScrollIndicator={false}
+            onScroll={({ nativeEvent }) => {
+              hide();
+              scroll.onScroll(nativeEvent.contentOffset.x);
+            }}
+          >
+            {width === 0
+              ? null
+              : targets.map((target) => (
+                  <BrowserTab
+                    key={target.tab}
+                    asksForFiles={fileRequests.some(({ tab }) => tab === target.tab)}
+                    canReorder={targets.length > 1}
+                    isActive={target.tab === selected}
+                    isDragged={target.tab === dragged}
+                    isRecorded={recorded.includes(target.tab)}
+                    last={places.leftOf(targets.length - 1)}
+                    left={places.leftOf(order.indexOf(target.tab))}
+                    presence={features.presence ? presence : undefined}
+                    slides={slides}
+                    strip={scroll.strip}
+                    target={target}
+                    width={places.width}
+                    onCarry={(left) => carry(target.tab, places.indexAt(left))}
+                    onDrop={drop}
+                    onEnter={(view) => enter(target.tab, view)}
+                    onLeave={leave}
+                    onLift={() => {
+                      hide();
+                      lift(target.tab);
+                    }}
+                    onPress={hide}
+                  />
+                ))}
+          </ScrollView>
+          {scroll.hides.start ? <Fade color={color} side="left" /> : null}
+          {scroll.hides.end ? <Fade color={color} side="right" /> : null}
+        </View>
+      )}
+      <View style={styles.new}>
+        <IconButton icon="plus" iconSize={12} label="New tab" size={SIZES.small} onPress={newTab} />
+      </View>
+      {TOUCHED ||
+      dragged !== undefined ||
+      hovered === undefined ||
+      previewed === undefined ||
+      previewed.tab === selected ? null : (
+        <Portal>
+          <TabPreview anchor={hovered.anchor} target={previewed} />
+        </Portal>
+      )}
+    </View>
+  );
+}
+
+function Fade({ color, side }: { readonly color: Color; readonly side: "left" | "right" }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.fade,
+        { [side]: 0, backgroundImage: `linear-gradient(to ${side}, ${fade(color, 0)}, ${color})` },
+      ]}
+    />
+  );
+}
+
+function useStripScroll(room: number, furthest: number) {
+  const view = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(0);
+  const [hides, setHides] = useState({ start: false, end: false });
+
+  const look = () => {
+    const start = scrolled.current > 1;
+    const end = scrolled.current < furthest - 1;
+    if (hides.start !== start || hides.end !== end) {
+      setHides({ start, end });
+    }
+  };
+  useEffect(look, [furthest]);
+
+  const scrollTo = (x: number, animated = false) => {
+    const to = Math.min(Math.max(x, 0), furthest);
+    scrolled.current = to;
+    view.current?.scrollTo({ x: to, animated });
+  };
+  return {
+    view,
+    hides,
+    strip: { room, scrolled, furthest, scrollTo },
+    onScroll: (x: number) => {
+      scrolled.current = x;
+      look();
+    },
+    reveal: (left: number, width: number) => {
+      if (left - FADES < scrolled.current) {
+        scrollTo(left - FADES, true);
+      } else if (left + width + FADES > scrolled.current + room) {
+        scrollTo(left + width + FADES - room, true);
+      }
+    },
+    wheel: {
+      onWheel: ({ nativeEvent: { deltaX, deltaY, isPinch } }: WheelEvent) => {
+        if (!isPinch && Math.abs(deltaY) > Math.abs(deltaX)) {
+          scrollTo(scrolled.current + deltaY);
+        }
+      },
+    },
+  };
+}
+
+const styles = StyleSheet.create({
+  strip: { alignItems: "stretch", flex: 1, flexDirection: "row", minWidth: 0 },
+  none: { justifyContent: "center", paddingLeft: 8, paddingRight: 4 },
+  new: { justifyContent: TOUCHED ? "center" : "flex-end", paddingBottom: TOUCHED ? 0 : 2 },
+  fade: { bottom: 0, position: "absolute", top: 0, width: FADES },
+});

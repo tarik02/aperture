@@ -25,9 +25,10 @@ import {
   type ViewProps,
   type ViewStyle,
 } from "react-native";
-import { useSessionSnapshot, useVideoUrl } from "./hooks.ts";
+import { useSnapshotOf, useVideoUrl } from "./hooks.ts";
 import { type NativePlatform, TOUCHED } from "./platform.ts";
 import { SessionKeys, type SessionKeysHandle } from "./session-keys.tsx";
+import type { WheelEvent } from "./wheel.ts";
 
 export interface SessionPictureHandle {
   /**
@@ -53,22 +54,6 @@ export interface SessionPictureProps {
 
 /** The buttons by `PointerEvent.button`. */
 const BUTTONS: readonly PointerButton[] = ["left", "middle", "right", "back", "forward"];
-
-/** The wheel, which React Native has no type for: only desktops tell of it. */
-interface WheelEvent {
-  readonly nativeEvent: {
-    readonly offsetX: number;
-    readonly offsetY: number;
-    readonly deltaX: number;
-    readonly deltaY: number;
-    readonly deltaMode: number;
-    readonly isPinch: boolean;
-    readonly shiftKey: boolean;
-    readonly ctrlKey: boolean;
-    readonly altKey: boolean;
-    readonly metaKey: boolean;
-  };
-}
 
 const modifiersOf = ({ shiftKey, ctrlKey, altKey, metaKey }: Modifiers): Modifiers => ({
   shiftKey,
@@ -105,7 +90,7 @@ export function SessionPicture({
   style,
   children,
 }: SessionPictureProps) {
-  const snapshot = useSessionSnapshot(session);
+  const snapshot = useSnapshotOf(session);
   const url = useVideoUrl(session);
   const [stage, setStage] = useState(NOWHERE);
   const keys = useRef<SessionKeysHandle>(null);

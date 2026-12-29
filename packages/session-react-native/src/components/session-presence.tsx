@@ -1,0 +1,156 @@
+import type { Member, Presence } from "@aperture-browser/session-client";
+import {
+  followedBy,
+  holdsTab,
+  memberLabel,
+  membersInOrder,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
+import { useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { TOUCHED } from "../platform.ts";
+import type { Color } from "../theme/color.ts";
+import { useTheme } from "../theme/theme.tsx";
+import { Popover } from "../ui/popover.tsx";
+import { Press } from "../ui/press.tsx";
+import { type Anchor, useSurface, type ViewRef } from "../ui/surface.tsx";
+import { Text } from "../ui/text.tsx";
+import { Tooltip } from "../ui/tooltip.tsx";
+import { useWorkbench } from "../workbench/context.tsx";
+import { MemberAvatar } from "./members.tsx";
+
+const VISIBLE_MEMBERS = 5;
+
+export interface SessionPresenceProps {
+  readonly color: Color;
+}
+
+export function SessionPresence({ color }: SessionPresenceProps) {
+  const { colors } = useTheme();
+  const { locate } = useSurface();
+  const { presence } = useSessionSnapshot();
+  const [isSpread, setSpread] = useState(TOUCHED);
+  const button = useRef<ViewRef>(null);
+  const [everyone, setEveryone] = useState<Anchor | undefined>(undefined);
+  if (presence === undefined || presence.members.length === 0) {
+    return null;
+  }
+  const members = membersInOrder(presence);
+  const visible = members.slice(0, VISIBLE_MEMBERS);
+  const more = members.length - visible.length;
+
+  return (
+    <View
+      accessibilityLabel="Members of the session"
+      style={styles.members}
+      onPointerEnter={() => setSpread(true)}
+      onPointerLeave={() => setSpread(TOUCHED)}
+    >
+      {more > 0 ? (
+        <Press
+          ref={button}
+          label={`${more} more members`}
+          style={() => [styles.more, { backgroundColor: color, borderColor: colors.border }]}
+          onPress={() => locate(button.current, setEveryone)}
+        >
+          <Text size="tiny" tone="mutedForeground">
+            +{more}
+          </Text>
+        </Press>
+      ) : null}
+      {visible.map((member, at) => (
+        <View
+          key={member.id}
+          style={[
+            { zIndex: visible.length - at },
+            (at > 0 || more > 0) && !isSpread ? styles.overlapping : undefined,
+          ]}
+        >
+          <MemberButton member={member} presence={presence} ring={color} />
+        </View>
+      ))}
+      <Popover
+        anchor={everyone}
+        label="Everyone in the session"
+        placement="bottom-end"
+        onClose={() => setEveryone(undefined)}
+      >
+        <Text size="xs" tone="mutedForeground" weight="500">
+          Everyone
+        </Text>
+        <View style={styles.everyone}>
+          {members.map((member) => (
+            <MemberButton
+              key={member.id}
+              member={member}
+              presence={presence}
+              ring={colors.popover}
+            />
+          ))}
+        </View>
+      </Popover>
+    </View>
+  );
+}
+
+function MemberButton({
+  member,
+  presence,
+  ring,
+}: {
+  readonly member: Member;
+  readonly presence: Presence;
+  readonly ring: Color;
+}) {
+  const session = useSession();
+  const { colors } = useTheme();
+  const follows = useWorkbench().features.tabs;
+  const isFollowed = followedBy(presence) === member.id;
+  const canFollow = follows && member.id !== presence.you;
+  const label = memberLabel(member, presence, follows);
+  const avatar = <MemberAvatar holds={holdsTab(presence, member)} member={member} ring={ring} />;
+  return (
+    <Tooltip label={label}>
+      {canFollow ? (
+        <Press
+          keepsKeyboard
+          label={label}
+          state={{ selected: isFollowed }}
+          style={() => [
+            styles.member,
+            isFollowed ? { boxShadow: `0 0 0 2px ${colors.primary}` } : undefined,
+          ]}
+          onPress={() => session.follow(isFollowed ? undefined : member.id)}
+        >
+          {avatar}
+        </Press>
+      ) : (
+        <View accessible accessibilityLabel={label} style={styles.member}>
+          {avatar}
+        </View>
+      )}
+    </Tooltip>
+  );
+}
+
+const styles = StyleSheet.create({
+  members: { alignItems: "center", flexDirection: "row", paddingHorizontal: 8 },
+  member: {
+    alignItems: "center",
+    borderRadius: 14,
+    height: 28,
+    justifyContent: "center",
+    width: 28,
+  },
+  overlapping: { marginLeft: -8 },
+  more: {
+    borderRadius: 14,
+    borderWidth: 1,
+    height: 28,
+    justifyContent: "center",
+    width: 28,
+    zIndex: VISIBLE_MEMBERS + 1,
+  },
+  everyone: { flexDirection: "row", flexWrap: "wrap", gap: 4, maxWidth: 256 },
+});

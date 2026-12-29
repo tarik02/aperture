@@ -6,7 +6,7 @@ import {
   type Session,
   type Snapshot,
 } from "@aperture-browser/session-client";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { type NativePlatform, TOUCHED, urlOf } from "./platform.ts";
 
@@ -70,13 +70,14 @@ export function useKeptSession({
     kept?.getSnapshot ?? beginning,
     beginning,
   );
-  return { ...snapshot, reconnect: () => kept?.reconnect() };
+  return useMemo(() => ({ ...snapshot, reconnect: () => kept?.reconnect() }), [snapshot, kept]);
 }
 
 const beginning = () => BEGINNING;
 const nothing = () => () => {};
 
-export function useSessionSnapshot(session: Session): Snapshot {
+/** What a session tells, of one that is given: `useSessionSnapshot` is of the one around it. */
+export function useSnapshotOf(session: Session): Snapshot {
   return useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
 }
 
