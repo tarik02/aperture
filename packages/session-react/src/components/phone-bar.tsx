@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDrag } from "@use-gesture/react";
 import { ArrowLeft, Pencil, Search, X } from "lucide-react";
-import type { Member } from "@aperture-browser/session-client";
+import { hostOf, type Member } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   Drawer,
@@ -30,7 +30,7 @@ import { FieldKeyboard, usePictureTaps } from "./phone-keyboard.tsx";
 import { PhoneMenu, PhoneMenuContext, type PhoneMenuState } from "./phone-menu.tsx";
 import { useSessionFiles } from "./session-files.tsx";
 import { automationName, MemberAvatar, MemberDot } from "./session-presence.tsx";
-import { hostOf, TabSwitcher } from "./tab-switcher.tsx";
+import { TabSwitcher } from "./tab-switcher.tsx";
 
 /** How long the on-screen keyboard takes to be gone once what was typed into is left. */
 const KEYBOARD_LEAVES_MS = 400;

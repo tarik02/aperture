@@ -1,3 +1,15 @@
+/** What an address says of where its page is from. */
+export function hostOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.host === ""
+      ? parsed.protocol.replace(/:$/u, "")
+      : parsed.host.replace(/^www\./u, "");
+  } catch {
+    return url;
+  }
+}
+
 /** What is typed into an address field as a URL: an address as it is, anything else a search. */
 export function addressOf(value: string): string {
   if (isLocalHost(value)) {

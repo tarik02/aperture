@@ -72,4 +72,4 @@ export type {
   GoOptions,
   PictureChange,
 } from "./session.ts";
-export { addressOf } from "./typed-address.ts";
+export { addressOf, hostOf } from "./typed-address.ts";
