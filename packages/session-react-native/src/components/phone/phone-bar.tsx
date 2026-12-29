@@ -19,6 +19,7 @@ import { Text } from "../../ui/text.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../../workbench/menu-slot.tsx";
 import { MemberAvatar } from "../members.tsx";
+import { CompactContext } from "../toolbar.tsx";
 import { PhoneQuickItems } from "./phone-menu.tsx";
 
 export const BAR_HEIGHT = 56;
@@ -93,7 +94,9 @@ export function PhoneBar({ isEditing, onEdit, onTabs, onPeople }: PhoneBarProps)
               label="Menu"
               size={PRESSED}
             >
-              <WorkbenchMenuSlot name="menu.phone" />
+              <CompactContext value>
+                <WorkbenchMenuSlot name="menu.phone" />
+              </CompactContext>
             </MenuButton>
           ) : null}
         </>

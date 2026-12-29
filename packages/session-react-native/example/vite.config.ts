@@ -10,7 +10,13 @@ export default defineConfig({
     outDir: `../../../examples/react-native/${host}/app`,
     platform: "browser" as const,
     deps: {
-      alwaysBundle: [/^@aperture-browser\//, /^@bufbuild\//, /^effect(\/|$)/, /^tus-js-client/],
+      alwaysBundle: [
+        /^@aperture-browser\//,
+        /^@bufbuild\//,
+        /^@floating-ui\//,
+        /^effect(\/|$)/,
+        /^tus-js-client/,
+      ],
     },
   })),
 });

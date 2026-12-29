@@ -19,7 +19,7 @@ import { MenuSub } from "../ui/menu/menu-sub.tsx";
 import { useClipboardActs } from "../workbench/clipboard.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/menu-slot.tsx";
-import { useCompactToolbar, useCrowdedToolbar } from "./toolbar.tsx";
+import { CompactContext, useCompactToolbar, useCrowdedToolbar } from "./toolbar.tsx";
 
 const PICTURE_WIDTH = 256;
 const RECORDING_WIDTH = 288;
@@ -66,9 +66,13 @@ export function PictureAction() {
 }
 
 export function BrowserMenuAction() {
+  const isCompact = useCompactToolbar();
   return (
     <MenuButton icon="moreVertical" label="Browser menu" width={240}>
-      <WorkbenchMenuSlot name="menu.browser" />
+      {/* A menu is drawn outside of the toolbar, see `Portal`. */}
+      <CompactContext value={isCompact}>
+        <WorkbenchMenuSlot name="menu.browser" />
+      </CompactContext>
     </MenuButton>
   );
 }
