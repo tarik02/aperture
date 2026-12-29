@@ -44,6 +44,8 @@ It takes the room it is given and is laid out by that, not by the screen: rows o
   <ApertureSession tokens={{ dark: { primary: "#7c9cff" }, radius: 6, fonts: { sans: "Inter" } }} … />
   ```
 
+- **On desktops** an app's menu has its keys before any view. `shortcuts` of `nativePlatform`, which `Shortcut` of `@react-native-gpui/core/desktop` is, gives the page the keys of the Edit menu while it has the keyboard: without it nothing is copied from the page by Command or Ctrl with C. The menu's Close has W, which closes a tab in the workbench: [the example for desktops](../../examples/react-native/gpui/index.js) gives it other keys.
+
 - `features` turns parts of it off, such as `{ tabs: false, recordings: false }`.
 
 ## Its parts
