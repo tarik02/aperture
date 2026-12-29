@@ -3,7 +3,7 @@ import { type StyleProp, StyleSheet, type ViewProps, type ViewStyle } from "reac
 import { fade } from "../theme/color.ts";
 import { useTheme } from "../theme/theme.tsx";
 import type { Floating } from "./floating.ts";
-import { FadingView } from "./floats.tsx";
+import { FadingView, type Shift } from "./floats.tsx";
 
 export interface PopupProps extends Pick<
   ViewProps,
@@ -13,6 +13,7 @@ export interface PopupProps extends Pick<
   readonly style?: StyleProp<ViewStyle>;
   readonly isInert?: boolean | undefined;
   readonly duration?: number | undefined;
+  readonly shift?: Shift | undefined;
   readonly children: ReactNode;
 }
 
@@ -21,6 +22,7 @@ export function Popup({
   style,
   isInert = false,
   duration,
+  shift,
   children,
   ...view
 }: PopupProps) {
@@ -30,6 +32,7 @@ export function Popup({
       {...view}
       ref={floating.ref}
       duration={duration}
+      shift={shift}
       isPlaced={floating.isPlaced}
       pointerEvents={isInert ? "none" : "auto"}
       style={[

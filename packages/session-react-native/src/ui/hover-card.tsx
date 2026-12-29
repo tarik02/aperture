@@ -1,10 +1,17 @@
 import type { Placement } from "@floating-ui/core";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Easing, type StyleProp, useAnimatedValue, View, type ViewStyle } from "react-native";
+import {
+  Easing,
+  type StyleProp,
+  StyleSheet,
+  useAnimatedValue,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { useOver } from "../over.ts";
 import { type Floating, useFloating } from "./floating.ts";
-import { Floats } from "./floats.tsx";
+import { Floats, type Shift } from "./floats.tsx";
 import { useMove } from "./motion.tsx";
 import { Popup } from "./popup.tsx";
 import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
@@ -84,7 +91,13 @@ export function HoverCardView({
 }: HoverCardViewProps) {
   const floating = useFloating({ anchor, placement, gap, margin });
   return (
-    <Popup isInert duration={FADES_MS} floating={useGoesOver(floating)} style={style}>
+    <Popup
+      isInert
+      duration={FADES_MS}
+      floating={{ ...floating, style: styles.card }}
+      shift={useGoesOver(floating)}
+      style={style}
+    >
       {children}
     </Popup>
   );
@@ -94,19 +107,22 @@ const FADES_MS = 150;
 const GOES_OVER_MS = 200;
 
 /** From one of several to the next it moves, in place of being there at once. */
-function useGoesOver(floating: Floating): Floating {
-  const { isPlaced, x, y } = floating;
+function useGoesOver({ isPlaced, x, y }: Floating): Shift {
   const move = useMove();
-  const left = useAnimatedValue(0);
-  const top = useAnimatedValue(0);
+  const across = useAnimatedValue(0);
+  const down = useAnimatedValue(0);
   const wasPlaced = useRef(false);
   useLayoutEffect(() => {
-    const duration = wasPlaced.current ? GOES_OVER_MS : 0;
+    if (wasPlaced.current) {
+      move(across, x, { duration: GOES_OVER_MS, easing: GOES_OVER });
+      move(down, y, { duration: GOES_OVER_MS, easing: GOES_OVER });
+    } else {
+      across.setValue(x);
+      down.setValue(y);
+    }
     wasPlaced.current = isPlaced;
-    move(left, x, { duration, easing: GOES_OVER, isLaidOut: true });
-    move(top, y, { duration, easing: GOES_OVER, isLaidOut: true });
-  }, [isPlaced, left, move, top, x, y]);
-  return { ...floating, style: { ...floating.style, left, top } };
+  }, [across, down, isPlaced, move, x, y]);
+  return { x: across, y: down };
 }
 
 export interface HoverCardProps extends Omit<HoverCardViewProps, "anchor" | "children"> {
@@ -140,3 +156,5 @@ export function HoverCard({ content, children, ...card }: HoverCardProps) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({ card: { left: 0, position: "absolute", top: 0 } });
