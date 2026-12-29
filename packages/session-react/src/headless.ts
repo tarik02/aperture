@@ -1,6 +1,5 @@
 export * from "./components/session-viewport.tsx";
 export * from "./hooks/use-stored.ts";
-export * from "./hooks/use-uploads.ts";
 export * from "./connected-session.ts";
 export {
   type AddressControl,
@@ -16,6 +15,8 @@ export {
   SessionProvider,
   type SessionProviderProps,
   type TabSound,
+  type UploadInProgress,
+  type UploadsControl,
   useAddress,
   useInputState,
   useLease,
@@ -25,6 +26,7 @@ export {
   useSession,
   useSessionSnapshot,
   useTabSound,
+  useUploads,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
 export { RestingSessions } from "./resting.tsx";

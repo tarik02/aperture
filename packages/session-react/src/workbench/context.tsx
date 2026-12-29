@@ -11,7 +11,7 @@ import {
   type WorkbenchState,
   WorkbenchStateProvider,
 } from "@aperture-browser/workbench-core";
-import { failureText, showNotice, toasts } from "../notices.ts";
+import { showNotice, toasts } from "../notices.ts";
 
 export interface Workbench extends WorkbenchState {
   readonly addressRef: RefObject<HTMLInputElement | null>;
@@ -46,7 +46,6 @@ export function WorkbenchProvider({ children, ...props }: WorkbenchProviderProps
 function PageBehavior({ children }: { readonly children?: ReactNode }) {
   const { drawing, setDrawing } = useWorkbenchState();
   useClipboardNotices();
-  useDropUploadNotices();
   useEscapeEndsDrawing(drawing, setDrawing);
   return children;
 }
@@ -120,48 +119,6 @@ function useClipboardNotices() {
           label: picture ? "Open" : "Copy",
           onClick: () => copyByHand(session, event.forms),
         },
-      });
-    },
-    [session],
-  );
-}
-
-function useDropUploadNotices() {
-  const session = useSession();
-
-  useStream(
-    () => session.effect.dropUploads,
-    (event) => {
-      const toastId = `aperture-drop-upload-${event.id}`;
-      const label =
-        event.files.length === 1 ? (event.files[0] ?? "File") : `${event.files.length} files`;
-      if (event.state === "uploading") {
-        const pct =
-          event.total > 0
-            ? `${Math.min(100, Math.round((100 * event.loaded) / event.total))}%`
-            : "";
-        const labelText = pct === "" ? `Uploading ${label}…` : `Uploading ${label}… ${pct}`;
-        toast.loading(labelText, {
-          id: toastId,
-          ...(event.escToCancel === true ? { description: "Press Esc to cancel" } : {}),
-          ...(event.cancel === undefined
-            ? {}
-            : {
-                action: {
-                  label: "Cancel",
-                  onClick: () => event.cancel?.(),
-                },
-              }),
-        });
-        return;
-      }
-      if (event.state === "done" || event.state === "cancelled") {
-        toast.dismiss(toastId);
-        return;
-      }
-      toast.error(`${label} could not be dropped`, {
-        id: toastId,
-        description: failureText(event.cause),
       });
     },
     [session],

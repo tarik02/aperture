@@ -6,6 +6,7 @@ import {
   type ResolvedSessionFeatures,
   type SessionFeatures,
 } from "./features.ts";
+import { useDropUploadNotices } from "./hooks/use-drop-upload-notices.ts";
 import { useFailureNotices } from "./hooks/use-failure-notices.ts";
 import { useRememberedFit } from "./hooks/use-fit.ts";
 import { usePageModeNotices } from "./hooks/use-page-mode-notices.ts";
@@ -93,6 +94,7 @@ function StateProvider({
   const features = useMemo(() => resolveSessionFeatures(given, offered), [given, offered]);
   const recordings = useRecordings(features.recordings);
   useFailureNotices();
+  useDropUploadNotices();
   useRecordingNotices(recordings);
   usePageModeNotices();
   useRememberedFit(fit);
