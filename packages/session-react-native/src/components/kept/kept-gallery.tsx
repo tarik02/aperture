@@ -14,14 +14,18 @@ import { fade } from "../../theme/color.ts";
 import { useTheme } from "../../theme/theme.tsx";
 import { Dialog } from "../../ui/dialog.tsx";
 import { Floats } from "../../ui/floats.tsx";
-import { useSurface } from "../../ui/surface.tsx";
+import { NO_EDGES, useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { useLayout } from "../../workbench/layout.ts";
 import { Bar, BAR_HEIGHT, BarButton, SaveButton } from "./bars.tsx";
 import { KeptList } from "./kept-list.tsx";
 import { KeptFacts } from "./kept-parts.tsx";
-import { RecordingView, type RecordingViewHandle } from "./recording-view.tsx";
+import {
+  RecordingView,
+  type RecordingViewHandle,
+  type RecordingViewProps,
+} from "./recording-view.tsx";
 
 /** Until what is shown has told its size. */
 const UNKNOWN: Size = { width: 1280, height: 720 };
@@ -66,7 +70,7 @@ function Gallery() {
     (told !== undefined && told.id === shown?.id ? told.size : undefined) ??
     (shown === undefined ? undefined : keptSize(shown)) ??
     UNKNOWN;
-  const around = isPhone ? edges : { top: 0, right: 0, bottom: 0, left: 0 };
+  const around = isPhone ? edges : NO_EDGES;
   const head = BAR_HEIGHT + around.top;
 
   return (
@@ -167,9 +171,9 @@ function Shown({
   kept,
   recording,
   ...view
-}: Omit<Parameters<typeof RecordingView>[0], "kept" | "ref"> & {
+}: Omit<RecordingViewProps, "kept" | "ref"> & {
   readonly kept: Kept | undefined;
-  readonly recording: Parameters<typeof RecordingView>[0]["ref"];
+  readonly recording: RecordingViewProps["ref"];
 }) {
   const session = useSession();
   if (kept === undefined) {

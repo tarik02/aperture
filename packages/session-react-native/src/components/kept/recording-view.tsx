@@ -210,7 +210,8 @@ function PlayerBar({
   readonly onMuted: ((isMuted: boolean) => void) | undefined;
 }) {
   const { isPhone } = useLayout();
-  const { edges } = useSurface();
+  const { edges, room } = useSurface();
+  const isNarrow = isPhone && room.width < room.height;
   const { isPlaying = false, time = 0, length = 0, toggle, seek } = playback ?? {};
   const duration = video.duration ?? length;
   const track = (
@@ -240,7 +241,7 @@ function PlayerBar({
         },
       ]}
     >
-      {isPhone ? <View style={styles.trackRow}>{track}</View> : null}
+      {isNarrow ? <View style={styles.trackRow}>{track}</View> : null}
       <View style={styles.row}>
         <BarButton
           icon={isPlaying ? "pause" : "play"}
@@ -250,7 +251,7 @@ function PlayerBar({
         <Text size="xs" style={styles.time} tone="mutedForeground">
           {formatDuration(time * 1000)} / {formatDuration(duration * 1000)}
         </Text>
-        {isPhone ? <View style={styles.rest} /> : track}
+        {isNarrow ? <View style={styles.rest} /> : track}
         {video.hasEdit ? <EditOrRaw isRaw={video.isRaw} onChoose={video.setRaw} /> : null}
         <View style={styles.buttons}>
           <EditAgain recording={recording} onOpenChange={onMenu} />
