@@ -1,6 +1,8 @@
 import type { Restoring } from "@aperture-browser/session-client";
 import {
+  failureText,
   useLease,
+  useNotices,
   useReconnect,
   useSession,
   useSessionSnapshot,
@@ -39,6 +41,7 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
   const { features, marks, pictureRef, stageRef } = useWorkbench();
   const { restoring, targets, selected, features: access } = useSessionSnapshot();
   const lease = useLease();
+  const notices = useNotices();
   const isOpen = connection.state === "open";
   const isBare = isOpen && restoring === undefined && targets.length === 0;
   const isWatching = targets.some(({ tab }) => tab === selected);
@@ -59,6 +62,13 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
           </>
         }
         style={{ backgroundColor: fade(colors.muted, 0.4) }}
+        onUnread={(name, cause) =>
+          notices.tell({
+            kind: "failed",
+            message: `${name} was not uploaded`,
+            description: failureText(cause),
+          })
+        }
       >
         {isOpen && restoring !== undefined ? <Restored restoring={restoring} /> : null}
         {isBare ? (

@@ -6,9 +6,11 @@ import {
   PagePictureItems,
   PageTextItems,
 } from "../components/page-menu.tsx";
+import { SessionFilesButton } from "../components/files/files-button.tsx";
 import { PageModeItem } from "../components/page-mode.tsx";
 import {
   PhoneClipboardItem,
+  PhoneFilesItem,
   PhoneRecordingItem,
   PhoneTypeItem,
   PhoneViewItem,
@@ -53,11 +55,12 @@ import {
 /**
  * What the workbench puts into its own slots. An embedder's contribution with one of these
  * ids takes that one's place, and a function of this list can leave any of them out. They are
- * the web's, but for what this workbench has not: the files, what was kept of the session, the
- * tabs on the side, the inspector and drawing. Their ids are free for an app's own.
+ * the web's, but for what this workbench has not: what was kept of the session, the tabs on the
+ * side, the inspector and drawing. Their ids are free for an app's own.
  */
 export const workbenchContributions: readonly WorkbenchContribution[] = [
   { id: "action.keyboard", slot: "toolbar.actions", order: 100, component: KeyboardAction },
+  { id: "action.files", slot: "toolbar.actions", order: 200, component: SessionFilesButton },
   { id: "action.recording", slot: "toolbar.actions", order: 300, component: RecordingAction },
   { id: "action.picture", slot: "toolbar.actions", order: 400, component: PictureAction },
   { id: "action.menu", slot: "toolbar.actions", order: 500, component: BrowserMenuAction },
@@ -147,6 +150,13 @@ export const workbenchContributions: readonly WorkbenchContribution[] = [
     component: PhoneClipboardItem,
   },
   { id: "phone.page-mode", slot: "menu.phone", group: "page", order: 500, component: PageModeItem },
+  {
+    id: "phone.files",
+    slot: "menu.phone",
+    group: "session",
+    order: 600,
+    component: PhoneFilesItem,
+  },
   {
     id: "phone.recording",
     slot: "menu.phone",

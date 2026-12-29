@@ -1,16 +1,18 @@
 import type { Placement } from "@floating-ui/core";
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useRef } from "react";
+import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { TOUCHED } from "../platform.ts";
 import { useFloating } from "./floating.ts";
 import { Floats, useIsShown } from "./floats.tsx";
 import { Popup } from "./popup.tsx";
-import type { Anchor } from "./surface.tsx";
+import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 import { useBackButton } from "./use-back-button.ts";
 
 export interface PopoverProps {
   readonly label: string;
   readonly anchor: Anchor | undefined;
   readonly placement?: Placement | undefined;
+  readonly style?: StyleProp<ViewStyle>;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
@@ -25,17 +27,36 @@ function PopoverCard({
   label,
   anchor,
   placement = "bottom",
+  style,
   onClose,
   children,
 }: PopoverProps & { readonly anchor: Anchor }) {
   const floating = useFloating({ anchor, placement });
   const isShown = useIsShown();
   useBackButton(onClose, isShown);
+  const { giveKeyboardBack } = useSurface();
+  const layer = useRef<ViewRef>(null);
+  useEffect(() => {
+    if (TOUCHED || !isShown) {
+      return undefined;
+    }
+    layer.current?.focus();
+    return giveKeyboardBack;
+  }, [giveKeyboardBack, isShown]);
   return (
     <View
+      ref={layer}
       accessibilityViewIsModal={isShown}
+      collapsable={false}
+      focusable={!TOUCHED && isShown}
       pointerEvents="box-none"
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, styles.layer]}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.key === "Escape") {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       {isShown ? (
         <Pressable
@@ -45,11 +66,14 @@ function PopoverCard({
           onPress={onClose}
         />
       ) : null}
-      <Popup accessibilityLabel={label} floating={floating} style={styles.card}>
+      <Popup accessibilityLabel={label} floating={floating} style={[styles.card, style]}>
         {children}
       </Popup>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ card: { gap: 8, padding: 10 } });
+const styles = StyleSheet.create({
+  layer: { outlineColor: "transparent", outlineWidth: 0 },
+  card: { gap: 8, padding: 10 },
+});

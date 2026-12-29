@@ -9,7 +9,9 @@ import { StyleSheet, View } from "react-native";
 import { useThumbSide } from "../../ui/side.ts";
 import { useSurface } from "../../ui/surface.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
+import { useFiles } from "../../workbench/files.ts";
 import { BrowserViewport } from "../browser-viewport.tsx";
+import { FilesSheet } from "../files/files-sheet.tsx";
 import { PageMenu } from "../page-menu.tsx";
 import { CompactContext } from "../toolbar.tsx";
 import { BarMark } from "./bar-mark.tsx";
@@ -31,6 +33,7 @@ export function PhoneWorkbench() {
   const watched = useWatchedTarget();
   const lease = useLease();
   const [opened, setOpened] = useState<Opened | undefined>(undefined);
+  const files = useFiles();
   const change = (what: Opened) => (isOpen: boolean) =>
     setOpened((before) => (isOpen ? what : before === what ? undefined : before));
 
@@ -47,14 +50,19 @@ export function PhoneWorkbench() {
   const stays =
     stands ||
     opened !== undefined ||
+    files.open ||
     fileRequests.length > 0 ||
     lease.state === "asked-of-you" ||
     connection.state !== "open" ||
     watched === undefined;
   const [place, setPlace] = useBarPlace(stays);
   const phone = useMemo(
-    () => ({ hideBar: () => setPlace("away"), onMenu: change("menu") }),
-    [setPlace],
+    () => ({
+      hideBar: () => setPlace("away"),
+      onMenu: change("menu"),
+      files: { label: files.label, setOpen: files.setOpen },
+    }),
+    [setPlace, files.label, files.setOpen],
   );
 
   return (
@@ -91,7 +99,7 @@ export function PhoneWorkbench() {
         />
         <FieldKeyboard
           isAboveBar={side === "bottom" && place === "shown"}
-          isHidden={opened !== undefined}
+          isHidden={opened !== undefined || files.open}
           onBrought={phone.hideBar}
         />
         {features.tabs ? (
@@ -100,6 +108,7 @@ export function PhoneWorkbench() {
         {features.presence ? (
           <PeopleSheet open={opened === "people"} onOpenChange={change("people")} />
         ) : null}
+        {features.files ? <FilesSheet files={files} /> : null}
         {features.pageMenu ? <PageMenu /> : null}
       </CompactContext>
     </PhoneContext>

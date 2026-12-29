@@ -142,6 +142,14 @@ export function PhoneClipboardItem() {
   );
 }
 
+export function PhoneFilesItem() {
+  const { features } = useWorkbench();
+  const { files } = use(PhoneContext);
+  return features.files && files !== undefined ? (
+    <MenuItem icon="folderOpen" title={files.label} onPress={() => files.setOpen(true)} />
+  ) : null;
+}
+
 export function PhoneRecordingItem() {
   const { colors } = useTheme();
   const { features, recordings } = useWorkbench();

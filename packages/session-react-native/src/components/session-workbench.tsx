@@ -19,11 +19,7 @@ import { Toaster } from "../ui/toaster.tsx";
 import { useWorkbench, WorkbenchProvider } from "../workbench/context.tsx";
 import { LayoutContext, useLayout } from "../workbench/layout.ts";
 import { workbenchContributions } from "../workbench/own.ts";
-import {
-  useDownloadNotices,
-  useFileNotices,
-  usePictureNotices,
-} from "../workbench/session-notices.ts";
+import { usePictureNotices } from "../workbench/session-notices.ts";
 import { useBrowserShortcuts, useKeyboardOfTab } from "../workbench/shortcuts.ts";
 import { BrowserViewport } from "./browser-viewport.tsx";
 import { PageMenu } from "./page-menu.tsx";
@@ -106,8 +102,6 @@ export function WorkbenchFrame({ style, toaster = true, children }: WorkbenchFra
   const onShortcut = useBrowserShortcuts();
   useKeyboardOfTab();
   usePictureNotices();
-  useDownloadNotices();
-  useFileNotices();
 
   // A phone on its side is wide, and has no height to spare for two rows.
   const isPhone = phone || (TOUCHED && width !== undefined && width < NARROW);
