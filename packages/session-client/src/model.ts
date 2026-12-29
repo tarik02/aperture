@@ -118,6 +118,8 @@ export interface Features {
   readonly uploadMost: number | null;
   /** Fingers go into the tab as on a touchscreen; or as the pointer and the wheel. */
   readonly touch: boolean;
+  /** The session knows `Session.rest`; one of before that goes on taking this client for one who watches. */
+  readonly rest: boolean;
 }
 
 const NOTHING: Grant = { read: false, write: false };
@@ -138,6 +140,7 @@ export const NO_FEATURES: Features = {
   tunnel: NOTHING,
   uploadMost: null,
   touch: false,
+  rest: false,
 };
 
 const grantOf = (grant: pb.Grant | undefined): Grant =>
@@ -158,6 +161,7 @@ export const featuresOf = (features: pb.Features): Features => ({
   tunnel: grantOf(features.tunnel),
   uploadMost: features.uploadMost === undefined ? null : Number(features.uploadMost),
   touch: features.touch,
+  rest: features.rest,
 });
 
 /** How the session's automation moves the pointer in a tab that is being recorded. */

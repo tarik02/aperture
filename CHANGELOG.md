@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0-beta.22](https://github.com/tarik02/aperture/compare/v1.0.0-beta.21...v1.0.0-beta.22) (2026-12-28)
+
+
+### Features
+
+* **console:** a sidebar with every workspace's sessions, their tabs, and what is kept at hand ([#360](https://github.com/tarik02/aperture/issues/360)) ([41c407f](https://github.com/tarik02/aperture/commit/41c407f3eea8015f33aa60b72c67cf80f7774a21))
+* **control:** do background work in one control plane at a time ([#366](https://github.com/tarik02/aperture/issues/366)) ([b973be3](https://github.com/tarik02/aperture/commit/b973be3350a6cca7b7e2a2b6ac8422c487e6f27b))
+* **control:** let any control plane go on with an MCP client's session ([#367](https://github.com/tarik02/aperture/issues/367)) ([72ef766](https://github.com/tarik02/aperture/commit/72ef766bf110056dd06a9e75f5b1ce427e9ef8a1))
+* **mcp:** deliver live browser events to webhooks (SEP-3415) ([#362](https://github.com/tarik02/aperture/issues/362)) ([9b24a26](https://github.com/tarik02/aperture/commit/9b24a26d84d2bcb5e935f50a1b6873657dac7640))
+* **mcp:** follow live browser events by poll or push (SEP-3415) ([#361](https://github.com/tarik02/aperture/issues/361)) ([9baccec](https://github.com/tarik02/aperture/commit/9baccec3f403a65864815c0b15c9d7e6cbdb7ffb))
+* **runner:** open a tab as on a phone for whoever uses one, before its page is asked for ([#365](https://github.com/tarik02/aperture/issues/365)) ([2d2c6c0](https://github.com/tarik02/aperture/commit/2d2c6c080e8729856e94fe54c32974233de1ef99))
+* **session:** let a client say that nobody looks at it ([#368](https://github.com/tarik02/aperture/issues/368)) ([6523d04](https://github.com/tarik02/aperture/commit/6523d0423e850b4f3a899476d8bcdb500b5a4d20))
+
+
+### Bug Fixes
+
+* **console:** go on when the browser says that it is offline ([#370](https://github.com/tarik02/aperture/issues/370)) ([32f4055](https://github.com/tarik02/aperture/commit/32f40553cab758a143ea89436bb2c048ad48de6c))
+* **session:** rest only where the session knows of it, and say why a connection is paused ([#371](https://github.com/tarik02/aperture/issues/371)) ([23e7394](https://github.com/tarik02/aperture/commit/23e7394692630efa35060deef1e9d09a6b6cf441))
+
 ## [1.0.0-beta.21](https://github.com/tarik02/aperture/compare/v1.0.0-beta.20...v1.0.0-beta.21) (2026-12-22)
 
 

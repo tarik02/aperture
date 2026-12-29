@@ -31,7 +31,8 @@ const makeRestingSessions = () => {
     if (before !== undefined) {
       end(before);
     }
-    if (ended || session.getSnapshot().connection.state !== "open") {
+    const { connection, features } = session.getSnapshot();
+    if (ended || connection.state !== "open" || !features.rest) {
       session.close();
       return;
     }

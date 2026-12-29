@@ -167,6 +167,8 @@ message Features {
   bool touch = 13;
   // Write: the browser's inspector, using the caller's CDP access.
   Grant devtools = 14;
+  // `rest` is taken. Without, a client that is left stays among the members until it closes.
+  bool rest = 15;
 }
 
 message Grant {
