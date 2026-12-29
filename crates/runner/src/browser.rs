@@ -248,7 +248,7 @@ fn network(spec: &Spec) -> anyhow::Result<Command> {
     let bwrap = &spec.tools.bwrap;
     if !spec.network.reaches_out() {
         let mut command = Command::new(bwrap);
-        command.args(["--unshare-net", "--unshare-user-try"]);
+        command.arg("--unshare-net");
         return Ok(command);
     }
     let pasta = spec.tools.pasta.as_ref();
@@ -491,6 +491,23 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
     Ok(())
 }
 
+fn identity(command: &mut Command, spec: &Spec) -> (libc::uid_t, libc::gid_t) {
+    // Safety: neither call fails or touches memory.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    if spec.network.reaches_out() {
+        // Stay in pasta's user namespace so the shim can bind the DNS port.
+        return (uid, gid);
+    }
+    if spec.engine == Engine::Webkit && uid == 0 {
+        // WebKit's own bwrap assumes root can create namespaces. Container root cannot.
+        command.args(["--unshare-user", "--uid", "1000", "--gid", "1000"]);
+        (1000, 1000)
+    } else {
+        command.arg("--unshare-user-try");
+        (uid, gid)
+    }
+}
+
 /// The browser's `/etc`, which is the session's own and read only: who the browser is, the
 /// names it knows and where it asks for others, and its policy, which it reads from there
 /// and from nowhere it can be pointed at; and of the machine's, what is listed and its time
@@ -506,8 +523,7 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
             serde_json::to_vec_pretty(&policy())?,
         )?;
     }
-    // Safety: neither call fails or touches memory.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    let (uid, gid) = identity(command, spec);
     let mut files = vec![
         (
             "passwd",
