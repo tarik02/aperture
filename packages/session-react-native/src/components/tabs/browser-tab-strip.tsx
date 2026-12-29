@@ -22,7 +22,7 @@ import { Floats } from "../../ui/floats.tsx";
 import { SETTLES, useMove } from "../../ui/motion.tsx";
 import { useSurface } from "../../ui/surface.tsx";
 import { Text } from "../../ui/text.tsx";
-import type { WheelEvent } from "../../wheel.ts";
+import { type WheelEvent, wheelPixels } from "../../wheel.ts";
 import { useWorkbench } from "../../workbench/context.tsx";
 import { BrowserTab } from "./browser-tab.tsx";
 import { placesIn } from "./strip.ts";
@@ -156,7 +156,6 @@ export function BrowserTabStrip({ color }: BrowserTabStripProps) {
   );
 }
 
-/** True for as long as what slides for a change of `what` takes. */
 function useJustChanged(what: string): boolean {
   const before = useRef({ what, at: Number.NEGATIVE_INFINITY });
   if (before.current.what !== what) {
@@ -165,7 +164,6 @@ function useJustChanged(what: string): boolean {
   return performance.now() - before.current.at < SLIDES_MS;
 }
 
-/** What is to be added to a new place for it to be slid to from the one before. */
 function useSlidAlong(place: number, slides: boolean): Animated.Value {
   const move = useMove();
   const by = useAnimatedValue(0);
@@ -229,9 +227,10 @@ function useStripScroll(room: number, furthest: number) {
       }
     },
     wheel: {
-      onWheel: ({ nativeEvent: { deltaX, deltaY, isPinch } }: WheelEvent) => {
-        if (!isPinch && Math.abs(deltaY) > Math.abs(deltaX)) {
-          scrollTo(scrolled.current + deltaY);
+      onWheel: (event: WheelEvent) => {
+        const { x, y } = wheelPixels(event);
+        if (!event.nativeEvent.isPinch && Math.abs(y) > Math.abs(x)) {
+          scrollTo(scrolled.current + y);
         }
       },
     },
