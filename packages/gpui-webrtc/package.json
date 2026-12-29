@@ -1,6 +1,6 @@
 {
   "name": "@aperture-browser/gpui-webrtc",
-  "version": "1.0.0-beta.21",
+  "version": "1.0.0-beta.22",
   "description": "WebRTC that receives video and sound, for React Native apps drawn by react-native-gpui: the part of react-native-webrtc's interface that watching needs.",
   "homepage": "https://github.com/tarik02/aperture#readme",
   "bugs": "https://github.com/tarik02/aperture/issues",
