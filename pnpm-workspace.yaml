@@ -31,6 +31,7 @@ catalog:
   "@effect/sql-sqlite-node": 4.2.0
   "@effect/vitest": 4.2.0
   "@simplewebauthn/browser": "^13.3.0"
+  "@floating-ui/core": "^1.8.0"
   "@fontsource-variable/geist": "^5.2.9"
   fumadocs-core: "^16.15.14"
   fumadocs-mdx: "^15.4.4"

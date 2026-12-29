@@ -4,8 +4,11 @@ export default defineConfig({
   pack: {
     entry: { index: "src/index.ts" },
     platform: "neutral",
-    dts: true,
+    dts: { eager: true },
     sourcemap: true,
     publint: true,
+    deps: {
+      alwaysBundle: [/^@aperture-browser\/(ui|workbench-core)(\/|$)/],
+    },
   },
 });

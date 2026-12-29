@@ -48,6 +48,9 @@ catalogs:
     '@effect/vitest':
       specifier: 4.2.0
       version: 4.2.0
+    '@floating-ui/core':
+      specifier: ^1.8.0
+      version: 1.8.0
     '@fontsource-variable/geist':
       specifier: ^5.2.9
       version: 5.3.0
@@ -810,7 +813,16 @@ importers:
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.17.0
+      '@floating-ui/core':
+        specifier: 'catalog:'
+        version: 1.8.0
     devDependencies:
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@aperture-browser/workbench-core':
+        specifier: workspace:*
+        version: link:../workbench-core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))

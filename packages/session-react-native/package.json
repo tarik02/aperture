@@ -1,7 +1,7 @@
 {
   "name": "@aperture-browser/session-react-native",
   "version": "1.0.0-beta.22",
-  "description": "React Native components for watching and controlling one Aperture session: its picture and input, or a small browser around them.",
+  "description": "React Native components for watching and controlling one Aperture session: the workbench with its tab strip, toolbar and menus, or the picture alone.",
   "homepage": "https://github.com/tarik02/aperture#readme",
   "bugs": "https://github.com/tarik02/aperture/issues",
   "license": "MIT",
@@ -32,14 +32,17 @@
   "scripts": {
     "build": "vp pack",
     "example": "cd example && vp pack",
-    "icons": "node scripts/generate-icons.ts",
+    "generate": "node scripts/generate-icons.ts && node scripts/generate-tokens.ts",
     "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p scripts"
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*",
-    "@bufbuild/protobuf": "catalog:"
+    "@bufbuild/protobuf": "catalog:",
+    "@floating-ui/core": "catalog:"
   },
   "devDependencies": {
+    "@aperture-browser/ui": "workspace:*",
+    "@aperture-browser/workbench-core": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@resvg/resvg-js": "catalog:",
     "@types/node": "catalog:",

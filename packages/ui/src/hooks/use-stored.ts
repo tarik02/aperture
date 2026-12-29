@@ -2,6 +2,12 @@ import { useCallback, useSyncExternalStore } from "react";
 
 type Listener = () => void;
 
+/**
+ * Whether this is a web page, which has a storage and hears of what others put there. React
+ * Native has a `window` and nothing of that: there a choice lasts as long as the program.
+ */
+const isPage = typeof document !== "undefined";
+
 const stringCache = new Map<string, string | undefined>();
 const jsonCache = new Map<string, { readonly raw: string | null; readonly value: unknown }>();
 const storeListeners = new Map<string, Set<Listener>>();
@@ -9,7 +15,7 @@ const elsewhereListeners = new Map<string, Set<Listener>>();
 let listeningStorage = false;
 
 function readRaw(key: string): string | null {
-  if (typeof window === "undefined") {
+  if (!isPage) {
     return null;
   }
   try {
@@ -20,7 +26,7 @@ function readRaw(key: string): string | null {
 }
 
 function writeRaw(key: string, next: string | undefined) {
-  if (typeof window === "undefined") {
+  if (!isPage) {
     return;
   }
   try {
@@ -98,11 +104,7 @@ function refreshExternalKey(key: string) {
 }
 
 function handleStorage(event: StorageEvent) {
-  if (
-    typeof window !== "undefined" &&
-    event.storageArea !== null &&
-    event.storageArea !== window.localStorage
-  ) {
+  if (event.storageArea !== null && event.storageArea !== window.localStorage) {
     return;
   }
   if (event.key === null) {
@@ -121,7 +123,7 @@ function handleStorage(event: StorageEvent) {
 }
 
 function ensureStorageListener() {
-  if (listeningStorage || typeof window === "undefined") {
+  if (listeningStorage || !isPage) {
     return;
   }
   listeningStorage = true;
@@ -129,7 +131,7 @@ function ensureStorageListener() {
 }
 
 function maybeReleaseStorageListener() {
-  if (!listeningStorage || typeof window === "undefined") {
+  if (!listeningStorage || !isPage) {
     return;
   }
   if (storeListeners.size === 0 && elsewhereListeners.size === 0) {

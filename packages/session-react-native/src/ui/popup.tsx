@@ -1,0 +1,46 @@
+import type { ReactNode } from "react";
+import { type StyleProp, StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
+import { fade } from "../theme/color.ts";
+import { useTheme } from "../theme/theme.tsx";
+import type { Floating } from "./floating.ts";
+
+export interface PopupProps extends Pick<
+  ViewProps,
+  "accessibilityRole" | "accessibilityLabel" | "onPointerEnter"
+> {
+  readonly floating: Floating;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly isInert?: boolean | undefined;
+  readonly children: ReactNode;
+}
+
+export function Popup({ floating, style, isInert = false, children, ...view }: PopupProps) {
+  const { colors, radii } = useTheme();
+  return (
+    <View
+      {...view}
+      collapsable={false}
+      pointerEvents={isInert ? "none" : "auto"}
+      style={[
+        styles.popup,
+        {
+          backgroundColor: colors.popover,
+          borderColor: fade(colors.foreground, 0.1),
+          borderRadius: radii.lg,
+        },
+        style,
+        floating.style,
+      ]}
+      onLayout={floating.onLayout}
+    >
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  popup: {
+    borderWidth: 1,
+    boxShadow: "0 4px 6px rgba(0, 0, 0, 0.1), 0 2px 4px rgba(0, 0, 0, 0.1)",
+  },
+});
