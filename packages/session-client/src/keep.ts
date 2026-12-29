@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { connect, type Session } from "./connect.ts";
+import { SessionError } from "./errors.ts";
 import type { ConnectOptions } from "./session.ts";
 
 /** What lets a client into a session, as a ticket of the control plane does. */
@@ -45,9 +46,17 @@ export interface KeptSession {
 const WAIT_MS = 500;
 const WAIT_MOST_MS = 30_000;
 
+/** How a connection was, once it is over. */
+interface Ended {
+  /** It was open for a while. */
+  readonly worked: boolean;
+  /** Why the session closed it, when the session said so. */
+  readonly reason: string | undefined;
+}
+
 /** Waits until the connection is over, and tells how it was. */
 const ended = (session: Session, opened: () => void) =>
-  Effect.callback<{ readonly worked: boolean; readonly reason: string | undefined }>((resume) => {
+  Effect.callback<Ended>((resume) => {
     let worked = false;
     const look = () => {
       const { connection } = session.getSnapshot();
@@ -83,7 +92,11 @@ export const keepConnected = ({ admit, ...options }: KeepOptions): KeptSession =
   const connection = Effect.fnUntraced(function* () {
     const admission = yield* Effect.tryPromise({
       try: admit,
-      catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+      catch: (cause) =>
+        new SessionError({
+          message: cause instanceof Error ? cause.message : String(cause),
+          cause,
+        }),
     });
     const session = yield* Effect.acquireRelease(
       Effect.sync(() => connect({ ...options, ...admission, tab })),
@@ -102,9 +115,10 @@ export const keepConnected = ({ admit, ...options }: KeepOptions): KeptSession =
     while (true) {
       tell({ state: "connecting" });
       const { worked, reason } = yield* connection().pipe(
-        Effect.catch((refused) =>
-          Effect.sync(() => {
-            tell({ reason: refused });
+        // Nobody was let in this time, which the next try may change.
+        Effect.catchTag("SessionError", ({ message }) =>
+          Effect.sync((): Ended => {
+            tell({ reason: message });
             return { worked: false, reason: undefined };
           }),
         ),
