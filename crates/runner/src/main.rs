@@ -175,6 +175,7 @@ type Service = JoinHandle<std::io::Result<()>>;
 
 /// What a session runs beside its browser, and what ends with it.
 struct Session {
+    toolbox: Option<Arc<browser::Toolbox>>,
     compositor: aperture_compositor::Handle,
     egress: Arc<egress::Egress>,
     /// The browser's way out, where its names are answered, and the socket tunnels
@@ -315,7 +316,10 @@ async fn run(
     )
     .context("failed to listen for the extension")?;
 
+    let toolbox = (spec.engine == Engine::Firefox && spec.features.devtools)
+        .then(|| Arc::new(browser::Toolbox::new(spec)));
     let given = browser::Given {
+        toolbox: toolbox.as_deref(),
         display: &display,
         extension_socket: &extension_socket,
         extension: &extension_dir,
@@ -329,6 +333,7 @@ async fn run(
     let mut browser = browser::start(spec, &given)?;
     let devtools_socket = given.devtools_socket();
     let mut session = Session {
+        toolbox,
         compositor,
         egress,
         ways_out,
@@ -633,6 +638,7 @@ impl Session {
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
         let served = live::Live {
+            toolbox: self.toolbox.clone(),
             browser: driver.cdp().cloned(),
             compositor: self.compositor.clone(),
             streams,

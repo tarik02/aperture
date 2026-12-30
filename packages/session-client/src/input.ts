@@ -96,6 +96,7 @@ const acceptDrop = (event: DragEvent) => {
 
 /** What the wiring needs of the session it wires. */
 export interface Wiring {
+  readonly isolated?: boolean;
   readonly send: (message: Outgoing) => void;
   readonly keyboard: Keyboard;
   readonly way: () => PictureWay;
@@ -630,6 +631,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       { passive: false, signal },
     );
   }
+  const transfers = wiring.isolated ? AbortSignal.abort() : signal;
   // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it) and
   // stream live drag hover into the compositor so remote pages show their own drop previews.
   let liveDrag:
@@ -759,7 +761,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         moveLiveDrag(event);
       }
     },
-    { signal },
+    { signal: transfers },
   );
   stage.addEventListener(
     "dragover",
@@ -767,7 +769,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       acceptDrop(event);
       moveLiveDrag(event);
     },
-    { signal },
+    { signal: transfers },
   );
   stage.addEventListener(
     "dragleave",
@@ -776,7 +778,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         endLiveDrag();
       }
     },
-    { signal },
+    { signal: transfers },
   );
   window.addEventListener(
     "dragend",
@@ -784,7 +786,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       activeSessionFiles = undefined;
       endLiveDrag();
     },
-    { signal },
+    { signal: transfers },
   );
   window.addEventListener(
     "keydown",
@@ -795,7 +797,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         cancelPendingPreviewDrop();
       }
     },
-    { capture: true, signal },
+    { capture: true, signal: transfers },
   );
   stage.addEventListener(
     "drop",
@@ -948,7 +950,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
         wiring.failed("a drop", cause),
       );
     },
-    { signal },
+    { signal: transfers },
   );
 
   // The keyboard. A key goes as the physical key it is where the session's keyboard, a US
@@ -1129,6 +1131,10 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       return;
     }
     event.preventDefault();
+    if (wiring.isolated) {
+      keyboard.paste();
+      return;
+    }
     pasted(texts(carried), filesOf(carried)).catch((cause: unknown) =>
       wiring.failed("a paste", cause),
     );
@@ -1149,7 +1155,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       }
       handlePaste(event);
     },
-    { signal },
+    { signal: transfers },
   );
 
   if (typeof ResizeObserver !== "undefined") {

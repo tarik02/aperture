@@ -101,7 +101,7 @@ pub struct Options {
     /// screenshots kept), `clipboard` (what is copied passes between sessions and their
     /// clients), `mcp` (the automation endpoint), `cdp` (the CDP endpoint), `devtools` (the
     /// workbench inspector), `tunnel` (clients attach tunnels). DevTools is on by default
-    /// for a standalone Chromium session. Sound, CDP and DevTools require Chromium.
+    /// for standalone Chromium and Firefox sessions. Sound and CDP require Chromium.
     /// The last word on one counts. May be repeated:
     /// `--feature +sound --feature -uploads`.
     #[arg(

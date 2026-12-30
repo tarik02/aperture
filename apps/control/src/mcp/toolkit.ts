@@ -118,7 +118,7 @@ const SessionsCreate = writes(
       engine: Schema.optional(
         Engine.annotate(
           said(
-            "Browser engine (webkit is WebKitGTK). Defaults to chromium, or inherits the snapshot's engine, which must match. Only Chromium supports sound, CDP, DevTools and mobile emulation.",
+            "Browser engine (webkit is WebKitGTK). Defaults to chromium, or inherits the snapshot's engine, which must match. DevTools works on Chromium and Firefox. Sound, CDP and mobile emulation require Chromium.",
           ),
         ),
       ),

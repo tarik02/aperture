@@ -1,5 +1,8 @@
 //! The session's browser: one engine in a sandbox of its own, from its start to its end.
 
+mod toolbox;
+pub use toolbox::Toolbox;
+
 use std::{fs, path::Path, process::Stdio, time::Duration};
 
 use anyhow::Context;
@@ -127,6 +130,7 @@ const FILES: &str = "/files";
 
 /// What is outside the sandbox that the browser is given in it.
 pub struct Given<'a> {
+    pub toolbox: Option<&'a Toolbox>,
     /// The compositor's socket. Its directory is the browser's runtime directory.
     pub display: &'a Path,
     /// Where the extension's host reports.
@@ -284,72 +288,16 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
     } = *given;
     let profile = &spec.profile;
     let sockets = display.parent().context("the display has no directory")?;
-    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
-    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
-        // The processes the browser sees are then all of the container's, and their ids
-        // are the ones `/proc` knows them by.
-        true => command.args(["--bind", "/proc", "/proc"]),
-        false => command.args(["--unshare-pid", "--proc", "/proc"]),
-    };
-    command.args([
-        "--clearenv",
-        "--dev",
-        "/dev",
-        "--tmpfs",
-        "/tmp",
-        "--dir",
-        "/run",
-    ]);
-    for root in SYSTEM_ROOTS {
-        let there = Path::new(root).exists();
-        if *root == STORE
-            && let Some(store) = &spec.tools.browser_store
-        {
-            if there {
-                command.args(["--overlay-src", root]);
-                command.arg("--overlay-src").arg(store);
-                command.args(["--ro-overlay", root]);
-            } else {
-                command.arg("--ro-bind").arg(store).arg(root);
-            }
-        } else if there {
-            command.args(["--ro-bind", root, root]);
-        }
-    }
+    base(command, &spec.tools);
     etc(command, spec, given, home)?;
     if spec.engine != Engine::Chromium {
-        for path in [
-            "/sys/block",
-            "/sys/bus",
-            "/sys/class",
-            "/sys/dev",
-            "/sys/devices",
-        ] {
-            command.args(["--dir", path]);
-        }
-        command.args([
-            "--setenv",
-            "PATH",
-            "/usr/bin:/bin",
-            "--setenv",
-            "GTK_A11Y",
-            "none",
-            "--setenv",
-            "GDK_BACKEND",
-            "wayland",
-            "--setenv",
-            "GSETTINGS_BACKEND",
-            "memory",
-        ]);
-        if render_node.is_none() {
-            command.args(["--setenv", "GSK_RENDERER", "cairo"]);
-        }
         let program = spec
             .tools
             .browser(spec.engine)
             .context("no browser executable")?;
-        if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
-            command.arg("--ro-bind").arg(program).arg(program);
+        gtk(command, program, render_node.is_some());
+        if let Some(toolbox) = given.toolbox {
+            toolbox.configure(command)?;
         }
         if spec.engine == Engine::Firefox {
             let certutil = spec
@@ -489,6 +437,73 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         .arg("APERTURE_EXTENSION_SOCKET")
         .arg(extension_socket);
     Ok(())
+}
+
+fn base(command: &mut Command, tools: &aperture_runner::Tools) {
+    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
+    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
+        // The processes the browser sees are then all of the container's, and their ids
+        // are the ones `/proc` knows them by.
+        true => command.args(["--bind", "/proc", "/proc"]),
+        false => command.args(["--unshare-pid", "--proc", "/proc"]),
+    };
+    command.args([
+        "--clearenv",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--dir",
+        "/run",
+    ]);
+    for root in SYSTEM_ROOTS {
+        let there = Path::new(root).exists();
+        if *root == STORE
+            && let Some(store) = &tools.browser_store
+        {
+            if there {
+                command.args(["--overlay-src", root]);
+                command.arg("--overlay-src").arg(store);
+                command.args(["--ro-overlay", root]);
+            } else {
+                command.arg("--ro-bind").arg(store).arg(root);
+            }
+        } else if there {
+            command.args(["--ro-bind", root, root]);
+        }
+    }
+}
+
+fn gtk(command: &mut Command, program: &Path, gpu: bool) {
+    for path in [
+        "/sys/block",
+        "/sys/bus",
+        "/sys/class",
+        "/sys/dev",
+        "/sys/devices",
+    ] {
+        command.args(["--dir", path]);
+    }
+    command.args([
+        "--setenv",
+        "PATH",
+        "/usr/bin:/bin",
+        "--setenv",
+        "GTK_A11Y",
+        "none",
+        "--setenv",
+        "GDK_BACKEND",
+        "wayland",
+        "--setenv",
+        "GSETTINGS_BACKEND",
+        "memory",
+    ]);
+    if !gpu {
+        command.args(["--setenv", "GSK_RENDERER", "cairo"]);
+    }
+    if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
+        command.arg("--ro-bind").arg(program).arg(program);
+    }
 }
 
 fn identity(command: &mut Command, spec: &Spec) -> (libc::uid_t, libc::gid_t) {
@@ -638,6 +653,7 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
 
 fn firefox_preferences(spec: &Spec) -> String {
     let mut prefs = serde_json::json!({
+        "devtools.policy.disabled": true,
         "network.proxy.type": 1,
         "network.proxy.socks": "127.0.0.1",
         "network.proxy.socks_port": PROXY_PORT,

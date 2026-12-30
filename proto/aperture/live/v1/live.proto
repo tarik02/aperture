@@ -170,6 +170,8 @@ message Features {
   // `rest` is taken. Without, a client that is left stays among the members until it closes.
   bool rest = 15;
   optional bool page_mode = 16;
+  // Native inspector when present; otherwise the Chromium frontend.
+  optional string inspector = 17;
 }
 
 message Grant {

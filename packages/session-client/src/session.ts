@@ -11,6 +11,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
   type Address,
+  authenticated,
   devtoolsUrl,
   faviconUrl,
   fileUrl,
@@ -204,6 +205,12 @@ export interface SessionService {
    */
   readonly setBackground: (background: boolean) => Effect.Effect<void>;
   readonly lease: (action: LeaseAction) => Effect.Effect<void>;
+  /** A separate Firefox viewer for one tab. Its socket and input end with the scope. */
+  readonly attachToolbox: (
+    tab: number,
+    surfaces: Input.Surfaces,
+    status: (state: "shown" | "closed") => void,
+  ) => Effect.Effect<void, never, Scope.Scope>;
   /**
    * Shows the picture in the surfaces and takes their input, until the scope closes. One
    * set of surfaces at a time.
@@ -731,25 +738,35 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   // Tiles are drawn in the order they came: each is a part of the picture before it.
   const tiles = yield* Queue.unbounded<Tile>();
-  const drawTile = Effect.fnUntraced(function* (tile: Tile) {
-    const image = yield* Effect.tryPromise(() =>
-      createImageBitmap(new Blob([new Uint8Array(tile.png)], { type: "image/png" })),
-    ).pipe(
-      Effect.catch((cause) =>
-        // The part of the picture stays as it was until a tile covers it again.
-        Effect.sync(() => console.warn("A tile of the session's picture was not decoded", cause)),
-      ),
+  const drawTiles = (updates: Queue.Queue<Tile>, draw: (tile: Tile, image: ImageBitmap) => void) =>
+    Effect.forever(
+      Effect.gen(function* () {
+        const tile = yield* Queue.take(updates);
+        const image = yield* Effect.tryPromise(() =>
+          createImageBitmap(new Blob([new Uint8Array(tile.png)], { type: "image/png" })),
+        ).pipe(
+          Effect.catch((cause) =>
+            // The part of the picture stays as it was until a tile covers it again.
+            Effect.sync(() =>
+              console.warn("A tile of the session's picture was not decoded", cause),
+            ),
+          ),
+        );
+        if (image === undefined) {
+          return;
+        }
+        draw(tile, image);
+        image.close();
+      }),
     );
-    if (image === undefined) {
-      return;
-    }
-    if (tile.tab === snapshot.selected && way === "tiles") {
-      surface.draw(image, tile.x, tile.y, tile.width, tile.height);
-      syncDrawn();
-    }
-    image.close();
-  });
-  runFork(Effect.forever(Queue.take(tiles).pipe(Effect.flatMap(drawTile))));
+  runFork(
+    drawTiles(tiles, (tile, image) => {
+      if (tile.tab === snapshot.selected && way === "tiles") {
+        surface.draw(image, tile.x, tile.y, tile.width, tile.height);
+        syncDrawn();
+      }
+    }),
+  );
 
   /** What the session copied goes to the clipboard here, where the browser lets it. */
   const copied = (forms: readonly ClipboardForm[]) => {
@@ -1173,6 +1190,74 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
   };
 
+  const attachToolbox = Effect.fn("Session.attachToolbox")(function* (
+    tab: number,
+    surfaces: Input.Surfaces,
+    status: (state: "shown" | "closed") => void,
+  ) {
+    const { canvas, stage } = surfaces;
+    const picture = makeSurface();
+    picture.attach(canvas);
+    const updates = yield* Queue.unbounded<Tile>();
+    const url = authenticated(address, "/devtools/firefox");
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const resized = () => {
+      const { clientWidth: width, clientHeight: height } = stage;
+      if (width > 0 && height > 0) {
+        viewer.send({ case: "viewport", value: { width, height, scale: 1 } });
+      }
+    };
+    let shown = false;
+    let closed = false;
+    const viewer = yield* Socket.open(url.toString(), {
+      opened() {
+        viewer.send({ case: "hello", value: { tab, pixels: PIXELS.tiles } });
+        resized();
+      },
+      message(message) {
+        if (message.case === "tile" && message.value.tab === tab) {
+          Queue.offerUnsafe(updates, message.value);
+        } else if (message.case === "cursor") {
+          const { cursor } = message.value;
+          canvas.style.cursor = cursor.case === "hidden" ? "none" : (cursor.value ?? "default");
+        }
+      },
+      closed() {
+        closed = true;
+        canvas.width = 0;
+        status("closed");
+      },
+    });
+    yield* Effect.forkScoped(
+      drawTiles(updates, (tile, image) => {
+        if (closed) {
+          return;
+        }
+        picture.draw(image, tile.x, tile.y, tile.width, tile.height);
+        if (!shown) {
+          shown = true;
+          status("shown");
+        }
+      }),
+    );
+    yield* Input.wire(surfaces, {
+      ...wiring,
+      isolated: true,
+      send: viewer.send,
+      keyboard: makeKeyboard((code, pressed) =>
+        viewer.send({ case: "key", value: { code, pressed } }),
+      ),
+      way: () => "tiles",
+      watched: () => picture.size(),
+      watchedTab: () => tab,
+      resized,
+      touchscreen: () => false,
+      menuAt: () => undefined,
+      dismissMenu: () => undefined,
+      dragged: () => undefined,
+    });
+  });
+
   const attach = Effect.fn("Session.attach")(function* (surfaces: Input.Surfaces) {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -1490,6 +1575,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     lease: (action) =>
       Effect.sync(() => send({ case: "lease", value: { action: LEASE_ACTIONS[action] } })),
     attach,
+    attachToolbox,
     focus: Effect.sync(() => attached?.keys.focus({ preventScroll: true })),
     dismissMenu: Effect.sync(() => update({ menu: undefined })),
     copyPicture: (url) => Effect.sync(() => send({ case: "copyPicture", value: { url } })),

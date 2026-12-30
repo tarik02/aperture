@@ -162,6 +162,8 @@
             }
             ''
               mkdir -p $out/bin
+              find ${pkgs.firefox-esr-unwrapped}/lib -name libxul.so -printf '%h\n' > $out/bin/aperture-firefox-root
+              test -s $out/bin/aperture-firefox-root
               makeWrapper ${lib.getExe pkgs.firefox-esr-unwrapped} $out/bin/firefox \
                 ${browserAppearance} \
                 --prefix XDG_DATA_DIRS : ${gtk3Schemas}:${pkgs.adwaita-icon-theme}/share \

@@ -1042,62 +1042,6 @@ impl Client {
         // is narrower than a window gets.
         let zoom = self.target().map_or(1.0, |target| target.zoom);
         let input = match message {
-            Message::PointerMotion(m) => Input::PointerMotion {
-                window,
-                x: m.x * zoom,
-                y: m.y * zoom,
-            },
-            Message::PointerButton(m) => {
-                let button = match m.button.as_known() {
-                    Some(pb::MouseButton::MOUSE_BUTTON_LEFT) => Button::Left,
-                    Some(pb::MouseButton::MOUSE_BUTTON_RIGHT) => Button::Right,
-                    Some(pb::MouseButton::MOUSE_BUTTON_MIDDLE) => Button::Middle,
-                    Some(pb::MouseButton::MOUSE_BUTTON_BACK) => Button::Back,
-                    Some(pb::MouseButton::MOUSE_BUTTON_FORWARD) => Button::Forward,
-                    Some(pb::MouseButton::MOUSE_BUTTON_UNSPECIFIED) | None => return,
-                };
-                Input::PointerButton {
-                    window,
-                    x: m.x * zoom,
-                    y: m.y * zoom,
-                    button,
-                    pressed: m.pressed,
-                }
-            }
-            Message::PointerScroll(m) => Input::PointerScroll {
-                window,
-                x: m.x * zoom,
-                y: m.y * zoom,
-                dx: m.dx,
-                dy: m.dy,
-            },
-            Message::PointerLeave(_) => Input::PointerLeave,
-            Message::Touch(m) => {
-                let phase = match m.phase.as_known() {
-                    Some(pb::TouchPhase::TOUCH_PHASE_DOWN) => TouchPhase::Down,
-                    Some(pb::TouchPhase::TOUCH_PHASE_MOVE) => TouchPhase::Move,
-                    Some(pb::TouchPhase::TOUCH_PHASE_UP) => TouchPhase::Up,
-                    Some(pb::TouchPhase::TOUCH_PHASE_CANCEL) => TouchPhase::Cancel,
-                    Some(pb::TouchPhase::TOUCH_PHASE_UNSPECIFIED) | None => return,
-                };
-                Input::Touch {
-                    window,
-                    id: m.id,
-                    phase,
-                    x: m.x * zoom,
-                    y: m.y * zoom,
-                }
-            }
-            Message::Key(m) => Input::Key {
-                window,
-                code: m.code,
-                pressed: m.pressed,
-            },
-            Message::Text(m) => Input::Text {
-                window,
-                text: m.text,
-                composing: m.composing,
-            },
             Message::Drop(m) => {
                 self.clear_drag_preview();
                 let Some(content) = m.content.into_option().and_then(|m| self.content(m)) else {
@@ -1147,26 +1091,12 @@ impl Client {
                 | Some(pb::DragPhase::DRAG_PHASE_UNSPECIFIED)
                 | None => return,
             },
-            Message::Hello(_)
-            | Message::Rest(_)
-            | Message::Select(_)
-            | Message::Viewport(_)
-            | Message::Device(_)
-            | Message::Background(_)
-            | Message::SetMode(_)
-            | Message::Lease(_)
-            | Message::RtcOffer(_)
-            | Message::VideoShown(_)
-            | Message::Clipboard(_)
-            | Message::Go(_)
-            | Message::CopyPicture(_)
-            | Message::Close(_)
-            | Message::MoveTab(_)
-            | Message::SetAutoClose(_)
-            | Message::Follow(_)
-            | Message::Draw(_)
-            | Message::Pointing(_)
-            | Message::FilesChosen(_) => return,
+            other => {
+                let Some(input) = direct_input(window, zoom, other) else {
+                    return;
+                };
+                input
+            }
         };
         if self.live.presence.input(self.member.id, tab, input) {
             self.live.idle.used(tab);
@@ -1468,4 +1398,71 @@ fn preview_extension(mime: &str) -> &'static str {
     mime_guess::get_mime_extensions_str(base)
         .and_then(|exts| exts.first().copied())
         .unwrap_or("bin")
+}
+
+pub(super) fn direct_input(
+    window: WindowId,
+    zoom: f64,
+    message: client_message::Message,
+) -> Option<Input> {
+    use client_message::Message;
+    Some(match message {
+        Message::PointerMotion(m) => Input::PointerMotion {
+            window,
+            x: m.x * zoom,
+            y: m.y * zoom,
+        },
+        Message::PointerButton(m) => {
+            let button = match m.button.as_known() {
+                Some(pb::MouseButton::MOUSE_BUTTON_LEFT) => Button::Left,
+                Some(pb::MouseButton::MOUSE_BUTTON_RIGHT) => Button::Right,
+                Some(pb::MouseButton::MOUSE_BUTTON_MIDDLE) => Button::Middle,
+                Some(pb::MouseButton::MOUSE_BUTTON_BACK) => Button::Back,
+                Some(pb::MouseButton::MOUSE_BUTTON_FORWARD) => Button::Forward,
+                Some(pb::MouseButton::MOUSE_BUTTON_UNSPECIFIED) | None => return None,
+            };
+            Input::PointerButton {
+                window,
+                x: m.x * zoom,
+                y: m.y * zoom,
+                button,
+                pressed: m.pressed,
+            }
+        }
+        Message::PointerScroll(m) => Input::PointerScroll {
+            window,
+            x: m.x * zoom,
+            y: m.y * zoom,
+            dx: m.dx,
+            dy: m.dy,
+        },
+        Message::PointerLeave(_) => Input::PointerLeave,
+        Message::Touch(m) => {
+            let phase = match m.phase.as_known() {
+                Some(pb::TouchPhase::TOUCH_PHASE_DOWN) => TouchPhase::Down,
+                Some(pb::TouchPhase::TOUCH_PHASE_MOVE) => TouchPhase::Move,
+                Some(pb::TouchPhase::TOUCH_PHASE_UP) => TouchPhase::Up,
+                Some(pb::TouchPhase::TOUCH_PHASE_CANCEL) => TouchPhase::Cancel,
+                Some(pb::TouchPhase::TOUCH_PHASE_UNSPECIFIED) | None => return None,
+            };
+            Input::Touch {
+                window,
+                id: m.id,
+                phase,
+                x: m.x * zoom,
+                y: m.y * zoom,
+            }
+        }
+        Message::Key(m) => Input::Key {
+            window,
+            code: m.code,
+            pressed: m.pressed,
+        },
+        Message::Text(m) => Input::Text {
+            window,
+            text: m.text,
+            composing: m.composing,
+        },
+        _ => return None,
+    })
 }

@@ -153,7 +153,9 @@ impl Client {
             mcp: buffa::MessageField::some(self.told(Area::Mcp)),
             cdp: buffa::MessageField::some(self.told(Area::Cdp)),
             devtools: buffa::MessageField::some(pb::Grant {
-                write: self.live.features.devtools && self.access.writes(Area::Cdp),
+                write: self.only.is_none()
+                    && self.live.features.devtools
+                    && self.access.writes(Area::Cdp),
                 ..Default::default()
             }),
             tunnel: buffa::MessageField::some(self.told(Area::Tunnel)),
@@ -161,6 +163,7 @@ impl Client {
             touch: true,
             rest: true,
             page_mode: Some(self.live.browser.is_some()),
+            inspector: self.live.toolbox.as_ref().map(|_| "firefox".to_owned()),
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

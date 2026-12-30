@@ -52,6 +52,7 @@ use crate::{
 /// What the live endpoints serve.
 #[derive(Clone)]
 pub struct Live {
+    pub toolbox: Option<Arc<crate::browser::Toolbox>>,
     /// The browser, for what is asked of it directly.
     pub browser: Option<cdp::Client>,
     pub compositor: Handle,
@@ -91,6 +92,7 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
     let listener = tokio::net::UnixListener::bind(socket)?;
     let mut app = Router::new()
         .route("/ws", get(session_socket))
+        .route("/devtools/firefox", get(super::toolbox::socket))
         .route("/targets", get(targets_list).post(target_open))
         .route("/targets/{id}", delete(target_close))
         .route("/targets/{id}/screenshot.png", get(screenshot))

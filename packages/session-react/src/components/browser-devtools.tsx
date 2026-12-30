@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { Wrench, X } from "lucide-react";
 import {
@@ -9,6 +9,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@aperture-browser/ui/components/dropdown-menu";
+import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { cn } from "@aperture-browser/ui/utils";
 import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
@@ -81,7 +82,7 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
   const { features, devtools, inspectors } = useWorkbench();
   const session = useSession();
   const target = useWatchedTarget();
-  const { connection, targets } = useSessionSnapshot();
+  const { connection, targets, features: access } = useSessionSnapshot();
   const visible = features.devtools && devtools.open;
   const side = devtools.dock !== "bottom";
   const left = devtools.dock === "left";
@@ -128,19 +129,90 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
         minSize="20%"
         className="aperture:flex aperture:flex-col aperture:bg-background"
       >
-        {opened.map((one) => (
-          <iframe
-            key={one.id}
-            src={session.devtoolsUrl(one.id)}
-            title="Browser DevTools"
-            data-devtools-target={one.id}
-            hidden={!visible || one.id !== target?.id}
-            referrerPolicy="no-referrer"
-            allow="clipboard-read; clipboard-write"
-            className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
-          />
-        ))}
+        {opened.map((one) =>
+          access.inspector === "firefox" ? (
+            <FirefoxToolbox
+              key={one.id}
+              tab={one.tab}
+              id={one.id}
+              hidden={!visible || one.id !== target?.id}
+            />
+          ) : (
+            <iframe
+              key={one.id}
+              src={session.devtoolsUrl(one.id)}
+              title="Browser DevTools"
+              data-devtools-target={one.id}
+              hidden={!visible || one.id !== target?.id}
+              referrerPolicy="no-referrer"
+              allow="clipboard-read; clipboard-write"
+              className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
+            />
+          ),
+        )}
       </Panel>
     </Group>
+  );
+}
+
+function FirefoxToolbox({
+  tab,
+  id,
+  hidden,
+}: {
+  readonly tab: number;
+  readonly id: string;
+  readonly hidden: boolean;
+}) {
+  const session = useSession();
+  const stage = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const keys = useRef<HTMLTextAreaElement>(null);
+  const [status, setStatus] = useState<"opening" | "shown" | "closed">("opening");
+  useFork(() => {
+    if (!stage.current || !video.current || !canvas.current || !keys.current) {
+      return undefined;
+    }
+    return session.effect.attachToolbox(
+      tab,
+      { stage: stage.current, video: video.current, canvas: canvas.current, keys: keys.current },
+      setStatus,
+    );
+  }, [session, tab]);
+  return (
+    <div
+      ref={stage}
+      data-devtools-target={id}
+      hidden={hidden}
+      className="aperture:relative aperture:min-h-0 aperture:min-w-0 aperture:flex-1 aperture:overflow-hidden"
+    >
+      <video ref={video} hidden muted />
+      <canvas
+        ref={canvas}
+        aria-label="Firefox Developer Tools"
+        className="aperture:absolute aperture:inset-0 aperture:size-full aperture:touch-none aperture:object-contain"
+      />
+      <textarea
+        ref={keys}
+        data-toolbox-keys=""
+        aria-label="Keyboard of Firefox Developer Tools"
+        className="aperture:absolute aperture:top-0 aperture:left-0 aperture:size-px aperture:resize-none aperture:opacity-0"
+        autoCorrect="off"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      {status !== "shown" && (
+        <div
+          role="status"
+          className="aperture:absolute aperture:inset-0 aperture:grid aperture:place-items-center aperture:text-sm aperture:text-muted-foreground"
+        >
+          {status === "opening"
+            ? "Opening Firefox Developer Tools…"
+            : "Firefox Developer Tools disconnected. Close and reopen to retry."}
+        </div>
+      )}
+    </div>
   );
 }

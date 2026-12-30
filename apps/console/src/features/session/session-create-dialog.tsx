@@ -181,7 +181,8 @@ function CreateForm({ from: initial, onDone }: { from: SessionStart; onDone: () 
             </div>
             {engine === "chromium" ? null : (
               <FieldDescription>
-                Experimental. Sound, DevTools, CDP and mobile emulation require Chromium.
+                Experimental. Sound, CDP and mobile emulation require Chromium.
+                {engine === "webkit" && " DevTools is unavailable."}
               </FieldDescription>
             )}
           </TabsContent>

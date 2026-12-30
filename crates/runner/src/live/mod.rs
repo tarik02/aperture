@@ -21,6 +21,7 @@ pub mod sound;
 mod state;
 pub mod stream;
 mod tiles;
+mod toolbox;
 pub mod uploads;
 
 pub use encoders::frame_layouts;

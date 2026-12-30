@@ -102,6 +102,7 @@ export interface Features {
   readonly cdp: Grant;
   /** Write: the browser's inspector in the workbench. */
   readonly devtools: Grant;
+  readonly inspector?: string | undefined;
   /** Write: attaching a tunnel. */
   readonly tunnel: Grant;
   /** The largest file that is put into the session, in bytes; any size where none. */
@@ -151,6 +152,7 @@ export const featuresOf = (features: pb.Features): Features => ({
   mcp: grantOf(features.mcp),
   cdp: grantOf(features.cdp),
   devtools: grantOf(features.devtools),
+  inspector: features.inspector,
   tunnel: grantOf(features.tunnel),
   uploadMost: features.uploadMost === undefined ? null : Number(features.uploadMost),
   touch: features.touch,

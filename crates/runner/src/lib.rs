@@ -278,7 +278,7 @@ impl Features {
             Engine::Firefox | Engine::Webkit => Self {
                 sound: false,
                 cdp: false,
-                devtools: false,
+                devtools: engine == Engine::Firefox && self.devtools,
                 ..self
             },
         }
