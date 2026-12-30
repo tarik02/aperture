@@ -142,6 +142,16 @@ async fn bind(
     Ok(())
 }
 
+fn prune_windows(bindings: &mut Bindings, labels: &Labels, pages: &watch::Sender<Vec<Page>>) {
+    bindings.retain(|id, owner| labels.get(id) == Some(&Some(owner.tab)));
+    prune_pages(pages, bindings);
+}
+
+fn prune_contexts(bindings: &mut Bindings, contexts: &[Context], pages: &watch::Sender<Vec<Page>>) {
+    bindings.retain(|_, owner| contexts.iter().any(|c| c.context == owner.context));
+    prune_pages(pages, bindings);
+}
+
 fn prune_pages(pages: &watch::Sender<Vec<Page>>, bindings: &Bindings) {
     pages.send_if_modified(|list| {
         let len = list.len();
@@ -163,8 +173,7 @@ async fn refresh(
     published: &watch::Sender<Vec<Page>>,
 ) -> anyhow::Result<(Bindings, Vec<Page>)> {
     let mut contexts = tree(transport).await?;
-    bindings.retain(|_, owner| contexts.iter().any(|c| c.context == owner.context));
-    prune_pages(published, &bindings);
+    prune_contexts(&mut bindings, &contexts, published);
     let bind = bind(
         transport,
         compositor,
@@ -219,8 +228,7 @@ pub(super) async fn follow(
     let mut bindings = Bindings::new();
     'refresh: loop {
         let before = labels(&windows.borrow_and_update(), &prefix);
-        bindings.retain(|id, owner| before.get(id) == Some(&Some(owner.tab)));
-        prune_pages(&pages, &bindings);
+        prune_windows(&mut bindings, &before, &pages);
         let update = refresh(
             transport.as_ref(),
             &compositor,
@@ -283,4 +291,61 @@ pub(super) async fn follow(
         }
     }
     pages.send_replace(Vec::new());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: WindowId = WindowId(1);
+    const B: WindowId = WindowId(2);
+
+    fn published() -> (Bindings, watch::Sender<Vec<Page>>) {
+        let owner = |tab, id: &str| Owner {
+            tab,
+            context: id.into(),
+        };
+        let bindings = Bindings::from([(A, owner(11, "a")), (B, owner(22, "b"))]);
+        let pages = bindings
+            .iter()
+            .map(|(&window, owner)| Page {
+                window,
+                id: owner.context.clone(),
+                title: String::new(),
+                url: String::new(),
+                opener: None,
+                history: History::default(),
+            })
+            .collect();
+        (bindings, watch::Sender::new(pages))
+    }
+
+    fn assert_only_b(bindings: &Bindings, pages: &[Page]) {
+        assert_eq!(bindings.len(), 1);
+        assert_eq!(bindings[&B].context, "b");
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].id, "b");
+    }
+
+    #[test]
+    fn changed_or_withdrawn_label_releases_the_same_window_for_rebinding() {
+        for label in [Some(33), None] {
+            let (mut bindings, pages) = published();
+            let labels = Labels::from([(A, label), (B, Some(22))]);
+            prune_windows(&mut bindings, &labels, &pages);
+            assert_only_b(&bindings, &pages.borrow());
+        }
+    }
+
+    #[test]
+    fn missing_context_releases_a_still_labeled_window() {
+        let (mut bindings, pages) = published();
+        let context = |id: &str| Context {
+            context: id.into(),
+            original_opener: None,
+            url: String::new(),
+        };
+        prune_contexts(&mut bindings, &[context("b"), context("c")], &pages);
+        assert_only_b(&bindings, &pages.borrow());
+    }
 }
