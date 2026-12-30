@@ -10,7 +10,7 @@ use tokio::{
 };
 use tracing::debug;
 
-use super::Page;
+use super::Pages;
 use crate::pages::{Bindings, CALL, DRAG_TARGET, SCRIPT, TYPING};
 
 #[derive(Deserialize)]
@@ -39,9 +39,9 @@ async fn roots(transport: &dyn BiDiTransport) -> anyhow::Result<Vec<Frame>> {
 pub(super) async fn owner(
     transport: &dyn BiDiTransport,
     context: &str,
-    pages: &watch::Receiver<Vec<Page>>,
+    pages: &watch::Receiver<Pages>,
 ) -> Option<String> {
-    let live = |id: &str| pages.borrow().iter().any(|page| page.id == id);
+    let live = |id: &str| pages.borrow().bound.iter().any(|page| page.id == id);
     if live(context) {
         return Some(context.to_owned());
     }
@@ -99,7 +99,7 @@ pub(super) async fn install(transport: &dyn BiDiTransport) -> anyhow::Result<()>
 
 pub(super) async fn follow(
     transport: Arc<dyn BiDiTransport>,
-    pages: watch::Receiver<Vec<Page>>,
+    pages: watch::Receiver<Pages>,
     bindings: Bindings,
 ) {
     let mut events = transport.events();

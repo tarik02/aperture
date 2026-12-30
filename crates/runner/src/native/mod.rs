@@ -8,6 +8,7 @@ use aperture_runner::{Cdp, Engine, Spec};
 use async_trait::async_trait;
 use browse_core::TabDriver;
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -23,6 +24,27 @@ pub struct Page {
     pub history: History,
 }
 
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Pages {
+    pub bound: Vec<Page>,
+    /// A live context between verified windows keeps its tab, but cannot take input.
+    pub unbound: BTreeSet<String>,
+}
+
+impl Pages {
+    pub fn contains(&self, id: &str) -> bool {
+        self.unbound.contains(id) || self.bound.iter().any(|page| page.id == id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bound.is_empty() && self.unbound.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.bound.len() + self.unbound.len()
+    }
+}
+
 #[derive(Clone, serde::Deserialize)]
 pub struct Saved {
     pub filepath: PathBuf,
@@ -32,7 +54,7 @@ pub struct Saved {
 #[async_trait]
 pub trait Native: Send + Sync {
     fn downloads(&self) -> broadcast::Receiver<Saved>;
-    fn pages(&self) -> watch::Receiver<Vec<Page>>;
+    fn pages(&self) -> watch::Receiver<Pages>;
     async fn open(&self) -> anyhow::Result<String>;
     async fn close(&self, id: &str) -> anyhow::Result<()>;
     async fn attach(&self, id: &str) -> anyhow::Result<Arc<dyn TabDriver>>;
