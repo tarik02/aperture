@@ -522,6 +522,15 @@ impl Tabs {
         &self.0.events
     }
 
+    pub fn between_windows(&self, name: &str) -> bool {
+        let tab = name.parse::<u32>().ok();
+        self.0
+            .open
+            .borrow()
+            .iter()
+            .any(|t| !t.bound && (Some(t.tab) == tab || t.id.eq_ignore_ascii_case(name)))
+    }
+
     /// Gives the target's page a viewport, as near to the one asked for as it can be
     /// given; it keeps its scale when none is named. With `own` the size is the page's
     /// own, which watching it does not change; without, it is that of whoever holds the
