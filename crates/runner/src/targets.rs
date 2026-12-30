@@ -82,6 +82,17 @@ pub enum Mode {
     Mobile,
 }
 
+/// The tab's lifetime, independent of whether it can currently take input.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Tab {
+    pub id: String,
+    pub tab: u32,
+    pub title: String,
+    pub url: String,
+    pub opener: Option<String>,
+    pub bound: bool,
+}
+
 /// A page and the window that shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
@@ -258,6 +269,17 @@ struct Ready {
 }
 
 impl Ready {
+    fn tab(&self, id: &str, bound: bool) -> Tab {
+        Tab {
+            id: id.to_owned(),
+            tab: self.tab,
+            title: self.title.clone(),
+            url: self.url.clone(),
+            opener: self.opener.clone(),
+            bound,
+        }
+    }
+
     /// How a tab the page opens is shown from its start: as this one is, and of its size
     /// where that is a phone's or its own.
     fn like(&self) -> Like {
@@ -343,6 +365,7 @@ struct Kept {
 struct State {
     bindings: HashMap<i64, Binding>,
     ready: HashMap<String, Ready>,
+    unbound: HashMap<String, Ready>,
     /// The tabs in the strip's order, by their numbers.
     order: Vec<u32>,
     last_tab: u32,
@@ -435,7 +458,10 @@ impl State {
             return;
         }
         self.order.retain(|tab| {
-            self.ready.values().any(|ready| ready.tab == *tab)
+            self.ready
+                .values()
+                .chain(self.unbound.values())
+                .any(|ready| ready.tab == *tab)
                 || self.returning.iter().any(|kept| kept.tab == *tab)
         });
     }
@@ -459,6 +485,7 @@ struct Inner {
     /// One pass at a time: passes read the browser's targets and then change the state.
     reconciling: tokio::sync::Mutex<()>,
     targets: watch::Sender<Vec<Target>>,
+    open: watch::Sender<Vec<Tab>>,
     events: crate::events::Events,
     /// Where the tabs are kept between runs.
     kept: PathBuf,
@@ -695,6 +722,7 @@ impl Registry {
             state: Mutex::new(state),
             reconciling: tokio::sync::Mutex::default(),
             targets: watch::Sender::new(Vec::new()),
+            open: watch::Sender::new(Vec::new()),
             events: Default::default(),
             kept,
             sound,
@@ -765,23 +793,7 @@ impl Registry {
                 self.browser.send_replace(Some(client.clone()));
             }
             crate::native::Browser::Native(native) => {
-                let mut pages = native.pages();
-                let mut windows = self.inner.compositor.windows();
-                let inner = self.inner.clone();
-                tokio::spawn(async move {
-                    loop {
-                        {
-                            let _turn = inner.reconciling.lock().await;
-                            inner.native_pages(&pages.borrow_and_update());
-                        }
-                        loop {
-                            tokio::select! {
-                                changed = pages.changed() => if changed.is_ok() { break } else { return },
-                                changed = windows.changed() => if changed.is_ok() { inner.publish(); } else { return },
-                            }
-                        }
-                    }
-                });
+                tokio::spawn(self.inner.clone().follow_native(native.pages()));
             }
         }
         let inner = Arc::downgrade(&self.inner);
@@ -808,38 +820,52 @@ impl Registry {
         self.inner.targets.subscribe()
     }
 
+    pub fn open_tabs(&self) -> watch::Receiver<Vec<Tab>> {
+        self.inner.open.subscribe()
+    }
+
     pub fn tabs(&self) -> Tabs {
         Tabs(self.inner.clone())
     }
 }
 
 impl Inner {
-    fn native_pages(&self, views: &[crate::native::Page]) {
-        let mut state = self.state.lock().expect("not poisoned");
-        state.bindings.clear();
-        let mut pages = Vec::new();
-        for view in views {
-            let window = i64::from(view.window.0);
-            state.bindings.insert(
-                window,
-                Binding {
-                    window: view.window,
-                    settled: true,
-                    tab: window,
-                    opener: None,
-                },
-            );
-            pages.push(Page {
-                id: view.id.clone(),
-                title: view.title.clone(),
-                url: view.url.clone(),
-                opener: view.opener.clone(),
-                window: Some(window),
-                aside: false,
-            });
+    async fn follow_native(self: Arc<Self>, mut pages: watch::Receiver<crate::native::Pages>) {
+        let mut windows = self.compositor.windows();
+        loop {
+            {
+                let _turn = match self.reconciling.try_lock() {
+                    Ok(turn) => turn,
+                    Err(_) => {
+                        // Opening another page must not delay withdrawing a shared window.
+                        {
+                            let views = pages.borrow_and_update();
+                            self.state.lock().expect("not poisoned").withdraw(&views);
+                        }
+                        self.publish();
+                        tokio::select! {
+                            turn = self.reconciling.lock() => turn,
+                            changed = pages.changed() => if changed.is_ok() { continue } else { return },
+                        }
+                    }
+                };
+                self.native_pages(&pages.borrow_and_update());
+            }
+            loop {
+                tokio::select! {
+                    changed = pages.changed() => if changed.is_ok() { break } else { return },
+                    changed = windows.changed() => if changed.is_ok() { self.publish(); } else { return },
+                }
+            }
         }
-        let (_, placed) = state.settle(&pages);
-        drop(state);
+    }
+
+    fn native_pages(&self, views: &crate::native::Pages) {
+        let placed = self
+            .state
+            .lock()
+            .expect("not poisoned")
+            .settle_native(views);
         for (window, viewport) in placed {
             self.compositor.set_viewport(window, viewport);
         }
@@ -1248,6 +1274,11 @@ impl Inner {
         let state = &mut *state;
         let mut ready: Vec<(&String, &Ready)> = state.ready.iter().collect();
         ready.sort_by_key(|(_, ready)| state.position(ready.tab));
+        let open: Vec<_> = ready
+            .iter()
+            .map(|(id, ready)| ready.tab(id, true))
+            .chain(state.unbound.iter().map(|(id, ready)| ready.tab(id, false)))
+            .collect();
         let targets: Vec<Target> = ready
             .into_iter()
             .filter_map(|(id, ready)| {
@@ -1291,7 +1322,13 @@ impl Inner {
                 mobile: target.mobile,
                 own: target.own,
             });
-            let mut tabs: Vec<KeptTab> = here.chain(state.returning.iter().cloned()).collect();
+            let between = state.kept.tabs.iter().filter(|tab| {
+                open.iter().any(|live| live.tab == tab.tab)
+                    && !targets.iter().any(|t| t.tab == tab.tab)
+            });
+            let mut tabs: Vec<KeptTab> = here
+                .chain(between.chain(&state.returning).cloned())
+                .collect();
             tabs.sort_by_key(|kept| state.position(kept.tab));
             let kept = Kept {
                 last: state.last_tab,
@@ -1306,17 +1343,74 @@ impl Inner {
             }
         }
         self.targets.send_if_modified(|published| {
-            let changed = *published != targets;
-            if changed {
-                self.events.tabs(published, &targets);
-                *published = targets;
+            if *published == targets {
+                return false;
             }
-            changed
+            *published = targets;
+            true
+        });
+        self.open.send_if_modified(|published| {
+            if *published == open {
+                return false;
+            }
+            self.events.tabs(published, &open);
+            *published = open;
+            true
         });
     }
 }
 
 impl State {
+    fn withdraw(&mut self, views: &crate::native::Pages) {
+        for (id, ready) in self.ready.extract_if(|id, ready| {
+            !views
+                .bound
+                .iter()
+                .any(|page| page.id == *id && page.window == ready.window)
+        }) {
+            self.unbound.insert(id, ready);
+        }
+        self.unbound.retain(|id, _| views.contains(id));
+    }
+
+    fn settle_native(&mut self, views: &crate::native::Pages) -> Vec<(WindowId, Viewport)> {
+        self.withdraw(views);
+        self.bindings.clear();
+        let mut pages = Vec::new();
+        let mut placed = Vec::new();
+        for view in &views.bound {
+            let window = i64::from(view.window.0);
+            if let Some(mut ready) = self.unbound.remove(&view.id) {
+                ready.window = view.window;
+                ready.chromium_window = window;
+                ready.browser_tab = window;
+                if let Some(viewport) = ready.asked {
+                    placed.push((view.window, ready.place(viewport)));
+                }
+                self.ready.insert(view.id.clone(), ready);
+            }
+            self.bindings.insert(
+                window,
+                Binding {
+                    window: view.window,
+                    settled: true,
+                    tab: window,
+                    opener: None,
+                },
+            );
+            pages.push(Page {
+                id: view.id.clone(),
+                title: view.title.clone(),
+                url: view.url.clone(),
+                opener: view.opener.clone(),
+                window: Some(window),
+                aside: false,
+            });
+        }
+        placed.extend(self.settle(&pages).1);
+        placed
+    }
+
     /// Takes in the browser's pages: a settled window with exactly one page is that page's
     /// target, and a page that is gone takes its target along. Gives the pages that became
     /// targets, and the viewports their windows get where they start with one of their
@@ -1589,6 +1683,44 @@ mod tests {
             mobile: true,
             own: false,
         }
+    }
+
+    #[test]
+    fn a_native_tab_follows_its_context_not_its_window_or_url() {
+        let view = |id: &str, window| crate::native::Page {
+            id: id.into(),
+            window: WindowId(window),
+            title: String::new(),
+            url: PAGE.into(),
+            opener: None,
+            history: Default::default(),
+        };
+        let mut state = State::default();
+        let mut views = crate::native::Pages::default();
+        views.bound.push(view("a", 1));
+        state.settle_native(&views);
+        let original = state.ready.get_mut("a").unwrap();
+        original.own = true;
+        original.place(PHONE);
+        views.bound.clear();
+        views.unbound.insert("a".into());
+        state.settle_native(&views);
+        assert!(state.ready.is_empty());
+        assert_eq!(state.order, [1]);
+        views.bound.push(view("b", 1));
+        state.settle_native(&views);
+        assert_eq!(state.ready["b"].tab, 2);
+        assert!(!state.ready["b"].own);
+        views.unbound.clear();
+        views.bound.push(view("a", 2));
+        assert_eq!(state.settle_native(&views), [(WindowId(2), PHONE)]);
+        assert_eq!(state.ready["a"].tab, 1);
+        assert!(state.ready["a"].own);
+        assert_eq!(state.order, [1, 2]);
+        views.bound.pop();
+        state.settle_native(&views);
+        assert!(state.unbound.is_empty());
+        assert_eq!(state.order, [2]);
     }
 
     #[test]

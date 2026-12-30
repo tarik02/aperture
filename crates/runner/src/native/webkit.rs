@@ -24,7 +24,7 @@ use tokio::{
 
 use tokio_util::codec::{FramedRead, LinesCodec};
 
-use super::{Native, Page, Saved};
+use super::{Native, Page, Pages, Saved};
 use crate::pages::{Along, Bindings, History, Request};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -130,7 +130,7 @@ struct WebKit {
     bindings: Bindings,
     commands: mpsc::Sender<Command>,
     views: watch::Receiver<Vec<Window>>,
-    pages: watch::Receiver<Vec<Page>>,
+    pages: watch::Receiver<Pages>,
     requests: watch::Receiver<Vec<Request>>,
     downloads: broadcast::Sender<Saved>,
 }
@@ -158,7 +158,7 @@ pub(super) async fn connect(
     let (commands, incoming) = mpsc::channel(32);
     let (views, current) = watch::channel(Vec::new());
     let (requests, asked) = watch::channel(Vec::new());
-    let (pages, ready) = watch::channel(Vec::new());
+    let (pages, ready) = watch::channel(Pages::default());
     let (downloads, _) = broadcast::channel(128);
     let saved = downloads.clone();
     let bindings = Bindings::default();
@@ -230,7 +230,7 @@ async fn follow(
 async fn bind(
     mut views: watch::Receiver<Vec<Window>>,
     mut windows: watch::Receiver<Vec<WindowInfo>>,
-    pages: watch::Sender<Vec<Page>>,
+    pages: watch::Sender<Pages>,
 ) {
     loop {
         let next = {
@@ -260,10 +260,10 @@ async fn bind(
                 .collect()
         };
         pages.send_if_modified(|old| {
-            if *old == next {
+            if old.bound == next {
                 return false;
             }
-            *old = next;
+            old.bound = next;
             true
         });
         tokio::select! {
@@ -292,7 +292,7 @@ impl Native for WebKit {
         self.downloads.subscribe()
     }
 
-    fn pages(&self) -> watch::Receiver<Vec<Page>> {
+    fn pages(&self) -> watch::Receiver<Pages> {
         self.pages.clone()
     }
     fn bindings(&self) -> &Bindings {
@@ -310,7 +310,7 @@ impl Native for WebKit {
         let mut pages = self.pages.clone();
         timeout(
             Duration::from_secs(10),
-            pages.wait_for(|pages| pages.iter().any(|page| page.id == id)),
+            pages.wait_for(|pages| pages.bound.iter().any(|page| page.id == id)),
         )
         .await
         .context("WebKit did not map the new window")??;

@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{broadcast, watch};
 
-use super::{Page, frames::owner};
+use super::{Pages, frames::owner};
 use crate::pages::Request;
 
 #[derive(Deserialize)]
@@ -95,7 +95,7 @@ impl Pickers {
     pub(super) async fn follow(
         self: Arc<Self>,
         transport: Arc<dyn BiDiTransport>,
-        mut pages: watch::Receiver<Vec<Page>>,
+        mut pages: watch::Receiver<Pages>,
     ) {
         let mut events = transport.events();
         let mut next = 0;
@@ -103,7 +103,7 @@ impl Pickers {
             let event = tokio::select! {
                 changed = pages.changed() => {
                     if changed.is_err() { break; }
-                    self.change(|pending| pending.retain(|p| pages.borrow().iter().any(|page| page.id == p.request.target)));
+                    self.change(|pending| pending.retain(|p| pages.borrow().bound.iter().any(|page| page.id == p.request.target)));
                     continue;
                 }
                 event = events.recv() => match event {
