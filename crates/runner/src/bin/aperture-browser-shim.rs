@@ -179,6 +179,9 @@ fn start_relays(
         None => None,
     };
 
+    if let Ok(user) = std::env::var("APERTURE_MAP_USER") {
+        map_user(&user)?;
+    }
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let listeners = Listeners {
         outbound,
@@ -190,6 +193,17 @@ fn start_relays(
         runtime.block_on(serve(listeners));
     });
     Ok(())
+}
+
+fn map_user(user: &str) -> io::Result<()> {
+    // Safety: the shim is still single-threaded. Only the user namespace changes.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    if unsafe { libc::unshare(libc::CLONE_NEWUSER) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    std::fs::write("/proc/self/setgroups", "deny")?;
+    std::fs::write("/proc/self/uid_map", format!("{user} {uid} 1"))?;
+    std::fs::write("/proc/self/gid_map", format!("{user} {gid} 1"))
 }
 
 async fn serve(listeners: Listeners) {

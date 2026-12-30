@@ -70,6 +70,12 @@ export class SnapshotEngineMismatch extends Schema.TaggedError<SnapshotEngineMis
   { httpApiStatus: 409 },
 ) {}
 
+export class StorageStateUnsupported extends Schema.TaggedError<StorageStateUnsupported>()(
+  "StorageStateUnsupported",
+  { message: Schema.String, engine: Engine },
+  { httpApiStatus: 400 },
+) {}
+
 /** The session is on another node than the request went to: `path` is where it is now. */
 export class SessionElsewhere extends Schema.TaggedError<SessionElsewhere>()(
   "SessionElsewhere",

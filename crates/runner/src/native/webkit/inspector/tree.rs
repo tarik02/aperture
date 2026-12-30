@@ -5,7 +5,7 @@ use browse_core::{
 };
 use serde_json::Value;
 
-use super::Events;
+use super::{Events, Load};
 
 struct Document {
     frame: Frame,
@@ -56,16 +56,16 @@ impl Tree {
         Some((main.document, *self.contexts.get(&realm)?))
     }
 
-    pub fn loading(&mut self, active: bool, url: &str, events: &Events) {
+    pub fn loading(&mut self, load: Load, url: &str, events: &Events) {
         let Some(main) = self.main() else { return };
-        if active && main.url != url {
+        if load == Load::Started {
             events.page(PageEvent::NavigationStarted {
                 frame: main.id.clone(),
                 navigation: None,
                 url: url.to_owned(),
             });
             self.navigating = true;
-        } else if !active && self.navigating {
+        } else if matches!(load, Load::Aborted | Load::Failed) && self.navigating {
             events.page(PageEvent::NavigationAborted {
                 frame: main.id.clone(),
             });

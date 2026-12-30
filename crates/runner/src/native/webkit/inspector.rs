@@ -14,9 +14,9 @@ use std::{
 use async_trait::async_trait;
 use browse_core::{
     Arg, CallOptions, CaptureDriver, CloseReason, ConsoleEvent, DragDelivery, DriverError,
-    DriverResult, Eval, Frame, FrameId, Image, KeyEvent, Modifiers, NavigationId, NetworkEvent,
-    PageEvent, PointerEvent, PointerStep, Realm, Receiver, RemoteRef, Screenshot, TabDriver,
-    Viewport, World, is_fragment_change,
+    DriverResult, Eval, Frame, FrameId, Image, KeyEvent, Modifiers, NavigationError,
+    NavigationErrorKind, NavigationId, NetworkEvent, PageEvent, PointerEvent, PointerStep, Realm,
+    Receiver, RemoteRef, Screenshot, TabDriver, Viewport, World,
 };
 use serde_json::json;
 use tokio::{
@@ -24,7 +24,7 @@ use tokio::{
     time::timeout,
 };
 
-use super::View;
+use super::{Load, View};
 
 struct Events {
     pages: broadcast::Sender<PageEvent>,
@@ -112,31 +112,50 @@ impl TabDriver for Inspector {
             return Err(DriverError::Unsupported("navigation referrer"));
         }
         let previous = self.main().await?;
-        let mut events = self.events();
-        self.view.navigate(url).await.map_err(interrupted)?;
-        if is_fragment_change(&previous.url, url) {
-            return Ok(None);
-        }
+        let id = self.view.navigate(url).await.map_err(interrupted)?;
+        let mut views = self.view.updates.clone();
+        let mut tree = self.wire.tree.clone();
         loop {
-            match events.recv().await {
-                Ok(PageEvent::Committed {
-                    frame, navigation, ..
-                }) if self
-                    .wire
-                    .tree
-                    .borrow()
-                    .main()
-                    .is_some_and(|main| main.id == frame) =>
-                {
-                    return Ok(navigation);
+            {
+                let views = views.borrow_and_update();
+                let view = views
+                    .iter()
+                    .find(|view| view.id == self.view.id)
+                    .ok_or(DriverError::Closed(CloseReason::Closed))?;
+                let Some(nav) = view.navigation.as_ref().filter(|nav| nav.id == id) else {
+                    return Err(DriverError::Navigation(NavigationError {
+                        kind: NavigationErrorKind::Aborted,
+                        detail: "another navigation superseded the request".into(),
+                    }));
+                };
+                match nav.phase {
+                    Load::Pending | Load::Started => {}
+                    Load::Fragment => return Ok(None),
+                    Load::Committed | Load::Finished => {
+                        if let Some(main) = tree.borrow_and_update().main()
+                            && main.document != previous.document
+                        {
+                            return Ok(Some(NavigationId::from(main.document.0.to_string())));
+                        }
+                    }
+                    Load::Aborted | Load::Failed => {
+                        return Err(DriverError::Navigation(NavigationError {
+                            kind: if nav.phase == Load::Aborted {
+                                NavigationErrorKind::Aborted
+                            } else {
+                                NavigationErrorKind::Failed
+                            },
+                            detail: nav
+                                .detail
+                                .clone()
+                                .unwrap_or_else(|| "no document committed".into()),
+                        }));
+                    }
                 }
-                Ok(PageEvent::UrlChanged {
-                    frame,
-                    url: changed,
-                }) if frame == previous.id && changed == url => return Ok(None),
-                Ok(PageEvent::Closed(reason)) => return Err(DriverError::Closed(reason)),
-                Err(_) => return Err(DriverError::Closed(CloseReason::BrowserDisconnected)),
-                _ => {}
+            }
+            tokio::select! {
+                changed = views.changed() => changed.map_err(|_| DriverError::Closed(CloseReason::BrowserDisconnected))?,
+                changed = tree.changed() => changed.map_err(|_| DriverError::Closed(CloseReason::Closed))?,
             }
         }
     }

@@ -9,14 +9,13 @@ from pathlib import Path
 import socket
 import sys
 import uuid
-from urllib.parse import urlsplit
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("GdkWayland", "4.0")
 gi.require_version("WebKit", "6.0")
-from gi.repository import GdkWayland, Gio, GLib, Gtk, WebKit
+from gi.repository import GdkWayland, GLib, Gtk, WebKit
 
 shared = Path(sys.argv[1])
 options, features = map(json.loads, sys.argv[2:])
@@ -39,7 +38,6 @@ network.set_proxy_settings(
 network.get_cookie_manager().set_persistent_storage(
     str(profile / "cookies.sqlite"), WebKit.CookiePersistentStorage.SQLITE
 )
-trust = Gio.TlsFileDatabase.new("/etc/aperture.pem")
 windows = {}
 requests = {}
 serial = itertools.count(1)
@@ -68,7 +66,8 @@ def publish(*_):
             {
                 "id": key,
                 "page": view.get_page_id(),
-                "loading": view.is_loading(),
+                "load": view.load_phase,
+                "navigation": view.navigation,
                 "title": (view.get_title() or "")[:4096],
                 "url": (view.get_uri() or "")[:65536],
                 "committed": committed_uri(view),
@@ -127,21 +126,40 @@ def cancel_requests(key):
 
 
 def close(key):
+    entry = windows.pop(key, None)
+    if entry is None:
+        return
     cancel_requests(key)
-    windows.pop(key)[0].destroy()
+    entry[0].destroy()
     publish()
 
 
-def tls_failed(view, url, cert, errors):
-    host = urlsplit(url).hostname
-    if not host:
-        return False
-    peer = Gio.NetworkAddress.new(host, 443)
-    if trust.verify_chain(cert, Gio.TLS_DATABASE_PURPOSE_AUTHENTICATE_SERVER, peer, None, 0, None):
-        return False
-    network.allow_tls_certificate_for_host(cert, host)
-    view.load_uri(url)
-    return True
+def load_phase(view, phase, detail=None):
+    view.load_phase = phase
+    # Keep the command's outcome even if WebKit immediately loads its error page.
+    nav = view.navigation
+    if nav and (
+        nav["phase"] == "started"
+        or (nav["phase"] == "pending" and phase in ("started", "fragment"))
+    ):
+        nav.update(phase=phase, detail=detail)
+    publish()
+
+
+def load_failed(view, event, _, error):
+    if event != WebKit.LoadEvent.COMMITTED:
+        aborted = error.matches(
+            WebKit.NetworkError.quark(), WebKit.NetworkError.CANCELLED
+        ) or error.matches(
+            WebKit.PolicyError.quark(), WebKit.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE
+        )
+        load_phase(view, "aborted" if aborted else "failed", error.message[:4096])
+    return False
+
+
+def loading_changed(view, _):
+    if not view.is_loading() and view.navigation and view.navigation["phase"] == "pending":
+        load_phase(view, "fragment")
 
 
 def binding_called(_, value, key, name):
@@ -178,6 +196,8 @@ def create(opener=None):
         feature = available.get(i)
         if feature.get_identifier() in ("StorageAPI", "FileSystem", "FileSystemWritableStream", "AccessHandle"):
             settings.set_feature_enabled(feature, True)
+    view.load_phase = "finished"
+    view.navigation = None
     windows[key] = (win, view, opener)
     win.set_child(view)
     win.connect("map", lambda w: GdkWayland.WaylandToplevel.set_application_id(
@@ -191,14 +211,23 @@ def create(opener=None):
     view.connect("script-dialog", lambda *_: True)
     view.connect("notify::uri", publish)
     view.connect("notify::title", publish)
-    view.connect("load-failed-with-tls-errors", tls_failed)
-    view.connect("web-process-terminated", lambda *_: os._exit(1))
+    view.connect("notify::is-loading", loading_changed)
+    view.connect("load-failed", load_failed)
+    view.connect("web-process-terminated", lambda *_: close(key))
     view.get_back_forward_list().connect("changed", publish)
 
-    def changed(_, event):
-        if event == WebKit.LoadEvent.COMMITTED:
+    def changed(view, event):
+        if event == WebKit.LoadEvent.STARTED:
+            load_phase(view, "started")
+        elif event == WebKit.LoadEvent.COMMITTED:
             cancel_requests(key)
-        publish()
+            load_phase(view, "committed")
+        elif event == WebKit.LoadEvent.FINISHED and view.load_phase == "started":
+            load_phase(view, "aborted")
+        elif event == WebKit.LoadEvent.FINISHED and view.load_phase == "committed":
+            load_phase(view, "finished")
+        else:
+            publish()
 
     view.connect("load-changed", changed)
     if opener:
@@ -243,11 +272,15 @@ def handle(msg):
         publish()
         return True
     key = msg["target"]
-    _, view, _ = windows[key]
     if action == "close":
-        close(key)
-    elif action == "navigate":
+        return close(key)
+    _, view, _ = windows[key]
+    if action == "navigate":
+        view.load_phase = "pending"
+        view.navigation = {"id": next(serial), "phase": "pending"}
         view.load_uri(msg["url"])
+        publish()
+        return view.navigation["id"]
     elif action == "reload":
         view.reload()
     elif action == "traverse":
