@@ -468,6 +468,9 @@ impl Session {
         if let Some(cdp) = cdp {
             browser::close(&cdp, browser).await;
         } else if let Browser::Native(native) = driver {
+            if let Some(toolbox) = &self.toolbox {
+                toolbox.shutdown().await;
+            }
             timeout(Duration::from_secs(15), async {
                 native.shutdown().await?;
                 anyhow::ensure!(

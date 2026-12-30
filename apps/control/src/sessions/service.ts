@@ -14,6 +14,7 @@ import type {
   SessionNotFound,
   SnapshotEngineMismatch,
   SnapshotNotFound,
+  StorageStateUnsupported,
   WorkspaceNotFound,
 } from "../errors.ts";
 import type { Node } from "../nodes/schemas.ts";
@@ -62,6 +63,7 @@ export interface SessionsShape {
     | WorkspaceNotFound
     | SnapshotNotFound
     | SnapshotEngineMismatch
+    | StorageStateUnsupported
     | NoNode
     | NodeRefused
     | QuotaExceeded

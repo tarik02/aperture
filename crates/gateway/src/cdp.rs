@@ -288,7 +288,19 @@ async fn relay<S>(
                 BrowserMessage::Binary(bytes) => ClientMessage::binary(bytes),
                 BrowserMessage::Ping(bytes) => ClientMessage::Ping(bytes),
                 BrowserMessage::Pong(bytes) => ClientMessage::Pong(bytes),
-                BrowserMessage::Close(_) | BrowserMessage::Frame(_) => break,
+                BrowserMessage::Close(Some(frame)) => {
+                    let frame = axum::extract::ws::CloseFrame {
+                        code: frame.code.into(),
+                        reason: frame.reason.as_str().into(),
+                    };
+                    let _ = to_client
+                        .lock()
+                        .await
+                        .send(ClientMessage::Close(Some(frame)))
+                        .await;
+                    return;
+                }
+                BrowserMessage::Close(None) | BrowserMessage::Frame(_) => break,
             };
             if to_client.lock().await.send(message).await.is_err() {
                 break;

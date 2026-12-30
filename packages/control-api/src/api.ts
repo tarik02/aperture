@@ -58,6 +58,7 @@ const SettingInvalid = failure(Errors.SettingInvalid);
 const SettingOutOfBounds = failure(Errors.SettingOutOfBounds);
 const ShareNotFound = failure(Errors.ShareNotFound);
 const SnapshotEngineMismatch = failure(Errors.SnapshotEngineMismatch);
+const StorageStateUnsupported = failure(Errors.StorageStateUnsupported);
 const SnapshotNotFound = failure(Errors.SnapshotNotFound);
 const Unauthorized = failure(Errors.Unauthorized);
 const WorkspaceInUse = failure(Errors.WorkspaceInUse);
@@ -703,6 +704,7 @@ export class SessionsGroup extends HttpApiGroup.make("sessions")
         WorkspaceNotFound,
         SnapshotNotFound,
         SnapshotEngineMismatch,
+        StorageStateUnsupported,
         NoNode,
         NodeRefused,
         QuotaExceeded,

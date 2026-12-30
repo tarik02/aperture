@@ -280,7 +280,7 @@ impl Connection {
         stopping: &mut watch::Receiver<bool>,
     ) -> anyhow::Result<()> {
         self.enable().await?;
-        let mut last: Option<(bool, String)> = None;
+        let mut last = None;
         loop {
             tokio::select! {
                 _ = stopping.changed() => return Ok(()),
@@ -306,7 +306,7 @@ impl Connection {
                 changed = view.changed(), if !self.pending.values().any(|entry| matches!(entry, Pending::Tree)) => {
                     if changed.is_err() { return Ok(()) }
                     let current = view.updates.borrow().iter().find(|w| w.id == view.id)
-                        .map(|w| (w.loading, w.url.clone()));
+                        .map(|w| (w.load, w.url.clone()));
                     if current == last { continue; }
                     let Some((loading, url)) = current else { return Ok(()) };
                     self.state.send_modify(|tree| tree.loading(loading, &url, &self.events));

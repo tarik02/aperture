@@ -13,7 +13,7 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
     process::Command,
-    sync::Semaphore,
+    sync::{Semaphore, watch},
     time::timeout,
 };
 use uuid::Uuid;
@@ -23,6 +23,7 @@ pub struct Toolbox {
     tools: Tools,
     token: Uuid,
     pub slots: Semaphore,
+    pub stopping: watch::Sender<bool>,
 }
 
 impl Toolbox {
@@ -32,6 +33,17 @@ impl Toolbox {
             tools: spec.tools.clone(),
             token: Uuid::new_v4(),
             slots: Semaphore::new(4),
+            stopping: watch::Sender::new(false),
+        }
+    }
+
+    pub async fn shutdown(&self) {
+        self.stopping.send_replace(true);
+        if timeout(Duration::from_secs(2), self.stopping.closed())
+            .await
+            .is_err()
+        {
+            tracing::warn!("Firefox Toolbox did not disconnect in time");
         }
     }
 

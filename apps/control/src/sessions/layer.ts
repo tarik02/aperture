@@ -24,6 +24,7 @@ import {
   SessionHasNoNode,
   SessionNotFound,
   SnapshotNotFound,
+  StorageStateUnsupported,
   WorkspaceNotFound,
 } from "../errors.ts";
 import { SYSTEM } from "../events/schemas.ts";
@@ -416,6 +417,12 @@ export const makeSessions = Effect.fn("Sessions.make")(function* () {
         ? undefined
         : yield* readableSnapshot(caller, options.snapshotId);
     const engine = yield* profileEngine(snapshot, options.engine);
+    if (engine !== "chromium" && options.storageState !== undefined) {
+      return yield* new StorageStateUnsupported({
+        engine,
+        message: "starting with storage state requires Chromium",
+      });
+    }
     const effective = yield* policy.of({
       workspaceId,
       accountId: account.id,
