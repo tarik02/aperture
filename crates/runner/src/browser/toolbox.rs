@@ -1,8 +1,8 @@
 use std::{
     fs,
-    os::fd::{AsRawFd, OwnedFd},
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
-    process::Stdio,
+    time::Duration,
 };
 
 use anyhow::{Context, ensure};
@@ -10,10 +10,11 @@ use aperture_runner::{Spec, Tools};
 use rustix::fs::{FileType, Mode, OFlags};
 use serde::Deserialize;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
-    process::{Child, Command},
+    process::Command,
     sync::Semaphore,
+    time::timeout,
 };
 use uuid::Uuid;
 
@@ -82,13 +83,8 @@ pref("general.config.sandbox_enabled", false);
         Ok(())
     }
 
-    pub fn display(&self) -> PathBuf {
-        self.runtime
-            .join(format!("f{:016x}", Uuid::new_v4().as_u64_pair().0))
-    }
-
-    // Consume exactly the identity reply. The next byte is the viewer's RDP greeting.
-    async fn connect(&self, context: &str) -> anyhow::Result<(UnixStream, u64)> {
+    // Consume exactly the identity reply. The next byte is the RDP greeting.
+    pub async fn connect(&self, context: &str) -> anyhow::Result<(UnixStream, u64)> {
         #[derive(Deserialize)]
         struct Bound {
             id: u64,
@@ -110,76 +106,36 @@ pref("general.config.sandbox_enabled", false);
         connection
             .write_all(format!("{}:{request}", request.len()).as_bytes())
             .await?;
-        let mut size = 0;
-        loop {
-            let byte = connection.read_u8().await?;
-            if byte == b':' {
-                break;
-            }
-            ensure!(
-                byte.is_ascii_digit() && size < 10,
-                "unexpected Toolbox reply"
-            );
-            size = size * 10 + usize::from(byte - b'0');
-        }
-        let mut data = vec![0; size];
-        connection.read_exact(&mut data).await?;
+        let data = Self::read_packet(&mut connection, 64).await?;
         let bound: Bound = serde_json::from_slice(&data)?;
+        ensure!(
+            (1..(1 << 53)).contains(&bound.id),
+            "invalid Firefox browser id"
+        );
         Ok((connection, bound.id))
     }
 
-    pub async fn open(&self, display: &Path, context: &str) -> anyhow::Result<Child> {
-        let (connection, id) = self.connect(context).await?;
-        let program = self.program()?;
-        let mut command = Command::new(&self.tools.bwrap);
-        command.args(["--unshare-user-try", "--unshare-net"]);
-        super::base(&mut command, &self.tools);
-        super::gtk(&mut command, program, false);
-        for name in ["passwd", "group", "nsswitch.conf", "hosts"] {
-            command
-                .arg("--ro-bind")
-                .arg(self.runtime.join("etc").join(name))
-                .arg(Path::new("/etc").join(name));
-        }
-        if Path::new("/etc/fonts").exists() {
-            command.args(["--ro-bind", "/etc/fonts", "/etc/fonts"]);
-        }
-        command
-            .args([
-                "--tmpfs",
-                "/profile",
-                "--setenv",
-                "HOME",
-                "/tmp",
-                "--setenv",
-                "LC_ALL",
-                "C.UTF-8",
-                "--setenv",
-                "MOZ_ENABLE_WAYLAND",
-                "1",
-                "--setenv",
-                "XDG_SESSION_TYPE",
-                "wayland",
-                "--setenv",
-                "XDG_RUNTIME_DIR",
-                "/run",
-                "--setenv",
-                "WAYLAND_DISPLAY",
-                "/run/wayland-0",
-                "--bind",
-            ])
-            .arg(display)
-            .arg("/run/wayland-0")
-            .arg("--ro-bind")
-            .arg(&self.tools.browser_shim)
-            .arg("/shim")
-            .args(["--", "/shim", "firefox-toolbox"])
-            .arg(program)
-            .arg(id.to_string())
-            .stdin(Stdio::from(OwnedFd::from(connection.into_std()?)))
-            .env_clear()
-            .kill_on_drop(true);
-        super::own(&mut command, libc::SIGKILL);
-        Ok(command.spawn()?)
+    pub async fn read_packet(
+        input: &mut (impl AsyncRead + Unpin),
+        limit: usize,
+    ) -> anyhow::Result<Vec<u8>> {
+        let mut byte = input.read_u8().await?;
+        timeout(Duration::from_secs(15), async {
+            let mut size = 0;
+            for _ in 0..8 {
+                ensure!(byte.is_ascii_digit(), "invalid RDP length");
+                size = size * 10 + usize::from(byte - b'0');
+                ensure!(size <= limit, "oversized RDP packet");
+                byte = input.read_u8().await?;
+                if byte == b':' {
+                    ensure!(size > 0, "empty RDP packet");
+                    let mut data = vec![0; size];
+                    input.read_exact(&mut data).await?;
+                    return Ok(data);
+                }
+            }
+            anyhow::bail!("invalid RDP header")
+        })
+        .await?
     }
 }

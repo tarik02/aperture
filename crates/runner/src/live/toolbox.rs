@@ -1,36 +1,30 @@
 use std::time::Duration;
 
-use anyhow::{Context, bail, ensure};
-use aperture_compositor::{Config, Cursor, Handle, Viewport, WindowId};
-use aperture_runner::Area;
+use anyhow::{Context, ensure};
 use axum::{
     extract::{
-        State, WebSocketUpgrade,
-        ws::{Message as Frame, WebSocket},
+        Path, State, WebSocketUpgrade,
+        ws::{CloseFrame, Message, WebSocket},
     },
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
 };
-use buffa::Message as _;
 use futures_util::{SinkExt, StreamExt};
-use tokio::{sync::watch, time::timeout};
+use serde::Deserialize;
+use tokio::{io::AsyncWriteExt, time::timeout};
 
-use super::{Live, client, http::vouched, tiles};
-use crate::{
-    browser::Toolbox,
-    proto::aperture::live::v1::{self as pb, client_message::Message, server_message},
-};
+use super::Live;
+use crate::browser::Toolbox;
+
+const REQUEST_LIMIT: usize = 1024 * 1024;
+const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) async fn socket(
-    State(live): State<Live>,
-    headers: HeaderMap,
+    State(mut live): State<Live>,
+    Path(id): Path<String>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    match vouched(&headers) {
-        Ok(Some(who)) if who.tab.is_none() && who.access.writes(Area::Cdp) => (),
-        Ok(None) => (),
-        _ => return StatusCode::FORBIDDEN.into_response(),
-    }
     let Some(toolbox) = live.toolbox.filter(|_| live.features.devtools) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -38,153 +32,114 @@ pub(super) async fn socket(
         return StatusCode::CONFLICT.into_response();
     }
     upgrade
-        .max_message_size(64 * 1024)
+        .max_frame_size(REQUEST_LIMIT)
+        .max_message_size(REQUEST_LIMIT)
         .on_upgrade(move |mut socket| async move {
-            if let Err(error) = serve(&toolbox, &mut socket, live.targets).await {
-                tracing::debug!(%error, "Firefox Toolbox disconnected");
+            let target = live.targets.borrow().iter().find(|t| t.id == id).cloned();
+            let Some(target) = target else {
+                return close(&mut socket, 1008, "Tab not found").await;
+            };
+            let Ok(_slot) = toolbox.slots.try_acquire() else {
+                return close(&mut socket, 1013, "Firefox Toolbox busy").await;
+            };
+            let gone = live.targets.wait_for(|list| {
+                !list
+                    .iter()
+                    .any(|t| t.id == id && t.tab == target.tab && t.window == target.window)
+            });
+            let result = tokio::select! {
+                biased;
+                _ = gone => None,
+                result = relay(&toolbox, &id, &mut socket) => Some(result),
+            };
+            match result {
+                None => close(&mut socket, 1001, "Tab closed").await,
+                Some(Ok(())) => (),
+                Some(Err(error)) => {
+                    tracing::debug!(%error, "Firefox Toolbox disconnected");
+                    close(&mut socket, 1011, "Firefox Toolbox disconnected").await;
+                }
             }
         })
 }
 
-fn decode(frame: Frame) -> anyhow::Result<Option<Message>> {
-    match frame {
-        Frame::Binary(data) => Ok(pb::ClientMessage::decode_from_slice(&data)?.message),
-        Frame::Ping(_) | Frame::Pong(_) => Ok(None),
-        _ => bail!("expected a binary Toolbox message"),
-    }
+async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+    let frame = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+    let _ = timeout(
+        Duration::from_secs(1),
+        socket.send(Message::Close(Some(frame))),
+    )
+    .await;
 }
 
-async fn serve(
-    toolbox: &Toolbox,
-    socket: &mut WebSocket,
-    mut targets: watch::Receiver<Vec<crate::targets::Target>>,
-) -> anyhow::Result<()> {
-    let first = timeout(Duration::from_secs(10), socket.recv())
-        .await?
-        .context("no greeting")??;
-    let Some(Message::Hello(hello)) = decode(first)? else {
-        bail!("missing Toolbox greeting")
-    };
-    let tab = hello.tab.context("missing Toolbox tab")?;
-    let target = targets
-        .borrow()
-        .iter()
-        .find(|t| t.tab == tab)
-        .context("tab not found")?
-        .clone();
-    let _slot = toolbox.slots.try_acquire()?;
-    let display = toolbox.display();
-    let compositor = aperture_compositor::start(Config {
-        socket: display.clone(),
-        viewport: Viewport {
-            width: 860,
-            height: 380,
-            scale: 1.0,
-        },
-        cursor_theme: None,
-        gpu: false,
-        frame_layouts: Vec::new(),
-    })?;
-    let (to_client, mut from_client) = socket.split();
-    let (size, sizes) = watch::channel(None);
-    let (ready, window) = watch::channel(None);
-    let viewer = async {
-        let mut child =
-            timeout(Duration::from_secs(5), toolbox.open(&display, &target.id)).await??;
-        let mut windows = compositor.windows();
-        let present = async {
-            let mut shown = None;
-            loop {
-                let root = {
-                    let all = windows.borrow_and_update();
-                    let mut roots = all.iter().filter(|w| w.parent.is_none());
-                    let root = roots.next().map(|w| w.id);
-                    ensure!(roots.next().is_none(), "ambiguous viewer window");
-                    root
-                };
-                if shown.is_some() {
-                    ensure!(shown == root, "viewer closed");
-                } else if let Some(id) = root {
-                    compositor.focus(id);
-                    shown = root;
-                    ready.send_replace(root);
-                }
-                windows.changed().await?;
-            }
-        };
-        tokio::select! {
-            exit = child.wait() => bail!("viewer exited: {}",exit?),
-            end = present => end,
-        }
-    };
-    let input = async {
-        while let Some(frame) = from_client.next().await {
-            if let Some(message) = decode(frame?)? {
-                if let Message::Viewport(v) = message {
-                    size.send_replace(Some(
-                        Viewport {
-                            width: v.width,
-                            height: v.height,
-                            scale: 1.0,
-                        }
-                        .bounded(),
-                    ));
-                } else if let Some(id) = *window.borrow()
-                    && let Some(input) = client::direct_input(id, 1.0, message)
-                {
-                    compositor.input(input);
-                }
-            }
+async fn relay(toolbox: &Toolbox, id: &str, socket: &mut WebSocket) -> anyhow::Result<()> {
+    #[derive(Deserialize)]
+    struct Request {
+        to: String,
+        r#type: String,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        from: String,
+    }
+
+    let (mut stream, browser_id, greeting) = timeout(Duration::from_secs(5), async {
+        let (mut stream, browser_id) = toolbox.connect(id).await?;
+        let data = Toolbox::read_packet(&mut stream, REQUEST_LIMIT).await?;
+        ensure!(
+            data.starts_with(b"{") && serde_json::from_slice::<Reply>(&data)?.from == "root",
+            "missing RDP greeting"
+        );
+        Ok::<_, anyhow::Error>((stream, browser_id, String::from_utf8(data)?))
+    })
+    .await??;
+    let (mut reader, mut writer) = stream.split();
+    let (mut send, mut receive) = socket.split();
+    let upstream = async {
+        while let Some(message) = receive.next().await {
+            let text = match message? {
+                Message::Text(text) => text,
+                Message::Close(_) => break,
+                Message::Ping(_) | Message::Pong(_) => continue,
+                Message::Binary(_) => anyhow::bail!("expected text RDP packet"),
+            };
+            let packet: Request = serde_json::from_str(&text).context("invalid RDP request")?;
+            ensure!(
+                text.trim_start().starts_with('{')
+                    && (1..=256).contains(&packet.to.len())
+                    && (1..=128).contains(&packet.r#type.len()),
+                "invalid RDP destination"
+            );
+            timeout(WRITE_TIMEOUT, async {
+                writer
+                    .write_all(format!("{}:", text.len()).as_bytes())
+                    .await?;
+                writer.write_all(text.as_bytes()).await
+            })
+            .await??;
         }
         Ok(())
     };
+    let downstream = async {
+        let identity = serde_json::json!({"browserId": browser_id}).to_string();
+        for packet in [identity, greeting] {
+            timeout(WRITE_TIMEOUT, send.send(Message::Text(packet.into()))).await??;
+        }
+        loop {
+            let data = Toolbox::read_packet(&mut reader, RESPONSE_LIMIT).await?;
+            ensure!(
+                data.starts_with(b"{") && !serde_json::from_slice::<Reply>(&data)?.from.is_empty(),
+                "invalid RDP response"
+            );
+            let packet = String::from_utf8(data)?;
+            timeout(WRITE_TIMEOUT, send.send(Message::Text(packet.into()))).await??;
+        }
+    };
     tokio::select! {
-        biased;
-        _ = targets.wait_for(|list| !list.iter().any(|t| t.id == target.id && t.tab == tab && t.window == target.window)) => Ok(()),
-        result = input => result,
-        result = viewer => result,
-        result = picture(&compositor, tab, window.clone(), sizes, to_client) => result,
-    }
-}
-
-async fn picture(
-    compositor: &Handle,
-    tab: u32,
-    mut window: watch::Receiver<Option<WindowId>>,
-    mut sizes: watch::Receiver<Option<Viewport>>,
-    mut socket: futures_util::stream::SplitSink<&mut WebSocket, Frame>,
-) -> anyhow::Result<()> {
-    let window = timeout(Duration::from_secs(60), window.wait_for(Option::is_some))
-        .await??
-        .context("missing viewer window")?;
-    let (watch, mut tiles) = tiles::start(compositor.clone());
-    watch.send_replace(Some((tab, window)));
-    let mut cursor = compositor.cursor();
-    loop {
-        let message = tokio::select! {
-            changed = sizes.changed() => {
-                changed?;
-                if let Some(viewport) = *sizes.borrow_and_update() {
-                    compositor.set_viewport(window, viewport);
-                }
-                continue;
-            }
-            changed = cursor.changed() => {
-                changed?;
-                let cursor = match &*cursor.borrow_and_update() {
-                    Cursor::Hidden => pb::cursor::Cursor::Hidden(Box::default()),
-                    Cursor::Named(name) => pb::cursor::Cursor::Named((*name).to_owned()),
-                };
-                server_message::Message::Cursor(Box::new(pb::Cursor {cursor:Some(cursor),..Default::default()}))
-            }
-            tile = tiles.recv() => server_message::Message::Tile(Box::new(tile.context("viewer ended")?)),
-        };
-        let reply = pb::ServerMessage {
-            message: Some(message),
-            ..Default::default()
-        };
-        socket
-            .send(Frame::Binary(reply.encode_to_vec().into()))
-            .await?;
+        result = upstream => result,
+        result = downstream => result,
     }
 }

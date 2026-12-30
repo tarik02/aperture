@@ -163,7 +163,6 @@ impl Client {
             touch: true,
             rest: true,
             page_mode: Some(self.live.browser.is_some()),
-            inspector: self.live.toolbox.as_ref().map(|_| "firefox".to_owned()),
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

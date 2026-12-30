@@ -86,13 +86,17 @@ pub struct Live {
 }
 
 /// Serves until the listener fails.
-pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> std::io::Result<()> {
+pub async fn serve(
+    socket: &Path,
+    live: Live,
+    automation: Arc<Automation>,
+    inspector: Router,
+) -> std::io::Result<()> {
     // The socket an earlier run left; binding says what else is in the way.
     let _ = std::fs::remove_file(socket);
     let listener = tokio::net::UnixListener::bind(socket)?;
     let mut app = Router::new()
         .route("/ws", get(session_socket))
-        .route("/devtools/firefox", get(super::toolbox::socket))
         .route("/targets", get(targets_list).post(target_open))
         .route("/targets/{id}", delete(target_close))
         .route("/targets/{id}/screenshot.png", get(screenshot))
@@ -142,9 +146,12 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
     if live.features.uploads {
         app = app.merge(uploads::routes());
     }
+    if live.toolbox.is_some() {
+        app = app.route("/devtools/page/{id}", get(super::toolbox::socket));
+    }
     let swept = uploads::sweep(live.files.clone());
     tokio::select! {
-        served = axum::serve(listener, app.with_state(live)) => served,
+        served = axum::serve(listener, app.with_state(live).merge(inspector)) => served,
         () = swept => Ok(()),
     }
 }

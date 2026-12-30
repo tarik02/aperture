@@ -42,8 +42,7 @@ const STATUS = {
 } as const;
 
 /** The routes of a session that are sockets, which a browser opens from any page that asks. */
-const SOCKET =
-  /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?|devtools\/(?:page\/[^/]+|firefox))$/u;
+const SOCKET = /\/sessions\/[^/]+\/(?:ws|tunnel|cdp(?:\/devtools\/.*)?|devtools\/page\/[^/]+)$/u;
 
 /** What a request is refused with, as the API refuses: in `error`. */
 const Refusal = Schema.Union([

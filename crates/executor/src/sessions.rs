@@ -21,7 +21,8 @@ use std::{
 
 use aperture_gateway::Refused;
 use aperture_runner::{
-    Browser, Cdp, Engine, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
+    Browser, Cdp, Devtools, Engine, Feature, Features, Live, Network, Phase, Profile, Status,
+    is_alive,
     options::{Directories, Setup},
     proxy, read_events_head, read_status,
 };
@@ -882,7 +883,7 @@ impl Sessions {
     }
 
     /// The inspector of a running session, where it is offered.
-    pub async fn devtools(&self, id: &str) -> Result<Cdp> {
+    pub async fn devtools(&self, id: &str) -> Result<Devtools> {
         self.wake(id).await?;
         self.touch(id, 0);
         let session = self.get(id)?;
@@ -927,12 +928,6 @@ impl Sessions {
         let io = |err| Error::Io(runtime.clone(), err);
         let alive = is_alive(&runtime).map_err(io)?;
         let mut status = read_status(&runtime).map_err(io)?;
-        if record.engine != Engine::Chromium
-            && let Some(status) = &mut status
-        {
-            status.cdp = None;
-            status.devtools = None;
-        }
         let phase = status.as_ref().map(|status| status.phase);
         let state = match (alive, phase) {
             (true, Some(Phase::Running)) if self.is_restoring(&record.id) => State::Restoring,
@@ -952,6 +947,19 @@ impl Sessions {
         let own = kept_limits(record.limits.clone())?;
         let asked = kept_options(record.options.clone())?;
         let (features, network) = asked.within(&self.config.setup, record.engine);
+        if let Some(status) = &mut status {
+            if record.engine != Engine::Chromium {
+                status.cdp = None;
+            }
+            status.devtools = status.devtools.take().filter(|endpoint| {
+                features.devtools
+                    && matches!(
+                        (record.engine, endpoint),
+                        (Engine::Chromium, Devtools::Chromium(_))
+                            | (Engine::Firefox, Devtools::Firefox { .. })
+                    )
+            });
+        }
         let running = state == State::Running;
         let idle_since_ms = running
             .then(|| {
@@ -1427,7 +1435,10 @@ impl aperture_gateway::Sessions for Door {
         Box::pin(async move { self.0.cdp(id).await.map_err(refused) })
     }
 
-    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
+    fn devtools<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, std::result::Result<Devtools, Refused>> {
         Box::pin(async move { self.0.devtools(id).await.map_err(refused) })
     }
 

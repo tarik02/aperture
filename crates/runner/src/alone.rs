@@ -13,7 +13,7 @@ use std::{
 use anyhow::Context;
 use aperture_gateway::{Listen, Listening, Origin, Refused, auth::Keys};
 use aperture_runner::{
-    Cdp, Engine, Features, Live, Profile, Spec,
+    Cdp, Devtools, Engine, Features, Live, Profile, Spec,
     options::{Directories, Options},
 };
 use futures_util::future::BoxFuture;
@@ -246,7 +246,7 @@ impl Front {
         &self,
         live: Live,
         cdp: Option<Cdp>,
-        devtools: Option<Cdp>,
+        devtools: Option<Devtools>,
     ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
         let own = Own {
             live,
@@ -273,7 +273,7 @@ struct Own {
     live: Live,
     /// None where the session does not serve its DevTools endpoint.
     cdp: Option<Cdp>,
-    devtools: Option<Cdp>,
+    devtools: Option<Devtools>,
 }
 
 impl aperture_gateway::Sessions for Own {
@@ -290,7 +290,7 @@ impl aperture_gateway::Sessions for Own {
         })
     }
 
-    fn devtools<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>> {
+    fn devtools<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Devtools, Refused>> {
         Box::pin(async move {
             self.devtools.clone().ok_or_else(|| Refused {
                 status: axum::http::StatusCode::NOT_FOUND,

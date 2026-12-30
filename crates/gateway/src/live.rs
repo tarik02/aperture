@@ -101,7 +101,6 @@ const SILENT_FOR: Duration = Duration::from_secs(50);
 pub fn router(sessions: Arc<dyn Sessions>) -> Router {
     Router::new()
         .route("/ws", get(session_socket))
-        .route("/devtools/firefox", get(session_socket))
         .route("/tunnel", get(tunnel))
         .route("/callers/{subject}", delete(dismiss))
         .fallback(forward)
@@ -291,7 +290,6 @@ async fn forward_to(
 
 /// A client's session socket: its messages go to the session's runner and back as they are.
 async fn session_socket(
-    uri: Uri,
     State(sessions): State<Arc<dyn Sessions>>,
     Which(id): Which,
     caller: Option<Extension<Caller>>,
@@ -300,34 +298,27 @@ async fn session_socket(
 ) -> Response {
     use tokio_tungstenite::tungstenite::{Message as RunnerMessage, client::IntoClientRequest};
 
-    let caller = caller.map(|Extension(caller)| caller);
-    let out = dismissals.out(id.clone(), caller.clone());
     let live = match sessions.live(&id).await {
         Ok(live) => live,
         Err(refused) => return refused.into_response(),
     };
+    let caller = caller.map(|Extension(caller)| caller);
     let runner = async {
         let stream = UnixStream::connect(&live.socket).await?;
-        let endpoint = match uri.path() {
-            "/devtools/firefox" => "ws://runner/devtools/firefox",
-            _ => "ws://runner/ws",
-        };
-        let mut request = endpoint.into_client_request()?;
+        let mut request = "ws://runner/ws".into_client_request()?;
         match &caller {
             Some(caller) => caller.name_in(request.headers_mut())?,
             None => strip_caller_headers(request.headers_mut()),
         }
-        anyhow::Ok(tokio_tungstenite::client_async(request, stream).await)
+        let (runner, _) = tokio_tungstenite::client_async(request, stream).await?;
+        anyhow::Ok(runner)
     };
     let runner = match runner.await {
-        Ok(Ok((runner, _))) => runner,
-        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
-            return response.status().into_response();
-        }
-        Ok(Err(err)) => return (StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+        Ok(runner) => runner,
         Err(err) => return (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
     };
     let here = sessions.present(&id);
+    let out = dismissals.out(id, caller);
     upgrade.on_upgrade(move |client| async move {
         let _here = here;
         // A side that fails is done, as one that closes is.
@@ -407,22 +398,17 @@ async fn session_socket(
             }
         };
         // Either side ending ends the socket, and so does its caller being put out.
-        let reason = tokio::select! {
-            biased;
-            reason = out => reason,
-            () = up => return,
-            () = down => return,
-        };
-        // Revoke the runner connection even when the caller stopped reading.
-        drop((to_runner, from_runner));
-        let frame = axum::extract::ws::CloseFrame {
-            code: CLOSED_BY_POLICY,
-            reason: reason.into(),
-        };
-        let _ = to_client
-            .into_inner()
-            .send(Message::Close(Some(frame)))
-            .await;
+        tokio::select! {
+            () = up => {}
+            () = down => {}
+            reason = out => {
+                let frame = axum::extract::ws::CloseFrame {
+                    code: CLOSED_BY_POLICY,
+                    reason: reason.into(),
+                };
+                let _ = to_client.lock().await.send(Message::Close(Some(frame))).await;
+            }
+        }
     })
 }
 

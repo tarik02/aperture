@@ -164,6 +164,11 @@
               mkdir -p $out/bin
               find ${pkgs.firefox-esr-unwrapped}/lib -name libxul.so -printf '%h\n' > $out/bin/aperture-firefox-root
               test -s $out/bin/aperture-firefox-root
+              export NODE_PATH=${pkgs.typescript_5}/lib/node_modules
+              export PATH=${lib.makeBinPath [ nodeRuntime ]}:$PATH
+              ${pkgs.python3}/bin/python3 ${./nix/firefox-devtools}/build.py \
+                "$(cat $out/bin/aperture-firefox-root)" $out/share/aperture/firefox-devtools
+              gzip -nk $out/share/aperture/firefox-devtools/{toolbox,parser-worker,pretty-print-worker,codemirror.bundle}.js
               makeWrapper ${lib.getExe pkgs.firefox-esr-unwrapped} $out/bin/firefox \
                 ${browserAppearance} \
                 --prefix XDG_DATA_DIRS : ${gtk3Schemas}:${pkgs.adwaita-icon-theme}/share \
