@@ -211,6 +211,8 @@ jobs:
         include:
           - engine: webkit
             extra: tests/webkit-navigation.test.ts
+          - engine: firefox
+            extra: tests/firefox-tabs.test.ts
     steps:
       - uses: actions/checkout@v7.0.1
 
