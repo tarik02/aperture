@@ -21,6 +21,22 @@
   }
 
   onWindow((win) => {
+    if (win.location.pathname.endsWith("/content/debugger/index.html")) {
+      // The debugger records a breakpoint optimistically, before the server replies.
+      const unsupported = () => () => {
+        const dialog = win.document.createElement("dialog");
+        dialog.textContent = "Only unconditional breakpoints are supported in this session. ";
+        const button = win.document.createElement("button");
+        button.textContent = "OK";
+        button.onclick = () => dialog.close();
+        dialog.onclose = () => dialog.remove();
+        dialog.append(button);
+        win.document.body.append(dialog);
+        dialog.showModal();
+      };
+      req("devtools/client/debugger/src/actions/ui").openConditionalPanel = unsupported;
+      req("devtools/client/debugger/src/actions/breakpoints/modify").setBreakpointOptions = unsupported;
+    }
     win.addEventListener("keydown", (event) => {
       if (parent === window) return;
       const inspect = event.code === "KeyI" &&
@@ -33,9 +49,9 @@
     }, true);
   });
 
-  function disconnected() {
+  function disconnected(message = "Firefox Developer Tools disconnected") {
     const notice = document.createElement("p");
-    notice.textContent = "Firefox Developer Tools disconnected";
+    notice.textContent = message;
     const button = document.createElement("button");
     button.textContent = "Retry";
     button.onclick = () => location.replace(retry);
@@ -54,17 +70,33 @@
             return;
           }
           this.browserId = packet.browserId;
+        } else if (packet.from === "root" && packet.type === "aperture-page-unavailable") {
+          this.unavailable = true;
+          disconnected("Firefox cannot inspect this page. Return to a web page to reconnect.");
+        } else if (this.unavailable) {
+          if (packet.from === "root" && packet.type === "aperture-page-available") {
+            this.close();
+            location.replace(retry);
+          }
         } else {
           this.hooks.onPacket(packet);
         }
       };
-      this.socket.onclose = () => {
-        disconnected();
+      this.socket.onclose = ({ code }) => {
+        if (code === 1013) {
+          disconnected("Firefox Developer Tools busy. Close one of the four open inspectors and retry.");
+        } else if (this.unavailable) {
+          disconnected("Firefox cannot inspect this page. Return to a web page and retry.");
+        } else {
+          disconnected();
+        }
         this.hooks?.onTransportClosed();
       };
     }
     send(packet) {
-      this.socket.send(JSON.stringify(packet));
+      if (!this.unavailable && this.socket.readyState === WebSocket.OPEN) {
+        this.socket.send(JSON.stringify(packet));
+      }
     }
     close() {
       this.socket?.close();
@@ -107,8 +139,10 @@
 
   const transport = new Transport();
   open(transport).catch((error) => {
-    console.error("Could not open Firefox Developer Tools", error);
-    transport.close();
-    disconnected();
+    if (!transport.unavailable && transport.socket?.readyState !== WebSocket.CLOSED) {
+      console.error("Could not open Firefox Developer Tools", error);
+      transport.close();
+      disconnected();
+    }
   });
 })();

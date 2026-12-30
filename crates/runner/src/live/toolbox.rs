@@ -11,10 +11,10 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use tokio::{io::AsyncWriteExt, time::timeout};
+use tokio::{io::AsyncWriteExt, sync::watch, time::timeout};
 
 use super::Live;
-use crate::browser::Toolbox;
+use crate::{browser::Toolbox, targets::Target};
 
 const REQUEST_LIMIT: usize = 1024 * 1024;
 const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
@@ -35,23 +35,20 @@ pub(super) async fn socket(
         .max_frame_size(REQUEST_LIMIT)
         .max_message_size(REQUEST_LIMIT)
         .on_upgrade(move |mut socket| async move {
-            let target = live.targets.borrow().iter().find(|t| t.id == id).cloned();
-            let Some(target) = target else {
+            if !live.targets.borrow().iter().any(|target| target.id == id) {
                 return close(&mut socket, 1008, "Tab not found").await;
-            };
+            }
             let Ok(_slot) = toolbox.slots.try_acquire() else {
                 return close(&mut socket, 1013, "Firefox Toolbox busy").await;
             };
-            let gone = live.targets.wait_for(|list| {
-                !list
-                    .iter()
-                    .any(|t| t.id == id && t.tab == target.tab && t.window == target.window)
-            });
+            let mut stopping = toolbox.stopping.subscribe();
             let result = tokio::select! {
                 biased;
-                _ = gone => None,
+                _ = stopping.wait_for(|&stop| stop) => return,
+                _ = gone(&mut live.targets, &id) => None,
                 result = relay(&toolbox, &id, &mut socket) => Some(result),
             };
+            drop(stopping);
             match result {
                 None => close(&mut socket, 1001, "Tab closed").await,
                 Some(Ok(())) => (),
@@ -61,6 +58,21 @@ pub(super) async fn socket(
                 }
             }
         })
+}
+
+// Splitting a window briefly unpublishes the tab. RDP stays pinned to its BiDi context.
+async fn gone(targets: &mut watch::Receiver<Vec<Target>>, id: &str) {
+    let same = |target: &Target| target.id == id;
+    while targets
+        .wait_for(|list| !list.iter().any(same))
+        .await
+        .is_ok()
+    {
+        let back = targets.wait_for(|list| list.iter().any(same));
+        if !matches!(timeout(Duration::from_secs(8), back).await, Ok(Ok(_))) {
+            break;
+        }
+    }
 }
 
 async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
