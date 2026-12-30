@@ -209,6 +209,8 @@ jobs:
       matrix:
         engine: [chromium, firefox, webkit]
         include:
+          - engine: firefox
+            extra: tests/workbench-devtools.test.ts
           - engine: webkit
             extra: tests/webkit-navigation.test.ts
     steps:
