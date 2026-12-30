@@ -956,6 +956,7 @@ impl Sessions {
                     && matches!(
                         (record.engine, endpoint),
                         (Engine::Chromium, Devtools::Chromium(_))
+                            | (Engine::Firefox, Devtools::Firefox { .. })
                             | (Engine::Webkit, Devtools::WebKit { .. })
                     )
             });

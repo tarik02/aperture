@@ -419,10 +419,12 @@ impl Session {
             use aperture_runner::Devtools;
             status.devtools = match spec.engine {
                 Engine::Chromium => cdp.clone().map(Devtools::Chromium),
+                Engine::Firefox => Some(Devtools::Firefox {
+                    toolbox: live.socket.clone(),
+                }),
                 Engine::Webkit => Some(Devtools::WebKit {
                     inspector: live.socket.clone(),
                 }),
-                Engine::Firefox => None,
             };
         }
         status.phase = Phase::Running;
@@ -651,7 +653,6 @@ impl Session {
             _ => axum::Router::new(),
         };
         let served = live::Live {
-            engine: spec.engine,
             toolbox: self.toolbox.clone(),
             browser: driver.cdp().cloned(),
             compositor: self.compositor.clone(),

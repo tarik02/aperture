@@ -70,6 +70,7 @@ pub struct Cdp {
 #[serde(untagged)]
 pub enum Devtools {
     Chromium(Cdp),
+    Firefox { toolbox: PathBuf },
     WebKit { inspector: PathBuf },
 }
 

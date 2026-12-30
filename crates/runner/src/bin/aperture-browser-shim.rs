@@ -38,21 +38,6 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if let [mode, firefox, id] = arguments.as_slice()
-        && mode == "firefox-toolbox"
-    {
-        let result = Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .and_then(|runtime| runtime.block_on(toolbox(firefox, id)));
-        return match result {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("failed to show Firefox Toolbox: {err}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     let mut halves = arguments.splitn(2, |argument| argument == "--");
     let (own, browser) = (halves.next().unwrap_or_default(), halves.next());
     let (
@@ -89,17 +74,8 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    match browser_command(program).args(browser_arguments).status() {
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
-        Err(err) => {
-            eprintln!("failed to start the browser: {err}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn browser_command(program: &str) -> Command {
     let mut command = Command::new(program);
+    command.args(browser_arguments);
     // Safety: `prctl` is async-signal-safe, and nothing else runs between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -108,44 +84,12 @@ fn browser_command(program: &str) -> Command {
             Ok(())
         });
     }
-    command
-}
-
-// Only the isolated viewer can make this one connection. It gets no other network.
-async fn toolbox(firefox: &str, id: &str) -> io::Result<()> {
-    use std::{os::fd::AsFd, process::Stdio};
-
-    std::fs::write(
-        "/profile/user.js",
-        r#"user_pref("browser.shell.checkDefaultBrowser",false);
-user_pref("browser.startup.homepage_override.mstone","ignore");
-user_pref("browser.aboutwelcome.enabled",false);
-user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification",true);
-user_pref("toolkit.legacyUserProfileCustomizations.stylesheets",true);
-user_pref("browser.warnOnQuit",false);
-"#,
-    )?;
-    hide_toolbar()?;
-    let connection = io::stdin().as_fd().try_clone_to_owned()?;
-    let mut target = UnixStream::from_std(connection.into())?;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-    let port = listener.local_addr()?.port();
-    let mut viewer = tokio::process::Command::from(browser_command(firefox))
-        .args(["--no-remote", "--kiosk", "--profile", "/profile"])
-        .arg(format!(
-            "about:devtools-toolbox?type=tab&id={id}&host=127.0.0.1&port={port}&tool=inspector"
-        ))
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?;
-    tokio::select! {
-        status = viewer.wait() => status.map(|_| ()),
-        result = async {
-            let (mut client, _) = timeout(Duration::from_secs(60), listener.accept()).await??;
-            drop(listener);
-            client.set_nodelay(true)?;
-            copy_both(&mut client, &mut target).await
-        } => result,
+    match command.status() {
+        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Err(err) => {
+            eprintln!("failed to start the browser: {err}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -156,7 +100,11 @@ fn firefox(certutil: &Path) -> io::Result<()> {
         prefs.push_str("user_pref(\"browser.sessionstore.resume_session_once\", true);\n");
     }
     std::fs::write("/profile/user.js", prefs)?;
-    hide_toolbar()?;
+    std::fs::create_dir_all("/profile/chrome")?;
+    std::fs::write(
+        "/profile/chrome/userChrome.css",
+        ":root { --window-min-width: 1px !important; } #navigator-toolbox, #fullscr-toggler {display:none!important}",
+    )?;
     let run = |args: &[&str]| -> io::Result<()> {
         let status = Command::new(certutil)
             .args(["-d", "sql:/profile"])
@@ -376,12 +324,4 @@ where
     B: AsyncRead + AsyncWrite + Unpin + ?Sized,
 {
     tokio::io::copy_bidirectional(a, b).await.map(|_| ())
-}
-
-fn hide_toolbar() -> io::Result<()> {
-    std::fs::create_dir_all("/profile/chrome")?;
-    std::fs::write(
-        "/profile/chrome/userChrome.css",
-        ":root { --window-min-width: 1px !important; } #navigator-toolbox, #fullscr-toggler {display:none!important}",
-    )
 }

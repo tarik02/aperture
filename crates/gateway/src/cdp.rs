@@ -69,12 +69,22 @@ async fn frontend(
     Which(id): Which,
     OriginalUri(original): OriginalUri,
     uri: Uri,
+    headers: HeaderMap,
 ) -> Response {
     let (socket, prefix, policy) = match sessions.devtools(&id).await {
         Ok(Devtools::Chromium(cdp)) => (
             cdp.socket,
             "/devtools/",
             "sandbox allow-scripts allow-same-origin allow-downloads",
+        ),
+        Ok(Devtools::Firefox { toolbox }) => (
+            toolbox,
+            "/devtools/frontend/",
+            concat!(
+                "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self'; ",
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; ",
+                "connect-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'"
+            ),
         ),
         Ok(Devtools::WebKit { inspector }) => (
             inspector,
@@ -103,10 +113,15 @@ async fn frontend(
         let (mut sender, connection) =
             hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(connection);
-        let request = Request::builder()
+        let mut request = Request::builder()
             .uri(format!("{prefix}{asset}"))
-            .header(header::HOST, DEVTOOLS_AUTHORITY)
-            .body(Body::empty())?;
+            .header(header::HOST, DEVTOOLS_AUTHORITY);
+        if prefix == "/devtools/frontend/"
+            && let Some(encodings) = headers.get(header::ACCEPT_ENCODING)
+        {
+            request = request.header(header::ACCEPT_ENCODING, encodings);
+        }
+        let request = request.body(Body::empty())?;
         let response = sender.send_request(request).await?;
         let (parts, body) = response.into_parts();
         anyhow::Ok((parts, body.collect().await?.to_bytes()))
@@ -116,10 +131,10 @@ async fn frontend(
         Err(err) => return (StatusCode::BAD_GATEWAY, format!("{err:#}")).into_response(),
     };
     let mut response = (parts.status, body).into_response();
-    if let Some(kind) = parts.headers.get(header::CONTENT_TYPE) {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, kind.clone());
+    for name in [header::CONTENT_TYPE, header::CONTENT_ENCODING] {
+        if let Some(value) = parts.headers.get(&name) {
+            response.headers_mut().insert(name, value.clone());
+        }
     }
     // This is the browser's bundled application, rather than a document from a page.
     response.headers_mut().insert(
@@ -129,6 +144,10 @@ async fn frontend(
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("no-store"),
+    );
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
     );
     // Relative module and stylesheet requests cannot carry the initial query's token.
     // Keep it for this frontend alone, leaving CDP itself on explicit credentials.
@@ -185,6 +204,7 @@ async fn target(
             let here = sessions.present(&id);
             let (socket, limit) = match endpoint {
                 Devtools::Chromium(cdp) => (cdp.socket, usize::MAX),
+                Devtools::Firefox { toolbox } => (toolbox, 1024 * 1024),
                 Devtools::WebKit { inspector } => (inspector, 128 * 1024),
             };
             connect(upgrade, socket, path.to_owned(), limit, here, out).await
@@ -276,19 +296,22 @@ async fn relay<S>(
         }
         let _ = to_client.lock().await.close().await;
     };
-    // Either side closing ends the other.
-    tokio::select! {
-        () = up => {}
-        () = down => {}
-        reason = out => {
-            let frame = axum::extract::ws::CloseFrame {
-                code: CLOSED_BY_POLICY,
-                reason: reason.into(),
-            };
-            let _ = to_client.lock().await.send(ClientMessage::Close(Some(frame))).await;
-            let _ = to_browser.lock().await.close().await;
-        }
-    }
+    let reason = tokio::select! {
+        biased;
+        reason = out => reason,
+        () = up => return,
+        () = down => return,
+    };
+    // Revoke the connection even if the client stopped reading.
+    drop((to_browser, from_browser));
+    let frame = axum::extract::ws::CloseFrame {
+        code: CLOSED_BY_POLICY,
+        reason: reason.into(),
+    };
+    let _ = to_client
+        .into_inner()
+        .send(ClientMessage::Close(Some(frame)))
+        .await;
 }
 
 /// Names this route in place of the browser's own address in what the browser listed, as

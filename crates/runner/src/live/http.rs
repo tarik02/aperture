@@ -10,7 +10,7 @@ use std::{
 };
 
 use aperture_compositor::{Frame, Handle};
-use aperture_runner::{Engine, Features, PortRange, TabClose, proxy};
+use aperture_runner::{Features, PortRange, TabClose, proxy};
 use axum::{
     Json, Router,
     body::Body,
@@ -52,7 +52,6 @@ use crate::{
 /// What the live endpoints serve.
 #[derive(Clone)]
 pub struct Live {
-    pub engine: Engine,
     pub toolbox: Option<Arc<crate::browser::Toolbox>>,
     /// The browser, for what is asked of it directly.
     pub browser: Option<cdp::Client>,
@@ -98,7 +97,6 @@ pub async fn serve(
     let listener = tokio::net::UnixListener::bind(socket)?;
     let mut app = Router::new()
         .route("/ws", get(session_socket))
-        .route("/devtools/firefox", get(super::toolbox::socket))
         .route("/targets", get(targets_list).post(target_open))
         .route("/targets/{id}", delete(target_close))
         .route("/targets/{id}/screenshot.png", get(screenshot))
@@ -147,6 +145,9 @@ pub async fn serve(
     }
     if live.features.uploads {
         app = app.merge(uploads::routes());
+    }
+    if live.toolbox.is_some() {
+        app = app.route("/devtools/page/{id}", get(super::toolbox::socket));
     }
     let swept = uploads::sweep(live.files.clone());
     tokio::select! {

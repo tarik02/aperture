@@ -288,14 +288,73 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
     } = *given;
     let profile = &spec.profile;
     let sockets = display.parent().context("the display has no directory")?;
-    base(command, &spec.tools);
+    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
+    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
+        // The processes the browser sees are then all of the container's, and their ids
+        // are the ones `/proc` knows them by.
+        true => command.args(["--bind", "/proc", "/proc"]),
+        false => command.args(["--unshare-pid", "--proc", "/proc"]),
+    };
+    command.args([
+        "--clearenv",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--dir",
+        "/run",
+    ]);
+    for root in SYSTEM_ROOTS {
+        let there = Path::new(root).exists();
+        if *root == STORE
+            && let Some(store) = &spec.tools.browser_store
+        {
+            if there {
+                command.args(["--overlay-src", root]);
+                command.arg("--overlay-src").arg(store);
+                command.args(["--ro-overlay", root]);
+            } else {
+                command.arg("--ro-bind").arg(store).arg(root);
+            }
+        } else if there {
+            command.args(["--ro-bind", root, root]);
+        }
+    }
     etc(command, spec, given, home)?;
     if spec.engine != Engine::Chromium {
+        for path in [
+            "/sys/block",
+            "/sys/bus",
+            "/sys/class",
+            "/sys/dev",
+            "/sys/devices",
+        ] {
+            command.args(["--dir", path]);
+        }
+        command.args([
+            "--setenv",
+            "PATH",
+            "/usr/bin:/bin",
+            "--setenv",
+            "GTK_A11Y",
+            "none",
+            "--setenv",
+            "GDK_BACKEND",
+            "wayland",
+            "--setenv",
+            "GSETTINGS_BACKEND",
+            "memory",
+        ]);
+        if render_node.is_none() {
+            command.args(["--setenv", "GSK_RENDERER", "cairo"]);
+        }
         let program = spec
             .tools
             .browser(spec.engine)
             .context("no browser executable")?;
-        gtk(command, program, render_node.is_some());
+        if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
+            command.arg("--ro-bind").arg(program).arg(program);
+        }
         if let Some(toolbox) = given.toolbox {
             toolbox.configure(command)?;
         }
@@ -437,73 +496,6 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         .arg("APERTURE_EXTENSION_SOCKET")
         .arg(extension_socket);
     Ok(())
-}
-
-fn base(command: &mut Command, tools: &aperture_runner::Tools) {
-    command.args(["--die-with-parent", "--unshare-uts", "--unshare-ipc"]);
-    match std::env::var_os(SHARED_PROC).is_some_and(|value| !value.is_empty()) {
-        // The processes the browser sees are then all of the container's, and their ids
-        // are the ones `/proc` knows them by.
-        true => command.args(["--bind", "/proc", "/proc"]),
-        false => command.args(["--unshare-pid", "--proc", "/proc"]),
-    };
-    command.args([
-        "--clearenv",
-        "--dev",
-        "/dev",
-        "--tmpfs",
-        "/tmp",
-        "--dir",
-        "/run",
-    ]);
-    for root in SYSTEM_ROOTS {
-        let there = Path::new(root).exists();
-        if *root == STORE
-            && let Some(store) = &tools.browser_store
-        {
-            if there {
-                command.args(["--overlay-src", root]);
-                command.arg("--overlay-src").arg(store);
-                command.args(["--ro-overlay", root]);
-            } else {
-                command.arg("--ro-bind").arg(store).arg(root);
-            }
-        } else if there {
-            command.args(["--ro-bind", root, root]);
-        }
-    }
-}
-
-fn gtk(command: &mut Command, program: &Path, gpu: bool) {
-    for path in [
-        "/sys/block",
-        "/sys/bus",
-        "/sys/class",
-        "/sys/dev",
-        "/sys/devices",
-    ] {
-        command.args(["--dir", path]);
-    }
-    command.args([
-        "--setenv",
-        "PATH",
-        "/usr/bin:/bin",
-        "--setenv",
-        "GTK_A11Y",
-        "none",
-        "--setenv",
-        "GDK_BACKEND",
-        "wayland",
-        "--setenv",
-        "GSETTINGS_BACKEND",
-        "memory",
-    ]);
-    if !gpu {
-        command.args(["--setenv", "GSK_RENDERER", "cairo"]);
-    }
-    if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
-        command.arg("--ro-bind").arg(program).arg(program);
-    }
 }
 
 fn identity(command: &mut Command, spec: &Spec) -> (libc::uid_t, libc::gid_t) {

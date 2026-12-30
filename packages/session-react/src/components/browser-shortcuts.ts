@@ -143,7 +143,6 @@ function handle(event: KeyboardEvent, action: () => void) {
   if (
     event.isComposing ||
     !(event.target instanceof Element) ||
-    (event.target.matches("[data-toolbox-keys]") && event.key !== "F12" && event.code !== "KeyI") ||
     event.target.closest("[role=menu], [role=dialog], [role=listbox]") !== null
   ) {
     return;
