@@ -123,6 +123,12 @@ fn dispatch(target: &str, message: &Value) -> Value {
 }
 
 impl Frontend {
+    pub(super) fn requested_document(&self, target: &str, id: u64) -> bool {
+        self.inner
+            .get(&id)
+            .is_some_and(|reply| reply.target == target && reply.document.is_some())
+    }
+
     fn send(&mut self, packet: &Value) {
         if self.outgoing.try_send(packet.to_string()).is_err() {
             self.failed = true;
@@ -155,10 +161,17 @@ impl Frontend {
 }
 
 impl Connection {
-    pub(super) fn join(&mut self, mut ui: Frontend) {
+    pub(super) async fn join(&mut self, mut ui: Frontend) -> anyhow::Result<()> {
+        if self
+            .ui
+            .as_ref()
+            .is_some_and(|old| old.failed || old.outgoing.is_closed())
+        {
+            self.detach().await?;
+        }
         if self.ui.is_some() {
             let _ = ui.outgoing.try_send("busy".to_owned());
-            return;
+            return Ok(());
         }
         ui.send(&self.targets[&self.target]);
         for (target, packet) in &self.targets {
@@ -167,6 +180,7 @@ impl Connection {
             }
         }
         self.ui = Some(ui);
+        Ok(())
     }
 
     pub(super) fn share(&mut self, target: &str, method: &str) -> bool {
@@ -310,6 +324,7 @@ impl Connection {
 
     pub(super) fn forget(&mut self, target: &str) {
         self.targets.remove(target);
+        self.provisional.take(target);
         self.enabled.retain(|(t, _)| t != target);
         if let Some(ui) = &mut self.ui {
             ui.inner.retain(|_, entry| entry.target != target);

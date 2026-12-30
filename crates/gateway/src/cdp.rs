@@ -91,7 +91,7 @@ async fn frontend(
             "/devtools/frontend/",
             concat!(
                 "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self'; ",
-                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; ",
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; ",
                 "connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
             ),
         ),

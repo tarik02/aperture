@@ -111,6 +111,7 @@ const COMMAND_LIMIT: usize = 128 * 1024;
 type Slot = Arc<Mutex<Weak<inspector::Inspector>>>;
 
 struct WebKit {
+    stopping: watch::Sender<bool>,
     inspectors: std::sync::Mutex<HashMap<String, Slot>>,
     shared: PathBuf,
     bindings: Bindings,
@@ -156,6 +157,7 @@ pub(super) async fn connect(
     });
     tokio::spawn(bind(current.clone(), compositor.windows(), pages));
     Ok(Arc::new(WebKit {
+        stopping: watch::channel(false).0,
         inspectors: Default::default(),
         shared: shared.to_owned(),
         bindings,
@@ -339,6 +341,13 @@ impl Native for WebKit {
             == true)
     }
     async fn shutdown(&self) -> anyhow::Result<()> {
+        self.stopping.send_replace(true);
+        if timeout(Duration::from_secs(2), self.stopping.closed())
+            .await
+            .is_err()
+        {
+            tracing::warn!("WebKit inspectors did not detach in time");
+        }
         call(&self.commands, json!({"action":"shutdown"})).await?;
         Ok(())
     }
@@ -354,6 +363,8 @@ impl WebKit {
                 .map(|view| view.page)
                 .context("the WebKit view closed")
         };
+        let stopping = self.stopping.subscribe();
+        anyhow::ensure!(!*stopping.borrow(), "WebKit is shutting down");
         page()?;
         let slot = {
             let mut inspectors = self.inspectors.lock().expect("not poisoned");
@@ -370,6 +381,7 @@ impl WebKit {
             let result = inspector::attach(
                 &self.shared,
                 current,
+                stopping.clone(),
                 View {
                     updates: self.views.clone(),
                     commands: self.commands.clone(),

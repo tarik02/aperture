@@ -115,14 +115,17 @@ impl Client {
     pub async fn connect(
         shared: &Path,
         page_id: u64,
+        mut stopping: watch::Receiver<bool>,
         view: View,
         events: Arc<Events>,
     ) -> anyhow::Result<Self> {
         let target = format!("page-{page_id}");
-        let (endpoint, socket, created) =
-            timeout(OPEN, open(&shared.join("devtools.sock"), &target))
-                .await
-                .context("WebKit did not list the view for inspection")??;
+        let path = shared.join("devtools.sock");
+        let (endpoint, socket, created) = tokio::select! {
+            _ = stopping.changed() => bail!("WebKit is shutting down"),
+            result = timeout(OPEN, open(&path, &target)) =>
+                result.context("WebKit did not list the view for inspection")??,
+        };
         let (join, joining) = mpsc::channel(4);
         let (calls, incoming) = mpsc::channel(64);
         let (state, mut tree) = watch::channel(Tree::default());
@@ -130,6 +133,7 @@ impl Client {
             let mut connection = Connection {
                 targets: HashMap::from([(target.clone(), created)]),
                 enabled: HashSet::new(),
+                provisional: Provisional::default(),
                 ui: None,
                 target,
                 socket,
@@ -138,7 +142,7 @@ impl Client {
                 next: 0,
                 pending: HashMap::new(),
             };
-            if let Err(error) = connection.run(incoming, joining, view).await {
+            if let Err(error) = connection.run(incoming, joining, view, &mut stopping).await {
                 tracing::warn!(%error, "WebKit inspector disconnected");
             }
             let _ = connection.detach().await;
@@ -178,7 +182,41 @@ impl Client {
     }
 }
 
+// WebInspectorUI enables agents before commit. Only replay to MCP if the new page commits.
+#[derive(Default)]
+struct Provisional {
+    messages: Vec<(String, String)>,
+    bytes: usize,
+}
+
+impl Provisional {
+    fn push(&mut self, target: &str, text: &str) {
+        const MAX_BYTES: usize = 4 * 1024 * 1024;
+        let size = target.len() + text.len();
+        if size > MAX_BYTES {
+            return;
+        }
+        while self.messages.len() >= 512 || self.bytes + size > MAX_BYTES {
+            let (page, message) = self.messages.remove(0);
+            self.bytes -= page.len() + message.len();
+        }
+        self.messages.push((target.to_owned(), text.to_owned()));
+        self.bytes += size;
+    }
+
+    fn take(&mut self, target: &str) -> Vec<String> {
+        self.messages
+            .extract_if(.., |(page, _)| page == target)
+            .map(|(page, message)| {
+                self.bytes -= page.len() + message.len();
+                message
+            })
+            .collect()
+    }
+}
+
 struct Connection {
+    provisional: Provisional,
     targets: HashMap<String, Value>,
     enabled: HashSet<(String, String)>,
     ui: Option<Frontend>,
@@ -239,14 +277,16 @@ impl Connection {
         mut calls: mpsc::Receiver<Call>,
         mut joining: mpsc::Receiver<Frontend>,
         mut view: View,
+        stopping: &mut watch::Receiver<bool>,
     ) -> anyhow::Result<()> {
         self.enable().await?;
         let mut last: Option<(bool, String)> = None;
         loop {
             tokio::select! {
+                _ = stopping.changed() => return Ok(()),
                 client = joining.recv() => {
                     let Some(client) = client else {return Ok(())};
-                    self.join(client);
+                    self.join(client).await?;
                 }
                 request = Frontend::next(&mut self.ui) => {
                     match request {
@@ -317,7 +357,18 @@ impl Connection {
                     .context("unknown WebKit page")?;
                 created["params"]["targetInfo"]["isProvisional"] = false.into();
                 created["params"]["targetInfo"]["isPaused"] = false.into();
-                self.state.send_modify(|tree| tree.reset(&self.events));
+                self.state.send_modify(|tree| {
+                    tree.reset(&self.events);
+                    tree.target.clone_from(&self.target);
+                });
+                for text in self.provisional.take(&self.target) {
+                    let message: Value = serde_json::from_str(&text)?;
+                    if let Some(root) = message["result"].get("root") {
+                        self.state.send_modify(|tree| tree.document(root));
+                    } else {
+                        self.event(&message)?;
+                    }
+                }
                 for (_, pending) in self.pending.drain() {
                     if let Pending::Request(reply) = pending {
                         let _ = reply.send(Err(DriverError::Interrupted {
@@ -337,11 +388,14 @@ impl Connection {
                 }
             }
             Some("Target.dispatchMessageFromTarget") => {
-                let message = params["message"]
+                let text = params["message"]
                     .as_str()
                     .context("invalid WebKit inspector packet")?;
-                let mut message: Value = serde_json::from_str(message)?;
-                if params["targetId"] == self.target {
+                let mut message: Value = serde_json::from_str(text)?;
+                let target = params["targetId"]
+                    .as_str()
+                    .context("missing WebKit target")?;
+                if target == self.target {
                     if let Some(id) = message["id"].as_u64() {
                         if self.pending.contains_key(&id) {
                             self.receive(message).await?;
@@ -350,6 +404,12 @@ impl Connection {
                     } else {
                         self.event(&message)?;
                     }
+                } else if let Some(created) = self.targets.get(target)
+                    && created["params"]["targetInfo"]["type"] == "page"
+                    && created["params"]["targetInfo"]["isProvisional"] == true
+                    && self.should_defer(target, &message)
+                {
+                    self.provisional.push(target, text);
                 }
                 self.relay(&mut outer, Some(&mut message));
                 return Ok(());
@@ -358,6 +418,28 @@ impl Connection {
         }
         self.relay(&mut outer, None);
         Ok(())
+    }
+
+    fn should_defer(&self, target: &str, message: &Value) -> bool {
+        if let Some(id) = message["id"].as_u64() {
+            return message["result"].get("root").is_some()
+                && self
+                    .ui
+                    .as_ref()
+                    .is_some_and(|ui| ui.requested_document(target, id));
+        }
+        match message["method"].as_str() {
+            Some(
+                "Network.requestWillBeSent"
+                | "Network.responseReceived"
+                | "Network.loadingFinished"
+                | "Network.loadingFailed",
+            ) => self.events.network.receiver_count() > 0,
+            Some("Console.messageAdded") => self.events.console.receiver_count() > 0,
+            Some("Runtime.executionContextCreated") => true,
+            Some(method) => method.starts_with("Page.") || method.starts_with("DOM."),
+            None => false,
+        }
     }
 
     fn event(&self, message: &Value) -> anyhow::Result<()> {

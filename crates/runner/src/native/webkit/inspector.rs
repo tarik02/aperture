@@ -19,7 +19,10 @@ use browse_core::{
     Viewport, World, is_fragment_change,
 };
 use serde_json::json;
-use tokio::{sync::broadcast, time::timeout};
+use tokio::{
+    sync::{broadcast, watch},
+    time::timeout,
+};
 
 use super::View;
 
@@ -50,6 +53,7 @@ pub(super) struct Inspector {
 pub(super) async fn attach(
     shared: &Path,
     page_id: u64,
+    stopping: watch::Receiver<bool>,
     view: View,
 ) -> anyhow::Result<Arc<Inspector>> {
     let events = Arc::new(Events {
@@ -57,7 +61,8 @@ pub(super) async fn attach(
         console: broadcast::channel(256).0,
         network: broadcast::channel(512).0,
     });
-    let wire = wire::Client::connect(shared, page_id, view.clone(), events.clone()).await?;
+    let wire =
+        wire::Client::connect(shared, page_id, stopping, view.clone(), events.clone()).await?;
     Ok(Arc::new(Inspector { wire, view, events }))
 }
 
