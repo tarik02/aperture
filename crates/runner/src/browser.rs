@@ -494,18 +494,20 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
 fn identity(command: &mut Command, spec: &Spec) -> (libc::uid_t, libc::gid_t) {
     // Safety: neither call fails or touches memory.
     let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    if spec.network.reaches_out() {
-        // Stay in pasta's user namespace so the shim can bind the DNS port.
-        return (uid, gid);
-    }
     if spec.engine == Engine::Webkit && uid == 0 {
         // WebKit's own bwrap assumes root can create namespaces. Container root cannot.
-        command.args(["--unshare-user", "--uid", "1000", "--gid", "1000"]);
-        (1000, 1000)
-    } else {
-        command.arg("--unshare-user-try");
-        (uid, gid)
+        if spec.network.reaches_out() {
+            // The shim needs pasta's namespace until it has bound port 53.
+            command.args(["--setenv", "APERTURE_MAP_USER", "1000"]);
+        } else {
+            command.args(["--unshare-user", "--uid", "1000", "--gid", "1000"]);
+        }
+        return (1000, 1000);
     }
+    if !spec.network.reaches_out() {
+        command.arg("--unshare-user-try");
+    }
+    (uid, gid)
 }
 
 /// The browser's `/etc`, which is the session's own and read only: who the browser is, the
@@ -538,10 +540,8 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
         // know.
         ("hosts", "127.0.0.1 localhost\n::1 localhost\n".to_owned()),
     ];
-    if spec.engine != Engine::Chromium {
-        files.push(("aperture.pem", given.root.to_owned()));
-    }
     if spec.engine == Engine::Firefox {
+        files.push(("aperture.pem", given.root.to_owned()));
         files.push(("firefox.js", firefox_preferences(spec)));
     } else if spec.engine == Engine::Webkit {
         files.push(("pages.js", crate::pages::SCRIPT.to_owned()));
@@ -570,7 +570,7 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
         Some(_) => GPU_ETC,
         None => &[],
     };
-    let trust = if spec.engine == Engine::Chromium {
+    let mut trust = if spec.engine == Engine::Chromium {
         None
     } else {
         std::env::var_os("SSL_CERT_FILE")
@@ -589,6 +589,19 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
             .filter_map(|path| path.canonicalize().ok())
             .find(|path| path.is_file())
     };
+    if spec.engine == Engine::Webkit {
+        let mut roots = trust
+            .as_ref()
+            .map(fs::read)
+            .transpose()?
+            .unwrap_or_default();
+        roots.push(b'\n');
+        roots.extend_from_slice(given.root.as_bytes());
+        roots.push(b'\n');
+        let bundle = own.join("cert.pem");
+        fs::write(&bundle, roots)?;
+        trust = Some(bundle);
+    }
     if let Some(bundle) = &trust {
         // A symlink in the host's certs directory can point outside the sandbox.
         command

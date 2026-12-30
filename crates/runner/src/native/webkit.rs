@@ -27,11 +27,31 @@ use tokio_util::codec::{FramedRead, LinesCodec};
 use super::{Native, Page, Saved};
 use crate::pages::{Along, Bindings, History, Request};
 
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Load {
+    Pending,
+    Started,
+    Committed,
+    Finished,
+    Fragment,
+    Aborted,
+    Failed,
+}
+
+#[derive(Deserialize)]
+struct Navigation {
+    id: u64,
+    phase: Load,
+    detail: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Window {
     id: String,
     page: u64,
-    loading: bool,
+    load: Load,
+    navigation: Option<Navigation>,
     title: String,
     url: String,
     committed: Option<String>,
@@ -85,13 +105,14 @@ impl View {
         Ok(())
     }
 
-    async fn navigate(&self, url: &str) -> anyhow::Result<()> {
+    async fn navigate(&self, url: &str) -> anyhow::Result<u64> {
         call(
             &self.commands,
             json!({"action":"navigate","target":self.id,"url":url}),
         )
-        .await?;
-        Ok(())
+        .await?
+        .as_u64()
+        .context("no WebKit navigation id")
     }
 
     async fn traverse(&self, delta: i32) -> anyhow::Result<bool> {
