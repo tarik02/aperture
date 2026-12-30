@@ -227,7 +227,15 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install dependencies
-        run: nix develop --command pnpm install --frozen-lockfile --filter @aperture-browser/e2e...
+        env:
+          PACKAGE: ${{ matrix.engine == 'chromium' && 'control' || 'e2e' }}
+        run: nix develop --command pnpm install --frozen-lockfile --filter "@aperture-browser/$PACKAGE..."
+
+      - name: Check engine placement and snapshots
+        if: matrix.engine == 'chromium'
+        run: |
+          runner=$(nix build .#aperture-unwrapped --no-link --print-out-paths)
+          APERTURE_BIN="$runner/bin" nix develop --command pnpm --filter @aperture-browser/control test tests/engines.test.ts
 
       - name: Check the workbench
         env:
