@@ -274,8 +274,8 @@ impl Native for WebKit {
     fn pages(&self) -> watch::Receiver<Vec<Page>> {
         self.pages.clone()
     }
-    fn bindings(&self) -> Option<&Bindings> {
-        Some(&self.bindings)
+    fn bindings(&self) -> &Bindings {
+        &self.bindings
     }
     fn requests(&self) -> Option<watch::Receiver<Vec<Request>>> {
         Some(self.requests.clone())

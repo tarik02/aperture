@@ -76,11 +76,11 @@ const ATTACHED_WITHIN: Duration = Duration::from_secs(5);
 const NEW_TAB: &str = "chrome://newtab/";
 /// The name pages call the runner by, and the name of the world of a page the runner's
 /// own script runs in, apart from the page's.
-const CALL: &str = "apertureMenu";
+pub(crate) const CALL: &str = "apertureMenu";
 /// The name pages tell by that a field to write into got the focus or lost it.
-const TYPING: &str = "apertureTyping";
+pub(crate) const TYPING: &str = "apertureTyping";
 /// The name pages tell by whether they accepted a live drag (`dragover` prevented default).
-const DRAG_TARGET: &str = "apertureDragTarget";
+pub(crate) const DRAG_TARGET: &str = "apertureDragTarget";
 const WORLD: &str = "aperture";
 
 /// Tells of a right click the page made nothing of: pages with a menu of their own keep
@@ -383,7 +383,7 @@ impl Pages {
             uploads,
             open: watch::Sender::new(Vec::new()),
             bindings: match &browser {
-                Browser::Native(native) => native.bindings().cloned().unwrap_or_default(),
+                Browser::Native(native) => native.bindings().clone(),
                 Browser::Chromium(_) => Bindings::default(),
             },
             attached: Arc::new(watch::Sender::new(Vec::new())),

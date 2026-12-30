@@ -1,3 +1,4 @@
+mod frames;
 mod identity;
 mod pickers;
 mod transport;
@@ -26,7 +27,7 @@ use uuid::Uuid;
 
 use self::pickers::Pickers;
 use super::{Native, Page, Saved};
-use crate::pages::Request;
+use crate::pages::{Bindings, Request};
 
 pub(crate) fn unpack(path: &Path) -> anyhow::Result<()> {
     match fs::remove_dir_all(path) {
@@ -53,6 +54,7 @@ struct Firefox {
     marionette: PathBuf,
     pages: watch::Receiver<Vec<Page>>,
     pickers: Arc<Pickers>,
+    bindings: Bindings,
     downloads: broadcast::Sender<Saved>,
     tasks: Vec<AbortHandle>,
     closing: Mutex<()>,
@@ -103,6 +105,7 @@ pub(super) async fn connect(
         "browsingContext.navigationCommitted",
         "browsingContext.historyUpdated",
         "browsingContext.load",
+        "script.message",
     ];
     if spec.features.downloads {
         events.push("browsingContext.downloadEnd");
@@ -125,8 +128,16 @@ pub(super) async fn connect(
         height: spec.viewport.height,
         scale: spec.viewport.scale,
     };
+    frames::install(transport.as_ref()).await?;
+    let bindings = Bindings::default();
     let (publish, pages) = watch::channel(Vec::new());
     let mut tasks = vec![
+        tokio::spawn(frames::follow(
+            transport.clone(),
+            pages.clone(),
+            bindings.clone(),
+        ))
+        .abort_handle(),
         tokio::spawn(windows::follow(
             transport.clone(),
             compositor,
@@ -167,6 +178,7 @@ pub(super) async fn connect(
         driver,
         pages,
         pickers,
+        bindings,
         downloads,
         tasks,
         marionette: shared.join("marionette.sock"),
@@ -203,6 +215,10 @@ impl Firefox {
 
 #[async_trait]
 impl Native for Firefox {
+    fn bindings(&self) -> &Bindings {
+        &self.bindings
+    }
+
     fn downloads(&self) -> broadcast::Receiver<Saved> {
         self.downloads.subscribe()
     }

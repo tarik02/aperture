@@ -1,19 +1,15 @@
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 use anyhow::ensure;
 use browse_bidi::BiDiTransport;
 use serde::Deserialize;
 use serde_json::json;
-use tokio::{
-    sync::{broadcast, watch},
-    time::timeout,
-};
+use tokio::sync::{broadcast, watch};
 
-use super::Page;
+use super::{Page, frames::owner};
 use crate::pages::Request;
 
 #[derive(Deserialize)]
@@ -152,39 +148,4 @@ impl Pickers {
         }
         self.change(Vec::clear);
     }
-}
-
-#[derive(Deserialize)]
-struct Frame {
-    context: String,
-    children: Option<Vec<Frame>>,
-}
-
-impl Frame {
-    fn contains(&self, id: &str) -> bool {
-        self.context == id
-            || self
-                .children
-                .iter()
-                .flatten()
-                .any(|child| child.contains(id))
-    }
-}
-
-async fn owner(
-    transport: &dyn BiDiTransport,
-    context: &str,
-    pages: &watch::Receiver<Vec<Page>>,
-) -> Option<String> {
-    let live = |id: &str| pages.borrow().iter().any(|page| page.id == id);
-    if live(context) {
-        return Some(context.to_owned());
-    }
-    let query = transport.send("browsingContext.getTree", json!({}));
-    let mut reply = timeout(Duration::from_secs(2), query).await.ok()?.ok()?;
-    let roots = serde_json::from_value::<Vec<Frame>>(reply["contexts"].take()).ok()?;
-    let frame = roots
-        .into_iter()
-        .find(|frame| frame.contains(context) && live(&frame.context))?;
-    Some(frame.context)
 }
