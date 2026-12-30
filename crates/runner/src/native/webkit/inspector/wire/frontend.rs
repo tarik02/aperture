@@ -13,6 +13,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::{Client, Connection};
 
+#[cfg(test)]
+mod tests;
+
 const LIMIT: usize = 1024;
 
 #[derive(Deserialize)]
@@ -59,17 +62,7 @@ impl Client {
         let (mut output, mut input) = socket.split();
         let (outgoing, mut answers) = mpsc::channel(256);
         let (commands, incoming) = mpsc::channel(64);
-        let frontend = Frontend {
-            incoming,
-            waiting: None,
-            dom: self.dom.clone(),
-            outgoing,
-            outer: HashMap::new(),
-            inner: HashMap::new(),
-            subscribed: HashSet::new(),
-            interceptions: Vec::new(),
-            failed: false,
-        };
+        let frontend = Frontend::new(self.dom.clone(), incoming, outgoing);
         if self.join.send(frontend).await.is_err() {
             return;
         }
@@ -123,6 +116,24 @@ fn dispatch(target: &str, message: &Value) -> Value {
 }
 
 impl Frontend {
+    fn new(
+        dom: Arc<Mutex<()>>,
+        incoming: mpsc::Receiver<Request>,
+        outgoing: mpsc::Sender<String>,
+    ) -> Self {
+        Self {
+            incoming,
+            waiting: None,
+            dom,
+            outgoing,
+            outer: HashMap::new(),
+            inner: HashMap::new(),
+            subscribed: HashSet::new(),
+            interceptions: Vec::new(),
+            failed: false,
+        }
+    }
+
     pub(super) fn requested_document(&self, target: &str, id: u64) -> bool {
         self.inner
             .get(&id)

@@ -128,20 +128,9 @@ impl Client {
         };
         let (join, joining) = mpsc::channel(4);
         let (calls, incoming) = mpsc::channel(64);
-        let (state, mut tree) = watch::channel(Tree::default());
+        let mut connection = Connection::new(target, created, socket, events.clone());
+        let mut tree = connection.state.subscribe();
         tokio::spawn(async move {
-            let mut connection = Connection {
-                targets: HashMap::from([(target.clone(), created)]),
-                enabled: HashSet::new(),
-                provisional: Provisional::default(),
-                ui: None,
-                target,
-                socket,
-                events: events.clone(),
-                state,
-                next: 0,
-                pending: HashMap::new(),
-            };
             if let Err(error) = connection.run(incoming, joining, view, &mut stopping).await {
                 tracing::warn!(%error, "WebKit inspector disconnected");
             }
@@ -229,6 +218,21 @@ struct Connection {
 }
 
 impl Connection {
+    fn new(target: String, created: Value, socket: Socket, events: Arc<Events>) -> Self {
+        Self {
+            targets: HashMap::from([(target.clone(), created)]),
+            enabled: HashSet::new(),
+            provisional: Provisional::default(),
+            ui: None,
+            target,
+            socket,
+            events,
+            state: watch::Sender::new(Tree::default()),
+            next: 0,
+            pending: HashMap::new(),
+        }
+    }
+
     async fn send(&mut self, method: &str, params: Value, pending: Pending) -> anyhow::Result<()> {
         if self.share(&self.target.clone(), method) {
             if let Pending::Request(reply) = pending {
