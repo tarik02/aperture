@@ -212,7 +212,7 @@ jobs:
           - engine: firefox
             extra: tests/workbench-devtools.test.ts
           - engine: webkit
-            extra: tests/webkit-navigation.test.ts
+            extra: tests/webkit-navigation.test.ts tests/workbench-devtools.test.ts
     steps:
       - uses: actions/checkout@v7.0.1
 

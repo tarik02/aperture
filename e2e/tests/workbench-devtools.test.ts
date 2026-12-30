@@ -1,6 +1,8 @@
 import { expect } from "@effect/vitest";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { request } from "../src/http.ts";
 import * as Mcp from "../src/mcp.ts";
 import { Runner } from "../src/runner.ts";
@@ -12,11 +14,19 @@ import { inTab } from "../src/workbench.ts";
 
 const frame = `document.querySelector("iframe[data-devtools-target]")`;
 const inspector = `${frame}?.contentDocument`;
+const selected = await Effect.runPromise(
+  Config.String("APERTURE_ENGINE").pipe(Config.withDefault("")),
+);
+const capture = Schema.fromJsonString(
+  Schema.Struct({ entryCount: Schema.Number, responseCount: Schema.Number }),
+);
 const engines = {
+  webkit: `${inspector}?.body?.innerText`,
   firefox: `${inspector}?.querySelector("#toolbox-panel-iframe-inspector")?.contentWindow.frames[0]?.document.body?.innerText`,
 };
 
 for (const [engine, markup] of Object.entries(engines)) {
+  if (selected && engine !== selected) continue;
   const session = Layer.mergeAll(
     Tickets.layer({
       features: ["mcp", "devtools"],
@@ -61,8 +71,18 @@ for (const [engine, markup] of Object.entries(engines)) {
           yield* page.until(`${markup}?.includes("<main>")`, "30 seconds");
           yield* page.evaluate(`window.firstInspector = ${inspector}; true`);
           expect(yield* mcp.call("snapshot", { tab })).toContain("Before");
+          if (engine === "webkit") {
+            yield* mcp.call("network", { action: "start", tab });
+          }
           yield* mcp.call("navigate", { tab, url: `http://localhost:${site.port}/after` });
           yield* page.until(`${markup}?.includes("<article>")`, "30 seconds");
+          if (engine === "webkit") {
+            const status = yield* mcp
+              .call("network", { action: "status", tab })
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(capture)));
+            expect(status.entryCount).toBeGreaterThan(0);
+            expect(status.responseCount).toBeGreaterThan(0);
+          }
           expect(yield* page.evaluate(`window.firstInspector === ${inspector}`)).toBe(true);
           expect(yield* inTab(mcp, tab, "document.querySelector('h1').textContent")).toBe("After");
           yield* page.key("F12", "F12", 123);
