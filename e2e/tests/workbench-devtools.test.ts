@@ -26,7 +26,9 @@ const engines = {
 };
 
 for (const [engine, markup] of Object.entries(engines)) {
-  if (selected && engine !== selected) continue;
+  if (Object.hasOwn(engines, selected) && engine !== selected) {
+    continue;
+  }
   const session = Layer.mergeAll(
     Tickets.layer({
       features: ["mcp", "devtools"],
