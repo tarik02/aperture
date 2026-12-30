@@ -438,6 +438,11 @@ impl Automation {
                 .borrow()
                 .iter()
                 .any(|target| target.tab == tab);
+            if !open && self.session.shown.between_windows(&tab.to_string()) {
+                return ToolOutput::error(format!(
+                    "tab {tab} is temporarily unavailable while its window changes"
+                ));
+            }
             // A tab is used once a tool reaches it, which it does only where this caller
             // may: a call refused it leaves its clock as it was.
             if let Some(closed) = self.session.idle.closed(tab)
@@ -943,6 +948,9 @@ impl Browser for Session {
             .find(|target| target.id.eq_ignore_ascii_case(name))
             .cloned();
         let Some(named) = named else {
+            if self.shown.between_windows(name) {
+                bail!("tab {name} is temporarily unavailable while its window changes");
+            }
             bail!("no tab {name}; `tabs` lists the tabs there are");
         };
         Ok(TabId::from(named.tab))
