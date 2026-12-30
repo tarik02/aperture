@@ -94,10 +94,17 @@ impl TabDriver for Driver {
     }
 
     async fn key(&self, event: KeyEvent) -> DriverResult<()> {
-        let (actor, tab, _turn) = self.tab.begin().await?;
-        let window = self.tab.window().ok_or(DriverError::Stale)?;
         let code = evdev_code(&event.code)
             .ok_or_else(|| DriverError::Refused(format!("unknown key {}", event.code)))?;
+        if !event.down
+            && self.tab.window().is_none()
+            && let Some(actor) = self.tab.actor()
+        {
+            self.tab.presence.lift(actor, code);
+            return Ok(());
+        }
+        let (actor, tab, _turn) = self.tab.begin().await?;
+        let window = self.tab.window().ok_or(DriverError::Stale)?;
         self.tab
             .deliver(
                 actor,

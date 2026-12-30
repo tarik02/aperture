@@ -458,7 +458,7 @@ impl Session {
         // The tabs are kept as they are now, not as the browser takes them down.
         self.registry.freeze();
         if let Some(idle) = &self.idle {
-            idle.freeze(&self.registry.targets().borrow());
+            idle.freeze(&self.registry.open_tabs().borrow());
         }
         self.keep_previews(spec).await;
         // While the browser still shows what they record.
@@ -635,7 +635,7 @@ impl Session {
             &spec.profile.lowers,
             spec.tab_close,
         );
-        idle.run(targets(), presence.present(), pages.clone());
+        idle.run(self.registry.open_tabs(), presence.present(), pages.clone());
         self.idle = Some(idle.clone());
         let automation = Arc::new(automation::Automation::new(
             driver.clone(),

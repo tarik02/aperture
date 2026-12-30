@@ -436,6 +436,7 @@ impl Pages {
             loop {
                 let next = pages
                     .borrow_and_update()
+                    .bound
                     .iter()
                     .map(|page| (page.id.clone(), page.history))
                     .collect();

@@ -26,7 +26,7 @@ use tokio::{
 use uuid::Uuid;
 
 use self::pickers::Pickers;
-use super::{Native, Page, Saved};
+use super::{Native, Page, Pages, Saved};
 use crate::pages::{Bindings, Request};
 
 pub(crate) fn unpack(path: &Path) -> anyhow::Result<()> {
@@ -52,7 +52,7 @@ pub(crate) fn unpack(path: &Path) -> anyhow::Result<()> {
 struct Firefox {
     driver: Arc<BiDiBrowserDriver>,
     marionette: PathBuf,
-    pages: watch::Receiver<Vec<Page>>,
+    pages: watch::Receiver<Pages>,
     pickers: Arc<Pickers>,
     bindings: Bindings,
     downloads: broadcast::Sender<Saved>,
@@ -130,7 +130,7 @@ pub(super) async fn connect(
     };
     frames::install(transport.as_ref()).await?;
     let bindings = Bindings::default();
-    let (publish, pages) = watch::channel(Vec::new());
+    let (publish, pages) = watch::channel(Pages::default());
     let mut tasks = vec![
         tokio::spawn(frames::follow(
             transport.clone(),
@@ -201,7 +201,12 @@ impl Firefox {
         let mut pages = self.pages.clone();
         timeout(
             Duration::from_secs(15),
-            pages.wait_for(|pages| pages.iter().any(|page| id.is_none_or(|id| page.id == id))),
+            pages.wait_for(|pages| {
+                pages
+                    .bound
+                    .iter()
+                    .any(|page| id.is_none_or(|id| page.id == id))
+            }),
         )
         .await
         .context("Firefox did not present a verified window")??;
@@ -209,7 +214,7 @@ impl Firefox {
     }
 
     fn published(&self, id: &str) -> bool {
-        self.pages.borrow().iter().any(|page| page.id == id)
+        self.pages.borrow().bound.iter().any(|page| page.id == id)
     }
 }
 
@@ -227,7 +232,7 @@ impl Native for Firefox {
         self.downloads.subscribe()
     }
 
-    fn pages(&self) -> watch::Receiver<Vec<Page>> {
+    fn pages(&self) -> watch::Receiver<Pages> {
         self.pages.clone()
     }
 
@@ -264,7 +269,7 @@ impl Native for Firefox {
         let mut pages = self.pages.clone();
         timeout(
             Duration::from_secs(5),
-            pages.wait_for(|pages| pages.iter().all(|page| page.id != id)),
+            pages.wait_for(|pages| !pages.contains(id)),
         )
         .await
         .context("Firefox did not close the tab")??;

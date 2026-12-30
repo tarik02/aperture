@@ -210,7 +210,7 @@ jobs:
         engine: [chromium, firefox, webkit]
         include:
           - engine: firefox
-            extra: tests/workbench-devtools.test.ts
+            extra: tests/firefox-tabs.test.ts tests/workbench-devtools.test.ts
           - engine: webkit
             extra: tests/webkit-navigation.test.ts tests/workbench-devtools.test.ts
     steps:

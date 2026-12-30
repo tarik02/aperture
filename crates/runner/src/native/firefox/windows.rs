@@ -16,7 +16,7 @@ use tokio::{
 };
 use tracing::debug;
 
-use super::{Page, identity};
+use super::{Page, Pages, identity};
 use crate::pages::History;
 
 type Labels = BTreeMap<WindowId, Option<u64>>;
@@ -142,25 +142,32 @@ async fn bind(
     Ok(())
 }
 
-fn prune_windows(bindings: &mut Bindings, labels: &Labels, pages: &watch::Sender<Vec<Page>>) {
+fn prune_windows(bindings: &mut Bindings, labels: &Labels, pages: &watch::Sender<Pages>) {
     bindings.retain(|id, owner| labels.get(id) == Some(&Some(owner.tab)));
-    prune_pages(pages, bindings);
+    prune_pages(pages, bindings, |_| true);
 }
 
-fn prune_contexts(bindings: &mut Bindings, contexts: &[Context], pages: &watch::Sender<Vec<Page>>) {
+fn prune_contexts(bindings: &mut Bindings, contexts: &[Context], pages: &watch::Sender<Pages>) {
     bindings.retain(|_, owner| contexts.iter().any(|c| c.context == owner.context));
-    prune_pages(pages, bindings);
+    prune_pages(pages, bindings, |id| {
+        contexts.iter().any(|c| c.context == id)
+    });
 }
 
-fn prune_pages(pages: &watch::Sender<Vec<Page>>, bindings: &Bindings) {
-    pages.send_if_modified(|list| {
-        let len = list.len();
-        list.retain(|page| {
-            bindings
+fn prune_pages(pages: &watch::Sender<Pages>, bindings: &Bindings, live: impl Fn(&str) -> bool) {
+    pages.send_if_modified(|pages| {
+        let before = (pages.bound.len(), pages.unbound.len());
+        pages.bound.retain(|page| {
+            let bound = bindings
                 .get(&page.window)
-                .is_some_and(|owner| owner.context == page.id)
+                .is_some_and(|owner| owner.context == page.id);
+            if !bound {
+                pages.unbound.insert(page.id.clone());
+            }
+            bound
         });
-        len != list.len()
+        pages.unbound.retain(|id| live(id));
+        before != (pages.bound.len(), pages.unbound.len())
     });
 }
 
@@ -170,7 +177,7 @@ async fn refresh(
     viewport: Viewport,
     labels: &Labels,
     mut bindings: Bindings,
-    published: &watch::Sender<Vec<Page>>,
+    published: &watch::Sender<Pages>,
 ) -> anyhow::Result<(Bindings, Vec<Page>)> {
     let mut contexts = tree(transport).await?;
     prune_contexts(&mut bindings, &contexts, published);
@@ -188,7 +195,7 @@ async fn refresh(
     {
         debug!(%error, "Firefox windows not yet settled");
     }
-    let previous = published.borrow().clone();
+    let previous = published.borrow().bound.clone();
     let pages = contexts.into_iter().filter_map(|context| {
         let (&window, _) = bindings
             .iter()
@@ -220,7 +227,7 @@ pub(super) async fn follow(
     compositor: Handle,
     viewport: Viewport,
     nonce: String,
-    pages: watch::Sender<Vec<Page>>,
+    pages: watch::Sender<Pages>,
 ) {
     let mut events = transport.events();
     let mut windows = compositor.windows();
@@ -253,8 +260,9 @@ pub(super) async fn follow(
                             if before != labels(&windows.borrow(), &prefix) { continue 'refresh; }
                             bindings = verified;
                             pages.send_if_modified(|old| {
-                                if *old == next { return false; }
-                                *old = next;
+                                if old.bound == next { return false; }
+                                old.unbound.retain(|id| !next.iter().any(|page| page.id == *id));
+                                old.bound = next;
                                 true
                             });
                         }
@@ -270,6 +278,7 @@ pub(super) async fn follow(
                 message = events.recv() => match message {
                     Ok(event) if event.method == "browsingContext.contextDestroyed" && event.params["parent"].is_null() => {
                         bindings.retain(|_, owner| event.params["context"] != owner.context);
+                        prune_pages(&pages, &bindings, |id| event.params["context"] != id);
                         continue 'refresh;
                     }
                     Ok(event) if matches!(event.method.as_str(),
@@ -279,7 +288,8 @@ pub(super) async fn follow(
                     ) => dirty = true,
                     Ok(_) => (),
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        pages.send_replace(Vec::new());
+                        bindings.clear();
+                        prune_pages(&pages, &bindings, |_| true);
                         continue 'refresh;
                     }
                     Err(broadcast::error::RecvError::Closed) => break 'refresh,
@@ -290,7 +300,7 @@ pub(super) async fn follow(
             }
         }
     }
-    pages.send_replace(Vec::new());
+    pages.send_replace(Pages::default());
 }
 
 #[cfg(test)]
@@ -300,7 +310,7 @@ mod tests {
     const A: WindowId = WindowId(1);
     const B: WindowId = WindowId(2);
 
-    fn published() -> (Bindings, watch::Sender<Vec<Page>>) {
+    fn published() -> (Bindings, watch::Sender<Pages>) {
         let owner = |tab, id: &str| Owner {
             tab,
             context: id.into(),
@@ -317,7 +327,13 @@ mod tests {
                 history: History::default(),
             })
             .collect();
-        (bindings, watch::Sender::new(pages))
+        (
+            bindings,
+            watch::Sender::new(Pages {
+                bound: pages,
+                ..Pages::default()
+            }),
+        )
     }
 
     fn assert_only_b(bindings: &Bindings, pages: &[Page]) {
@@ -333,7 +349,8 @@ mod tests {
             let (mut bindings, pages) = published();
             let labels = Labels::from([(A, label), (B, Some(22))]);
             prune_windows(&mut bindings, &labels, &pages);
-            assert_only_b(&bindings, &pages.borrow());
+            assert_only_b(&bindings, &pages.borrow().bound);
+            assert!(pages.borrow().unbound.contains("a"));
         }
     }
 
@@ -346,6 +363,7 @@ mod tests {
             url: String::new(),
         };
         prune_contexts(&mut bindings, &[context("b"), context("c")], &pages);
-        assert_only_b(&bindings, &pages.borrow());
+        assert_only_b(&bindings, &pages.borrow().bound);
+        assert!(pages.borrow().unbound.is_empty());
     }
 }

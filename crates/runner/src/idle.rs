@@ -22,7 +22,7 @@ use tokio::{
 };
 use tracing::{info, warn};
 
-use crate::{pages::Pages, presence::Present, targets::Target};
+use crate::{pages::Pages, presence::Present, targets::Tab};
 
 /// How often the clocks are looked at, when nothing else wakes them.
 const TICK: Duration = Duration::from_secs(1);
@@ -345,7 +345,7 @@ impl IdleTabs {
     /// Keeps the clocks as they are now, for the session's next run: the session is
     /// ending. The pages of the tabs that have them are named in the profile once the
     /// browser closed, with `mark`.
-    pub fn freeze(&self, targets: &[Target]) {
+    pub fn freeze(&self, targets: &[Tab]) {
         let mut state = self.0.state.lock().expect("not poisoned");
         let now = Instant::now();
         for timer in state.timers.values_mut() {
@@ -419,7 +419,7 @@ impl IdleTabs {
     /// targets are followed.
     pub fn run(
         &self,
-        mut targets: watch::Receiver<Vec<Target>>,
+        mut targets: watch::Receiver<Vec<Tab>>,
         mut present: watch::Receiver<Present>,
         pages: Pages,
     ) {
@@ -445,7 +445,7 @@ impl IdleTabs {
 
     /// Runs the clocks of the tabs nobody looks after and stops those of the others. Gives
     /// the targets to close.
-    fn settle(&self, targets: &[Target], present: &Present, now: Instant) -> Vec<String> {
+    fn settle(&self, targets: &[Tab], present: &Present, now: Instant) -> Vec<String> {
         let mut state = self.0.state.lock().expect("not poisoned");
         if state.frozen {
             return Vec::new();
@@ -497,13 +497,14 @@ impl IdleTabs {
                 return !gone;
             };
             timer.seen = true;
-            let looked_after = present.members.iter().any(|member| {
-                let holds = present
-                    .leases
-                    .iter()
-                    .any(|lease| lease.tab == *tab && lease.holder == member.id);
-                !member.agent && (member.tab == Some(*tab) || holds)
-            });
+            let looked_after = !target.bound
+                || present.members.iter().any(|member| {
+                    let holds = present
+                        .leases
+                        .iter()
+                        .any(|lease| lease.tab == *tab && lease.holder == member.id);
+                    !member.agent && (member.tab == Some(*tab) || holds)
+                });
             match (looked_after, timer.since) {
                 (true, Some(since)) => {
                     timer.idle += now - since;
