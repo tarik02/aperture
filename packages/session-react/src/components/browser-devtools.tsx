@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { Wrench, X } from "lucide-react";
 import {
@@ -76,6 +76,28 @@ export function DevToolsAction() {
   );
 }
 
+// Firefox briefly withdraws a target while separating two tabs into their own windows.
+function KeepInspector({
+  present,
+  children,
+}: {
+  readonly present: boolean;
+  readonly children: ReactNode;
+}) {
+  const [kept, keep] = useState(present);
+  useLayoutEffect(() => {
+    if (present) {
+      keep(true);
+      return;
+    }
+    if (kept) {
+      const timer = setTimeout(() => keep(false), 8000);
+      return () => clearTimeout(timer);
+    }
+  }, [present, kept]);
+  return present || kept ? children : null;
+}
+
 /** The picture beside the watched tab's inspector, docked below or on either side. */
 export function BrowserDevTools({ children }: { readonly children: ReactNode }) {
   const { features, devtools, inspectors, setDevtools } = useWorkbench();
@@ -117,7 +139,7 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
   }, [visible, inspector, groupId]);
   const opened =
     features.devtools && connection.state === "open"
-      ? targets.filter((one) => inspectors.get(one.id)?.open)
+      ? [...inspectors].filter(([, state]) => state.open)
       : [];
   // Moving an iframe's ancestors reloads its document; dock sides change CSS order only.
   return (
@@ -148,18 +170,19 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
         minSize="20%"
         className="aperture:flex aperture:flex-col aperture:bg-background"
       >
-        {opened.map((one) => (
-          <iframe
-            key={one.id}
-            ref={one.id === target?.id ? active : null}
-            src={session.devtoolsUrl(one.id)}
-            title="Browser DevTools"
-            data-devtools-target={one.id}
-            hidden={!visible || one.id !== target?.id}
-            referrerPolicy="no-referrer"
-            allow="clipboard-read; clipboard-write"
-            className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
-          />
+        {opened.map(([id]) => (
+          <KeepInspector key={id} present={targets.some((one) => one.id === id)}>
+            <iframe
+              ref={id === target?.id ? active : null}
+              src={session.devtoolsUrl(id)}
+              title="Browser DevTools"
+              data-devtools-target={id}
+              hidden={!visible || id !== target?.id}
+              referrerPolicy="no-referrer"
+              allow="clipboard-read; clipboard-write"
+              className="aperture:min-h-0 aperture:w-full aperture:flex-1 aperture:border-0"
+            />
+          </KeepInspector>
         ))}
       </Panel>
     </Group>
