@@ -29,6 +29,7 @@ channel, _ = listener.accept()
 listener.close()
 os.environ["WEBKIT_INSPECTOR_HTTP_SERVER"] = "127.0.0.1:9222"
 Gtk.init()
+Gtk.Settings.get_default().set_property("gtk-xft-dpi", 96 * 1024)
 loop = GLib.MainLoop()
 network = WebKit.NetworkSession.new(str(profile / "data"), str(profile / "cache"))
 network.set_proxy_settings(
