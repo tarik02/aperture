@@ -142,7 +142,7 @@ suite(session)("the workbench's menus and the clipboard", (it) => {
       linking = yield* openByAutomation(mcp, LINKING);
       yield* page.until(`!!document.querySelector('[data-browser-tab][data-tab="${linking}"]')`);
       expect(yield* selectTab(page, linking)).toBe(true);
-      yield* page.until("document.querySelector('[data-aperture-surface=video]').videoWidth > 0");
+      yield* pictureKeepsUp(page);
 
       const clicked = yield* clickPicture(page, LINK.x, LINK.y, "right");
       expect(yield* comes(page, "s.menu !== undefined && s.menu.link !== undefined")).toBe(true);
