@@ -79,7 +79,7 @@ export function DevToolsAction() {
 
 /** The picture beside the watched tab's inspector, docked below or on either side. */
 export function BrowserDevTools({ children }: { readonly children: ReactNode }) {
-  const { features, devtools, inspectors } = useWorkbench();
+  const { features, devtools, inspectors, setDevtools } = useWorkbench();
   const session = useSession();
   const target = useWatchedTarget();
   const { connection, targets, features: access } = useSessionSnapshot();
@@ -87,6 +87,26 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
   const side = devtools.dock !== "bottom";
   const left = devtools.dock === "left";
   const inspector = usePanelRef();
+  const active = useRef<HTMLIFrameElement>(null);
+  useLayoutEffect(() => {
+    if (!visible || access.inspector !== "webkit") {
+      return;
+    }
+    const close = (event: MessageEvent<unknown>) => {
+      const frame = active.current;
+      if (
+        event.data === "aperture:close-inspector" &&
+        frame !== null &&
+        event.source === frame.contentWindow &&
+        event.origin === new URL(frame.src).origin
+      ) {
+        setDevtools({ ...devtools, open: false });
+        session.focus();
+      }
+    };
+    window.addEventListener("message", close);
+    return () => window.removeEventListener("message", close);
+  }, [visible, access.inspector, devtools, setDevtools, session]);
   // Refresh the library's pane order without remounting the iframe documents.
   const groupId = `${useId()}-${devtools.dock}`;
   useLayoutEffect(() => {
@@ -140,6 +160,7 @@ export function BrowserDevTools({ children }: { readonly children: ReactNode }) 
           ) : (
             <iframe
               key={one.id}
+              ref={one.id === target?.id ? active : null}
               src={session.devtoolsUrl(one.id)}
               title="Browser DevTools"
               data-devtools-target={one.id}

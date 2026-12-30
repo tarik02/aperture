@@ -65,6 +65,14 @@ pub struct Cdp {
     pub browser_path: String,
 }
 
+/// Only Chromium also has a browser target and discovery endpoints.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Devtools {
+    Chromium(Cdp),
+    WebKit { inspector: PathBuf },
+}
+
 /// Where the session is watched and controlled: the session socket, screenshots and the
 /// rest, as HTTP on a socket. Whoever reaches the socket is trusted.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,7 +108,7 @@ pub trait Sessions: Send + Sync + 'static {
     /// Its DevTools endpoint, likewise.
     fn cdp<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
     /// The workbench inspector's connection, where the session offers it.
-    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>>;
+    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Devtools, Refused>>;
     /// A connection to the session that stays open, for as long as what this returns is
     /// kept.
     fn present(&self, id: &str) -> Box<dyn Send>;

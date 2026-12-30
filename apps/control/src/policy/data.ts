@@ -12,9 +12,6 @@ export const heldAccess = (access: Access, effective: Effective, engine: Engine)
   if (engine !== "chromium") {
     delete held.sound;
   }
-  if (engine === "webkit") {
-    delete held.cdp;
-  }
   const clipboard = effective.clipboard.value;
   if (clipboard === "off") {
     delete held.clipboard;
@@ -47,7 +44,6 @@ export const heldAccess = (access: Access, effective: Effective, engine: Engine)
 const offOf = (effective: Effective, engine: Engine) =>
   new Set([
     ...(engine === "chromium" ? [] : ["sound", "cdp"]),
-    ...(engine === "webkit" ? ["devtools"] : []),
     ...(effective.clipboard.value === "off" ? ["clipboard"] : []),
     ...(effective.uploads.value === false ? ["uploads"] : []),
     ...(effective.downloads.value === false ? ["downloads"] : []),

@@ -415,7 +415,16 @@ impl Session {
         info!(session = %spec.session_id, "session running");
         // Whoever reads the status serves the endpoint to those who reach the session.
         status.cdp = cdp.clone().filter(|_| spec.features.cdp);
-        status.devtools = cdp.clone().filter(|_| spec.features.devtools);
+        if spec.features.devtools {
+            use aperture_runner::Devtools;
+            status.devtools = match spec.engine {
+                Engine::Chromium => cdp.clone().map(Devtools::Chromium),
+                Engine::Webkit => Some(Devtools::WebKit {
+                    inspector: live.socket.clone(),
+                }),
+                Engine::Firefox => None,
+            };
+        }
         status.phase = Phase::Running;
         write_status(&spec.runtime_dir, status)?;
         if let Some(front) = front {
@@ -637,7 +646,12 @@ impl Session {
         ));
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
+        let inspector = match &driver {
+            Browser::Native(native) if spec.features.devtools => native.clone().inspector(spec)?,
+            _ => axum::Router::new(),
+        };
         let served = live::Live {
+            engine: spec.engine,
             toolbox: self.toolbox.clone(),
             browser: driver.cdp().cloned(),
             compositor: self.compositor.clone(),
@@ -665,7 +679,7 @@ impl Session {
         let socket = spec.runtime_dir.join("live.sock");
         self.live = Some(tokio::spawn({
             let socket = socket.clone();
-            async move { live::serve(&socket, served, automation).await }
+            async move { live::serve(&socket, served, automation, inspector).await }
         }));
         Ok(Live {
             socket,

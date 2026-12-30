@@ -10,7 +10,7 @@ use std::{
 };
 
 use aperture_compositor::{Frame, Handle};
-use aperture_runner::{Features, PortRange, TabClose, proxy};
+use aperture_runner::{Engine, Features, PortRange, TabClose, proxy};
 use axum::{
     Json, Router,
     body::Body,
@@ -52,6 +52,7 @@ use crate::{
 /// What the live endpoints serve.
 #[derive(Clone)]
 pub struct Live {
+    pub engine: Engine,
     pub toolbox: Option<Arc<crate::browser::Toolbox>>,
     /// The browser, for what is asked of it directly.
     pub browser: Option<cdp::Client>,
@@ -86,7 +87,12 @@ pub struct Live {
 }
 
 /// Serves until the listener fails.
-pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> std::io::Result<()> {
+pub async fn serve(
+    socket: &Path,
+    live: Live,
+    automation: Arc<Automation>,
+    inspector: Router,
+) -> std::io::Result<()> {
     // The socket an earlier run left; binding says what else is in the way.
     let _ = std::fs::remove_file(socket);
     let listener = tokio::net::UnixListener::bind(socket)?;
@@ -144,7 +150,7 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
     }
     let swept = uploads::sweep(live.files.clone());
     tokio::select! {
-        served = axum::serve(listener, app.with_state(live)) => served,
+        served = axum::serve(listener, app.with_state(live).merge(inspector)) => served,
         () = swept => Ok(()),
     }
 }

@@ -80,7 +80,7 @@ impl Inspector {
             target: tree.target.clone(),
             realm: realm.clone(),
             document,
-            id: *tree.contexts.get(realm).ok_or(DriverError::Stale)?,
+            id: tree.contexts.get(realm).ok_or(DriverError::Stale)?.id,
         })
     }
 
@@ -289,6 +289,15 @@ impl Inspector {
         }
     }
 
+    async fn document(&self, target: &str) -> DriverResult<()> {
+        if !self.wire.tree.borrow().has_document {
+            self.wire
+                .request(target, "DOM.getDocument", json!({}))
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn node_id(&self, node: &RemoteRef) -> DriverResult<u64> {
         let target = self.valid(node)?;
         let result = self
@@ -322,10 +331,8 @@ impl Inspector {
                 world,
             })
             .await?;
-        let _lock = self.dom.lock().await;
-        self.wire
-            .request(&ctx.target, "DOM.getDocument", json!({}))
-            .await?;
+        let _lock = self.wire.dom.lock().await;
+        self.document(&ctx.target).await?;
         let id = self.node_id(node).await?;
         let result = self
             .wire
@@ -349,11 +356,9 @@ impl Inspector {
     }
 
     pub(super) async fn content(&self, node: &RemoteRef) -> DriverResult<Option<FrameId>> {
-        let _lock = self.dom.lock().await;
+        let _lock = self.wire.dom.lock().await;
         let target = self.valid(node)?;
-        self.wire
-            .request(&target, "DOM.getDocument", json!({}))
-            .await?;
+        self.document(&target).await?;
         self.child(node).await
     }
 
@@ -390,11 +395,9 @@ impl Inspector {
     }
 
     async fn owner_in_list(&self, frame: &FrameId, list: &RemoteRef) -> DriverResult<RemoteRef> {
-        let _lock = self.dom.lock().await;
+        let _lock = self.wire.dom.lock().await;
         let target = self.valid(list)?;
-        self.wire
-            .request(&target, "DOM.getDocument", json!({}))
-            .await?;
+        self.document(&target).await?;
         let opts = CallOptions {
             returns: Returns::Ref,
             ..Default::default()

@@ -23,7 +23,7 @@ use tokio::net::UnixStream;
 use tokio_tungstenite::tungstenite::{Message as BrowserMessage, protocol::WebSocketConfig};
 
 use crate::{
-    DEVTOOLS_AUTHORITY, Sessions, Which,
+    DEVTOOLS_AUTHORITY, Devtools, Sessions, Which,
     auth::Caller,
     live::{CLOSED_BY_POLICY, Dismissals},
 };
@@ -63,15 +63,28 @@ pub(crate) fn frontend_cookie(request: &Request<Body>) -> Option<&str> {
         })
 }
 
-/// Serves Chromium's own frontend, so it always matches the browser's protocol version.
+/// Serves the engine's own frontend, so it always matches the browser's protocol version.
 async fn frontend(
     State(sessions): State<Arc<dyn Sessions>>,
     Which(id): Which,
     OriginalUri(original): OriginalUri,
     uri: Uri,
 ) -> Response {
-    let cdp = match sessions.devtools(&id).await {
-        Ok(cdp) => cdp,
+    let (socket, prefix, policy) = match sessions.devtools(&id).await {
+        Ok(Devtools::Chromium(cdp)) => (
+            cdp.socket,
+            "/devtools/",
+            "sandbox allow-scripts allow-same-origin allow-downloads",
+        ),
+        Ok(Devtools::WebKit { inspector }) => (
+            inspector,
+            "/devtools/frontend/",
+            concat!(
+                "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self'; ",
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; ",
+                "connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
+            ),
+        ),
         Err(refused) => return refused.into_response(),
     };
     let asset = uri
@@ -86,12 +99,12 @@ async fn frontend(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let asked = async {
-        let stream = UnixStream::connect(&cdp.socket).await?;
+        let stream = UnixStream::connect(&socket).await?;
         let (mut sender, connection) =
             hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(connection);
         let request = Request::builder()
-            .uri(format!("/devtools/{asset}"))
+            .uri(format!("{prefix}{asset}"))
             .header(header::HOST, DEVTOOLS_AUTHORITY)
             .body(Body::empty())?;
         let response = sender.send_request(request).await?;
@@ -111,9 +124,7 @@ async fn frontend(
     // This is the browser's bundled application, rather than a document from a page.
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static(
-            "sandbox allow-scripts allow-same-origin allow-downloads",
-        ),
+        axum::http::HeaderValue::from_static(policy),
     );
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -147,7 +158,7 @@ async fn browser(
     match sessions.cdp(&id).await {
         Ok(cdp) => {
             let here = sessions.present(&id);
-            connect(upgrade, cdp.socket, cdp.browser_path, here, out).await
+            connect(upgrade, cdp.socket, cdp.browser_path, usize::MAX, here, out).await
         }
         Err(refused) => refused.into_response(),
     }
@@ -165,14 +176,18 @@ async fn target(
     let path = uri.path().strip_prefix("/cdp").unwrap_or(uri.path());
     let out = dismissals.out(id.clone(), caller.map(|Extension(caller)| caller));
     let endpoint = if uri.path().starts_with("/cdp/") {
-        sessions.cdp(&id).await
+        sessions.cdp(&id).await.map(Devtools::Chromium)
     } else {
         sessions.devtools(&id).await
     };
     match endpoint {
-        Ok(cdp) => {
+        Ok(endpoint) => {
             let here = sessions.present(&id);
-            connect(upgrade, cdp.socket, path.to_owned(), here, out).await
+            let (socket, limit) = match endpoint {
+                Devtools::Chromium(cdp) => (cdp.socket, usize::MAX),
+                Devtools::WebKit { inspector } => (inspector, 128 * 1024),
+            };
+            connect(upgrade, socket, path.to_owned(), limit, here, out).await
         }
         Err(refused) => refused.into_response(),
     }
@@ -186,6 +201,7 @@ async fn connect(
     upgrade: WebSocketUpgrade,
     socket: PathBuf,
     path: String,
+    limit: usize,
     here: Box<dyn Send>,
     out: impl Future<Output = &'static str> + Send + 'static,
 ) -> Response {
@@ -207,8 +223,8 @@ async fn connect(
         }
     };
     upgrade
-        .max_message_size(usize::MAX)
-        .max_frame_size(usize::MAX)
+        .max_message_size(limit)
+        .max_frame_size(limit)
         .on_upgrade(move |client| async move {
             let _here = here;
             relay(client, browser, out).await;

@@ -1,7 +1,7 @@
 //! What a client is told of the session, in the words of the live protocol.
 
 use aperture_compositor::Cursor;
-use aperture_runner::Area;
+use aperture_runner::{Area, Engine};
 
 use super::{Client, Grant};
 use crate::targets::Mode;
@@ -141,6 +141,8 @@ impl Client {
     }
 
     pub(super) async fn send_features(&mut self) -> Result<(), axum::Error> {
+        let devtools =
+            self.only.is_none() && self.live.features.devtools && self.access.writes(Area::Cdp);
         let features = pb::Features {
             input: buffa::MessageField::some(self.told(Area::Input)),
             tabs: buffa::MessageField::some(self.told(Area::Tabs)),
@@ -153,9 +155,7 @@ impl Client {
             mcp: buffa::MessageField::some(self.told(Area::Mcp)),
             cdp: buffa::MessageField::some(self.told(Area::Cdp)),
             devtools: buffa::MessageField::some(pb::Grant {
-                write: self.only.is_none()
-                    && self.live.features.devtools
-                    && self.access.writes(Area::Cdp),
+                write: devtools,
                 ..Default::default()
             }),
             tunnel: buffa::MessageField::some(self.told(Area::Tunnel)),
@@ -163,7 +163,8 @@ impl Client {
             touch: true,
             rest: true,
             page_mode: Some(self.live.browser.is_some()),
-            inspector: self.live.toolbox.as_ref().map(|_| "firefox".to_owned()),
+            inspector: (devtools && self.live.engine != Engine::Chromium)
+                .then(|| self.live.engine.name().to_owned()),
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

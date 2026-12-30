@@ -31,6 +31,9 @@ pub struct Saved {
 
 #[async_trait]
 pub trait Native: Send + Sync {
+    fn inspector(self: Arc<Self>, _: &Spec) -> anyhow::Result<axum::Router> {
+        Ok(axum::Router::new())
+    }
     fn downloads(&self) -> broadcast::Receiver<Saved>;
     fn pages(&self) -> watch::Receiver<Vec<Page>>;
     async fn open(&self) -> anyhow::Result<String>;
