@@ -99,9 +99,9 @@ async fn bind(
     }
     let initial: BTreeSet<_> = contexts.iter().map(|c| c.context.clone()).collect();
     let mut unknown = initial.clone();
-    for (window, owner) in bindings.iter() {
+    for owner in bindings.values() {
         ensure!(
-            labels[window] == Some(owner.tab) && unknown.remove(&owner.context),
+            unknown.remove(&owner.context),
             "Firefox context inventory changed"
         );
     }
@@ -142,15 +142,29 @@ async fn bind(
     Ok(())
 }
 
+fn prune_pages(pages: &watch::Sender<Vec<Page>>, bindings: &Bindings) {
+    pages.send_if_modified(|list| {
+        let len = list.len();
+        list.retain(|page| {
+            bindings
+                .get(&page.window)
+                .is_some_and(|owner| owner.context == page.id)
+        });
+        len != list.len()
+    });
+}
+
 async fn refresh(
     transport: &dyn BiDiTransport,
     compositor: &Handle,
     viewport: Viewport,
     labels: &Labels,
     mut bindings: Bindings,
-    previous: Vec<Page>,
+    published: &watch::Sender<Vec<Page>>,
 ) -> anyhow::Result<(Bindings, Vec<Page>)> {
     let mut contexts = tree(transport).await?;
+    bindings.retain(|_, owner| contexts.iter().any(|c| c.context == owner.context));
+    prune_pages(published, &bindings);
     let bind = bind(
         transport,
         compositor,
@@ -165,10 +179,11 @@ async fn refresh(
     {
         debug!(%error, "Firefox windows not yet settled");
     }
+    let previous = published.borrow().clone();
     let pages = contexts.into_iter().filter_map(|context| {
-        let (&window, _) = bindings.iter().find(|(window, owner)| {
-            owner.context == context.context && labels[window] == Some(owner.tab)
-        })?;
+        let (&window, _) = bindings
+            .iter()
+            .find(|(_, owner)| owner.context == context.context)?;
         let old = previous
             .iter()
             .find(|page| page.id == context.context && page.url == context.url);
@@ -204,23 +219,15 @@ pub(super) async fn follow(
     let mut bindings = Bindings::new();
     'refresh: loop {
         let before = labels(&windows.borrow_and_update(), &prefix);
-        bindings.retain(|id, _| before.contains_key(id));
-        pages.send_if_modified(|list| {
-            let len = list.len();
-            list.retain(|page| {
-                bindings
-                    .get(&page.window)
-                    .is_some_and(|owner| before[&page.window] == Some(owner.tab))
-            });
-            len != list.len()
-        });
+        bindings.retain(|id, owner| before.get(id) == Some(&Some(owner.tab)));
+        prune_pages(&pages, &bindings);
         let update = refresh(
             transport.as_ref(),
             &compositor,
             viewport,
             &before,
             bindings.clone(),
-            pages.borrow().clone(),
+            &pages,
         );
         let update = timeout(Duration::from_secs(8), update);
         tokio::pin!(update);
@@ -254,11 +261,7 @@ pub(super) async fn follow(
                 }
                 message = events.recv() => match message {
                     Ok(event) if event.method == "browsingContext.contextDestroyed" && event.params["parent"].is_null() => {
-                        pages.send_if_modified(|list| {
-                            let len = list.len();
-                            list.retain(|p| event.params["context"] != p.id);
-                            len != list.len()
-                        });
+                        bindings.retain(|_, owner| event.params["context"] != owner.context);
                         continue 'refresh;
                     }
                     Ok(event) if matches!(event.method.as_str(),
