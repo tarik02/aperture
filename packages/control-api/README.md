@@ -34,7 +34,7 @@ const client = ControlClient.layer({
 Effect.runPromise(program.pipe(Effect.provide(client)));
 ```
 
-`Sessions.create` takes an optional `engine` in the payload: `"chromium"` (default), `"firefox"` or `"webkit"` (WebKitGTK). Sessions and snapshots report their engine. Creating from a snapshot inherits its engine; asking for another engine, or replacing a snapshot with one from another engine, fails with `SnapshotEngineMismatch`.
+`Sessions.create` takes an optional `engine` in the payload: `"chromium"` (default), `"firefox"` or `"webkit"` (WebKitGTK). Sessions and snapshots report their engine. Creating from a snapshot inherits its engine; asking for another engine, or replacing a snapshot with one from another engine, fails with `SnapshotEngineMismatch`. Only Chromium accepts `storageState` at creation; other engines return `StorageStateUnsupported`.
 
 Each route is an operation of its own, grouped as the routes are (`Sessions`, `Snapshots`, `Workspaces`, `Accounts`, …). An operation is an `Effect` that needs a `ControlClient`, which `ControlClient.layer` makes of whatever `HttpClient` is provided. Its requests say `User-Agent: aperture-control-api/<version>`, after `userAgent` where that is given (`my-app/1.2.0`). A call fails with the errors its route names, each a class with a `_tag`: `SessionNotFound`, `Forbidden`, `NodeUnreachable` and the rest, from `@aperture-browser/control-api/errors`.
 

@@ -42,6 +42,7 @@ impl TabsTool {
                 (`left`), and whether its time runs now (`running`), which it does unless \
                 a person watches or holds the tab; none for a tab that stays open. \
                 `new` opens one, at `url` when given, and returns it; `close` closes `tab`. \
+                Only Chromium supports `mode` and `phone`, including on `new`. \
                 `new` takes `mode`, and `width` x `height` at `scale`, as the actions of those \
                 names do, for the tab to be so before its page is asked for. A tab opened for \
                 a person who uses a phone takes `phone`, in place of a `mode`: it is a \
@@ -136,6 +137,7 @@ impl Tool for TabsTool {
             action: Option<String>,
             url: Option<String>,
             mode: Option<Mode>,
+            phone: Option<bool>,
             reload: Option<bool>,
             width: Option<u32>,
             height: Option<u32>,
@@ -145,6 +147,10 @@ impl Tool for TabsTool {
         match asked.action.as_deref().unwrap_or("list") {
             "list" => Ok(targets(ctx.browser.tabs().await?)),
             "new" => {
+                anyhow::ensure!(
+                    self.page_mode || (asked.mode.is_none() && asked.phone.is_none()),
+                    "page mode requires Chromium"
+                );
                 let options = TabOptions::from_args(&args)?;
                 let tab = ctx.browser.open_tab(asked.url.as_deref(), &options).await?;
                 Ok(targets(vec![tab]))
@@ -159,10 +165,7 @@ impl Tool for TabsTool {
                 let mode = asked
                     .mode
                     .context("pass the `mode`: auto, desktop or mobile")?;
-                anyhow::ensure!(
-                    self.page_mode || mode != Mode::Mobile,
-                    "mobile emulation requires Chromium"
-                );
+                anyhow::ensure!(self.page_mode, "page mode requires Chromium");
                 let tabs = ctx.browser.tabs().await?;
                 let named = tabs.into_iter().find(|listed| listed.tab == tab);
                 let target = named.and_then(|tab| tab.chosen).context("no such tab")?;
@@ -262,7 +265,7 @@ impl EmulateTool {
                  the page, its screenshots, recordings and the input given to it all get \
                  width x height CSS px, at deviceScaleFactor device pixels to one (0 or left \
                  out keeps the tab's), and keep it while people only watch. \"reset\" gives \
-                 the size back. A phone's page is `tabs` `mode` `mobile`."
+                 the size back. On Chromium, a phone's page is `tabs` `mode` `mobile`."
             ),
             output_schema: None,
             input_schema: schema,
