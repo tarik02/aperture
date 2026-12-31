@@ -112,6 +112,8 @@ pub struct Target {
     /// How many logical pixels of the window one of the page takes: more than one for a
     /// page narrower than a window gets.
     pub zoom: f64,
+    /// Picture pixels per logical window pixel, which can differ from the page's scale.
+    pub window_scale: f64,
     pub mode: Mode,
     /// The page is shown as on a phone: what the mode comes to.
     pub mobile: bool,
@@ -1337,6 +1339,7 @@ impl Inner {
                     height: page.height,
                     scale: page.scale,
                     zoom: narrow.map_or(1.0, window_zoom),
+                    window_scale: window.scale,
                     mode: ready.mode,
                     mobile: ready.mobile,
                     loaded_mobile: ready.loaded_mobile,

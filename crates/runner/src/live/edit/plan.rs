@@ -397,10 +397,18 @@ pub fn placed(events: &[Event], segments: &[Segment], video: Video) -> Vec<Event
         }
     };
     let mut events = events.to_vec();
-    if segments.len() < 2 {
-        return events;
-    }
     for event in &mut events {
+        if event.kind == "press"
+            && let Some(scale) = event.fields.get("scale").and_then(Value::as_f64)
+        {
+            for key in ["x", "y"] {
+                let pixel = (event.number(key) * scale).round();
+                event.fields.insert(key.into(), pixel.into());
+            }
+        }
+        if segments.len() < 2 {
+            continue;
+        }
         let by = offset(event.at_ms);
         let started = event.at_ms;
         let mut fields = Value::Object(std::mem::take(&mut event.fields));
