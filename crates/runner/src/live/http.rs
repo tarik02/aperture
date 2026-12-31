@@ -52,8 +52,9 @@ use crate::{
 /// What the live endpoints serve.
 #[derive(Clone)]
 pub struct Live {
+    pub toolbox: Option<Arc<crate::browser::Toolbox>>,
     /// The browser, for what is asked of it directly.
-    pub browser: cdp::Client,
+    pub browser: Option<cdp::Client>,
     pub compositor: Handle,
     pub streams: Arc<Streams>,
     pub targets: watch::Receiver<Vec<Target>>,
@@ -85,7 +86,12 @@ pub struct Live {
 }
 
 /// Serves until the listener fails.
-pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> std::io::Result<()> {
+pub async fn serve(
+    socket: &Path,
+    live: Live,
+    automation: Arc<Automation>,
+    inspector: Router,
+) -> std::io::Result<()> {
     // The socket an earlier run left; binding says what else is in the way.
     let _ = std::fs::remove_file(socket);
     let listener = tokio::net::UnixListener::bind(socket)?;
@@ -140,9 +146,12 @@ pub async fn serve(socket: &Path, live: Live, automation: Arc<Automation>) -> st
     if live.features.uploads {
         app = app.merge(uploads::routes());
     }
+    if live.toolbox.is_some() {
+        app = app.route("/devtools/page/{id}", get(super::toolbox::socket));
+    }
     let swept = uploads::sweep(live.files.clone());
     tokio::select! {
-        served = axum::serve(listener, app.with_state(live)) => served,
+        served = axum::serve(listener, app.with_state(live).merge(inspector)) => served,
         () = swept => Ok(()),
     }
 }
@@ -570,6 +579,9 @@ async fn mode_set(
     Json(asked): Json<ModeView>,
 ) -> Result<StatusCode, Refusal> {
     let target = live.target(Some(&id))?;
+    if live.browser.is_none() {
+        return Err(Refusal::bad_request("page mode requires Chromium"));
+    }
     let reload = asked.reload.unwrap_or(true);
     live.tabs.set_mode(&target.id, asked.mode, None, reload);
     Ok(StatusCode::NO_CONTENT)
@@ -719,7 +731,11 @@ async fn state_export(
 ) -> Result<Json<state::State>, Refusal> {
     let asked = body.map(|Json(asked)| asked).unwrap_or_default();
     let targets = live.targets.borrow().clone();
-    let exported = state::export(&live.browser, &targets, asked).await;
+    let browser = live
+        .browser
+        .as_ref()
+        .ok_or_else(|| Refusal::bad_request("storage state export requires Chromium"))?;
+    let exported = state::export(browser, &targets, asked).await;
     Ok(Json(
         exported.map_err(|err| Refusal::bad_request(format!("{err:#}")))?,
     ))
@@ -750,6 +766,10 @@ async fn state_import(
     State(live): State<Live>,
     Json(given): Json<state::State>,
 ) -> Result<StatusCode, Refusal> {
+    let browser = live
+        .browser
+        .as_ref()
+        .ok_or_else(|| Refusal::bad_request("storage state import requires Chromium"))?;
     let awaited = live.restore.held();
     let ended = |failure: Option<String>| match failure {
         Some(reason) if awaited => Restore::Failed(reason),
@@ -764,7 +784,7 @@ async fn state_import(
         cookies: given.cookies.len() as u32,
         origins: given.origins.len() as u32,
     });
-    match state::import(&live.browser, &given).await {
+    match state::import(browser, &given).await {
         Ok(()) => {
             live.restore.set(ended(None));
             Ok(StatusCode::NO_CONTENT)

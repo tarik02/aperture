@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@aperture-browser/ui/components/dialog";
-import { Field, FieldLabel } from "@aperture-browser/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@aperture-browser/ui/components/field";
 import {
   entriesToTags,
   TagEditor,
@@ -24,10 +24,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@aperture-browser/ui/components/tabs";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useId, useState } from "react";
+import { Choice } from "#/components/choice.tsx";
 import { FreshDialog } from "#/components/fresh-dialog.tsx";
 import { TextField } from "#/components/text-field.tsx";
 import { emptyDraft, proxyOf, proxyRules } from "#/features/proxy/proxy-config.ts";
 import { ProxyEditor } from "#/features/proxy/proxy-editor.tsx";
+import { ENGINE_NAME, ENGINES, type SessionStart } from "#/features/session/engine.ts";
 import { useOpenNewSession } from "#/features/session/session.mutations.ts";
 import { useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
 import { useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
@@ -38,8 +40,7 @@ const EMPTY = "empty";
 type SessionCreateDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** What it starts from until another is chosen: a snapshot, or none for an empty profile. */
-  from: string | undefined;
+  from: SessionStart;
 };
 
 /** A session made as it is asked for: named, from a snapshot, routed, tagged. */
@@ -56,16 +57,18 @@ export function SessionCreateDialog({ open, onOpenChange, from }: SessionCreateD
   );
 }
 
-function CreateForm({ from: initial, onDone }: { from: string | undefined; onDone: () => void }) {
+function CreateForm({ from: initial, onDone }: { from: SessionStart; onDone: () => void }) {
   const snapshots = useSnapshotsQuery();
   const workspace = useSelectedWorkspace();
   const open = useOpenNewSession();
   const snapshotId = useId();
+  const engineId = useId();
   const [tab, setTab] = useState("general");
   const form = useForm({
     defaultValues: {
       label: "",
-      snapshotId: initial ?? EMPTY,
+      snapshotId: initial.snapshotId ?? EMPTY,
+      engine: initial.engine,
       proxy: emptyDraft,
       tags: [] as TagEntry[],
     },
@@ -74,7 +77,9 @@ function CreateForm({ from: initial, onDone }: { from: string | undefined; onDon
       onDone();
       void open({
         ...(value.label.trim() === "" ? {} : { label: value.label.trim() }),
-        ...(value.snapshotId === EMPTY ? {} : { snapshotId: value.snapshotId }),
+        ...(value.snapshotId === EMPTY
+          ? { engine: value.engine }
+          : { snapshotId: value.snapshotId }),
         ...(routed === null ? {} : { proxy: routed }),
         ...(workspace === null ? {} : { workspaceId: workspace.id }),
         tags: entriesToTags(value.tags),
@@ -90,11 +95,18 @@ function CreateForm({ from: initial, onDone }: { from: string | undefined; onDon
     onSubmitInvalid: () => setTab("proxy"),
   });
   const submitting = useStore(form.store, (state) => state.isSubmitting);
+  const selected = useStore(form.store, (state) => state.values.snapshotId);
+  const chosen = useStore(form.store, (state) => state.values.engine);
+  const engine = snapshots.data?.find((snapshot) => snapshot.id === selected)?.engine ?? chosen;
   const from = [
     { value: EMPTY, label: "An empty profile" },
     ...(snapshots.data ?? [])
       .filter((snapshot) => snapshot.workspaceId === (workspace?.id ?? null))
-      .map((snapshot) => ({ value: snapshot.id, label: snapshot.name ?? snapshot.id })),
+      .map((snapshot) => ({
+        value: snapshot.id,
+        label: snapshot.name ?? snapshot.id,
+        browser: ENGINE_NAME[snapshot.engine],
+      })),
   ];
 
   return (
@@ -119,8 +131,7 @@ function CreateForm({ from: initial, onDone }: { from: string | undefined; onDon
           <TabsTrigger value="proxy">Proxy</TabsTrigger>
           <TabsTrigger value="advanced">Advanced</TabsTrigger>
         </TabsList>
-        {/* The tallest of its tabs: the one of tags, with three of them. */}
-        <DialogBody height="calc(0.75rem + 6 * var(--control-height))">
+        <DialogBody height="calc(13rem + 3 * var(--control-height))">
           <TabsContent
             value="general"
             className="aperture:grid aperture:content-start aperture:gap-4"
@@ -136,19 +147,46 @@ function CreateForm({ from: initial, onDone }: { from: string | undefined; onDon
                 />
               )}
             </form.Field>
-            <form.Field name="snapshotId">
-              {(field) => (
-                <Field>
-                  <FieldLabel htmlFor={snapshotId}>Start from</FieldLabel>
-                  <StartFrom
-                    id={snapshotId}
-                    value={field.state.value}
-                    options={from}
-                    onChange={field.handleChange}
-                  />
-                </Field>
-              )}
-            </form.Field>
+            <div className="aperture:grid aperture:gap-4 aperture:sm:grid-cols-2">
+              <form.Field name="snapshotId">
+                {(field) => (
+                  <Field className="aperture:min-w-0">
+                    <FieldLabel htmlFor={snapshotId}>Start from</FieldLabel>
+                    <StartFrom
+                      id={snapshotId}
+                      value={field.state.value}
+                      options={from}
+                      onChange={field.handleChange}
+                    />
+                  </Field>
+                )}
+              </form.Field>
+              <form.Field name="engine">
+                {(field) => (
+                  <Field>
+                    <FieldLabel htmlFor={engineId}>
+                      {selected === EMPTY ? "Browser" : "Browser (from snapshot)"}
+                    </FieldLabel>
+                    <Choice
+                      id={engineId}
+                      className="aperture:w-full"
+                      options={ENGINES}
+                      value={engine}
+                      disabled={selected !== EMPTY}
+                      onChange={field.handleChange}
+                    />
+                  </Field>
+                )}
+              </form.Field>
+            </div>
+            {engine === "chromium" ? null : (
+              <FieldDescription>
+                Experimental. Sound, CDP and mobile emulation require Chromium.{" "}
+                {engine === "webkit"
+                  ? "DevTools opens Web Inspector."
+                  : "DevTools opens Firefox Toolbox."}
+              </FieldDescription>
+            )}
           </TabsContent>
           <TabsContent value="proxy">
             <form.Field name="proxy">
@@ -182,7 +220,7 @@ function CreateForm({ from: initial, onDone }: { from: string | undefined; onDon
   );
 }
 
-type Start = { readonly value: string; readonly label: string };
+type Start = { readonly value: string; readonly label: string; readonly browser?: string };
 
 /** What a session starts from, found among many snapshots by what they are named. */
 function StartFrom({
@@ -231,7 +269,10 @@ function StartFrom({
         <ComboboxList>
           {(option: Start) => (
             <ComboboxItem key={option.value} value={option}>
-              <span className="aperture:truncate">{option.label}</span>
+              <span className="aperture:flex-1 aperture:truncate">{option.label}</span>
+              <span className="aperture:text-xs aperture:text-muted-foreground">
+                {option.browser}
+              </span>
             </ComboboxItem>
           )}
         </ComboboxList>

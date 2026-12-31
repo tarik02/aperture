@@ -1,29 +1,27 @@
-//! A tab as `browse` drives it: its DevTools session, with pointer and key input going to
-//! the compositor instead, where those who watch see it.
+//! Input for a tab's window, shared by every browser driver.
+
+mod chromium;
+mod native;
 
 use std::{
-    collections::HashSet,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use anyhow::Context;
 use aperture_compositor::{Button, Input, WindowId};
-use async_trait::async_trait;
-use browse_cdp::{Cdp, CdpError, CdpEvent};
+use browse_core::{CallOptions, DriverError, DriverResult, Evaluated, Realm, TabDriver, World};
+use browse_page::input::char_definition;
 use serde_json::{Value, json};
 use tokio::{
-    sync::{broadcast, watch},
+    sync::{MutexGuard, watch},
     time::{Instant, sleep, sleep_until, timeout},
 };
 
-use browse_page::input::char_definition;
-
-use super::keys::evdev_code;
+use super::{Attachment, keys::evdev_code};
 use crate::{
-    cdp,
     live::record::Recordings,
-    pace::{Pace, Paced},
+    native::Browser,
+    pace::Paced,
     presence::{Mark, MemberId, Presence, Shown},
     targets::Target,
 };
@@ -55,14 +53,21 @@ struct Turn {
     refused: Option<Instant>,
 }
 
-/// A tab's DevTools session, attached through the browser's connection.
+enum Page {
+    Chromium(Arc<chromium::Connection>),
+    Native {
+        driver: Arc<dyn TabDriver>,
+        closed: tokio::task::JoinHandle<()>,
+    },
+}
+
 pub(super) struct TabSession {
-    browser: cdp::Client,
+    page: Page,
     targets: watch::Receiver<Vec<Target>>,
     recordings: Recordings,
     pace: Paced,
     target: String,
-    session: String,
+    number: u32,
     presence: Arc<Presence>,
     /// The member the automation acts as in the tab during a mutating call.
     actor: Mutex<Option<MemberId>>,
@@ -74,88 +79,95 @@ pub(super) struct TabSession {
     /// free would otherwise go once it is in whatever order they wake in, and a press
     /// amid the travel before it.
     turn: tokio::sync::Mutex<Turn>,
-    /// Where the tab's events go; none once the session ended, which closes the streams of
-    /// those who listen.
-    events: Mutex<Option<broadcast::Sender<CdpEvent>>>,
 }
 
 impl TabSession {
-    pub async fn attach(
-        browser: cdp::Client,
+    pub(super) async fn attach(
+        browser: &Browser,
         targets: watch::Receiver<Vec<Target>>,
         recordings: Recordings,
         pace: Paced,
-        target: String,
+        target: &Target,
         presence: Arc<Presence>,
-    ) -> anyhow::Result<Arc<Self>> {
-        // Before attaching, so no event of the session is missed.
-        let mut browser_events = browser.events();
-        let attached = browser
-            .call(
-                "Target.attachToTarget",
-                json!({ "targetId": target, "flatten": true }),
-            )
-            .await?;
-        let session = attached["sessionId"]
-            .as_str()
-            .context("the browser attached no session")?
-            .to_owned();
-        let (events, _) = broadcast::channel(1024);
-        let attached = Arc::new(Self {
-            browser,
+    ) -> anyhow::Result<Attachment> {
+        let page = match browser {
+            Browser::Chromium(client) => {
+                Page::Chromium(chromium::Connection::attach(client.clone(), &target.id).await?)
+            }
+            Browser::Native(browser) => {
+                let driver = browser.attach(&target.id).await?;
+                let mut events = driver.events();
+                let closed = tokio::spawn(async move {
+                    use tokio::sync::broadcast::error::RecvError;
+                    loop {
+                        match events.recv().await {
+                            Ok(browse_core::PageEvent::Closed(_)) | Err(RecvError::Closed) => break,
+                            Ok(_) | Err(RecvError::Lagged(_)) => {}
+                        }
+                    }
+                });
+                Page::Native { driver, closed }
+            }
+        };
+        let session = Arc::new(Self {
+            page,
             targets,
             recordings,
             pace,
-            target,
-            session,
+            target: target.id.clone(),
+            number: target.tab,
             presence,
             actor: Mutex::new(None),
             acting: Arc::default(),
             turn: tokio::sync::Mutex::default(),
-            events: Mutex::new(Some(events.clone())),
         });
-
-        // Events of the tab's session are the tab's own; those of the sessions attached
-        // below it, such as out-of-process frames, are passed on under their session id.
-        let tab = Arc::downgrade(&attached);
-        let own = attached.session.clone();
-        tokio::spawn(async move {
-            let mut children: HashSet<String> = HashSet::new();
-            while let Some(event) = browser_events.next().await {
-                let about = event.params["sessionId"].as_str();
-                let session_id = match &event.session {
-                    Some(session) if *session == own => None,
-                    Some(session) if children.contains(session) => Some(session.clone()),
-                    // The browser says the tab's session ended.
-                    None if event.method == "Target.detachedFromTarget" && about == Some(&own) => {
-                        break;
-                    }
-                    _ => continue,
-                };
-                match (event.method.as_str(), about) {
-                    ("Target.attachedToTarget", Some(child)) => {
-                        children.insert(child.to_owned());
-                    }
-                    ("Target.detachedFromTarget", Some(child)) => {
-                        children.remove(child);
-                    }
-                    _ => {}
-                }
-                let _ = events.send(CdpEvent {
-                    method: event.method,
-                    params: event.params,
-                    session_id,
-                });
-            }
-            if let Some(tab) = tab.upgrade() {
-                tab.events.lock().expect("not poisoned").take();
-            }
-        });
-        Ok(attached)
+        let driver: Arc<dyn TabDriver> = match &session.page {
+            Page::Chromium(connection) => connection.driver(session.clone()),
+            Page::Native { driver, .. } => Arc::new(native::Driver {
+                inner: driver.clone(),
+                tab: session.clone(),
+            }),
+        };
+        Ok(Attachment { session, driver })
     }
 
     pub fn is_attached(&self) -> bool {
-        self.events.lock().expect("not poisoned").is_some()
+        self.tab().is_some()
+            && match &self.page {
+                Page::Chromium(connection) => connection.is_attached(),
+                Page::Native { closed, .. } => !closed.is_finished(),
+            }
+    }
+
+    pub async fn evaluate(&self, expression: &str) -> Option<Value> {
+        match &self.page {
+            Page::Chromium(connection) => connection.evaluate(expression).await,
+            Page::Native { driver, .. } => {
+                let top = driver
+                    .frames()
+                    .await
+                    .ok()?
+                    .into_iter()
+                    .find(|frame| frame.parent.is_none())?;
+                let realm = Realm {
+                    frame: top.id,
+                    world: World::Main,
+                };
+                let options = CallOptions {
+                    await_promise: true,
+                    ..Default::default()
+                };
+                match driver
+                    .evaluate(&realm, expression, options)
+                    .await
+                    .ok()?
+                    .ok()?
+                {
+                    Evaluated::Json(value) => Some(value),
+                    _ => None,
+                }
+            }
+        }
     }
 
     /// Serializes callers whose tool calls may send input to this tab so one finishes
@@ -178,7 +190,7 @@ impl TabSession {
         self.targets
             .borrow()
             .iter()
-            .find(|target| target.id == self.target)
+            .find(|target| target.tab == self.number && target.id == self.target)
             .map(|target| target.tab)
     }
 
@@ -187,39 +199,62 @@ impl TabSession {
         self.targets
             .borrow()
             .iter()
-            .find(|target| target.id == self.target)
+            .find(|target| target.tab == self.number && target.id == self.target)
             .map(|target| target.window)
     }
 
-    /// Inserts text a character at a time as the session's pace allows.
-    async fn type_out(&self, text: &str, pace: Pace) -> Result<bool, CdpError> {
-        let Some(gaps) = pace.keystrokes(text).filter(|gaps| gaps.len() >= 2) else {
-            return Ok(false);
+    async fn focus_for_text(&self, actor: MemberId, tab: u32) -> DriverResult<()> {
+        if let Page::Native { .. } = &self.page {
+            let window = self.window().ok_or(DriverError::Stale)?;
+            if !self.presence.focus(actor, tab, window) {
+                return Err(DriverError::Refused(format!(
+                    "tab {tab} is driven by another member"
+                )));
+            }
+            // Wayland clients enable text input after the window gains keyboard focus.
+            self.settle().await;
+        }
+        Ok(())
+    }
+
+    async fn insert_text(&self, actor: MemberId, tab: u32, text: &str) -> DriverResult<()> {
+        self.focus_for_text(actor, tab).await?;
+        let gaps = self
+            .pace
+            .get()
+            .keystrokes(text)
+            .filter(|gaps| gaps.len() >= 2);
+        let Some(gaps) = gaps else {
+            return self.insert(actor, tab, text).await;
         };
         let mut due = Instant::now();
         for (typed, gap) in text.chars().zip(gaps) {
             sleep_until(due).await;
-            self.insert(typed).await?;
+            self.insert(actor, tab, typed.encode_utf8(&mut [0; 4]))
+                .await?;
             due += gap;
         }
-        Ok(true)
+        Ok(())
     }
 
-    /// Inserts a character as the page's input method would.
-    async fn insert(&self, typed: char) -> Result<(), CdpError> {
-        let mut character = [0; 4];
-        let text = typed.encode_utf8(&mut character);
-        self.browser
-            .call_in(
-                Some(&self.session),
-                "Input.insertText",
-                json!({ "text": text }),
-            )
-            .await
-            .map_err(CdpError::from)?;
-        let now = self.recordings.now();
+    async fn insert(&self, actor: MemberId, tab: u32, text: &str) -> DriverResult<()> {
+        match &self.page {
+            Page::Chromium(connection) => connection.insert(text).await?,
+            Page::Native { .. } => {
+                let window = self.window().ok_or(DriverError::Stale)?;
+                self.input(
+                    actor,
+                    tab,
+                    Input::Text {
+                        window,
+                        text: text.to_owned(),
+                        composing: false,
+                    },
+                )?;
+            }
+        }
         self.recordings
-            .note(Some(&self.target), "key", now, json!({}));
+            .note(Some(&self.target), "key", self.recordings.now(), json!({}));
         Ok(())
     }
 
@@ -227,17 +262,18 @@ impl TabSession {
     /// goes down and up, with Shift where it needs it, and without waiting for the page
     /// to take one in before the next, as `browse` does, which would take a frame or more
     /// a key. A character no key types is inserted.
-    pub async fn type_keys(&self, text: &str) -> Result<(), CdpError> {
+    pub async fn type_keys(&self, text: &str) -> DriverResult<()> {
         let actor = self.actor();
         let came = Instant::now();
         let mut turn = self.turn.lock().await;
         let (Some(actor), Some(tab)) = (actor, self.tab()) else {
-            return Err(CdpError::Protocol(format!(
+            return Err(DriverError::Refused(format!(
                 "nobody acts in {}",
                 self.target
             )));
         };
         self.take(&mut turn, actor, tab, came).await?;
+        self.focus_for_text(actor, tab).await?;
         let gaps = self
             .pace
             .get()
@@ -258,7 +294,8 @@ impl TabSession {
                     self.settle().await;
                     keys_on_the_way = false;
                 }
-                self.insert(typed).await?;
+                self.insert(actor, tab, typed.encode_utf8(&mut [0; 4]))
+                    .await?;
                 continue;
             };
             let press = |code, pressed| {
@@ -272,7 +309,7 @@ impl TabSession {
                 } else {
                     let holder = self.presence.held_by_another(actor, tab);
                     let holder = holder.unwrap_or_else(|| "someone".to_owned());
-                    Err(CdpError::Protocol(format!(
+                    Err(DriverError::Refused(format!(
                         "tab {tab} was taken by {holder} while typing"
                     )))
                 }
@@ -298,12 +335,12 @@ impl TabSession {
 
     /// Puts the pointer at `x`,`y` at once, for a path whose every step is already timed,
     /// as one drawn a frame at a time: it is neither paced nor waited for.
-    pub async fn point_at(&self, x: f64, y: f64) -> Result<(), CdpError> {
+    pub async fn point_at(&self, x: f64, y: f64) -> DriverResult<()> {
         let actor = self.actor();
         let came = Instant::now();
         let mut turn = self.turn.lock().await;
         let (Some(actor), Some(tab), Some(window)) = (actor, self.tab(), self.window()) else {
-            return Err(CdpError::Protocol(format!(
+            return Err(DriverError::Refused(format!(
                 "nobody acts in {}",
                 self.target
             )));
@@ -318,7 +355,7 @@ impl TabSession {
                 x: x * zoom,
                 y: y * zoom,
             },
-        );
+        )?;
         let now = self.recordings.now();
         self.recordings
             .note(Some(&self.target), "move", now, json!({ "x": x, "y": y }));
@@ -326,14 +363,17 @@ impl TabSession {
         Ok(())
     }
 
-    fn input(&self, actor: MemberId, tab: u32, input: Input) {
+    fn input(&self, actor: MemberId, tab: u32, input: Input) -> DriverResult<()> {
         let at = match &input {
             Input::PointerMotion { x, y, .. } | Input::PointerButton { x, y, .. } => Some((*x, *y)),
             _ => None,
         };
-        if self.presence.input(actor, tab, input)
-            && let Some((x, y)) = at
-        {
+        if !self.presence.input(actor, tab, input) {
+            return Err(DriverError::Refused(format!(
+                "tab {tab} is driven by another member"
+            )));
+        }
+        if let Some((x, y)) = at {
             let zoom = self.zoom();
             self.presence.show(Mark {
                 member: actor,
@@ -341,13 +381,16 @@ impl TabSession {
                 what: Shown::Pointer(Some((x / zoom, y / zoom))),
             });
         }
+        Ok(())
     }
 
     /// The page's pixels, which a window has more of where the page is narrower than a
     /// window gets.
     fn zoom(&self) -> f64 {
         let targets = self.targets.borrow();
-        let target = targets.iter().find(|target| target.id == self.target);
+        let target = targets
+            .iter()
+            .find(|target| target.tab == self.number && target.id == self.target);
         target.map_or(1.0, |target| target.zoom)
     }
 
@@ -360,7 +403,7 @@ impl TabSession {
         actor: MemberId,
         tab: u32,
         came: Instant,
-    ) -> Result<(), CdpError> {
+    ) -> DriverResult<()> {
         let waited = Instant::now();
         while !self.presence.hold(actor, tab, true) {
             let refused = turn.refused.is_some_and(|refused| came <= refused);
@@ -368,7 +411,7 @@ impl TabSession {
                 turn.refused = Some(Instant::now());
                 let holder = self.presence.held_by_another(actor, tab);
                 let holder = holder.unwrap_or_else(|| "someone".to_owned());
-                return Err(CdpError::Protocol(format!(
+                return Err(DriverError::Refused(format!(
                     "tab {tab} is driven by {holder} right now; try again when they are done"
                 )));
             }
@@ -377,235 +420,95 @@ impl TabSession {
         Ok(())
     }
 
-    /// Waits until the page has seen the input delivered so far, which reaches it by
-    /// another way than the commands do: a frame later, it has.
     async fn settle(&self) {
-        let frame = self.browser.call_in(
-            Some(&self.session),
-            "Runtime.evaluate",
-            json!({
-                "expression": "new Promise((done) => requestAnimationFrame(() => setTimeout(done)))",
-                "awaitPromise": true,
-            }),
-        );
-        // A page that is busy or on its way elsewhere has the input no sooner for the
-        // waiting: the command is done either way.
+        let frame =
+            self.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
         let _ = timeout(INPUT_SETTLES_WITHIN, frame).await;
     }
 
-    /// Gives pointer and key commands to the compositor instead of the page. `None` for
-    /// what the compositor has no input for, which goes to the page as it is.
-    async fn deliver(&self, actor: MemberId, method: &str, params: &Value) -> Option<()> {
-        let window = self.window()?;
-        let zoom = self.zoom();
-        let (input, settles) = match (method, params["type"].as_str()?) {
-            ("Input.dispatchMouseEvent", "mouseMoved") => (
-                Input::PointerMotion {
-                    window,
-                    x: params["x"].as_f64()? * zoom,
-                    y: params["y"].as_f64()? * zoom,
-                },
-                false,
-            ),
-            ("Input.dispatchMouseEvent", kind @ ("mousePressed" | "mouseReleased")) => (
-                Input::PointerButton {
-                    window,
-                    x: params["x"].as_f64()? * zoom,
-                    y: params["y"].as_f64()? * zoom,
-                    button: match params["button"].as_str()? {
-                        "left" => Button::Left,
-                        "right" => Button::Right,
-                        "middle" => Button::Middle,
-                        "back" => Button::Back,
-                        "forward" => Button::Forward,
-                        _ => return None,
-                    },
-                    pressed: kind == "mousePressed",
-                },
-                true,
-            ),
-            ("Input.dispatchKeyEvent", kind @ ("keyDown" | "rawKeyDown" | "keyUp")) => (
-                Input::Key {
-                    window,
-                    code: evdev_code(params["code"].as_str()?)?,
-                    pressed: kind != "keyUp",
-                },
-                true,
-            ),
-            _ => return None,
+    async fn begin(&self) -> DriverResult<(MemberId, u32, MutexGuard<'_, Turn>)> {
+        let actor = self
+            .actor()
+            .ok_or_else(|| DriverError::Refused(format!("nobody acts in {}", self.target)))?;
+        let came = Instant::now();
+        let mut turn = self.turn.lock().await;
+        let tab = self.tab().ok_or(DriverError::Stale)?;
+        self.take(&mut turn, actor, tab, came).await?;
+        // Input that waited goes as far after the input before it as it came after it, so
+        // that a travel that waited for the tab still travels.
+        let now = Instant::now();
+        let due = turn.last.and_then(|(before_came, before_went)| {
+            let gap = came.saturating_duration_since(before_came);
+            (gap < GESTURE_GAP).then_some(before_went + gap)
+        });
+        // It went when it was due, not when the timer woke a little after: counted
+        // from the waking, each input of a gesture would go later than the one before
+        // by what the timer overslept, and a long text typed or a long travel slow
+        // to a crawl.
+        let went = match due {
+            Some(due) if due > now => {
+                sleep_until(due).await;
+                due
+            }
+            _ => now,
         };
-        // What the input did goes into the journals of the target's recordings.
+        turn.last = Some((came, went));
+        Ok((actor, tab, turn))
+    }
+
+    async fn deliver(
+        &self,
+        actor: MemberId,
+        tab: u32,
+        input: Input,
+        count: u64,
+    ) -> DriverResult<()> {
+        let zoom = self.zoom();
         let now = self.recordings.now();
-        match &input {
+        let travelled = matches!(input, Input::PointerMotion { .. });
+        let settles = matches!(input, Input::PointerButton { .. } | Input::Key { .. });
+        let note = match &input {
             Input::PointerMotion { x, y, .. } => {
-                let fields = json!({ "x": x / zoom, "y": y / zoom });
-                self.recordings
-                    .note(Some(&self.target), "move", now, fields);
+                Some(("move", json!({ "x": x / zoom, "y": y / zoom })))
             }
             Input::PointerButton {
                 x,
                 y,
+                button,
                 pressed: true,
                 ..
             } => {
-                let fields = json!({
-                    "x": x / zoom,
-                    "y": y / zoom,
-                    "button": params["button"],
-                    "count": params["clickCount"].as_u64().unwrap_or(1),
-                });
-                self.recordings
-                    .note(Some(&self.target), "press", now, fields);
+                let button = match button {
+                    Button::Left => "left",
+                    Button::Right => "right",
+                    Button::Middle => "middle",
+                    Button::Back => "back",
+                    Button::Forward => "forward",
+                };
+                Some((
+                    "press",
+                    json!({ "x": x / zoom, "y": y / zoom, "button": button, "count": count }),
+                ))
             }
-            Input::Key { pressed: true, .. } => {
-                self.recordings
-                    .note(Some(&self.target), "key", now, json!({}));
-            }
-            _ => {}
+            Input::PointerScroll { x, y, dx, dy, .. } => Some((
+                "wheel",
+                json!({ "x": x / zoom, "y": y / zoom, "dx": dx, "dy": dy }),
+            )),
+            Input::Key { pressed: true, .. } => Some(("key", json!({}))),
+            _ => None,
+        };
+        self.input(actor, tab, input)?;
+        if let Some((kind, fields)) = note {
+            self.recordings.note(Some(&self.target), kind, now, fields);
         }
-        let travelled = matches!(input, Input::PointerMotion { .. });
-        self.input(actor, self.tab()?, input);
-        // A slower pace draws each step of the pointer's way out by as much.
         if travelled {
             let extra = self.pace.get().travel() - 1.0;
             if extra > 0.0 {
                 sleep(TRAVEL_STEP.mul_f64(extra)).await;
             }
-        }
-        // The command is done once the page has seen the input.
-        if settles {
+        } else if settles {
             self.settle().await;
         }
-        Some(())
-    }
-}
-
-impl From<cdp::Error> for CdpError {
-    fn from(err: cdp::Error) -> Self {
-        match err {
-            cdp::Error::Refused(message) => Self::from_raw(message),
-            cdp::Error::Detached => Self::Detached(err.to_string()),
-            cdp::Error::Gone => Self::Disconnected,
-        }
-    }
-}
-
-#[async_trait]
-impl Cdp for TabSession {
-    async fn send(
-        &self,
-        method: &str,
-        params: Value,
-        session_id: Option<&str>,
-    ) -> Result<Value, CdpError> {
-        let actor = self.actor();
-        let came = Instant::now();
-        let mut turn = if method.starts_with("Input.") && session_id.is_none() {
-            Some(self.turn.lock().await)
-        } else {
-            None
-        };
-        // Input is the tab's holder's.
-        if let Some(turn) = &mut turn
-            && let Some(tab) = self.tab()
-        {
-            let Some(actor) = actor else {
-                return Err(CdpError::Protocol(format!("nobody acts in tab {tab}")));
-            };
-            self.take(turn, actor, tab, came).await?;
-        }
-        // Input that waited goes as far after the input before it as it came after it, so
-        // that a travel that waited for the tab still travels.
-        if let Some(turn) = &mut turn {
-            let now = Instant::now();
-            let due = turn.last.and_then(|(before_came, before_went)| {
-                let gap = came.saturating_duration_since(before_came);
-                (gap < GESTURE_GAP).then_some(before_went + gap)
-            });
-            // It went when it was due, not when the timer woke a little after: counted
-            // from the waking, each input of a gesture would go later than the one before
-            // by what the timer overslept, and a long text typed or a long travel slow
-            // to a crawl.
-            let went = match due {
-                Some(due) if due > now => {
-                    sleep_until(due).await;
-                    due
-                }
-                _ => now,
-            };
-            turn.last = Some((came, went));
-        }
-        let input = matches!(
-            method,
-            "Input.dispatchMouseEvent" | "Input.dispatchKeyEvent"
-        );
-        if input
-            && session_id.is_none()
-            && let Some(actor) = actor
-            && self.deliver(actor, method, &params).await.is_some()
-        {
-            return Ok(json!({}));
-        }
-        if method == "Input.insertText"
-            && session_id.is_none()
-            && let Some(text) = params["text"].as_str()
-            && self.type_out(text, self.pace.get()).await?
-        {
-            return Ok(json!({}));
-        }
-        // Input the page gets as it is goes into the journals too: a key press or a typed
-        // character changes too few pixels for the edit to see, and the call it is part of
-        // counts only where it starts. What was typed is left out of the journal.
-        let kind = match (method, params["type"].as_str()) {
-            ("Input.dispatchMouseEvent", Some("mouseWheel")) => Some("wheel"),
-            ("Input.dispatchMouseEvent", _) => None,
-            ("Input.dispatchKeyEvent", Some("keyDown" | "rawKeyDown"))
-            | ("Input.insertText", _) => Some("key"),
-            ("Input.dispatchKeyEvent", _) => None,
-            _ if method.starts_with("Input.dispatch") || method.starts_with("Input.ime") => {
-                Some("input")
-            }
-            _ => None,
-        };
-        if let Some(kind) = kind {
-            let fields = if kind == "wheel" {
-                json!({
-                    "x": params["x"],
-                    "y": params["y"],
-                    "dx": params["deltaX"],
-                    "dy": params["deltaY"],
-                })
-            } else {
-                json!({})
-            };
-            let now = self.recordings.now();
-            self.recordings.note(Some(&self.target), kind, now, fields);
-        }
-        let call = self
-            .browser
-            .call_in(Some(session_id.unwrap_or(&self.session)), method, params);
-        if method != "Page.captureScreenshot" {
-            return call.await.map_err(CdpError::from);
-        }
-        match timeout(DRAWN_WITHIN, call).await {
-            Ok(answer) => answer.map_err(CdpError::from),
-            Err(_) => {
-                let tab = self
-                    .tab()
-                    .map_or_else(|| self.target.clone(), |tab| tab.to_string());
-                Err(CdpError::Protocol(format!(
-                    "tab {tab} drew nothing for {} s: its window may show another page",
-                    DRAWN_WITHIN.as_secs()
-                )))
-            }
-        }
-    }
-
-    fn events(&self) -> broadcast::Receiver<CdpEvent> {
-        match &*self.events.lock().expect("not poisoned") {
-            Some(events) => events.subscribe(),
-            // Closed from the start.
-            None => broadcast::channel(1).1,
-        }
+        Ok(())
     }
 }

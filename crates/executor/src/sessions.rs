@@ -21,7 +21,8 @@ use std::{
 
 use aperture_gateway::Refused;
 use aperture_runner::{
-    Browser, Cdp, Feature, Features, Live, Network, Phase, Profile, Status, is_alive,
+    Browser, Cdp, Devtools, Engine, Feature, Features, Live, Network, Phase, Profile, Status,
+    is_alive,
     options::{Directories, Setup},
     proxy, read_events_head, read_status,
 };
@@ -143,6 +144,16 @@ pub enum State {
     Running,
     Suspending,
     Failed,
+}
+
+pub struct Create {
+    pub engine: Option<Engine>,
+    pub snapshot_id: Option<String>,
+    pub suspended: bool,
+    pub proxy: Option<proxy::Config>,
+    pub limits: Limits,
+    pub options: Asked,
+    pub storage_state: Option<String>,
 }
 
 pub struct Session {
@@ -325,16 +336,33 @@ impl Sessions {
         }
     }
 
-    pub async fn create(
-        self: &Arc<Self>,
-        snapshot_id: Option<&str>,
-        suspended: bool,
-        proxy: Option<proxy::Config>,
-        limits: Limits,
-        options: Asked,
-        storage_state: Option<&str>,
-    ) -> Result<Session> {
-        if let Some(state) = storage_state {
+    fn check_engine(&self, engine: Engine) -> Result<()> {
+        if !self
+            .config
+            .setup
+            .engines()
+            .any(|installed| installed == engine)
+        {
+            return Err(Error::Options(format!(
+                "{} is not installed on this executor",
+                engine.name()
+            )));
+        }
+        Ok(())
+    }
+
+    pub async fn create(self: &Arc<Self>, request: Create) -> Result<Session> {
+        let Create {
+            engine,
+            snapshot_id,
+            suspended,
+            proxy,
+            limits,
+            options,
+            storage_state,
+        } = request;
+        let snapshot_id = snapshot_id.as_deref();
+        if let Some(state) = &storage_state {
             if suspended {
                 return Err(Error::State(
                     "a session that is created suspended has no browser to take it".into(),
@@ -353,15 +381,40 @@ impl Sessions {
         }
         let limits = (limits != Limits::default())
             .then(|| serde_json::to_value(limits).expect("limits are serializable"));
-        if let (Some(remote), Some(id)) = (&self.config.snapshots, snapshot_id) {
-            let _transfer = self.transfer().await;
-            let _arriving = self.arriving.read().await;
-            let snapshot = remote.snapshot(id).await?;
-            remote.pull(&self.store, &snapshot).await?;
-        }
+        let choose = |profile: Option<Engine>| {
+            if let (Some(expected), Some(requested)) = (profile, engine)
+                && expected != requested
+            {
+                return Err(Error::Store(StoreError::EngineMismatch {
+                    expected,
+                    requested,
+                }));
+            }
+            let engine = profile.or(engine).unwrap_or_default();
+            if storage_state.is_some() && engine != Engine::Chromium {
+                return Err(Error::State(
+                    "starting with storage state requires Chromium".into(),
+                ));
+            }
+            self.check_engine(engine)?;
+            Ok(engine)
+        };
+        let engine = match snapshot_id {
+            Some(id) => {
+                let _transfer = self.transfer().await;
+                let _arriving = self.arriving.read().await;
+                let snapshot = self.get_snapshot(id).await?;
+                let engine = choose(Some(snapshot.engine))?;
+                if let Some(remote) = &self.config.snapshots {
+                    remote.pull(&self.store, &snapshot).await?;
+                }
+                engine
+            }
+            None => choose(None)?,
+        };
         let record = self
             .store
-            .create_session(snapshot_id, proxy, limits, options)?;
+            .create_session(snapshot_id, engine, proxy, limits, options)?;
         if let (Some(shared), Some(layers)) =
             (&self.config.shared_sessions, self.config.shared_layers())
         {
@@ -371,7 +424,7 @@ impl Sessions {
                 .await?;
             shared.put_session(&record).await?;
         }
-        info!(session = %record.id, ?snapshot_id, "session created");
+        info!(session = %record.id, ?snapshot_id, engine = engine.name(), "session created");
         metrics::event(Event::Created);
         if !suspended {
             let _busy = self.busy(&record.id).await;
@@ -386,7 +439,7 @@ impl Sessions {
                         self.restoring(&record.id, false);
                         return Err(err);
                     }
-                    tokio::spawn(self.clone().restore(record.id.clone(), state.to_owned()));
+                    tokio::spawn(self.clone().restore(record.id.clone(), state));
                 }
             }
         }
@@ -553,6 +606,16 @@ impl Sessions {
         else {
             return Ok(());
         };
+        let engine = if self.store.has_session(id) {
+            self.store.session(id)?.engine
+        } else {
+            shared
+                .session(id)
+                .await?
+                .ok_or_else(|| StoreError::SessionNotFound(id.to_owned()))?
+                .engine
+        };
+        self.check_engine(engine)?;
         match shared.hold(id, node, takeover).await? {
             None => Ok(()),
             Some(node) => Err(Error::Held {
@@ -587,8 +650,19 @@ impl Sessions {
         let Some(theirs) = shared.session(id).await? else {
             return Ok(());
         };
-        if self.store.has_session(id) && self.store.session(id)?.revision == theirs.revision {
-            return Ok(());
+        self.check_engine(theirs.engine)?;
+        if self.store.has_session(id) {
+            let ours = self.store.session(id)?;
+            if ours.engine != theirs.engine {
+                return Err(StoreError::EngineMismatch {
+                    expected: ours.engine,
+                    requested: theirs.engine,
+                }
+                .into());
+            }
+            if ours.revision == theirs.revision {
+                return Ok(());
+            }
         }
         let _arriving = layers
             .pull_layers(&self.store, theirs.base_layer.as_deref())
@@ -671,7 +745,9 @@ impl Sessions {
         }
         // The same state as was last put there, or the node's is the only one there is.
         let theirs = shared.session(id).await?;
-        if theirs.is_none_or(|theirs| theirs.revision != ours.revision) {
+        if theirs
+            .is_none_or(|theirs| theirs.engine != ours.engine || theirs.revision != ours.revision)
+        {
             return Err(Error::OnlyHere(id.to_owned()));
         }
         // A profile can be large.
@@ -727,10 +803,13 @@ impl Sessions {
     /// Takes a snapshot of the session's profile. The profile must be at rest for it, so a
     /// running session is suspended and started again.
     pub async fn snapshot(&self, session_id: &str, name: Option<&str>) -> Result<SnapshotRecord> {
-        self.store.session(session_id)?;
+        let session = self.store.session(session_id)?;
         let _busy = self.busy(session_id).await;
         let running = is_alive(&self.runtime_dir(session_id))
             .map_err(|err| Error::Io(self.runtime_dir(session_id), err))?;
+        if running {
+            self.check_engine(session.engine)?;
+        }
         self.stop(session_id).await?;
         let snapshot = self.store.create_snapshot(session_id, name);
         if running {
@@ -804,7 +883,7 @@ impl Sessions {
     }
 
     /// The inspector of a running session, where it is offered.
-    pub async fn devtools(&self, id: &str) -> Result<Cdp> {
+    pub async fn devtools(&self, id: &str) -> Result<Devtools> {
         self.wake(id).await?;
         self.touch(id, 0);
         let session = self.get(id)?;
@@ -867,7 +946,21 @@ impl Sessions {
         };
         let own = kept_limits(record.limits.clone())?;
         let asked = kept_options(record.options.clone())?;
-        let (features, network) = asked.within(&self.config.setup);
+        let (features, network) = asked.within(&self.config.setup, record.engine);
+        if let Some(status) = &mut status {
+            if record.engine != Engine::Chromium {
+                status.cdp = None;
+            }
+            status.devtools = status.devtools.take().filter(|endpoint| {
+                features.devtools
+                    && matches!(
+                        (record.engine, endpoint),
+                        (Engine::Chromium, Devtools::Chromium(_))
+                            | (Engine::Firefox, Devtools::Firefox { .. })
+                            | (Engine::Webkit, Devtools::WebKit { .. })
+                    )
+            });
+        }
         let running = state == State::Running;
         let idle_since_ms = running
             .then(|| {
@@ -984,6 +1077,7 @@ impl Sessions {
         // Checked when it was set. One that is not read keeps the session from starting:
         // its browser would go out another way than it was told to.
         let record = self.store.session(id)?;
+        self.check_engine(record.engine)?;
         let proxy = match record.proxy {
             Some(proxy) => serde_json::from_value(proxy)
                 .map_err(|err| Error::Proxy(format!("what is kept of it is not read: {err}")))?,
@@ -991,7 +1085,7 @@ impl Sessions {
         };
         let limits = kept_limits(record.limits)?.over(self.config.limits);
         let asked = kept_options(record.options)?;
-        let (features, network) = asked.within(&self.config.setup);
+        let (features, network) = asked.within(&self.config.setup, record.engine);
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -1008,10 +1102,13 @@ impl Sessions {
             files: paths.files,
             state: paths.state,
         };
-        let mut spec =
-            self.config
-                .setup
-                .spec(id, runtime.clone(), directories, proxy, features, network);
+        let mut spec = self
+            .config
+            .setup
+            .spec(id, runtime.clone(), directories, record.engine);
+        spec.proxy = proxy;
+        spec.features = features;
+        spec.network = network;
         spec.restoring = restoring;
         spec.upload_most = limits.upload_bytes;
         spec.tab_close = aperture_runner::TabClose {
@@ -1339,7 +1436,10 @@ impl aperture_gateway::Sessions for Door {
         Box::pin(async move { self.0.cdp(id).await.map_err(refused) })
     }
 
-    fn devtools<'a>(&'a self, id: &'a str) -> BoxFuture<'a, std::result::Result<Cdp, Refused>> {
+    fn devtools<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, std::result::Result<Devtools, Refused>> {
         Box::pin(async move { self.0.devtools(id).await.map_err(refused) })
     }
 

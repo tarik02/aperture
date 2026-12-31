@@ -1,10 +1,10 @@
 # Aperture
 
-Aperture runs isolated Chromium sessions that people and agents watch and control together, and keeps what the sessions produce.
+Aperture runs isolated browser sessions that people and agents watch and control together, and keeps what the sessions produce. Each session runs [a browser of your choice](docs/using.md#choosing-a-browser): Chromium (default), Firefox (experimental) or WebKitGTK (experimental).
 
 - **A session** is one browser with its own profile, files and network route, sandboxed on a node. It can be suspended and resumed, and its profile kept as a snapshot that later sessions start from, signed in where it was.
-- **People** open a session in the console or by a link, and see and use it as a browser: tabs, address bar, clipboard, sound, files, recordings.
-- **Agents** drive the same session over MCP, the REST API or the DevTools protocol. A person takes a tab from an agent at once.
+- **People** open a session in the console or by a link, and see and use it as a browser: tabs, address bar, clipboard, files, recordings and, on Chromium, sound.
+- **Agents** drive the same session over MCP, the REST API or, on Chromium, the DevTools protocol. A person takes a tab from an agent at once.
 - **Your own pages** embed a session with a React component or a custom element.
 
 ## The pieces
@@ -19,7 +19,7 @@ flowchart LR
   executor -. "registers, keepalive" .-> control
   subgraph node["Node (one or many)"]
     executor["Executor"] --> runner["Runner<br/>one per session"]
-    runner --> browser["Sandboxed Chromium"]
+    runner --> browser["Sandboxed browser"]
   end
 ```
 

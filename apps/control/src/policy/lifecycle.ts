@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
-import { asked } from "../nodes/asked.ts";
+import { asked, engineMismatch } from "../nodes/asked.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Nodes } from "../nodes/service.ts";
 import type { Session } from "../sessions/schemas.ts";
@@ -102,12 +102,16 @@ export const makeLifecycle = Effect.fn("Lifecycle.make")(function* () {
         there,
         (told) => {
           const session = recorded.get(told.id);
-          if (session === undefined || session.nodeId !== node.id) {
+          if (
+            session === undefined ||
+            session.nodeId !== node.id ||
+            engineMismatch(session.engine, told.engine) !== undefined
+          ) {
             return Effect.void;
           }
           const effective = effectiveOf(placeOf(session));
           const wanted = limitsOf(effective, node);
-          const features = featuresOn(node.offers?.features, effective);
+          const features = featuresOn(node.offers?.features, effective, session.engine);
           const browser = browserOf(effective);
           return Effect.all(
             [

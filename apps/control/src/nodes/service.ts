@@ -1,4 +1,4 @@
-import type { NodeNotFound } from "@aperture-browser/control-api";
+import type { Engine, NodeNotFound } from "@aperture-browser/control-api";
 import type { ExecutorClient, proto } from "@aperture-browser/executor-client";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
@@ -55,7 +55,7 @@ export interface NodesShape {
   readonly alive: () => Effect.Effect<ReadonlyArray<Node>>;
   /** The nodes a new session may go to, the one to try first at the head. */
   readonly candidates: () => Effect.Effect<ReadonlyArray<Node>>;
-  readonly find: (id: string) => Effect.Effect<Option.Option<Node>>;
+  readonly find: (id: string, engine?: Engine) => Effect.Effect<Option.Option<Node>>;
   /** Keeps what a node's executor said of itself. */
   readonly describe: (node: Node, executor: proto.Executor) => Effect.Effect<void>;
   /** Notes which nodes fell silent since it was last looked: each once, until it is back. */

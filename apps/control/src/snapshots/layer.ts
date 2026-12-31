@@ -5,14 +5,14 @@ import * as Option from "effect/Option";
 import { reaches } from "../accounts/caller.ts";
 import { SnapshotNotFound } from "../errors.ts";
 import { Events } from "../events/service.ts";
-import { asked } from "../nodes/asked.ts";
+import { asked, checkEngine, checkProfile } from "../nodes/asked.ts";
 import type { Node } from "../nodes/schemas.ts";
 import { Nodes } from "../nodes/service.ts";
 import { Sessions } from "../sessions/service.ts";
 import { ownOf, reachOf } from "../store/reach.ts";
 import { now } from "../time.ts";
 import type { Snapshot } from "./schemas.ts";
-import { Snapshots, type TakeOptions } from "./service.ts";
+import { profileEngine, Snapshots, type TakeOptions } from "./service.ts";
 import { type SnapshotDescription, SnapshotsStore } from "./store.ts";
 
 export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
@@ -79,14 +79,18 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
     const { session, node } = yield* sessions.placed(caller, sessionId);
     const replaced =
       options.replaces === undefined ? undefined : yield* owned(caller, options.replaces);
+    const engine = yield* profileEngine(replaced, session.engine);
     const name = options.name ?? replaced?.name ?? undefined;
-    const taken = yield* nodes
-      .executor(node)
-      .snapshots.create({ sessionId, name })
-      .pipe(asked(node));
+    const executor = nodes.executor(node);
+    yield* checkProfile(node, executor, session);
+    const taken = yield* executor.snapshots.create({ sessionId, name }).pipe(asked(node));
+    yield* checkEngine(node, engine, taken.engine).pipe(
+      Effect.onError(() => Effect.ignore(executor.snapshots.delete(taken.id))),
+    );
     const created = taken.createdAt;
     const kept = yield* store.insert({
       id: taken.id,
+      engine,
       // Of no workspace, a snapshot is whose the session is, also when an admin takes it.
       // A workspace's names whoever took it, which is none for a token of no account.
       accountId:
@@ -103,7 +107,7 @@ export const makeSnapshots = Effect.fn("Snapshots.make")(function* () {
       createdAt: created === undefined ? yield* now : new Date(Number(created.seconds) * 1000),
     });
     // Only once the new one is there: a snapshot that could not be taken replaces nothing.
-    yield* events.record({ kind: "snapshot.taken", ...about(kept), detail: { sessionId } });
+    yield* events.record({ kind: "snapshot.taken", ...about(kept), detail: { sessionId, engine } });
     if (replaced !== undefined) {
       yield* remove(replaced);
       yield* events.record({

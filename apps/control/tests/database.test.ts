@@ -33,6 +33,7 @@ suite(database)("the database", (it) => {
         "event_subscriptions",
         "session_restarts",
         "at_hand",
+        "engines",
       ]);
 
       const tables = yield* sql`

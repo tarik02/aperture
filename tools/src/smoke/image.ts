@@ -26,16 +26,23 @@ export const loadedImage = (said: string, archive: string) => {
  * over HTTPS.
  */
 export const image = Effect.fn("smoke.image")(function* (archive: string, port: number) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const programs = yield* Programs;
-  const url = `http://127.0.0.1:${port}`;
 
   const image = yield* loadedImage(
     yield* programs.read("podman", ["load", "--input", archive]),
     archive,
   );
 
+  for (const engine of ["chromium", "firefox", "webkit"]) {
+    yield* run(image, port, engine);
+  }
+});
+
+const run = Effect.fn("smoke.container")(function* (image: string, port: number, engine: string) {
+  const url = `http://127.0.0.1:${port}`;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const programs = yield* Programs;
   const removed = Effect.ignore(
     programs.run("podman", ["rm", "--force", "--volumes", NAME], { quiet: true }),
   ).pipe(
@@ -60,6 +67,8 @@ export const image = Effect.fn("smoke.image")(function* (archive: string, port: 
       `${NAME}:/data`,
       "-p",
       `127.0.0.1:${port}:7900`,
+      "-e",
+      `APERTURE_ENGINE=${engine}`,
       "-e",
       "APERTURE_FEATURES=sound,uploads,downloads,recordings,clipboard,mcp,cdp",
       image,
@@ -121,5 +130,5 @@ export const image = Effect.fn("smoke.image")(function* (archive: string, port: 
     Effect.ensuring(removed),
   );
 
-  yield* Console.log("the session answers, and a page loaded over HTTPS");
+  yield* Console.log(`${engine}: the session answers, and a page loaded over HTTPS`);
 });

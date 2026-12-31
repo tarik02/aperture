@@ -200,6 +200,61 @@ jobs:
           .#checks.x86_64-linux.aperture-ffmpeg-features
           --no-link --print-build-logs
 
+  menus:
+    name: workbench menus (${{ matrix.engine }})
+    needs: nix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+        include:
+          - engine: firefox
+            extra: tests/firefox-tabs.test.ts tests/workbench-devtools.test.ts
+          - engine: webkit
+            extra: tests/webkit-navigation.test.ts tests/workbench-devtools.test.ts
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: cachix/install-nix-action@v32.1.1
+
+      - uses: cachix/cachix-action@v18.0.0
+        with:
+          name: aperture-browser
+          skipPush: true
+
+      - name: Let the sandbox make its namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        env:
+          PACKAGE: ${{ matrix.engine == 'chromium' && 'control' || 'e2e' }}
+        run: nix develop --command pnpm install --frozen-lockfile --filter "@aperture-browser/$PACKAGE..."
+
+      - name: Check engine placement and snapshots
+        if: matrix.engine == 'chromium'
+        run: |
+          runner=$(nix build .#aperture-unwrapped --no-link --print-out-paths)
+          APERTURE_BIN="$runner/bin" nix develop --command pnpm --filter @aperture-browser/control test tests/engines.test.ts
+
+      - name: Check the workbench
+        env:
+          APERTURE_ENGINE: ${{ matrix.engine }}
+          EXTRA: ${{ matrix.extra }}
+          APERTURE_NO_GPU: "true"
+        run: |
+          runner=$(nix build .#aperture-unwrapped --no-link --print-out-paths)
+          APERTURE_BIN="$runner/bin" nix develop --command pnpm test:e2e tests/workbench-menus.test.ts $EXTRA
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: menu-failures-${{ matrix.engine }}
+          path: test-failures/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The images are the packages above and little more; they are started here as their
   # users start them, which nothing else does.
   images:

@@ -12,6 +12,7 @@ import {
   pageModeShown,
   useInputState,
   useSession,
+  useSessionSnapshot,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
 import { Described } from "./menu-parts.tsx";
@@ -26,6 +27,10 @@ export function PageModeItem() {
   const session = useSession();
   const watched = useWatchedTarget();
   const { changes } = useInputState();
+  const { features } = useSessionSnapshot();
+  if (!features.pageMode) {
+    return null;
+  }
 
   return (
     <DropdownMenuSub>
