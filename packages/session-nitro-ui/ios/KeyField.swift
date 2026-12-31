@@ -12,7 +12,6 @@ final class KeyField: UITextField, UITextFieldDelegate {
     delegate = self
     // Not hidden: what is hidden gets no keyboard.
     alpha = 0
-    isUserInteractionEnabled = false
     isAccessibilityElement = false
     autocapitalizationType = .none
     autocorrectionType = .no
@@ -30,6 +29,9 @@ final class KeyField: UITextField, UITextFieldDelegate {
   required init?(coder: NSCoder) {
     fatalError("Not made from a storyboard")
   }
+
+  /** Fingers go by it. One that takes no interaction at all would get no focus either. */
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { return false }
 
   private func tell() {
     onWritten(text ?? "")

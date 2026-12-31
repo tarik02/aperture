@@ -36,6 +36,12 @@ internal class ActsView(context: Context) : View(context) {
   private val density get() = resources.displayMetrics.density.toDouble()
   private val keyboards get() = context.getSystemService(InputMethodManager::class.java)
 
+  /** The keys that the session was told are down. */
+  private val pressed = mutableSetOf<Int>()
+
+  /** Those let go of while the keyboard on the screen still had their press. */
+  private val lifted = mutableSetOf<Int>()
+
   init {
     isFocusable = true
     isFocusableInTouchMode = true
@@ -137,11 +143,35 @@ internal class ActsView(context: Context) : View(context) {
     metaKey = state and KeyEvent.META_META_ON != 0,
   )
 
-  override fun onKeyDown(keyCode: Int, event: KeyEvent) = pressed(event, isDown = true) || super.onKeyDown(keyCode, event)
+  override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN) {
+      lifted -= keyCode
+    } else if (event.action == KeyEvent.ACTION_UP) {
+      // Here, as a keyboard on the screen may keep this from the view: Gboard does so with Backspace.
+      if (pressed.remove(keyCode)) {
+        tell(event, isDown = false)
+      } else {
+        lifted += keyCode
+      }
+    }
+    return super.onKeyPreIme(keyCode, event)
+  }
 
-  override fun onKeyUp(keyCode: Int, event: KeyEvent) = pressed(event, isDown = false) || super.onKeyUp(keyCode, event)
+  override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    if (!tell(event, isDown = true)) {
+      return super.onKeyDown(keyCode, event)
+    }
+    if (lifted.remove(keyCode)) {
+      tell(event, isDown = false)
+    } else {
+      pressed += keyCode
+    }
+    return true
+  }
 
-  private fun pressed(event: KeyEvent, isDown: Boolean): Boolean {
+  override fun onKeyUp(keyCode: Int, event: KeyEvent) = KeyNames.code(keyCode) != null || super.onKeyUp(keyCode, event)
+
+  private fun tell(event: KeyEvent, isDown: Boolean): Boolean {
     val code = KeyNames.code(event.keyCode) ?: return false
     val (shift, control, alt, meta) = held(event.metaState)
     val key = HardKey(code, KeyNames.key(code, event), shift, control, alt, meta)
@@ -211,6 +241,7 @@ internal class ActsView(context: Context) : View(context) {
   override fun onFocusChanged(hasFocus: Boolean, direction: Int, before: Rect?) {
     super.onFocusChanged(hasFocus, direction, before)
     if (!hasFocus) {
+      pressed.clear()
       ask(Unit) { onBlur?.callSync() }
     }
   }
