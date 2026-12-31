@@ -1,6 +1,6 @@
 {
   "name": "@aperture-browser/workbench-core",
-  "version": "1.0.0-beta.22",
+  "version": "1.0.0-beta.23",
   "private": true,
   "description": "What a session's workbench is apart from how it is drawn: a session's hooks, what the workbench consists of, and what its parts do. It draws nothing and knows of no page.",
   "type": "module",
