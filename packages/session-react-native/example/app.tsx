@@ -8,7 +8,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
-import { type Admission, type NativePlatform, SessionBrowser } from "../src/index.ts";
+import { type Admission, type NativePlatform, ApertureSession } from "../src/index.ts";
 
 export { nativePlatform } from "../src/index.ts";
 
@@ -63,7 +63,7 @@ export function App({ platform, link = "", insets }: AppProps) {
           </Pressable>
         </View>
       ) : (
-        <SessionBrowser
+        <ApertureSession
           key={admission.url}
           platform={platform}
           // An app with a backend asks it for a new ticket here.

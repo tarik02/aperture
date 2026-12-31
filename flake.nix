@@ -345,6 +345,7 @@
               ./packages/session-client
               ./packages/session-react
               ./packages/ui
+              ./packages/workbench-core
               ./packages/shared
             ];
           };
@@ -354,7 +355,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-2plpX0/S9DmLYTvCcWuL3vJbcjcvtVog6THrg1T7VeE=";
+          hash = "sha256-5bKlYfj9/1t0TMRDcOrcZccIZ64If17X0u+OlnWtnfY=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the

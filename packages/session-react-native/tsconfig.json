@@ -2,7 +2,15 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "example/**/*.tsx"]
+  // With the sources of what is taken into the build, see session-react.
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "example/**/*.tsx",
+    "../workbench-core/src/**/*.ts",
+    "../workbench-core/src/**/*.tsx",
+    "../ui/src/hooks"
+  ]
 }

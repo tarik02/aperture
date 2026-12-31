@@ -6,26 +6,53 @@ import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import {
+  AppWindow,
   ArrowLeft,
   ArrowRight,
+  Bot,
+  Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
   CircleAlert,
+  CircleCheck,
+  ClipboardList,
   ClipboardPaste,
   Copy,
   Download,
-  Ellipsis,
   ExternalLink,
+  Eye,
   FileUp,
-  Globe,
+  Gauge,
+  Globe2,
+  Hand,
+  History,
+  Hourglass,
   Image,
   Keyboard,
   Link2,
+  Loader2,
+  Maximize2,
   Monitor,
+  MoreHorizontal,
+  MoreVertical,
+  MousePointer2,
+  OctagonX,
+  Paperclip,
   Plus,
-  RotateCw,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Smartphone,
+  Square,
+  SunMoon,
   TextSelect,
+  Timer,
+  TimerOff,
+  Undo2,
   Unplug,
-  UserRound,
   Volume2,
   VolumeX,
   X,
@@ -35,45 +62,82 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 // React Native draws no SVG by itself, and a library for it is a native module of the app's
 // to bring. An icon is a picture instead, black, which is shown in whichever color it is to
-// have: one for each density of a screen, as a picture made much smaller loses its lines.
-const SIZE = 24;
-const SCALES = [1, 2, 3];
+// have: in as many sizes as there are screens, as a picture made much smaller loses its lines.
+const WIDTHS = [16, 32, 48, 64];
 
 const ICONS = {
-  back: ArrowLeft,
+  appWindow: AppWindow,
+  arrowLeft: ArrowLeft,
+  arrowRight: ArrowRight,
+  bot: Bot,
+  camera: Camera,
   check: Check,
+  chevronLeft: ChevronLeft,
+  chevronRight: ChevronRight,
+  circle: Circle,
+  circleAlert: CircleAlert,
+  circleCheck: CircleCheck,
+  clipboardList: ClipboardList,
+  clipboardPaste: ClipboardPaste,
   close: X,
   copy: Copy,
-  desktop: Monitor,
   download: Download,
-  file: FileUp,
-  forward: ArrowRight,
+  externalLink: ExternalLink,
+  eye: Eye,
+  fileUp: FileUp,
+  gauge: Gauge,
+  globe: Globe2,
+  hand: Hand,
+  history: History,
+  hourglass: Hourglass,
+  image: Image,
   keyboard: Keyboard,
   link: Link2,
-  menu: Ellipsis,
-  muted: VolumeX,
-  newTab: Plus,
-  open: ExternalLink,
-  page: Globe,
-  paste: ClipboardPaste,
-  person: UserRound,
-  picture: Image,
-  reload: RotateCw,
-  selectAll: TextSelect,
-  sound: Volume2,
-  unplugged: Unplug,
-  warning: CircleAlert,
+  loader: Loader2,
+  maximize: Maximize2,
+  monitor: Monitor,
+  moreHorizontal: MoreHorizontal,
+  moreVertical: MoreVertical,
+  mousePointer: MousePointer2,
+  octagonX: OctagonX,
+  paperclip: Paperclip,
+  plus: Plus,
+  radio: Radio,
+  refresh: RefreshCw,
+  rotate: RotateCcw,
+  search: Search,
+  smartphone: Smartphone,
+  square: Square,
+  sunMoon: SunMoon,
+  textSelect: TextSelect,
+  timer: Timer,
+  timerOff: TimerOff,
+  undo: Undo2,
+  unplug: Unplug,
+  volume: Volume2,
+  volumeOff: VolumeX,
 };
+
+/** Drawn full, and not by their lines alone. */
+const FILLED = { circleFilled: Circle, mousePointerFilled: MousePointer2 };
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const drawn = Object.entries(ICONS).map(([name, icon]) => {
-    const source = renderToStaticMarkup(createElement(icon, { size: SIZE, color: "#000000" }));
-    const sizes = SCALES.map((scale) => {
-      const picture = new Resvg(source, { fitTo: { mode: "width", value: SIZE * scale } });
+  const lined = Object.entries(ICONS).map(
+    ([name, icon]) => [name, createElement(icon, { color: "#000000" })] as const,
+  );
+  const filled = Object.entries(FILLED).map(
+    ([name, icon]) => [name, createElement(icon, { color: "#000000", fill: "#000000" })] as const,
+  );
+  const icons = [...lined, ...filled];
+  const names = icons.map(([name]) => name);
+  const drawn = icons.map(([name, icon]) => {
+    const source = renderToStaticMarkup(icon);
+    const sizes = WIDTHS.map((width) => {
+      const picture = new Resvg(source, { fitTo: { mode: "width", value: width } });
       const data = Base64.encode(picture.render().asPng());
-      return `    ${scale}: "data:image/png;base64,${data}",`;
+      return `    ${width}: "data:image/png;base64,${data}",`;
     });
     return [`  ${name}: {`, ...sizes, "  },"].join("\n");
   });
@@ -84,10 +148,14 @@ const program = Effect.gen(function* () {
     [
       "// Made by scripts/generate-icons.ts of the icons of Lucide (https://lucide.dev/license).",
       "",
-      "/** Each icon by how many of the screen's pixels there are to a point. */",
-      "export const ICONS = {",
+      `export type IconName =\n${names.map((name) => `  | "${name}"`).join("\n")};`,
+      "",
+      `type Width = ${WIDTHS.join(" | ")};`,
+      "",
+      "/** Each icon by how many pixels wide its picture is. */",
+      "export const ICONS: Readonly<Record<IconName, Readonly<Record<Width, string>>>> = {",
       ...drawn,
-      "} as const;",
+      "};",
       "",
     ].join("\n"),
   );

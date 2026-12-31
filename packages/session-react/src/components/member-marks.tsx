@@ -1,18 +1,18 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useEffect, useEffectEvent, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { MousePointer2 } from "lucide-react";
 import type { Member, Target } from "@aperture-browser/session-client";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
-import { useSession, useSessionSnapshot } from "../session.tsx";
-import { useShownPointers } from "../hooks/use-pointers.ts";
+import {
+  automationName,
+  type MemberPointer,
+  useMemberPointers,
+  useSession,
+  useSessionSnapshot,
+  useShownPointers,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
-import { automationName, memberColor } from "./session-presence.tsx";
+import { memberColor } from "./session-presence.tsx";
 import { pictureBox } from "./session-viewport.tsx";
 
 /** How long a stroke that ended takes to fade. */
@@ -45,8 +45,6 @@ interface Size {
   readonly height: number;
 }
 
-type Pointers = ReadonlyMap<number, { tab: number; point: Point }>;
-
 /**
  * What the session's members show each other over the watched tab: where their pointers
  * are, unless this browser was told not to show them, and the strokes they draw. Drawing
@@ -54,39 +52,13 @@ type Pointers = ReadonlyMap<number, { tab: number; point: Point }>;
  * from it, and the others still see where its pointer is.
  */
 export function MemberMarks() {
-  const session = useSession();
   const { selected } = useSessionSnapshot();
-  const [pointers, setPointers] = useState<Pointers>(new Map());
-
-  useEffect(
-    () =>
-      session.onPointer(({ member, at }) => {
-        const { selected: tab, presence } = session.getSnapshot();
-        if (tab === undefined) {
-          return;
-        }
-        setPointers((before) => {
-          const after = new Map(before);
-          for (const [id, pointer] of after) {
-            if (pointer.tab !== tab || !presence?.members.some((one) => one.id === id)) {
-              after.delete(id);
-            }
-          }
-          if (at === undefined) {
-            after.delete(member);
-          } else {
-            after.set(member, { tab, point: at });
-          }
-          return after;
-        });
-      }),
-    [session],
-  );
+  const pointers = useMemberPointers();
 
   return <TabMarks key={selected} pointers={pointers} />;
 }
 
-function TabMarks({ pointers }: { pointers: Pointers }) {
+function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }) {
   const session = useSession();
   const snapshot = useSessionSnapshot();
   const { drawing } = useWorkbench();

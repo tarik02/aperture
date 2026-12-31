@@ -1,6 +1,7 @@
 import type { Session } from "@aperture-browser/session-client";
 import { type ComponentRef, type Ref, useImperativeHandle, useRef, useState } from "react";
-import { Platform, StyleSheet, TextInput } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
+import { type DesktopKey, isMac, type NativeShortcuts, useEditKeys } from "./edit-keys.ts";
 import { TOUCHED } from "./platform.ts";
 import { changeOf } from "./written.ts";
 
@@ -12,6 +13,7 @@ export interface SessionKeysHandle {
 
 export interface SessionKeysProps {
   readonly session: Session;
+  readonly shortcuts?: NativeShortcuts | undefined;
   readonly ref?: Ref<SessionKeysHandle> | undefined;
 }
 
@@ -19,18 +21,6 @@ export interface SessionKeysProps {
 const REST = " ";
 /** A field with more text than this begins anew. */
 const LONGEST = 200;
-
-const isMac = Platform.OS === "macos";
-
-/** A key as a desktop tells of it, with more than React Native's types know. */
-interface DesktopKey {
-  readonly key: string;
-  readonly code: string;
-  readonly shiftKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly altKey: boolean;
-  readonly metaKey: boolean;
-}
 
 /** Whether a key writes, which the field then tells: it knows the layout and input methods. */
 const writes = ({ key, ctrlKey, altKey, metaKey }: DesktopKey) =>
@@ -40,7 +30,7 @@ const writes = ({ key, ctrlKey, altKey, metaKey }: DesktopKey) =>
  * Takes the keyboard without showing: what is written into it goes to the session as text,
  * and what else is pressed as keys.
  */
-export function SessionKeys({ session, ref }: SessionKeysProps) {
+export function SessionKeys({ session, shortcuts, ref }: SessionKeysProps) {
   const field = useRef<ComponentRef<typeof TextInput>>(null);
   const [text, setText] = useState(REST);
   /**
@@ -58,7 +48,13 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
   useImperativeHandle(
     ref,
     () => ({
-      focus: () => field.current?.focus(),
+      focus: () => {
+        // Android hides the keyboard of a field that keeps the focus, and has it back for none.
+        if (TOUCHED && field.current?.isFocused() === true) {
+          field.current.blur();
+        }
+        field.current?.focus();
+      },
       blur: () => field.current?.blur(),
     }),
     [],
@@ -95,6 +91,8 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
     session.input.press(key.code, key);
   };
 
+  const setEditKeys = useEditKeys(shortcuts, pressed);
+
   const desktop = {
     onKeyDown: ({ nativeEvent }: { readonly nativeEvent: DesktopKey }) => pressed(nativeEvent),
     onKeyUp: () => {
@@ -110,6 +108,7 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
       autoComplete="off"
       autoCorrect={false}
       caretHidden
+      disableFullscreenUI
       contextMenuHidden
       importantForAutofill="no"
       spellCheck={false}
@@ -117,7 +116,9 @@ export function SessionKeys({ session, ref }: SessionKeysProps) {
       style={styles.field}
       value={text}
       onChangeText={changed}
+      onFocus={() => setEditKeys(true)}
       onBlur={() => {
+        setEditKeys(false);
         sent.current = false;
         keep(REST);
         session.input.releaseKeys();

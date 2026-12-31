@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import { Maximize2, MousePointer2 } from "lucide-react";
 import type {
-  Picture,
   PictureWay,
   Target,
   VideoFormat,
@@ -18,96 +17,44 @@ import {
   DropdownMenuSubContent,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { Input } from "@aperture-browser/ui/components/input";
-import { useShownPointers } from "../hooks/use-pointers.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  formatScale,
+  FRAME_RATES,
+  parseSize,
+  PICTURE_WAYS,
+  pictureShown,
+  pictureStatus,
+  SCALES,
+  sizeId,
+  useSession,
+  useSessionSnapshot,
+  useShownPointers,
+  VIDEO_FORMATS,
+  VIDEO_QUALITIES,
+  VIEWPORTS,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { Described, SettingSubTrigger } from "./menu-parts.tsx";
 
 const AUTO = "auto";
 
-const WAYS: readonly { way: PictureWay; label: string; detail: string }[] = [
-  { way: "video", label: "WebRTC", detail: "Video on a connection of its own." },
-  { way: "frames", label: "Frames", detail: "The same video on the session socket." },
-  { way: "tiles", label: "Tiles", detail: "Lossless parts of the picture as they change." },
-];
-
-const FORMATS: Readonly<Record<VideoFormat, string>> = {
-  h264: "H.264",
-  "full-chroma": "H.264 4:4:4",
-  h265: "H.265",
-  vp9: "VP9",
-  "vp9-full-chroma": "VP9 4:4:4",
-  av1: "AV1",
-};
-
-const QUALITIES: Readonly<Record<VideoQuality, string>> = {
-  low: "Low",
-  medium: "Medium",
-  full: "Full",
-};
-
-const FRAME_RATES = [15, 30, 60];
-
-const VIEWPORTS = [
-  { width: 1280, height: 720, label: "1280 × 720" },
-  { width: 1920, height: 1080, label: "1920 × 1080" },
-  { width: 1440, height: 900, label: "1440 × 900" },
-  { width: 1024, height: 768, label: "1024 × 768" },
-  { width: 768, height: 1024, label: "768 × 1024", detail: "Tablet" },
-  { width: 390, height: 844, label: "390 × 844", detail: "Phone" },
-];
-
-const SCALES = [1, 1.25, 1.5, 2, 3];
-
-const VIEWPORT_LIMITS = { min: 100, max: 8192 };
-
-const isWay = (value: unknown): value is PictureWay => WAYS.some((one) => one.way === value);
+const isWay = (value: unknown): value is PictureWay =>
+  PICTURE_WAYS.some((one) => one.way === value);
 
 const isFormat = (value: unknown): value is VideoFormat =>
-  typeof value === "string" && value in FORMATS;
+  typeof value === "string" && value in VIDEO_FORMATS;
 
 const isQuality = (value: unknown): value is VideoQuality =>
-  typeof value === "string" && value in QUALITIES;
+  typeof value === "string" && value in VIDEO_QUALITIES;
 
-/** What the session says it sends, in a line. */
-export function pictureStatus(picture: Picture): string {
-  const way = WAYS.find((one) => one.way === picture.way)?.label ?? picture.way;
-  if (picture.way === "tiles") {
-    return way;
-  }
-  if (picture.way === "video" && picture.rtc !== undefined && picture.rtc !== "connected") {
-    return `${way} · ${picture.rtc}`;
-  }
-  const { status } = picture;
-  if (status === undefined) {
-    return way;
-  }
-  const parts = [
-    way,
-    status.format === undefined ? undefined : FORMATS[status.format],
-    status.quality === undefined ? undefined : QUALITIES[status.quality].toLowerCase(),
-    `${status.fps} fps`,
-  ];
-  return parts.filter((part) => part !== undefined).join(" · ");
-}
-
-/** How the picture comes, and the size and scale of the watched target's viewport. */
 /** How the picture comes: its transport, codec, quality and frame rate. */
 export function PictureItems() {
   const session = useSession();
   const snapshot = useSessionSnapshot();
   const { picture } = snapshot;
   const open = snapshot.connection.state === "open";
-  const encoded = picture.way !== "tiles";
-  const { status, settings } = picture;
-
-  // A choice left to the session shows what the session chose.
-  const chosen = (set: string | undefined, told: string | undefined) => {
-    if (set !== undefined) {
-      return set;
-    }
-    return told === undefined ? "Auto" : `Auto · ${told}`;
-  };
+  const { settings } = picture;
+  const shown = pictureShown(picture);
 
   return (
     <>
@@ -123,10 +70,7 @@ export function PictureItems() {
         </span>
       </DropdownMenuLabel>
       <DropdownMenuSub>
-        <SettingSubTrigger
-          name="Transport"
-          value={WAYS.find((one) => one.way === picture.way)?.label}
-        />
+        <SettingSubTrigger name="Transport" value={shown.way} />
         <DropdownMenuSubContent className="aperture:w-64">
           <DropdownMenuRadioGroup
             aria-label="How the picture comes"
@@ -137,7 +81,7 @@ export function PictureItems() {
               }
             }}
           >
-            {WAYS.map(({ way, label, detail }) => (
+            {PICTURE_WAYS.map(({ way, label, detail }) => (
               <DropdownMenuRadioItem
                 key={way}
                 value={way}
@@ -153,18 +97,7 @@ export function PictureItems() {
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSub>
-        <SettingSubTrigger
-          name="Codec"
-          disabled={!encoded}
-          value={
-            encoded
-              ? chosen(
-                  settings.format === undefined ? undefined : FORMATS[settings.format],
-                  status?.format === undefined ? undefined : FORMATS[status.format],
-                )
-              : "None"
-          }
-        />
+        <SettingSubTrigger name="Codec" disabled={!shown.encoded} value={shown.format} />
         <DropdownMenuSubContent className="aperture:w-48">
           <DropdownMenuRadioGroup
             aria-label="Codec"
@@ -176,7 +109,7 @@ export function PictureItems() {
             <DropdownMenuRadioItem value={AUTO} closeOnClick={false}>
               Auto
             </DropdownMenuRadioItem>
-            {Object.entries(FORMATS).map(([format, label]) => (
+            {Object.entries(VIDEO_FORMATS).map(([format, label]) => (
               <DropdownMenuRadioItem
                 key={format}
                 value={format}
@@ -190,18 +123,7 @@ export function PictureItems() {
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSub>
-        <SettingSubTrigger
-          name="Quality"
-          disabled={!encoded}
-          value={
-            encoded
-              ? chosen(
-                  settings.quality === undefined ? undefined : QUALITIES[settings.quality],
-                  status?.quality === undefined ? undefined : QUALITIES[status.quality],
-                )
-              : "Lossless"
-          }
-        />
+        <SettingSubTrigger name="Quality" disabled={!shown.encoded} value={shown.quality} />
         <DropdownMenuSubContent className="aperture:w-64">
           <DropdownMenuRadioGroup
             aria-label="Quality"
@@ -213,7 +135,7 @@ export function PictureItems() {
             <DropdownMenuRadioItem value={AUTO} closeOnClick={false}>
               <Described title="Auto">As much as the link carries.</Described>
             </DropdownMenuRadioItem>
-            {Object.entries(QUALITIES).map(([quality, label]) => (
+            {Object.entries(VIDEO_QUALITIES).map(([quality, label]) => (
               <DropdownMenuRadioItem key={quality} value={quality} closeOnClick={false}>
                 {label}
               </DropdownMenuRadioItem>
@@ -222,18 +144,7 @@ export function PictureItems() {
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSub>
-        <SettingSubTrigger
-          name="Frame rate"
-          disabled={!encoded}
-          value={
-            encoded
-              ? chosen(
-                  settings.fps === undefined ? undefined : `${settings.fps} fps`,
-                  status === undefined ? undefined : `${status.fps} fps`,
-                )
-              : "As it changes"
-          }
-        />
+        <SettingSubTrigger name="Frame rate" disabled={!shown.encoded} value={shown.fps} />
         <DropdownMenuSubContent className="aperture:w-40">
           <DropdownMenuRadioGroup
             aria-label="Frames a second at most"
@@ -433,21 +344,4 @@ function SizeField({
       />
     </div>
   );
-}
-
-function parseSize(width: string, height: string) {
-  if (width === "" || height === "") {
-    return undefined;
-  }
-  const clamp = (side: number) =>
-    Math.min(Math.max(Math.round(side), VIEWPORT_LIMITS.min), VIEWPORT_LIMITS.max);
-  return { width: clamp(Number(width)), height: clamp(Number(height)) };
-}
-
-function sizeId(size: { width: number; height: number }): string {
-  return `${size.width}x${size.height}`;
-}
-
-function formatScale(scale: number): string {
-  return String(Math.round(scale * 100) / 100);
 }

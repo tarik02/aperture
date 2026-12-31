@@ -2,6 +2,15 @@ import { useCallback, useSyncExternalStore } from "react";
 
 type Listener = () => void;
 
+/** Keeps choices where there is no page, as React Native's `AsyncStorage` does. */
+export interface ChoiceStorage {
+  readonly getItem: (key: string) => Promise<string | null> | string | null;
+  readonly setItem: (key: string, value: string) => Promise<void> | void;
+}
+
+const isPage = typeof document !== "undefined";
+let appStorage: ChoiceStorage | undefined;
+
 const stringCache = new Map<string, string | undefined>();
 const jsonCache = new Map<string, { readonly raw: string | null; readonly value: unknown }>();
 const storeListeners = new Map<string, Set<Listener>>();
@@ -9,7 +18,7 @@ const elsewhereListeners = new Map<string, Set<Listener>>();
 let listeningStorage = false;
 
 function readRaw(key: string): string | null {
-  if (typeof window === "undefined") {
+  if (!isPage) {
     return null;
   }
   try {
@@ -19,8 +28,19 @@ function readRaw(key: string): string | null {
   }
 }
 
+async function keepInApp(key: string, value: string) {
+  try {
+    await appStorage?.setItem(key, value);
+  } catch {
+    // Kept while the app runs only.
+  }
+}
+
 function writeRaw(key: string, next: string | undefined) {
-  if (typeof window === "undefined") {
+  if (!isPage) {
+    if (next !== undefined) {
+      void keepInApp(key, next);
+    }
     return;
   }
   try {
@@ -58,6 +78,20 @@ function readCachedJson(key: string): unknown {
     jsonCache.set(key, { raw, value: parseJson(raw) });
   }
   return jsonCache.get(key)?.value;
+}
+
+/** Has `storage` keep choices from now on, and reads those it has under `keys`. */
+export async function recallChoices(storage: ChoiceStorage, keys: readonly string[]) {
+  appStorage = storage;
+  const recall = async (key: string) => {
+    try {
+      const raw = await storage.getItem(key);
+      jsonCache.set(key, { raw, value: parseJson(raw) });
+    } catch {
+      // As one that has nothing.
+    }
+  };
+  await Promise.all(keys.map(recall));
 }
 
 function notify(map: Map<string, Set<Listener>>, key: string) {
@@ -98,11 +132,7 @@ function refreshExternalKey(key: string) {
 }
 
 function handleStorage(event: StorageEvent) {
-  if (
-    typeof window !== "undefined" &&
-    event.storageArea !== null &&
-    event.storageArea !== window.localStorage
-  ) {
+  if (event.storageArea !== null && event.storageArea !== window.localStorage) {
     return;
   }
   if (event.key === null) {
@@ -121,7 +151,7 @@ function handleStorage(event: StorageEvent) {
 }
 
 function ensureStorageListener() {
-  if (listeningStorage || typeof window === "undefined") {
+  if (listeningStorage || !isPage) {
     return;
   }
   listeningStorage = true;
@@ -129,7 +159,7 @@ function ensureStorageListener() {
 }
 
 function maybeReleaseStorageListener() {
-  if (!listeningStorage || typeof window === "undefined") {
+  if (!listeningStorage || !isPage) {
     return;
   }
   if (storeListeners.size === 0 && elsewhereListeners.size === 0) {

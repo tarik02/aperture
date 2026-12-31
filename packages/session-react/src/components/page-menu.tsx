@@ -16,10 +16,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@aperture-browser/ui/components/dropdown-menu";
-import { useInputState } from "../hooks/use-actions.ts";
+import { useInputState, useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
 import { usePhone } from "../hooks/use-media.ts";
 import { copyTextHere, pasteHere } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { bringKeyboard, sessionKeys } from "./phone-keyboard.tsx";

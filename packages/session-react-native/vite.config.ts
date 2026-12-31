@@ -7,5 +7,8 @@ export default defineConfig({
     dts: true,
     sourcemap: true,
     publint: true,
+    deps: {
+      alwaysBundle: [/^@aperture-browser\/(ui|workbench-core)(\/|$)/],
+    },
   },
 });

@@ -34,8 +34,7 @@ import { cn } from "@aperture-browser/ui/utils";
 import { useUploads, type UploadsControl } from "../hooks/use-uploads.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { failureText, showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
-import { formatBytes } from "./menu-parts.tsx";
+import { formatBytes, useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
 
 const uploadKey = (name: string) => `uploads/${name}`;
 const downloadKey = (name: string) => `downloads/${name}`;

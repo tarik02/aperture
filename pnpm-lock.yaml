@@ -48,6 +48,9 @@ catalogs:
     '@effect/vitest':
       specifier: 4.2.0
       version: 4.2.0
+    '@floating-ui/core':
+      specifier: ^1.8.0
+      version: 1.8.0
     '@fontsource-variable/geist':
       specifier: ^6.0.1
       version: 6.0.1
@@ -765,6 +768,9 @@ importers:
       '@aperture-browser/ui':
         specifier: workspace:*
         version: link:../ui
+      '@aperture-browser/workbench-core':
+        specifier: workspace:*
+        version: link:../workbench-core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
@@ -810,7 +816,16 @@ importers:
       '@bufbuild/protobuf':
         specifier: 'catalog:'
         version: 2.17.0
+      '@floating-ui/core':
+        specifier: 'catalog:'
+        version: 1.8.0
     devDependencies:
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@aperture-browser/workbench-core':
+        specifier: workspace:*
+        version: link:../workbench-core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
@@ -907,6 +922,25 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+
+  packages/workbench-core:
+    dependencies:
+      '@aperture-browser/session-client':
+        specifier: workspace:*
+        version: link:../session-client
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../ui
+    devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
 
   tools:
     dependencies:
@@ -1293,6 +1327,9 @@ packages:
     peerDependencies:
       effect: ^4.2.0
       vitest: '>=5.0.0 <6.0.0'
+
+  '@floating-ui/core@1.8.0':
+    resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
 
   '@floating-ui/core@1.8.1':
     resolution: {integrity: sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA==}
@@ -6210,6 +6247,10 @@ snapshots:
     dependencies:
       effect: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
       vitest: 5.1.2(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.5000(@types/node@26.6.12)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))
+
+  '@floating-ui/core@1.8.0':
+    dependencies:
+      '@floating-ui/utils': 0.2.13
 
   '@floating-ui/core@1.8.1':
     dependencies:

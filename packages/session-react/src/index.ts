@@ -1,7 +1,7 @@
 export * from "./headless.ts";
 export * from "./aperture-session.tsx";
 export * from "./components/browser-tab-list.tsx";
-export { BrowserTabStrip, TabFavicon, tabLabel } from "./components/browser-tab-strip.tsx";
+export { BrowserTabStrip, TabFavicon } from "./components/browser-tab-strip.tsx";
 export { setTabsOnSide, useTabsOnSide } from "./tabs-placement.ts";
 export * from "./components/browser-toolbar.tsx";
 export * from "./components/toolbar-actions.tsx";
@@ -10,12 +10,7 @@ export * from "./components/menu-parts.tsx";
 export * from "./components/browser-viewport.tsx";
 export * from "./components/kept-gallery.tsx";
 export * from "./components/page-menu.tsx";
-export {
-  PictureItems,
-  PointersItem,
-  ViewportItems,
-  pictureStatus,
-} from "./components/picture-menu.tsx";
+export { PictureItems, PointersItem, ViewportItems } from "./components/picture-menu.tsx";
 export {
   AutomationPaceItem,
   EditSettingsItems,
@@ -26,9 +21,6 @@ export {
   RecordingSettingsItems,
   RunningRecordingItems,
   ScreenshotItem,
-  useRecordingSettings,
-  type EditSettings,
-  type RecordingSettings,
 } from "./components/recording-menu.tsx";
 export { SessionFilesButton } from "./components/session-files.tsx";
 export * from "./components/session-presence.tsx";
@@ -38,10 +30,32 @@ export { TabSwitcher, type TabSwitcherProps } from "./components/tab-switcher.ts
 export { usePhone } from "./hooks/use-media.ts";
 export { useKeyboardInset } from "@aperture-browser/ui/keyboard-inset";
 export * from "./components/session-workbench.tsx";
-export * from "./features.ts";
-export * from "./notices.ts";
+export { copyTextHere, failureText, pasteHere, type SessionNotice, showNotice } from "./notices.ts";
 export * from "./ui-root.tsx";
-export * from "./workbench/contributions.ts";
+export {
+  type ApertureSessionFeatures,
+  type Appearance,
+  automationName,
+  type DevToolsState,
+  type EditSettings,
+  formatBytes,
+  formatDuration,
+  formatStarted,
+  groupContributions,
+  pictureStatus,
+  type RecordingSettings,
+  resolveContributions,
+  type ResolvedSessionFeatures,
+  resolveSessionFeatures,
+  type SessionFeatures,
+  tabLabel,
+  useRecordingSettings,
+  type WorkbenchContribution,
+  type WorkbenchContributions,
+  type WorkbenchProviderProps,
+  type WorkbenchSlotName,
+  type WorkbenchSlotProps,
+} from "@aperture-browser/workbench-core";
 export * from "./workbench/context.tsx";
 export * from "./workbench/own.ts";
 export * from "./workbench/slot.tsx";

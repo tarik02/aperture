@@ -24,11 +24,16 @@ import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-c
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  automationName,
+  tabLabel,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
-import { TabFavicon, tabLabel } from "./browser-tab-strip.tsx";
-import { automationName, MemberDot } from "./session-presence.tsx";
+import { TabFavicon } from "./browser-tab-strip.tsx";
+import { MemberDot } from "./session-presence.tsx";
 
 /** How much of the window's height the sheet takes: as it opens, and dragged up. */
 const HEIGHTS = [0.5, 1];

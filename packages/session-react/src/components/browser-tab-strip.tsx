@@ -28,9 +28,15 @@ import {
   useRevealHorizontal,
 } from "@aperture-browser/ui/hooks/use-horizontal-scroll";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState, useTabSound } from "../hooks/use-actions.ts";
-import { recordingRuns } from "../hooks/use-recordings.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  recordingRuns,
+  tabLabel,
+  tabPresence,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+  useTabSound,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot, WorkbenchSlot } from "../workbench/slot.tsx";
 import { MemberDot } from "./session-presence.tsx";
@@ -313,14 +319,7 @@ export function BrowserTab({
     disabled: !canReorder,
     transition: TAB_TRANSITION,
   });
-  const held = presence?.held.find((one) => one.tab === target.tab);
-  const watchers =
-    presence?.members.filter(
-      (member) =>
-        member.id !== presence.you && (member.tab === target.tab || member.id === held?.holder),
-    ) ?? [];
-  // Someone asks this member for the tab: the tab says so too, also while another is watched.
-  const askedOfYou = held?.holder === presence?.you && held?.askedBy !== undefined;
+  const { watchers, holder, askedOfYou } = tabPresence(target, presence);
 
   const tab = (
     <div
@@ -426,7 +425,7 @@ export function BrowserTab({
           />
         ) : null}
         <TabSoundButton target={target} />
-        {watchers.length > 0 ? <TabWatchers watchers={watchers} holder={held?.holder} /> : null}
+        {watchers.length > 0 ? <TabWatchers watchers={watchers} holder={holder} /> : null}
         <Button
           type="button"
           variant="ghost"
@@ -448,6 +447,7 @@ export function BrowserTab({
   );
 }
 
+/** Who else is at the tab, the holder first. */
 function TabWatchers({
   watchers,
   holder,
@@ -455,12 +455,8 @@ function TabWatchers({
   watchers: readonly Member[];
   holder: number | undefined;
 }) {
-  // The holder first: who drives the tab matters more than who watches it.
-  const ordered = watchers.toSorted(
-    (left, right) => Number(right.id === holder) - Number(left.id === holder),
-  );
-  const visible = ordered.slice(0, VISIBLE_WATCHERS);
-  const overflow = ordered.length - visible.length;
+  const visible = watchers.slice(0, VISIBLE_WATCHERS);
+  const overflow = watchers.length - visible.length;
 
   return (
     <span
@@ -521,22 +517,6 @@ export function TabFavicon({ src }: { src: string | undefined }) {
       onError={() => setFailedSrc(src)}
     />
   );
-}
-
-export function tabLabel(target: Target): string {
-  return target.title.trim() === "" ? simplifyUrl(target.url) : target.title;
-}
-
-function simplifyUrl(url: string): string {
-  if (url === "" || url === "about:blank") {
-    return "about:blank";
-  }
-  try {
-    const parsed = new URL(url);
-    return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
-  } catch {
-    return url;
-  }
 }
 
 /** Tells that a tab sounds, and mutes it for this client; shown for a muted tab too. */

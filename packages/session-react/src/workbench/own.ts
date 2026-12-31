@@ -55,7 +55,7 @@ import {
   SelectAllItem,
   TypeItem,
 } from "../components/toolbar-actions.tsx";
-import type { WorkbenchContribution } from "./contributions.ts";
+import type { WorkbenchContribution } from "@aperture-browser/workbench-core";
 
 /**
  * What the workbench puts into its own slots. An embedder's contribution with one of these
