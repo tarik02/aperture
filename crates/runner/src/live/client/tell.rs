@@ -153,13 +153,16 @@ impl Client {
             mcp: buffa::MessageField::some(self.told(Area::Mcp)),
             cdp: buffa::MessageField::some(self.told(Area::Cdp)),
             devtools: buffa::MessageField::some(pb::Grant {
-                write: self.live.features.devtools && self.access.writes(Area::Cdp),
+                write: self.only.is_none()
+                    && self.live.features.devtools
+                    && self.access.writes(Area::Cdp),
                 ..Default::default()
             }),
             tunnel: buffa::MessageField::some(self.told(Area::Tunnel)),
             upload_most: *self.upload_most.borrow_and_update(),
             touch: true,
             rest: true,
+            page_mode: Some(self.live.browser.is_some()),
             ..Default::default()
         };
         self.send(server_message::Message::Features(Box::new(features)))

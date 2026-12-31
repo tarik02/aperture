@@ -192,6 +192,8 @@ None of these has a module option: set them in `services.aperture.node.environme
 
 ### Sessions' browsers and network
 
+**Upgrading a cluster:** Upgrade all control plane replicas and all executors sharing a store before creating Firefox or WebKit sessions. Older versions treat profiles as Chromium's. Do not downgrade while the store contains sessions or snapshots of another engine.
+
 | Variable | Module option | Type | Default | |
 |---|---|---|---|---|
 | `APERTURE_FEATURES` | `features` | list, comma-separated | module: `sound,uploads,downloads,recordings,clipboard,cdp,devtools,mcp`; none | What the node's sessions offer at most. See [Session features](#session-features) |
@@ -203,11 +205,11 @@ None of these has a module option: set them in `services.aperture.node.environme
 | `APERTURE_NETWORK_UDP` | `environment` | `none` or `direct` | `none` | `none`: a browser has no UDP, so pages' own WebRTC has no way out. `direct`: out, held to nothing |
 | `APERTURE_NO_GPU` | `environment` | flag | off | Draw sessions on the CPU also where a GPU works |
 | `APERTURE_UPLOAD_MOST` | `environment` | size, such as `16G`; `0` for any size | `1G` | The largest file put into a session the control plane says nothing of, which is none of those it makes: it says [`uploadMaxSize`](#settings) of each. A file is also refused, as `507`, where the disk the sessions' files are on has less free than it and 256 MiB more |
-| `--browser-arg` | | flag, repeatable | none | An argument for every session's browser. It has no variable |
+| `--browser-arg` | | flag, repeatable | none | An argument for Chromium and Firefox. WebKitGTK uses its own host. It has no variable |
 
-The package sets the programs a session runs: `APERTURE_CHROMIUM`, `APERTURE_BWRAP`, `APERTURE_PASTA`, `APERTURE_FFMPEG`, `APERTURE_TAR`, `APERTURE_ZSTD`, `APERTURE_CURSOR_THEME`, `APERTURE_GST_PLUGIN_PATH`. Each can be set to another.
+The package sets the programs a session runs: `APERTURE_CHROMIUM`, `APERTURE_FIREFOX`, `APERTURE_WEBKIT`, `APERTURE_CERTUTIL`, `APERTURE_BWRAP`, `APERTURE_PASTA`, `APERTURE_FFMPEG`, `APERTURE_TAR`, `APERTURE_ZSTD`, `APERTURE_CURSOR_THEME`, `APERTURE_GST_PLUGIN_PATH`. Each can be set to another. Firefox DevTools requires the packaged Firefox with its matching Toolbox frontend under `share/aperture/firefox-devtools`. The runner mounts a read-only AutoConfig in the browser sandbox. With a custom Firefox binary and no matching frontend, turn off `devtools`. `APERTURE_WEBKIT` points to Aperture's executable WebKitGTK helper, not a general-purpose browser.
 
-`aperture-runner serve`, which is what the container image runs, takes the browser and network settings above, and `APERTURE_DATA` (required: the session's directory), `APERTURE_LISTEN`, `APERTURE_RUNTIME_DIR`, `APERTURE_TOKEN_FILE`, `APERTURE_TICKET_KEY`, `APERTURE_SESSION_ID`, `APERTURE_CORS_ORIGINS` and `APERTURE_UPLOAD_MOST`.
+`aperture-runner serve`, which is what the container image runs, takes the browser and network settings above, and `APERTURE_ENGINE` (`--engine`: [browser](using.md#choosing-a-browser), `chromium` by default), `APERTURE_DATA` (required: the session's directory), `APERTURE_LISTEN`, `APERTURE_RUNTIME_DIR`, `APERTURE_TOKEN_FILE`, `APERTURE_TICKET_KEY`, `APERTURE_SESSION_ID`, `APERTURE_CORS_ORIGINS` and `APERTURE_UPLOAD_MOST`.
 
 ### What a session's browser sees of the machine
 
@@ -248,7 +250,9 @@ A feature is something a session offers only where it is turned on. A node's ses
 | `devtools` | The browser inspector in the workbench, independently of the raw CDP endpoint |
 | `tunnel` | Clients attach tunnels, for routing rules that say `via: local` |
 
-Standalone runner sessions enable `devtools` by default; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+`sound` and `cdp` are only available on Chromium, even when enabled on the node. Standalone sessions enable [DevTools](using.md#devtools) by default on all three engines; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+
+The WebKit package includes WebInspectorUI extracted from its own WebKitGTK library. If supplying your own `APERTURE_WEBKIT` launcher at `<prefix>/bin/webkit`, run `bash nix/webkit-inspector.sh /path/to/libwebkitgtk-6.0.so.4 <prefix>/share/aperture/inspector` with the matching library and `gresource` installed. This directory must be trusted and read-only to sessions.
 
 ## Proxy
 

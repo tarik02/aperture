@@ -23,4 +23,6 @@ const program = Effect.gen(function* () {
 Effect.runPromise(program);
 ```
 
+`(yield* executor.get).engines` lists the installed engines. Pass `engine: "firefox"` or `engine: "webkit"` (WebKitGTK) to `sessions.create` instead of the default `"chromium"`. A session created from a snapshot uses that snapshot's engine. The engine cannot be changed. Workbench DevTools is available on all three engines. Sound, CDP and starting with `storageState` require Chromium. Older nodes omit engines and run Chromium only. Upgrade all nodes sharing a store before using other engines: older nodes do not check profile compatibility.
+
 A call fails with an `ExecutorError`, whose `code` is the executor's own: `not_found`, `failed_precondition` and the rest. `layer(address)` gives the same client as the `Executor` service; `proto` has the messages.

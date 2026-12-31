@@ -13,6 +13,7 @@ import { Server, Ticket } from "lucide-react";
 import { LongName } from "#/components/long-name.tsx";
 import { TablePage } from "#/components/table-page.tsx";
 import { useNodesQuery } from "#/features/node/node.queries.ts";
+import { ENGINE_NAME } from "#/features/session/engine.ts";
 import { TableRowsSkeleton } from "#/components/list-skeleton.tsx";
 import { told } from "#/lib/api.ts";
 import { ListEmpty } from "#/components/list-empty.tsx";
@@ -49,12 +50,13 @@ export function NodesPage() {
             <TableHead>Node</TableHead>
             <TableHead>State</TableHead>
             <TableHead>Address</TableHead>
+            <TableHead>Browsers</TableHead>
             <TableHead>Version</TableHead>
             <TableHead>Last seen</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {nodes.isPending ? <TableRowsSkeleton columns={5} /> : null}
+          {nodes.isPending ? <TableRowsSkeleton columns={6} /> : null}
           {nodes.data?.map((node) => (
             <TableRow key={node.id} data-console-node={node.name}>
               <TableCell className="aperture:font-medium">
@@ -67,6 +69,10 @@ export function NodesPage() {
               </TableCell>
               <TableCell className="aperture:font-mono aperture:text-xs">
                 {node.internalUrl}
+              </TableCell>
+              <TableCell label="Browsers">
+                {node.offers?.engines.map((engine) => ENGINE_NAME[engine]).join(", ") ??
+                  "not reached yet"}
               </TableCell>
               <TableCell label="Version" className="aperture:text-muted-foreground">
                 {node.offers?.version ?? "not reached yet"}

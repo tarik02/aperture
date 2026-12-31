@@ -11,8 +11,8 @@ use anyhow::Context;
 use clap::ValueEnum;
 
 use crate::{
-    Feature, Features, Network, PortRange, Profile, Spec, TabClose, Tcp, Tools, Udp, Viewport,
-    downloaded, proxy,
+    Engine, Feature, Features, Network, PortRange, Profile, Spec, TabClose, Tcp, Tools, Udp,
+    Viewport, downloaded, proxy,
 };
 
 /// What a session's windows fill until a client asks for another size.
@@ -47,10 +47,19 @@ pub struct Options {
     no_gpu: bool,
     #[arg(long, env = "APERTURE_BWRAP", default_value = "bwrap")]
     bwrap: PathBuf,
-    /// The browser. `chromium` in `PATH` by default, or for `serve` the release's own,
-    /// which it downloads.
+    /// Chromium. `chromium` in `PATH` by default. `serve` downloads the release's
+    /// browser for the chosen engine unless given one.
     #[arg(long, env = "APERTURE_CHROMIUM")]
     chromium: Option<PathBuf>,
+    /// Firefox executable.
+    #[arg(long, env = "APERTURE_FIREFOX")]
+    firefox: Option<PathBuf>,
+    /// WebKitGTK helper executable.
+    #[arg(long, env = "APERTURE_WEBKIT")]
+    webkit: Option<PathBuf>,
+    /// Firefox's NSS certificate manager. `certutil` in `PATH` by default.
+    #[arg(long, env = "APERTURE_CERTUTIL")]
+    certutil: Option<PathBuf>,
     /// Where a downloaded browser is kept, for sessions named no other.
     #[arg(skip)]
     downloaded: Option<PathBuf>,
@@ -92,7 +101,8 @@ pub struct Options {
     /// screenshots kept), `clipboard` (what is copied passes between sessions and their
     /// clients), `mcp` (the automation endpoint), `cdp` (the CDP endpoint), `devtools` (the
     /// workbench inspector), `tunnel` (clients attach tunnels). DevTools is on by default
-    /// for a standalone session; the last word on one counts. May be repeated:
+    /// for standalone sessions. Sound and CDP require Chromium.
+    /// The last word on one counts. May be repeated:
     /// `--feature +sound --feature -uploads`.
     #[arg(
         long = "feature",
@@ -135,15 +145,23 @@ pub struct Directories {
 }
 
 impl Options {
+    fn browser(&self, engine: Engine) -> Option<&Path> {
+        match engine {
+            Engine::Chromium => self.chromium.as_deref(),
+            Engine::Firefox => self.firefox.as_deref(),
+            Engine::Webkit => self.webkit.as_deref(),
+        }
+    }
+
     /// Downloads the release's browser where no other is named, unless it is there already.
-    pub async fn download_browser(&mut self) -> anyhow::Result<()> {
-        if self.chromium.is_none() {
-            self.downloaded = Some(downloaded::install(None).await?);
+    pub async fn download_browser(&mut self, engine: Engine) -> anyhow::Result<()> {
+        if self.browser(engine).is_none() {
+            self.downloaded = Some(downloaded::install(engine, None).await?);
         }
         Ok(())
     }
 
-    pub fn setup(self, defaults: Features) -> anyhow::Result<Setup> {
+    pub fn setup(self, defaults: Features, only: Option<Engine>) -> anyhow::Result<Setup> {
         let beside = |given: Option<PathBuf>, name: &str| match given {
             Some(program) => executable(&program),
             None => executable(&own_sibling(name)?),
@@ -152,18 +170,42 @@ impl Options {
             tcp: self.network_tcp,
             udp: self.network_udp,
         };
-        let (chromium, browser_store) = match (&self.chromium, &self.downloaded) {
-            (Some(chromium), _) => (executable(chromium)?, None),
-            (None, Some(dir)) => {
-                let (chromium, store) = downloaded::chromium(dir)?;
-                (chromium, Some(store))
+        let mut browser_store = None;
+        let mut browser = |engine| -> anyhow::Result<Option<PathBuf>> {
+            if only.is_some_and(|chosen| chosen != engine) {
+                return Ok(None);
             }
-            (None, None) => (executable(Path::new("chromium"))?, None),
+            if let Some(dir) = &self.downloaded {
+                let (program, store) = downloaded::browser(engine, dir)?;
+                browser_store = Some(store);
+                return Ok(Some(program));
+            }
+            self.browser(engine).map(executable).transpose()
+        };
+        let firefox = browser(Engine::Firefox)?;
+        let webkit = browser(Engine::Webkit)?;
+        let chromium = match browser(Engine::Chromium)? {
+            None if only.is_none() => match executable(Path::new("chromium")) {
+                Ok(program) => Some(program),
+                Err(_) if firefox.is_some() || webkit.is_some() => None,
+                Err(err) => return Err(err),
+            },
+            chromium => chromium,
+        };
+        let certutil = match (&firefox, &self.downloaded) {
+            (None, _) => None,
+            (Some(_), Some(dir)) => Some(downloaded::certutil(dir)?),
+            (Some(_), None) => Some(executable(
+                self.certutil.as_deref().unwrap_or(Path::new("certutil")),
+            )?),
         };
         Ok(Setup {
             tools: Tools {
                 bwrap: executable(&self.bwrap)?,
                 chromium,
+                firefox,
+                webkit,
+                certutil,
                 browser_store,
                 native_host: beside(self.native_host, "aperture-native-host")?,
                 browser_shim: beside(self.browser_shim, "aperture-browser-shim")?,
@@ -193,6 +235,13 @@ impl Options {
 }
 
 impl Setup {
+    pub fn engines(&self) -> impl Iterator<Item = Engine> {
+        Engine::value_variants()
+            .iter()
+            .copied()
+            .filter(|&engine| self.tools.browser(engine).is_some())
+    }
+
     /// What sessions offer, and no session more.
     pub fn features(&self) -> Features {
         self.features
@@ -215,29 +264,39 @@ impl Setup {
         session_id: &str,
         runtime_dir: PathBuf,
         directories: Directories,
-        proxy: proxy::Config,
-        features: Features,
-        network: Network,
+        engine: Engine,
     ) -> Spec {
+        let mut tools = self.tools.clone();
+        if engine != Engine::Chromium {
+            tools.chromium = None;
+        }
+        if engine != Engine::Firefox {
+            tools.firefox = None;
+            tools.certutil = None;
+        }
+        if engine != Engine::Webkit {
+            tools.webkit = None;
+        }
         Spec {
             session_id: session_id.to_owned(),
+            engine,
             runtime_dir,
             profile: directories.profile,
             cache_dir: directories.cache,
             files_dir: directories.files,
             state_dir: directories.state,
-            tools: self.tools.clone(),
+            tools,
             viewport: VIEWPORT,
             rtc_ports: self.rtc_ports,
             rtc_advertised_ips: self.rtc_advertised_ips.clone(),
             cursor_theme: self.cursor_theme.clone(),
             gpu: self.gpu,
             egress_allow: self.egress_allow.clone(),
-            proxy,
-            network,
+            proxy: proxy::Config::default(),
+            network: self.network,
             browser_args: self.browser_args.clone(),
             browser: Default::default(),
-            features,
+            features: self.features.for_engine(engine),
             upload_most: self.upload_most,
             tab_close: TabClose::default(),
             restoring: false,

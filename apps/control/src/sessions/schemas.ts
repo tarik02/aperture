@@ -1,9 +1,10 @@
-import { DesiredState, ObservedState } from "@aperture-browser/control-api";
+import { DesiredState, Engine, ObservedState } from "@aperture-browser/control-api";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 export const Session = Schema.Struct({
   id: Schema.String,
+  engine: Engine,
   /**
    * The account that made it. Of no workspace, the session is that account's own; of one,
    * it is the workspace's, and this is none where nobody is known to have made it or the

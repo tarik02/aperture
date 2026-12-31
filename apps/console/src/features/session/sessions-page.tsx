@@ -24,6 +24,7 @@ import { filter, Filters } from "#/components/filter-menu.tsx";
 import { ConfirmDialog } from "#/components/confirm-dialog.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { useAccess } from "#/features/auth/access.ts";
+import { ENGINE_NAME, type SessionStart } from "#/features/session/engine.ts";
 import { SessionCreateDialog } from "#/features/session/session-create-dialog.tsx";
 import { SessionCreateMenu } from "#/features/session/session-create-menu.tsx";
 import { SessionCard, TabCard } from "#/features/session/session-card.tsx";
@@ -97,10 +98,11 @@ const STATUS: Record<Status, (session: Session) => boolean> = {
     session.unreachableSince !== null,
 };
 
-/** Whether a session is one that is sought: by its label, its id, its snapshot or its tags. */
+/** Whether a session is one that is sought: by label, id, browser, snapshot or tags. */
 const matches = (session: Session, sought: string) =>
   [
     session.id,
+    ENGINE_NAME[session.engine],
     session.label ?? "",
     session.snapshotId ?? "",
     ...Object.entries(session.tags).flat(),
@@ -206,6 +208,7 @@ function SessionTabs({
             <div className="aperture:flex aperture:flex-wrap aperture:items-center aperture:gap-2">
               <SessionStatusBadge session={session} />
               <span className="aperture:text-xs aperture:text-muted-foreground">
+                {ENGINE_NAME[session.engine]} ·{" "}
                 {tabs.length === 1 ? "1 tab" : `${tabs.length} tabs`}
               </span>
             </div>
@@ -254,8 +257,7 @@ export function SessionsPage() {
   const [confirming, setConfirming] = useState<number>();
   const deleted = useLast(confirming);
   const [creating, setCreating] = useState(false);
-  /** The snapshot a session asked for with its options starts from: none, an empty profile. */
-  const [creatingFrom, setCreatingFrom] = useState<string>();
+  const [creatingFrom, setCreatingFrom] = useState<SessionStart>({ engine: "chromium" });
   /** Whether the field to search by is open, where it is not always there. */
   const [searching, setSearching] = useState(q !== "");
   const searchInput = useRef<HTMLInputElement>(null);

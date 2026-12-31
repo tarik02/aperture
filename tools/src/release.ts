@@ -52,6 +52,8 @@ export const cli = Effect.fn("cli")(function* (target: CliTarget, directory: str
 const BUNDLES = [
   { package: "runner-bundle", prefix: "aperture-runner" },
   { package: "chromium-bundle", prefix: "aperture-chromium" },
+  { package: "firefox-bundle", prefix: "aperture-firefox" },
+  { package: "webkit-bundle", prefix: "aperture-webkit" },
 ] as const;
 
 const BuiltBundles = Schema.fromJsonString(
@@ -89,7 +91,7 @@ export const bundles = Effect.fn("bundles")(function* (directory: string) {
       reason: "missing output for runner-bundle",
     });
   }
-  // Keyed by Chromium's version in Nix, so rename chromium-bundle to match runner-bundle's release suffix.
+  // Browser bundles are keyed by engine version in Nix, not the runner's release.
   const runnerFile = storeName(runnerEntry.outputs.out);
   const releaseSuffix = runnerFile.slice("aperture-runner-".length);
   for (const bundle of BUNDLES) {

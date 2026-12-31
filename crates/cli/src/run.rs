@@ -11,7 +11,10 @@ use anyhow::Context;
 use tokio::process::{Child, Command};
 use tracing::{info, warn};
 
-use crate::tunnel::{self, Routes, Target};
+use crate::{
+    Engine,
+    tunnel::{self, Routes, Target},
+};
 
 const IMAGE: &str = "ghcr.io/tarik02/aperture-session";
 /// The container runtimes looked for, in this order.
@@ -20,6 +23,9 @@ const RUNTIMES: &[&str] = &["podman", "docker", "container"];
 /// Runs a session on this machine and opens it, until interrupted.
 #[derive(clap::Args)]
 pub struct Run {
+    /// Browser to use. Defaults to Chromium.
+    #[arg(long, env = "APERTURE_ENGINE", value_enum)]
+    engine: Option<Engine>,
     /// Attach a tunnel to the session as well: what its browser connects to `via: local`
     /// is reached from this machine.
     #[arg(long)]
@@ -32,7 +38,7 @@ pub struct Run {
     #[arg(long = "feature", value_delimiter = ',')]
     features: Vec<String>,
     /// The session's directory, kept from one run to the next. In a container a volume's
-    /// name or a directory; `aperture-session` by default.
+    /// name or a directory. Kept separately for each browser by default.
     #[arg(long)]
     data: Option<String>,
     /// The release that runs the session, or `nightly`. This program's own by default.
@@ -68,6 +74,15 @@ pub struct Run {
     /// Print the workbench's address, and open no browser at it.
     #[arg(long)]
     no_open: bool,
+}
+
+impl Run {
+    fn session_name(&self) -> String {
+        match self.engine {
+            None | Some(Engine::Chromium) => "session".to_owned(),
+            Some(engine) => format!("session-{}", engine.name()),
+        }
+    }
 }
 
 /// A session that was started, until it ends.
@@ -263,7 +278,7 @@ async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>
 
     let data = match &run.data {
         Some(data) => std::path::absolute(data)?,
-        None => data_dir()?.join("session"),
+        None => data_dir()?.join(run.session_name()),
     };
     std::fs::create_dir_all(&data).with_context(|| format!("failed to make {}", data.display()))?;
     let address_file = data.join("address");
@@ -273,11 +288,30 @@ async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>
         Err(err) => return Err(err).context("failed to remove where an earlier run listened"),
     }
     let mut command = Command::new(bundle.join("bin/aperture-runner"));
+    // The downloaded runner mounts its own store, not the dev shell's.
+    for name in [
+        "APERTURE_CHROMIUM",
+        "APERTURE_FIREFOX",
+        "APERTURE_WEBKIT",
+        "APERTURE_CERTUTIL",
+        "APERTURE_BWRAP",
+        "APERTURE_PASTA",
+        "APERTURE_FFMPEG",
+        "APERTURE_CURSOR_THEME",
+        "APERTURE_GST_PLUGIN_PATH",
+    ] {
+        if std::env::var_os(name).is_some_and(|path| Path::new(&path).starts_with("/nix/store")) {
+            command.env_remove(name);
+        }
+    }
     command
         .arg("serve")
         .arg("--data")
         .arg(&data)
         .args(["--listen", "127.0.0.1:0"]);
+    if let Some(engine) = run.engine {
+        command.args(["--engine", engine.name()]);
+    }
     for feature in features {
         command.arg("--feature").arg(feature);
     }
@@ -385,7 +419,7 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
             std::path::absolute(data)?.display().to_string()
         }
         Some(volume) => volume.to_owned(),
-        None => "aperture-session".to_owned(),
+        None => format!("aperture-{}", run.session_name()),
     };
     let mut command = Command::new(&runtime);
     command.args(["run", "--rm", "--name", &name]);
@@ -457,6 +491,9 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         info!(?devices, "the session draws on the GPU");
     }
     command.arg(&image);
+    if let Some(engine) = run.engine {
+        command.args(["--engine", engine.name()]);
+    }
     let child = command
         .spawn()
         .with_context(|| format!("failed to start {runtime}"))?;

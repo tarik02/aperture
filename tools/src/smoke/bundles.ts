@@ -27,14 +27,20 @@ export const bundles = Effect.fn("smoke.bundles")(function* (runner: string, bro
     .slice(file.startsWith("aperture-runner-") ? "aperture-runner-".length : 0)
     .replace(/-linux-(?!.*-linux-).*$/u, "");
 
-  const work = yield* fs.makeTempDirectory();
+  const engine = ["chromium", "firefox", "webkit"].find((name) =>
+    path.basename(browser).startsWith(`aperture-${name}-`),
+  );
+  if (engine === undefined) {
+    return yield* new SmokeFailed({ reason: `unrecognized browser bundle: ${browser}` });
+  }
+  const work = yield* fs.makeTempDirectoryScoped();
   const cache = path.join(work, "cache");
   const data = path.join(work, "data");
   const unpacked = path.join(work, "runner");
-  const chromium = path.join(cache, "aperture", "chromium", version);
+  const installed = path.join(cache, "aperture", engine, version);
   for (const [archive, into] of [
     [runner, unpacked],
-    [browser, chromium],
+    [browser, installed],
   ] as const) {
     yield* fs.makeDirectory(into, { recursive: true });
     yield* programs.run("tar", [
@@ -49,12 +55,10 @@ export const bundles = Effect.fn("smoke.bundles")(function* (runner: string, bro
 
   let said: string[] = [];
   yield* Effect.gen(function* () {
-    // A group of its own, which is how `aperture run` stops it. With no
-    // `APERTURE_CHROMIUM` and no browser in `PATH`, the session's browser is the one
-    // unpacked above.
+    // Use the browser unpacked above rather than a program on the host.
     const handle = yield* programs.start(
       path.join(unpacked, "bin", "aperture-runner"),
-      ["serve", "--data", data, "--listen", "127.0.0.1:0", "--feature", "mcp"],
+      ["serve", "--engine", engine, "--data", data, "--listen", "127.0.0.1:0", "--feature", "mcp"],
       {
         env: { HOME: home, PATH: "/usr/bin:/bin", XDG_CACHE_HOME: cache },
         alone: true,
@@ -109,5 +113,5 @@ export const bundles = Effect.fn("smoke.bundles")(function* (runner: string, bro
     Effect.tapError(() => Console.error(said.join("\n"))),
     Effect.scoped,
   );
-  yield* Console.log("the session answers, and a page loaded over HTTPS");
+  yield* Console.log(`${engine}: the session answers, and a page loaded over HTTPS`);
 });

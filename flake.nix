@@ -103,6 +103,26 @@
           ln -s ${pkgs.adwaita-icon-theme}/share/icons/Adwaita $out/default
         '';
 
+        browserAppearance = lib.escapeShellArgs [
+          "--set"
+          "FONTCONFIG_FILE"
+          browserFontsConf
+          "--set"
+          "XCURSOR_PATH"
+          browserCursorPath
+          "--set"
+          "XCURSOR_THEME"
+          "default"
+          "--set"
+          "XCURSOR_SIZE"
+          "24"
+        ];
+
+        gtk3Schemas = lib.concatMapStringsSep ":" (schemas: "${schemas}/share/gsettings-schemas/${schemas.name}") [
+          pkgs.gtk3
+          pkgs.gsettings-desktop-schemas
+        ];
+
         runtimeChromium =
           pkgs.runCommand "aperture-chromium-${pkgs.chromium.version}"
             {
@@ -118,18 +138,8 @@
 
               makeWrapper $out/libexec/chromium/chromium $out/bin/chromium \
                 --set CHROME_WRAPPER chromium \
-                --set FONTCONFIG_FILE ${browserFontsConf} \
-                --set XCURSOR_PATH ${browserCursorPath} \
-                --set XCURSOR_THEME default \
-                --set XCURSOR_SIZE 24 \
-                --prefix XDG_DATA_DIRS : ${
-                  # A dialog of the toolkit's own, such as one the session did not take
-                  # over, ends the browser when it finds no settings schemas.
-                  lib.concatMapStringsSep ":" (schemas: "${schemas}/share/gsettings-schemas/${schemas.name}") [
-                    pkgs.gtk3
-                    pkgs.gsettings-desktop-schemas
-                  ]
-                } \
+                ${browserAppearance} \
+                --prefix XDG_DATA_DIRS : ${gtk3Schemas} \
                 --prefix LD_LIBRARY_PATH : ${
                   lib.makeLibraryPath [
                     pkgs.libva
@@ -144,6 +154,69 @@
                 exit 1
               fi
             '';
+
+        runtimeFirefox =
+          pkgs.runCommand "aperture-firefox-${pkgs.firefox-esr-unwrapped.version}"
+            {
+              nativeBuildInputs = [ pkgs.makeWrapper ];
+            }
+            ''
+              mkdir -p $out/bin
+              find ${pkgs.firefox-esr-unwrapped}/lib -name libxul.so -printf '%h\n' > $out/bin/aperture-firefox-root
+              test -s $out/bin/aperture-firefox-root
+              export NODE_PATH=${pkgs.typescript_5}/lib/node_modules
+              export PATH=${lib.makeBinPath [ nodeRuntime ]}:$PATH
+              ${pkgs.python3}/bin/python3 ${./nix/firefox-devtools}/build.py \
+                "$(cat $out/bin/aperture-firefox-root)" $out/share/aperture/firefox-devtools
+              gzip -nk $out/share/aperture/firefox-devtools/{toolbox,parser-worker,pretty-print-worker,codemirror.bundle}.js
+              makeWrapper ${lib.getExe pkgs.firefox-esr-unwrapped} $out/bin/firefox \
+                ${browserAppearance} \
+                --prefix XDG_DATA_DIRS : ${gtk3Schemas}:${pkgs.adwaita-icon-theme}/share \
+                --prefix LD_LIBRARY_PATH : ${
+                  lib.makeLibraryPath [
+                    pkgs.ffmpeg-headless
+                    pkgs.libglvnd
+                    pkgs.libgbm
+                    pkgs.libva
+                    pkgs.udev
+                  ]
+                }
+            '';
+
+        runtimeWebkit =
+          let
+            python = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
+          in
+          pkgs.stdenvNoCC.mkDerivation {
+            pname = "aperture-webkit";
+            inherit (pkgs.webkitgtk_6_0) version;
+            dontUnpack = true;
+            nativeBuildInputs = [
+              pkgs.gobject-introspection
+              pkgs.glib.dev
+              pkgs.wrapGAppsHook4
+            ];
+            buildInputs = gstPlugins ++ [
+              pkgs.gst_all_1.gst-libav
+              pkgs.glib-networking
+              pkgs.gsettings-desktop-schemas
+              pkgs.gtk4
+              pkgs.webkitgtk_6_0
+            ];
+            installPhase = ''
+              install -Dm644 ${./crates/runner/webkit.py} $out/share/aperture/webkit.py
+              bash ${./nix/webkit-inspector.sh} \
+                ${pkgs.webkitgtk_6_0}/lib/libwebkitgtk-6.0.so.4 $out/share/aperture/inspector
+            '';
+            dontWrapGApps = true;
+            preFixup = ''
+              makeWrapper ${python}/bin/python3 $out/bin/webkit \
+                --add-flags "-s $out/share/aperture/webkit.py" \
+                ${browserAppearance} \
+                --prefix XDG_DATA_DIRS : ${pkgs.adwaita-icon-theme}/share \
+                "''${gappsWrapperArgs[@]}"
+            '';
+          };
 
         # ffmpeg for the recording edits. The headless package has libx264 and libass; fontconfig is
         # pointed at the session's fonts for the captions.
@@ -579,7 +652,10 @@
                   ${lib.escapeShellArgs runnerTools} \
                   --set-default APERTURE_TAR ${lib.getExe pkgs.gnutar} \
                   --set-default APERTURE_ZSTD ${lib.getExe pkgs.zstd} \
-                  --set-default APERTURE_CHROMIUM ${lib.getExe' runtimeChromium "chromium"}
+                  --set-default APERTURE_CHROMIUM ${lib.getExe' runtimeChromium "chromium"} \
+                  --set-default APERTURE_FIREFOX ${lib.getExe' runtimeFirefox "firefox"} \
+                  --set-default APERTURE_WEBKIT ${lib.getExe' runtimeWebkit "webkit"} \
+                  --set-default APERTURE_CERTUTIL ${lib.getExe' pkgs.nssTools "certutil"}
               done
               ln -s ${apertureUnwrapped}/bin/aperture $out/bin/aperture
             '';
@@ -656,16 +732,19 @@
             '';
           };
 
-        # The browser as a release has it, which a runner downloads where it is named none.
-        # `chromium` says which program of the store it is. Keyed by Chromium's version rather
-        # than Aperture's so Cachix reuses it across releases; `tools` renames on copy.
-        chromiumBundle = storeBundle {
-          name = "aperture-chromium-${pkgs.chromium.version}-linux-${arch}";
-          roots = [ runtimeChromium ];
-          files = ''
-            echo ${lib.getExe' runtimeChromium "chromium"} > bundle/chromium
-          '';
-        };
+        # Each browser is downloaded on its own. Its engine's version keys the cache;
+        # `tools` renames the archive for a release.
+        browserBundle = engine: runtime: tools:
+          let
+            programs = tools // { ${engine} = runtime; };
+          in
+          storeBundle {
+            name = "${runtime.name}-linux-${arch}";
+            roots = lib.attrValues programs;
+            files = lib.concatStrings (lib.mapAttrsToList (name: package: ''
+              echo ${lib.getExe' package name} > bundle/${name}
+            '') programs);
+          };
 
         # Intel's and AMD's drivers for a session's container, which has none of the
         # machine's. Nixpkgs' Mesa takes 1 GiB with all its drivers and LLVM; these two need
@@ -745,6 +824,7 @@
           contents = [
             aperture
             pkgs.dockerTools.fakeNss
+            pkgs.dockerTools.caCertificates
           ];
           extraCommands = ''
             mkdir -p data tmp run
@@ -910,6 +990,9 @@
             APERTURE_TAR = lib.getExe pkgs.gnutar;
             APERTURE_ZSTD = lib.getExe pkgs.zstd;
             APERTURE_CHROMIUM = lib.getExe' runtimeChromium "chromium";
+            APERTURE_FIREFOX = lib.getExe' runtimeFirefox "firefox";
+            APERTURE_WEBKIT = lib.getExe' runtimeWebkit "webkit";
+            APERTURE_CERTUTIL = lib.getExe' pkgs.nssTools "certutil";
             APERTURE_FFMPEG = lib.getExe' runtimeFfmpeg "ffmpeg";
             APERTURE_CURSOR_THEME = "${browserCursorPath}/default";
             APERTURE_GST_PLUGIN_PATH = lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins;
@@ -939,9 +1022,13 @@
           # Named so checks.yml puts it in the cache: its Mesa is compiled wherever it is not.
           aperture-container-drivers = containerDrivers;
           aperture-chromium = runtimeChromium;
+          aperture-firefox = runtimeFirefox;
+          aperture-webkit = runtimeWebkit;
           aperture-ffmpeg = runtimeFfmpeg;
           runner-bundle = runnerBundle;
-          chromium-bundle = chromiumBundle;
+          chromium-bundle = browserBundle "chromium" runtimeChromium { };
+          firefox-bundle = browserBundle "firefox" runtimeFirefox { certutil = pkgs.nssTools; };
+          webkit-bundle = browserBundle "webkit" runtimeWebkit { };
         };
 
         checks = {

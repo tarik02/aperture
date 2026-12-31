@@ -82,9 +82,14 @@ export const makeRouting = Effect.fn("Routing.make")(function* () {
     }
     // The session is where the request asks for it, or the ticket is into nothing there.
     const session = yield* store.find(at.sessionId);
-    return Option.isSome(session) && session.value.nodeId === at.nodeId
-      ? Option.some(given)
-      : Option.none<string>();
+    if (Option.isNone(session) || session.value.nodeId !== at.nodeId) {
+      return Option.none<string>();
+    }
+    const { engine } = session.value;
+    if (engine !== "chromium" && Option.isNone(yield* nodes.find(at.nodeId, engine))) {
+      return Option.none<string>();
+    }
+    return Option.some(given);
   });
 
   const admit = Effect.fn("Routing.admit")(function* (caller: Caller, uri: string) {

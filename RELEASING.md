@@ -14,7 +14,7 @@ The version is written in `Cargo.toml` (`[workspace.package]`), in `Cargo.lock` 
 | The session's image as files for `docker load`, their SBOMs, and `SHA256SUMS` | the GitHub release |
 | The Companion extension, `aperture-companion-<version>.zip`, to load unpacked | the GitHub release |
 | The `aperture` command, `aperture-<version>-<os>-<arch>`, for Linux (static), macOS and Windows | the GitHub release, and a nightly's |
-| The runner and the browser `aperture run` downloads, `aperture-runner-<version>-linux-<arch>.tar.zst` and `aperture-chromium-<version>-linux-<arch>.tar.zst`: each the closure of the store its programs are in | the GitHub release, and a nightly's |
+| The runner and the selected browser `aperture run` downloads, `aperture-runner-<version>-linux-<arch>.tar.zst` and `aperture-<engine>-<version>-linux-<arch>.tar.zst` (`chromium`, `firefox` or `webkit`): each the closure of the store its programs are in | the GitHub release, and a nightly's |
 | The programs, the control plane and the migrator as Nix builds them | the `aperture-browser` Cachix cache |
 | The changes | `CHANGELOG.md` and the GitHub release |
 

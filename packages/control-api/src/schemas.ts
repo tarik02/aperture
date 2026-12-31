@@ -1,8 +1,14 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+/** A browser profile belongs to one engine. WebKit is WebKitGTK, not Safari. */
+export const Engine = Schema.Literals(["chromium", "firefox", "webkit"]);
+export type Engine = typeof Engine.Type;
 
 /** What a node's executor says its sessions may have, in the words of the glossary. */
 export const Offers = Schema.Struct({
   version: Schema.String,
+  engines: Schema.Array(Engine).pipe(Schema.withDecodingDefaultKey(Effect.succeed(["chromium"]))),
   features: Schema.Array(Schema.String),
   network: Schema.Struct({ tcp: Schema.String, udp: Schema.String }),
   /** The limits of a session that has none of its own; one that is left out is not held. */

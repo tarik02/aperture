@@ -8,7 +8,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { useInputState } from "../hooks/use-actions.ts";
-import { useSession, useWatchedTarget } from "../session.tsx";
+import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { Described } from "./menu-parts.tsx";
 
 const MODES: readonly { mode: PageMode; label: string; detail: string }[] = [
@@ -27,6 +27,10 @@ export function PageModeItem() {
   const session = useSession();
   const watched = useWatchedTarget();
   const { changes } = useInputState();
+  const { features } = useSessionSnapshot();
+  if (!features.pageMode) {
+    return null;
+  }
   const label = MODES.find((one) => one.mode === watched?.mode)?.label ?? "";
   const shown = watched?.mobile === true ? "mobile" : "desktop";
 

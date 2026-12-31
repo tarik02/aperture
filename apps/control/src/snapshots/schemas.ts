@@ -1,8 +1,10 @@
+import { Engine } from "@aperture-browser/control-api";
 import * as Schema from "effect/Schema";
 
 /** A snapshot as the control plane knows it: whose it is, and where it is found. */
 export const Snapshot = Schema.Struct({
   id: Schema.String,
+  engine: Engine,
   /**
    * The account that made it. Of no workspace, the snapshot is that account's own; of one,
    * it is the workspace's, and this is none where nobody is known to have made it or the

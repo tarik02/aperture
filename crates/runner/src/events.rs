@@ -1,7 +1,7 @@
 //! Keep change notices, never page text, URLs, filenames or identities. Replay
 //! must not give away anything a later redaction or a ticket would withhold.
 
-use crate::{presence::Lease, targets::Target};
+use crate::{presence::Lease, targets::Tab};
 use chrono::{DateTime, Utc};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -139,7 +139,7 @@ impl Events {
         self.record(|log| log.push(Kind::DownloadCompleted, None));
     }
 
-    pub fn tabs(&self, old: &[Target], new: &[Target]) {
+    pub fn tabs(&self, old: &[Tab], new: &[Tab]) {
         self.record(|log| {
             for previous in old {
                 if !new.iter().any(|target| target.tab == previous.tab) {

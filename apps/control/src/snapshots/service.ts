@@ -1,16 +1,30 @@
-import type { Caller } from "@aperture-browser/control-api";
+import type { Caller, Engine } from "@aperture-browser/control-api";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
-import type {
-  Forbidden,
-  NodeRefused,
-  NodeUnreachable,
-  SessionHasNoNode,
-  SessionNotFound,
-  SnapshotNotFound,
+import * as Effect from "effect/Effect";
+import {
+  type Forbidden,
+  type NodeRefused,
+  type NodeUnreachable,
+  type SessionHasNoNode,
+  type SessionNotFound,
+  SnapshotEngineMismatch,
+  type SnapshotNotFound,
 } from "../errors.ts";
 import type { Snapshot } from "./schemas.ts";
 import type { SnapshotDescription } from "./store.ts";
+
+export const profileEngine = (snapshot: Snapshot | undefined, engine: Engine | undefined) => {
+  if (snapshot !== undefined && engine !== undefined && snapshot.engine !== engine) {
+    return Effect.fail(
+      new SnapshotEngineMismatch({
+        engine,
+        snapshotEngine: snapshot.engine,
+        message: `a ${snapshot.engine} snapshot cannot be used with a ${engine} session`,
+      }),
+    );
+  }
+  return Effect.succeed(engine ?? snapshot?.engine ?? "chromium");
+};
 
 export interface TakeOptions {
   readonly name: string | undefined;
@@ -36,6 +50,7 @@ export interface SnapshotsShape {
     | SessionNotFound
     | SessionHasNoNode
     | SnapshotNotFound
+    | SnapshotEngineMismatch
     | NodeUnreachable
     | NodeRefused
     | Forbidden

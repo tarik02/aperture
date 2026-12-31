@@ -5,6 +5,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::{
+    Engine,
     config::{self, Config},
     oauth,
 };
@@ -129,6 +130,9 @@ pub enum Sessions {
     New {
         #[arg(long)]
         label: Option<String>,
+        /// Browser to use. Defaults to Chromium, or the snapshot's browser if given.
+        #[arg(long, value_enum)]
+        engine: Option<Engine>,
         /// The snapshot it starts from.
         #[arg(long)]
         snapshot: Option<String>,
@@ -150,37 +154,36 @@ pub async fn sessions(command: Sessions) -> anyhow::Result<()> {
         Sessions::Ls => {
             let sessions = control.list("/sessions").await?;
             let text = |value: &Value| value.as_str().unwrap_or("-").to_owned();
-            let rows: Vec<[String; 4]> = sessions
-                .iter()
-                .map(|session| {
-                    [
-                        text(&session["id"]),
-                        text(&session["observedState"]),
-                        text(&session["nodeName"]),
-                        text(&session["label"]),
-                    ]
-                })
-                .collect();
-            let widths = rows.iter().fold([2, 5, 4], |widths, row| {
-                [0, 1, 2].map(|column| widths[column].max(row[column].len()))
+            let headers = ["ID", "STATE", "ENGINE", "NODE", "LABEL"].map(String::from);
+            let mut rows = vec![headers];
+            rows.extend(sessions.iter().map(|session| {
+                [
+                    text(&session["id"]),
+                    text(&session["observedState"]),
+                    session["engine"].as_str().unwrap_or("chromium").to_owned(),
+                    text(&session["nodeName"]),
+                    text(&session["label"]),
+                ]
+            }));
+            let [ids, states, engines, nodes] = rows.iter().fold([0; 4], |widths, row| {
+                [0, 1, 2, 3].map(|column| widths[column].max(row[column].len()))
             });
-            println!(
-                "{:<3$}  {:<4$}  {:<5$}  LABEL",
-                "ID", "STATE", "NODE", widths[0], widths[1], widths[2]
-            );
-            for [id, state, node, label] in rows {
+            for [id, state, engine, node, label] in rows {
                 println!(
-                    "{id:<0$}  {state:<1$}  {node:<2$}  {label}",
-                    widths[0], widths[1], widths[2]
+                    "{id:<ids$}  {state:<states$}  {engine:<engines$}  {node:<nodes$}  {label}"
                 );
             }
         }
         Sessions::New {
             label,
+            engine,
             snapshot,
             workspace,
         } => {
             let mut asked = json!({});
+            if let Some(engine) = engine {
+                asked["engine"] = json!(engine.name());
+            }
             for (field, value) in [
                 ("label", label),
                 ("snapshotId", snapshot),

@@ -27,16 +27,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use aperture_runner::Engine;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-
-/// What Chromium leaves in a profile about the process that had it open. A profile that
-/// carries them to another process looks locked to it.
-const PROCESS_FILES: &[&str] = &[
-    "SingletonLock",
-    "SingletonSocket",
-    "SingletonCookie",
-    "DevToolsActivePort",
-];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -44,6 +36,8 @@ pub enum StoreError {
     SessionNotFound(String),
     #[error("snapshot {0} not found")]
     SnapshotNotFound(String),
+    #[error("a {} profile cannot be used with {}", .expected.name(), .requested.name())]
+    EngineMismatch { expected: Engine, requested: Engine },
     #[error("{0:?} is not an id")]
     InvalidId(String),
     #[error("{path}: {source}")]
@@ -67,6 +61,8 @@ type Result<T> = std::result::Result<T, StoreError>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub id: String,
+    #[serde(default)]
+    pub engine: Engine,
     pub created_at_ms: u64,
     /// The snapshot the session was created from.
     pub snapshot_id: Option<String>,
@@ -93,6 +89,8 @@ pub struct SessionRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotRecord {
     pub id: String,
+    #[serde(default)]
+    pub engine: Engine,
     pub name: Option<String>,
     pub session_id: String,
     pub layer: Option<String>,
@@ -173,16 +171,27 @@ impl Store {
     pub fn create_session(
         &self,
         snapshot_id: Option<&str>,
+        engine: Engine,
         proxy: Option<serde_json::Value>,
         limits: Option<serde_json::Value>,
         options: Option<serde_json::Value>,
     ) -> Result<SessionRecord> {
         let base_layer = match snapshot_id {
-            Some(id) => self.snapshot(id)?.layer,
+            Some(id) => {
+                let snapshot = self.snapshot(id)?;
+                if snapshot.engine != engine {
+                    return Err(StoreError::EngineMismatch {
+                        expected: snapshot.engine,
+                        requested: engine,
+                    });
+                }
+                snapshot.layer
+            }
             None => None,
         };
         let session = SessionRecord {
             id: new_id(),
+            engine,
             created_at_ms: now_ms(),
             snapshot_id: snapshot_id.map(str::to_owned),
             base_layer,
@@ -341,7 +350,8 @@ impl Store {
         let mut session = self.session(session_id)?;
         let dir = self.session_dir(session_id);
         let upper = dir.join("upper");
-        for name in PROCESS_FILES {
+        let engine = session.engine;
+        for name in engine.process_files() {
             remove_file(&upper.join(name))?;
         }
 
@@ -358,6 +368,7 @@ impl Store {
 
         let snapshot = SnapshotRecord {
             id: new_id(),
+            engine,
             name: name.map(str::to_owned),
             session_id: session_id.to_owned(),
             layer,

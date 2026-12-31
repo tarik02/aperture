@@ -10,36 +10,34 @@ import {
 } from "@aperture-browser/ui/components/combobox";
 import { Camera, ChevronDown, File, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
+import { ENGINE_NAME, ENGINES, type SessionStart } from "#/features/session/engine.ts";
 import { useOpenNewSession } from "#/features/session/session.mutations.ts";
 import { useSnapshotsQuery } from "#/features/snapshot/snapshot.queries.ts";
 import { useSelectedWorkspace } from "#/features/workspace/workspace.queries.ts";
 
-type Start = {
-  /** None for an empty profile. */
-  readonly snapshotId: string | undefined;
-  readonly label: string;
-};
+type Start = SessionStart & { readonly label: string };
 
-const EMPTY: Start = { snapshotId: undefined, label: "Empty profile" };
+const keyOf = (start: Start) =>
+  start.snapshotId ?? (start.engine === "chromium" ? "empty" : start.engine);
 
 /**
- * A session started at once from what is chosen in a list of snapshots found by name, or
+ * A session started at once from a choice of browser or snapshot, or
  * asked for with its options first, from the button beside each.
  */
-export function SessionCreateMenu({
-  onCustomize,
-}: {
-  onCustomize: (snapshotId: string | undefined) => void;
-}) {
+export function SessionCreateMenu({ onCustomize }: { onCustomize: (start: SessionStart) => void }) {
   const snapshots = useSnapshotsQuery();
   const workspace = useSelectedWorkspace();
   const openNew = useOpenNewSession();
   const [open, setOpen] = useState(false);
   const starts: ReadonlyArray<Start> = [
-    EMPTY,
+    ...ENGINES.map(({ value, label }) => ({ engine: value, label })),
     ...(snapshots.data ?? [])
       .filter((snapshot) => snapshot.workspaceId === (workspace?.id ?? null))
-      .map((snapshot) => ({ snapshotId: snapshot.id, label: snapshot.name ?? snapshot.id })),
+      .map((snapshot) => ({
+        engine: snapshot.engine,
+        snapshotId: snapshot.id,
+        label: snapshot.name ?? snapshot.id,
+      })),
   ];
 
   return (
@@ -50,22 +48,24 @@ export function SessionCreateMenu({
       items={starts}
       value={null}
       itemToStringLabel={(start: Start) => start.label}
-      itemToStringValue={(start: Start) => start.snapshotId ?? ""}
-      isItemEqualToValue={(one: Start, other: Start) => one.snapshotId === other.snapshotId}
+      itemToStringValue={keyOf}
+      isItemEqualToValue={(one: Start, other: Start) => keyOf(one) === keyOf(other)}
       onValueChange={(start: Start | null) => {
         if (start === null) {
           return;
         }
         setOpen(false);
         void openNew({
-          ...(start.snapshotId === undefined ? {} : { snapshotId: start.snapshotId }),
+          ...(start.snapshotId === undefined
+            ? { engine: start.engine }
+            : { snapshotId: start.snapshotId }),
           ...(workspace === null ? {} : { workspaceId: workspace.id }),
         });
       }}
     >
       <ComboboxTrigger
         data-console-create-custom
-        aria-label="New session from a snapshot"
+        aria-label="Choose a browser or snapshot"
         className="aperture:border-l-primary-foreground/20! aperture:[&>svg:last-child]:hidden"
         render={<Button size="icon-sm" />}
       >
@@ -76,14 +76,18 @@ export function SessionCreateMenu({
         align="end"
         className="aperture:w-72 aperture:min-w-0"
       >
-        <ComboboxInput showTrigger={false} placeholder="Search snapshots" autoComplete="off" />
-        <ComboboxEmpty>No snapshot found</ComboboxEmpty>
+        <ComboboxInput
+          showTrigger={false}
+          placeholder="Search browsers and snapshots"
+          autoComplete="off"
+        />
+        <ComboboxEmpty>No browser or snapshot found</ComboboxEmpty>
         <ComboboxList>
           {(start: Start) => (
             <ComboboxItem
-              key={start.snapshotId ?? ""}
+              key={keyOf(start)}
               value={start}
-              data-console-create-from={start.snapshotId ?? "empty"}
+              data-console-create-from={keyOf(start)}
               className="aperture:py-0.5 aperture:pr-0.5"
             >
               {start.snapshotId === undefined ? (
@@ -94,12 +98,19 @@ export function SessionCreateMenu({
               <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate">
                 {start.label}
               </span>
+              <span className="aperture:text-xs aperture:text-muted-foreground">
+                {start.snapshotId !== undefined
+                  ? ENGINE_NAME[start.engine]
+                  : start.engine === "chromium"
+                    ? "Default"
+                    : "Experimental"}
+              </span>
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
                 tabIndex={-1}
-                data-console-create-options={start.snapshotId ?? "empty"}
+                data-console-create-options={keyOf(start)}
                 aria-label={`New session from ${start.label}, with options`}
                 title="With options"
                 // Pressed, it is the button and not the item it is in that is chosen.
@@ -108,7 +119,7 @@ export function SessionCreateMenu({
                 onClick={(event) => {
                   event.stopPropagation();
                   setOpen(false);
-                  onCustomize(start.snapshotId);
+                  onCustomize(start);
                 }}
               >
                 <SlidersHorizontal />

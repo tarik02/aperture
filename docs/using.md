@@ -11,11 +11,26 @@ One origin serves everything. Below, `$APERTURE_URL` is that origin, such as `ht
 
 This page is the short version. [`skills/aperture`](../skills/aperture/SKILL.md) is written for agents and has the workflows step by step: driving a page, keeping a signed-in profile, recording, moving files, handing a session to a person, routing its network.
 
+## Choosing a browser
+
+**New session** starts Chromium. For Firefox or WebKitGTK, open the arrow beside **New session** and choose the browser. The sliders beside each choice open the form to set a label, routing and tags before starting. Check the browser on the session card or in **Details**. An admin can see which browsers each node offers under **Nodes**.
+
+- **CLI:** `aperture sessions new --engine firefox` on a control plane, or `aperture run --engine webkit` on this machine. `aperture sessions ls` includes the engine.
+- **REST and MCP:** pass `"engine": "firefox"` in the body of `POST /api/control/sessions` or as an argument to `sessions.create`. The values are `chromium`, `firefox` and `webkit`. The last runs WebKitGTK on Linux, not Safari.
+
+The browser stays with the profile. To reuse a signed-in profile, save a snapshot and start from it (`aperture sessions new --snapshot <id>`). Leave out the engine: the session inherits the snapshot's. A different engine is refused, and a snapshot can only be updated from a session of the same engine. Session and snapshot records include `engine`; older records without it mean Chromium.
+
+**Firefox and WebKitGTK are experimental.** Use Chromium for sound, mobile emulation, raw CDP or importing and exporting storage state. The experimental browsers support page automation over MCP, but network inspection, drag and drop, dialogs and file pickers may differ from Chromium or be unavailable.
+
 ## DevTools
 
 Click **DevTools** in the workbench's browser menu to open the inspector. While open, its menu moves to a toolbar button beside the browser menu: choose **Below**, **Right**, **Left** or **Close DevTools** there. Open state and dock position are kept per tab in this client; opening DevTools on one tab leaves other tabs and other clients unchanged. An open inspector stays connected in the background when switching tabs, preserving its console, Network log and selected panel. Closing the inspector or its browser tab disposes of it. **F12** (**Ctrl+Shift+I**, **⌘⌥I** on Mac) also toggles it. The inspector follows the selected tab, and the divider resizes it.
 
-DevTools needs the session's `devtools` feature and `cdp:w` access. Standalone runner sessions enable it by default; `--feature -devtools` turns it off. The raw CDP endpoint remains a separate `cdp` feature. It is not shown to share-link guests. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
+DevTools requires the session's `devtools` feature and session-wide `cdp:w` access. It can read and change the session, not just what a viewer sees. Share-link guests and single-tab viewers have no access. Standalone sessions enable it by default; `--feature -devtools` turns it off. The raw CDP endpoint remains a separate, Chromium-only `cdp` feature. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
+
+**Firefox** runs Mozilla’s Inspector, Console, Debugger and Network panels locally in the workbench, connected to the selected tab over the Firefox Remote Debugging Protocol. Up to four inspectors can be open per session. The panels themselves stay out of previews and recordings. Page changes, highlights and breakpoints affect everyone on the tab. MCP continues to use WebDriver BiDi on the same tab; pausing scripts can block automation until you resume. This is a subset of Firefox Developer Tools: source maps, browser-wide tools and settings that need privileged Firefox APIs are unavailable.
+
+**WebKitGTK** opens the matching Web Inspector in your client. It does not create a tab in the session or appear in previews or recordings. MCP can inspect and drive the same tab while Web Inspector is open. Changes to the page, paused scripts and intercepted requests affect everyone using that tab. Only one Web Inspector can be open per tab: if it is already open elsewhere, close it there, then choose **Retry**. Different tabs can be inspected at the same time.
 
 ## Credentials
 
@@ -78,7 +93,7 @@ api -X DELETE "$APERTURE_URL/api/control/sessions/$SESSION"
 
 From TypeScript, [`@aperture-browser/control-api`](../packages/control-api) is the same API as a typed client.
 
-A session can be created with what its browser is to start with: `storageState` in the body of `POST /sessions` is a [storage state](../skills/aperture/references/session.md#storage-state), with cookies, the storage of origins and the tabs to open. The request answers once the session's browser runs, with `observedState` `restoring`: the state is put in after, storage and cookies before any of its tabs is opened. The session is `running` once all of it is in. Ask for it until then, as a session takes no input, runs no browser tool and offers no DevTools while it is being restored; whoever opens it meanwhile sees its tabs arrive. One whose browser does not take the state is stopped and `failed`, with `failure` saying why.
+A Chromium session can be created with what its browser is to start with: `storageState` in the body of `POST /sessions` is a [storage state](../skills/aperture/references/session.md#storage-state), with cookies, the storage of origins and the tabs to open. The request answers once the session's browser runs, with `observedState` `restoring`: the state is put in after, storage and cookies before any of its tabs is opened. The session is `running` once all of it is in. Ask for it until then, as a session takes no input, runs no browser tool and offers no DevTools while it is being restored; whoever opens it meanwhile sees its tabs arrive. One whose browser does not take the state is stopped and `failed`, with `failure` saying why.
 
 A session whose `desiredState` is `running` and whose node has it at rest, as after the node lost what it ran, is started again by the control plane: a few seconds after it is first seen so, then at longer intervals. After three tries it is `failed`, with `failure` saying why, until it is resumed or suspended. One that was suspended for sitting idle is not: whoever reaches it resumes it.
 
@@ -115,9 +130,9 @@ aperture sessions rm <session-id>
 - On macOS and Windows, and with `--container`, it runs the [container image](install.md#container-image) of the release in podman, Docker or Apple's `container`, whichever is found first (`--runtime` names one), on a port of `127.0.0.1`.
 - `--gpu` draws the session on this machine's GPU, in the container image under podman or Docker. It is given all NVIDIA's GPUs where a CDI spec tells of them (`nvidia-ctk cdi generate` writes one, in `/etc/cdi` or `/var/run/cdi`), and `/dev/dri`, Intel's and AMD's, otherwise. `--device` names the GPU instead, as the runtime's `--device` takes it, and may be repeated: `--device nvidia.com/gpu=0`, `--device /dev/dri/renderD129`. Where no GPU works the session draws on the CPU. Where the NVIDIA CDI spec has the `disable-device-node-modification` hook, which mounts over the container's `/proc`, `aperture run` stops and says how to make the spec again without it; `--shared-proc` runs the session anyway, with the browser sharing the container's `/proc` and seeing its other processes.
 - `--feature` turns on what the session offers, as for the image: `--feature mcp,cdp,recordings`. `--tunnel` attaches a tunnel to the session as well, and `--route` routes through it.
-- The session is kept in `--data`: `~/.local/share/aperture/session` on Linux by default, and in a container the volume `aperture-session`, or the volume or directory named.
+- `--engine` (`APERTURE_ENGINE`) selects the browser. The session is kept in `--data`: `~/.local/share/aperture/session` on Linux by default and the volume `aperture-session` in a container. Firefox and WebKitGTK append `-firefox` and `-webkit` to these defaults. If you name a directory or volume yourself, use a separate one for each browser.
 
-`aperture-runner browser install` downloads the browser ahead of time. A runner given one by `--chromium` or `APERTURE_CHROMIUM`, as the flake's packages and the image are, downloads none.
+`aperture-runner browser install --engine firefox` downloads Firefox ahead of time. Leave off `--engine` for Chromium or use `--engine webkit` for WebKitGTK. The flake's packages and the image already include all three browsers.
 
 ## Recording a tab
 
@@ -233,13 +248,13 @@ api -X POST "$APERTURE_URL/api/control/sessions/$SESSION/shares" \
 # https://aperture.example.com/share/<id>#<secret>
 ```
 
-The `url` is told once. Whoever opens it says what the others are to call them and is shown the session's workbench and nothing else: a guest who controls gives input, changes tabs and has the clipboard and the sound; files, routing, automation and DevTools are no guest's. `DELETE /api/control/sessions/{id}/shares/{shareId}` takes the link back and puts its guests out at once.
+The `url` is told once. Whoever opens it says what the others are to call them and is shown the session's workbench and nothing else: a guest who controls gives input, changes tabs and has the clipboard and, on Chromium, the sound; files, routing, automation and DevTools are no guest's. `DELETE /api/control/sessions/{id}/shares/{shareId}` takes the link back and puts its guests out at once.
 
 For someone who has an account and is to look now, a ticket's `url` does the same without a link to keep.
 
 ## The Companion extension
 
-The Aperture Companion is an extension for a Chromium browser of your own. It takes the tabs you choose, with what their sites keep in your browser, and opens them in a new session, signed in as you were: this is called a teleport. It can put them into a snapshot instead, for sessions to start from later.
+The Aperture Companion is an extension for a Chromium browser of your own. It takes the tabs you choose, with what their sites keep in your browser, and opens them in a new session, signed in as you were: this is called a teleport. It can put them into a snapshot instead, for sessions to start from later. Teleports use Chromium and can only start from Chromium snapshots.
 
 **Loading it.** Each release has an `aperture-companion-<version>.zip`. Extract it, open `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked** on the extracted directory. From a checkout, `pnpm --filter @aperture-browser/companion build` and load `extensions/aperture-companion/dist`.
 

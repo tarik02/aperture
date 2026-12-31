@@ -14,6 +14,25 @@ use std::{io::IsTerminal, process::ExitCode};
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Engine {
+    Chromium,
+    /// Firefox (experimental).
+    Firefox,
+    /// WebKitGTK (experimental).
+    Webkit,
+}
+
+impl Engine {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Chromium => "chromium",
+            Self::Firefox => "firefox",
+            Self::Webkit => "webkit",
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "aperture", version, about)]
 struct Arguments {

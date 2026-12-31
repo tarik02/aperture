@@ -31,13 +31,13 @@ export const makeSessionsStore = Effect.fn("SessionsStore.make")(function* () {
   const insert = Effect.fn("SessionsStore.insert")(function* (session: NewSession) {
     return yield* sql`
       INSERT INTO sessions (
-        id, account_id, workspace_id, node_id, desired_state, observed_state, failure, snapshot_id,
-        label, tags, created_at, observed_at
+        id, engine, account_id, workspace_id, node_id, desired_state, observed_state,
+        failure, snapshot_id, label, tags, created_at, observed_at
       )
       VALUES (
-        ${session.id}, ${session.accountId}, ${session.workspaceId}, ${session.nodeId},
-        ${session.desiredState},
-        ${session.observedState}, ${session.failure}, ${session.snapshotId},
+        ${session.id}, ${session.engine}, ${session.accountId}, ${session.workspaceId},
+        ${session.nodeId}, ${session.desiredState}, ${session.observedState},
+        ${session.failure}, ${session.snapshotId},
         ${session.label}, ${JSON.stringify(session.tags)}::jsonb,
         ${session.createdAt}, ${session.now}
       )

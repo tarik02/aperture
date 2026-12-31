@@ -9,6 +9,7 @@ pub mod edit;
 mod encode;
 mod encoders;
 mod fresh;
+pub mod frontend;
 mod http;
 pub mod icons;
 mod mcp;
@@ -21,6 +22,7 @@ pub mod sound;
 mod state;
 pub mod stream;
 mod tiles;
+mod toolbox;
 pub mod uploads;
 
 pub use encoders::frame_layouts;

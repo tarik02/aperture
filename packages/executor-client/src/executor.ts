@@ -24,7 +24,10 @@ export interface Address {
   readonly token: string;
 }
 
-export type CreateSession = MessageInitShape<typeof CreateSessionRequestSchema>;
+export type Engine = "chromium" | "firefox" | "webkit";
+export type CreateSession = MessageInitShape<typeof CreateSessionRequestSchema> & {
+  readonly engine?: Engine | undefined;
+};
 export type CreateSnapshot = MessageInitShape<typeof CreateSnapshotRequestSchema>;
 export type ProxyConfigInit = MessageInitShape<typeof ProxyConfigSchema>;
 export type LimitsInit = MessageInitShape<typeof LimitsSchema>;
@@ -112,8 +115,8 @@ export const make = (address: Address) => {
           Effect.asVoid,
         ),
       /**
-       * Sets how the session's browser behaves; as Chromium does by itself, without. Its
-       * browser behaves so from when it next starts.
+       * Sets how the session's browser behaves from when it next starts. Without options,
+       * the engine's defaults apply.
        */
       setBrowser: (id: string, browser: BrowserInit | undefined) =>
         asked((signal) => client.updateSessionBrowser({ id, browser }, { signal })).pipe(

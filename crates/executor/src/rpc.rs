@@ -6,10 +6,11 @@ use std::{
     time::Duration as Every,
 };
 
-use aperture_runner::{Browser, Feature, Features, Network, Tcp, Udp, proxy};
+use aperture_runner::{Browser, Engine, Feature, Features, Network, Tcp, Udp, proxy};
 use aperture_store::{SnapshotRecord, StoreError};
 use buffa::{EnumValue, MessageField};
 use buffa_types::google::protobuf::{Duration, Timestamp};
+use clap::ValueEnum;
 use connectrpc::{
     ConnectError, ErrorCode, RequestContext, Response, ServiceRequest, ServiceResult, ServiceStream,
 };
@@ -41,6 +42,11 @@ impl ExecutorService for Executor {
         Response::ok(pb::GetExecutorResponse {
             executor: MessageField::some(pb::Executor {
                 version: aperture_runner::VERSION.clone(),
+                engines: config
+                    .setup
+                    .engines()
+                    .map(|engine| engine.name().to_owned())
+                    .collect(),
                 features: features_message(config.setup.features()),
                 network: MessageField::some(network_message(config.setup.network())),
                 limits: MessageField::some(limits_message(config.limits)),
@@ -61,16 +67,23 @@ impl ExecutorService for Executor {
         let proxy = request.proxy.as_option().map(proxy_config);
         let limits = request.limits.as_option().map(limits).unwrap_or_default();
         let options = options(&request)?;
+        let engine = request
+            .engine
+            .as_deref()
+            .map(|name| Engine::from_str(name, false))
+            .transpose()
+            .map_err(|reason| ConnectError::new(ErrorCode::InvalidArgument, reason))?;
         let session = self
             .sessions
-            .create(
-                request.snapshot_id.as_deref(),
-                request.suspended,
+            .create(sessions::Create {
+                engine,
+                snapshot_id: request.snapshot_id,
+                suspended: request.suspended,
                 proxy,
                 limits,
                 options,
-                request.storage_state.as_deref(),
-            )
+                storage_state: request.storage_state,
+            })
             .await?;
         Response::ok(pb::CreateSessionResponse {
             session: MessageField::some(session.into()),
@@ -282,6 +295,7 @@ impl ExecutorService for Executor {
             sessions: sessions
                 .map(|(session, held_by)| pb::StoredSession {
                     id: session.id,
+                    engine: session.engine.name().to_owned(),
                     snapshot_id: session.snapshot_id,
                     created_at: MessageField::some(timestamp(session.created_at_ms)),
                     held_by,
@@ -362,7 +376,11 @@ impl From<Session> for pb::Session {
             State::Running | State::Restoring => {
                 let path = sessions::path(&session.record.id);
                 MessageField::some(pb::Endpoints {
-                    cdp_path: format!("{path}/cdp"),
+                    cdp_path: if session.record.engine == Engine::Chromium {
+                        format!("{path}/cdp")
+                    } else {
+                        String::new()
+                    },
                     mcp_path: format!("{path}/mcp"),
                     tunnel_path: format!("{path}/tunnel"),
                     path,
@@ -373,6 +391,7 @@ impl From<Session> for pb::Session {
         };
         pb::Session {
             state: EnumValue::from(state),
+            engine: session.record.engine.name().to_owned(),
             snapshot_id: session.record.snapshot_id,
             created_at: MessageField::some(timestamp(session.record.created_at_ms)),
             endpoints,
@@ -448,8 +467,7 @@ fn browser_message(browser: Browser) -> pb::Browser {
     }
 }
 
-/// How a request says the session's browser behaves; as Chromium does by itself, where it
-/// says nothing.
+/// How a request says the session's browser behaves, or the engine's defaults.
 fn browser_asked(browser: Option<&pb::Browser>) -> Browser {
     browser.map_or_else(Browser::default, |browser| Browser {
         overlay_scrollbars: browser.overlay_scrollbars,
@@ -589,6 +607,7 @@ fn proxy_config(proxy: &pb::ProxyConfig) -> proxy::Config {
 fn snapshot_message(snapshot: SnapshotRecord) -> pb::Snapshot {
     pb::Snapshot {
         id: snapshot.id,
+        engine: snapshot.engine.name().to_owned(),
         name: snapshot.name,
         session_id: snapshot.session_id,
         created_at: MessageField::some(timestamp(snapshot.created_at_ms)),
@@ -611,6 +630,7 @@ impl From<Error> for ConnectError {
             | Error::Limits(_)
             | Error::State(_) => ErrorCode::InvalidArgument,
             Error::NotRunning(_)
+            | Error::Store(StoreError::EngineMismatch { .. })
             | Error::NoCgroups
             | Error::Options(_)
             | Error::Held { .. }
