@@ -1,4 +1,4 @@
-import type { Offers } from "@aperture-browser/control-api";
+import { Engine, NodeNotFound, type Offers } from "@aperture-browser/control-api";
 import { make, proto } from "@aperture-browser/executor-client";
 import * as Arr from "effect/Array";
 import type { Digest, SecureRandom } from "effect/crypto";
@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
-import { NodeNotFound } from "@aperture-browser/control-api";
+import * as Schema from "effect/Schema";
 import { KeepaliveInvalid, RegistrationRefused, RegistrationTokenNotFound } from "../errors.ts";
 import { Doer } from "../events/doer.ts";
 import { Events } from "../events/service.ts";
@@ -30,6 +30,8 @@ const word = (name: string | undefined) => (name ?? "unspecified").toLowerCase()
 /** What an executor says of itself, as the control plane keeps it. */
 export const offersOf = (executor: proto.Executor): Offers => ({
   version: executor.version,
+  engines:
+    executor.engines.length === 0 ? ["chromium"] : executor.engines.filter(Schema.is(Engine)),
   features: executor.features.map((feature) => word(proto.Feature[feature])),
   network: {
     tcp: word(proto.NetworkTcp[executor.network?.tcp ?? proto.NetworkTcp.UNSPECIFIED]),
@@ -299,11 +301,16 @@ export const makeNodes = Effect.fn("Nodes.make")(function* () {
     return yield* driven(yield* store.candidates(yield* silent));
   });
 
-  const find = Effect.fn("Nodes.find")(function* (id: string) {
+  const find = Effect.fn("Nodes.find")(function* (id: string, engine?: Engine) {
     const record = yield* store.find(id);
-    return Option.isNone(record) || record.value.operatorTokenSealed === RELEASED
-      ? Option.none<Node>()
-      : yield* opened(record.value);
+    if (
+      Option.isNone(record) ||
+      record.value.operatorTokenSealed === RELEASED ||
+      (engine !== undefined && !record.value.offers?.engines.includes(engine))
+    ) {
+      return Option.none<Node>();
+    }
+    return yield* opened(record.value);
   });
 
   const describe = Effect.fn("Nodes.describe")(function* (node: Node, executor: proto.Executor) {

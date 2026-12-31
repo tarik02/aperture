@@ -8,6 +8,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@aperture-browser/ui/components/tabs";
 import { CopyField } from "#/components/copy-field.tsx";
 import { TagList } from "#/components/tag-list.tsx";
+import { ENGINE_NAME } from "#/features/session/engine.ts";
 import type { Session } from "#/features/session/session.queries.ts";
 import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx";
 import { whenExact } from "#/lib/when.ts";
@@ -53,6 +54,7 @@ export function SessionDetailsDialog({ session, open, onOpenChange }: SessionDet
                 <Fact name="Id">
                   <span className="aperture:font-mono aperture:text-xs">{session.id}</span>
                 </Fact>
+                <Fact name="Browser">{ENGINE_NAME[session.engine]}</Fact>
                 <Fact name="Snapshot">{session.snapshotId ?? "None"}</Fact>
                 <Fact name="Node">{session.nodeName ?? session.nodeId ?? "None"}</Fact>
                 <Fact name="Created">
@@ -86,7 +88,12 @@ export function SessionDetailsDialog({ session, open, onOpenChange }: SessionDet
                     offers it.
                   </p>
                   <CopyField label="MCP" value={mcp} />
-                  <CopyField label="DevTools (CDP)" value={`${base.replace(/^http/u, "ws")}/cdp`} />
+                  {session.engine === "chromium" ? (
+                    <CopyField
+                      label="DevTools (CDP)"
+                      value={`${base.replace(/^http/u, "ws")}/cdp`}
+                    />
+                  ) : null}
                   <CopyField
                     label="Claude Code"
                     value={`claude mcp add --transport http aperture ${mcp} --header "Authorization: Bearer <API token>"`}

@@ -1,4 +1,4 @@
-import type { Access, Caller, ProxyConfig } from "@aperture-browser/control-api";
+import type { Access, Caller, Engine, ProxyConfig } from "@aperture-browser/control-api";
 import type { ExecutorError, proto } from "@aperture-browser/executor-client";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
@@ -12,7 +12,9 @@ import type {
   QuotaExceeded,
   SessionHasNoNode,
   SessionNotFound,
+  SnapshotEngineMismatch,
   SnapshotNotFound,
+  StorageStateUnsupported,
   WorkspaceNotFound,
 } from "../errors.ts";
 import type { Node } from "../nodes/schemas.ts";
@@ -20,6 +22,7 @@ import type { Admission, FileLink, Session } from "./schemas.ts";
 import type { ExpiryDue, SessionDescription } from "./store.ts";
 
 export interface NewSessionOptions {
+  readonly engine: Engine | undefined;
   readonly suspended: boolean;
   readonly snapshotId: string | undefined;
   readonly label: string | undefined;
@@ -56,7 +59,14 @@ export interface SessionsShape {
     options: NewSessionOptions,
   ) => Effect.Effect<
     Session,
-    Forbidden | WorkspaceNotFound | SnapshotNotFound | NoNode | NodeRefused | QuotaExceeded
+    | Forbidden
+    | WorkspaceNotFound
+    | SnapshotNotFound
+    | SnapshotEngineMismatch
+    | StorageStateUnsupported
+    | NoNode
+    | NodeRefused
+    | QuotaExceeded
   >;
   /** Changes what its owner calls a session and tags it with; what is left out stays. */
   readonly describe: (

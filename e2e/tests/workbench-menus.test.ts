@@ -41,9 +41,9 @@ const LINKED = "https://example.com/?from=link";
 
 const LINKING = dataPage(`
   <title>Menus check</title>
-  <body style="margin:0">
-    <a href="${LINKED}" style="position:absolute;left:100px;top:200px;font-size:30px">a link to follow</a>
-    <p id="words" style="position:absolute;left:100px;top:260px;font-size:30px;margin:0">some text</p>
+  <body style="margin:0;padding:200px 0 0 100px">
+    <a href="${LINKED}" style="display:block;width:260px;height:60px;font-size:30px">a link to follow</a>
+    <p id="words" style="width:240px;font-size:30px;margin:0">some text</p>
   </body>
 `);
 
@@ -51,7 +51,7 @@ const LINKING = dataPage(`
 const LINK = { x: 180, y: 215 };
 
 /** The ends of the text there is to select, and a point in its middle. */
-const WORDS = { from: { x: 102, y: 275 }, to: { x: 212, y: 275 }, middle: { x: 160, y: 275 } };
+const WORDS = { from: { x: 102, y: 275 }, to: { x: 280, y: 275 }, middle: { x: 130, y: 275 } };
 
 const PAGE_MENU = "[data-session-page-menu]";
 
@@ -142,7 +142,7 @@ suite(session)("the workbench's menus and the clipboard", (it) => {
       linking = yield* openByAutomation(mcp, LINKING);
       yield* page.until(`!!document.querySelector('[data-browser-tab][data-tab="${linking}"]')`);
       expect(yield* selectTab(page, linking)).toBe(true);
-      yield* page.until("document.querySelector('[data-aperture-surface=video]').videoWidth > 0");
+      yield* pictureKeepsUp(page);
 
       const clicked = yield* clickPicture(page, LINK.x, LINK.y, "right");
       expect(yield* comes(page, "s.menu !== undefined && s.menu.link !== undefined")).toBe(true);
@@ -232,8 +232,7 @@ suite(session)("the workbench's menus and the clipboard", (it) => {
     "a right click on a word selected by a double click shows the page menu with Copy",
     () =>
       Effect.gen(function* () {
-        yield* clickPicture(page, 40, 40);
-        yield* doubleClickPicture(page, WORDS.middle.x - 20, WORDS.middle.y);
+        yield* doubleClickPicture(page, WORDS.middle.x, WORDS.middle.y);
         expect(
           yield* happens(
             selected(mcp, linking).pipe(Effect.map((text) => String(text).trim() === "some")),

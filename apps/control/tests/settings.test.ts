@@ -265,6 +265,7 @@ describe("a lower level only narrows", () => {
     const node = (limits: Offers["limits"]) => ({
       offers: {
         version: "",
+        engines: ["chromium"] as const,
         features: [],
         network: { tcp: "", udp: "" },
         limits,

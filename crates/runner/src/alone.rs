@@ -13,9 +13,8 @@ use std::{
 use anyhow::Context;
 use aperture_gateway::{Listen, Listening, Origin, Refused, auth::Keys};
 use aperture_runner::{
-    Cdp, Features, Live, Profile, Spec,
+    Cdp, Devtools, Engine, Features, Live, Profile, Spec,
     options::{Directories, Options},
-    proxy,
 };
 use futures_util::future::BoxFuture;
 use tracing::{info, warn};
@@ -33,6 +32,9 @@ pub struct Serve {
     /// one run to the next. Made when there is none.
     #[arg(long, env = "APERTURE_DATA")]
     data: PathBuf,
+    /// Which browser uses this directory. A profile cannot change engines.
+    #[arg(long, env = "APERTURE_ENGINE", value_enum, default_value_t)]
+    engine: Engine,
     /// An address, or a Unix socket as `unix:PATH`. At port 0 the system chooses one, and
     /// the address is written to `address` in the session's directory.
     #[arg(long, env = "APERTURE_LISTEN", default_value = "127.0.0.1:7900")]
@@ -77,12 +79,40 @@ pub struct Install {
     /// The release whose browser it is, or `nightly`. This runner's own by default.
     #[arg(long)]
     pub release: Option<String>,
+    /// Which browser to download.
+    #[arg(long, env = "APERTURE_ENGINE", value_enum, default_value_t)]
+    pub engine: Engine,
 }
 
 impl Serve {
     /// Downloads the browser the session runs where it is named none, unless it is there.
     pub async fn download_browser(&mut self) -> anyhow::Result<()> {
-        self.options.download_browser().await
+        self.check_engine()?;
+        self.options.download_browser(self.engine).await
+    }
+
+    fn check_engine(&self) -> anyhow::Result<()> {
+        let marker = self.data.join("engine");
+        let previous = match fs::read_to_string(&marker) {
+            Ok(name) => name,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                if !self.data.join("profile").try_exists()? {
+                    return Ok(());
+                }
+                Engine::Chromium.name().to_owned()
+            }
+            Err(err) => {
+                return Err(err).with_context(|| format!("failed to read {}", marker.display()));
+            }
+        };
+        anyhow::ensure!(
+            previous.trim() == self.engine.name(),
+            "{} holds a {} profile and cannot be used with {}",
+            self.data.display(),
+            previous.trim(),
+            self.engine.name()
+        );
+        Ok(())
     }
 
     /// The session's spec, and what it is served with.
@@ -94,6 +124,16 @@ impl Serve {
                 .create(dir)
                 .with_context(|| format!("failed to make {}", dir.display()))
         };
+        private(&self.data)?;
+        let directory = fs::File::open(&self.data)?;
+        directory
+            .try_lock()
+            .context("the session directory is in use")?;
+        self.check_engine()?;
+        let marker = self.data.join("engine");
+        if !marker.try_exists()? {
+            fs::write(&marker, self.engine.name())?;
+        }
         for name in ["profile", "work", "cache", "files", "state"] {
             private(&self.data.join(name))?;
         }
@@ -138,21 +178,23 @@ impl Serve {
             files: within("files"),
             state: within("state"),
         };
-        let setup = self.options.setup(Features {
-            devtools: true,
-            ..Features::default()
-        })?;
+        let setup = self.options.setup(
+            Features {
+                devtools: true,
+                ..Features::default()
+            },
+            Some(self.engine),
+        )?;
         let spec = setup.spec(
             self.id.as_deref().unwrap_or("own"),
             runtime_dir.canonicalize()?,
             directories,
-            proxy::Config::default(),
-            setup.features(),
-            setup.network(),
+            self.engine,
         );
         Ok((
             spec,
             Front {
+                _directory: directory,
                 origins: self.cors_origins,
                 listen: self.listen,
                 address_file: within("address"),
@@ -165,6 +207,7 @@ impl Serve {
 
 /// Where a session that runs on its own is reached, and by whom.
 pub struct Front {
+    _directory: fs::File,
     listen: Listen,
     /// Where the address it listens at is written, once it is taken.
     address_file: PathBuf,
@@ -203,7 +246,7 @@ impl Front {
         &self,
         live: Live,
         cdp: Option<Cdp>,
-        devtools: Option<Cdp>,
+        devtools: Option<Devtools>,
     ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
         let own = Own {
             live,
@@ -230,7 +273,7 @@ struct Own {
     live: Live,
     /// None where the session does not serve its DevTools endpoint.
     cdp: Option<Cdp>,
-    devtools: Option<Cdp>,
+    devtools: Option<Devtools>,
 }
 
 impl aperture_gateway::Sessions for Own {
@@ -247,7 +290,7 @@ impl aperture_gateway::Sessions for Own {
         })
     }
 
-    fn devtools<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Cdp, Refused>> {
+    fn devtools<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Devtools, Refused>> {
         Box::pin(async move {
             self.devtools.clone().ok_or_else(|| Refused {
                 status: axum::http::StatusCode::NOT_FOUND,

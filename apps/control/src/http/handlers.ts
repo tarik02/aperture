@@ -492,6 +492,7 @@ const sessions = HttpApiBuilder.group(
       .handle("create", ({ payload }) =>
         Effect.flatMap(scoped("sessions:write"), (caller) =>
           sessions.create(caller, {
+            engine: payload.engine,
             suspended: payload.suspended ?? false,
             snapshotId: payload.snapshotId,
             label: payload.label,

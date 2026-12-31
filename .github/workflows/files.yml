@@ -175,10 +175,12 @@ jobs:
 
       # A session's sandbox is made of user namespaces, which this runner's AppArmor
       # keeps from whoever is not root.
-      - name: Start a session from them
+      - name: Start each browser from the release bundles
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           pnpm tools smoke bundles files/aperture-runner-*.tar.zst files/aperture-chromium-*.tar.zst
+          pnpm tools smoke bundles files/aperture-runner-*.tar.zst files/aperture-firefox-*.tar.zst
+          pnpm tools smoke bundles files/aperture-runner-*.tar.zst files/aperture-webkit-*.tar.zst
 
       - uses: actions/upload-artifact@v7.0.2
         if: inputs.version != ''
