@@ -5,6 +5,8 @@ node_modules/
 apps/*/dist/
 packages/*/dist/
 extensions/*/dist/
+packages/session-gpuix/native/target/
+packages/session-gpuix/native/*.node
 extensions/aperture-companion/public/icon-*.png
 extensions/aperture-companion/*.zip
 /test-failures

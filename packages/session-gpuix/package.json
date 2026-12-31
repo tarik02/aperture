@@ -1,0 +1,49 @@
+{
+  "name": "@aperture-browser/session-gpuix",
+  "version": "1.0.0-beta.22",
+  "private": true,
+  "description": "An Aperture session in a desktop app drawn by gpuix: its picture, sound and input, in React without a web page.",
+  "homepage": "https://github.com/tarik02/aperture#readme",
+  "bugs": "https://github.com/tarik02/aperture/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02/aperture.git",
+    "directory": "packages/session-gpuix"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build:native": "napi build --platform --release --esm --no-const-enum --manifest-path native/Cargo.toml --output-dir native --js index.js --dts index.d.ts",
+    "typecheck": "effect-tsgo tsc --noEmit",
+    "example": "bun example/app.tsx"
+  },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@gpuix/native": "catalog:",
+    "@gpuix/react": "catalog:",
+    "@napi-rs/cli": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "react": "catalog:"
+  },
+  "peerDependencies": {
+    "@gpuix/native": "catalog:peers",
+    "@gpuix/react": "catalog:peers",
+    "effect": "catalog:peers",
+    "react": "catalog:peers"
+  },
+  "napi": {
+    "binaryName": "session-gpuix",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc"
+    ]
+  }
+}

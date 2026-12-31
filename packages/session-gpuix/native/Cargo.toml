@@ -1,0 +1,27 @@
+[package]
+name = "aperture-session-gpuix"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+arboard = { version = "3", features = ["wayland-data-control"] }
+futures = "0.3"
+libwebrtc = "=0.5.2"
+napi = { version = "3", default-features = false, features = ["napi8"] }
+napi-derive = "3"
+png = "0.18"
+yuv = "0.8"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+strip = "symbols"
+
+# By itself, and in no workspace around it.
+[workspace]
