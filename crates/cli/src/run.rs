@@ -53,7 +53,10 @@ pub struct Run {
         "runtime", "image", "gpu", "devices", "shared_proc",
     ])]
     vm: Option<PathBuf>,
-    /// Guest RAM in MiB for a Linux VM.
+    /// Manage up to N trusted sessions in one GPU VM over private stdin/stdout pipes.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=3), requires = "no_open", conflicts_with_all = ["demo", "shared_frames"])]
+    vm_pool: Option<u8>,
+    /// Guest RAM in MiB (pool: maximum RAM, in 512 MiB increments).
     #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=32768))]
     vm_memory: Option<u32>,
     /// Virtual CPUs for a Linux VM.
@@ -195,8 +198,8 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
         return runtime::launch(run).await;
     }
     anyhow::ensure!(
-        !run.demo && run.vm_memory.is_none() && run.vm_cpus.is_none(),
-        "--demo, --vm-memory and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
+        !run.demo && run.vm_memory.is_none() && run.vm_cpus.is_none() && run.vm_pool.is_none(),
+        "--demo, --vm-memory, --vm-pool and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
     );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();

@@ -539,7 +539,14 @@ fn bridge_namespace() -> Option<&'static str> {
 fn publish_texture(renderer: &mut GlesRenderer, key: &str) -> Result<Option<u64>, Error> {
     use smithay::backend::renderer::gles::ffi;
     use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(1);
+    // A replacement runner in a pooled slot must never request its predecessor's textures.
+    static NEXT: std::sync::LazyLock<AtomicU64> = std::sync::LazyLock::new(|| {
+        let epoch = std::env::var("APERTURE_BRIDGE_EPOCH")
+            .ok()
+            .and_then(|v| v.parse::<u8>().ok())
+            .unwrap_or_default();
+        AtomicU64::new((u64::from(epoch) << 56) | 1)
+    });
     let generation = NEXT.fetch_add(1, Ordering::Relaxed);
     let marker = format!("APV1:{key}:{generation:016x}");
     renderer

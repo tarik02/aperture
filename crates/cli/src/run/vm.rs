@@ -19,6 +19,8 @@ use tracing::warn;
 
 use super::Run;
 
+mod pool;
+
 const PREFERRED_PORT: u16 = if cfg!(windows) { 29768 } else { 39785 };
 
 struct Session {
@@ -95,7 +97,7 @@ async fn encoder(
 ) -> anyhow::Result<Encoder> {
     let mut command =
         Command::new(kit.join(format!("host-encoder{}", std::env::consts::EXE_SUFFIX)));
-    command.env_remove("APERTURE_BRIDGE_KEY");
+    clear_encoder_env(&mut command);
     if let Some(namespace) = bridge {
         command.env("APERTURE_BRIDGE_KEY", namespace);
     }
@@ -161,7 +163,52 @@ fn qemu(
         .vm_memory
         .unwrap_or(if run.gpu_frames { 2048 } else { 4096 });
     let cpus = run.vm_cpus.unwrap_or(if run.gpu_frames { 2 } else { 4 });
-    let mut command = if cfg!(windows) {
+    let mut command = machine(kit, run.gpu_frames, session.shared.as_deref());
+    debug_assert_eq!(embedded.is_some(), !cfg!(windows) && run.gpu_frames);
+    command.args(["-append", console()]);
+    configure(&mut command, kit, guest, session)?;
+    command
+        .args(["-smp", &cpus.to_string(), "-m"])
+        .arg(if run.shared_frames {
+            "4096M,slots=1,maxmem=5G".to_owned()
+        } else {
+            memory.to_string()
+        });
+    command.arg("-serial").arg(format!("file:guest-{port}.log"));
+    network(&mut command, 0, port);
+    if let Some(namespace) = bridge {
+        command.env("APERTURE_BRIDGE_KEY", namespace);
+    }
+    #[cfg(unix)]
+    if let Some((listener, key)) = embedded {
+        command
+            .stdin(std::os::fd::OwnedFd::from(listener))
+            .env("APERTURE_HOST_ENCODER", "stdin")
+            .env("APERTURE_ENCODER_KEY", key);
+    }
+    command.spawn().context("failed to start QEMU")
+}
+
+fn network(command: &mut Command, index: usize, port: u16) {
+    command
+        .arg("-device")
+        .arg(format!("virtio-net-pci,netdev=net{index},romfile="))
+        .arg("-netdev")
+        .arg(format!(
+            "user,id=net{index},hostfwd=tcp:127.0.0.1:{port}-:7900"
+        ));
+}
+
+fn console() -> &'static str {
+    if cfg!(windows) {
+        "console=ttyS0 loglevel=4 panic=1"
+    } else {
+        "console=ttyAMA0 quiet panic=1"
+    }
+}
+
+fn machine(kit: &Path, textures: bool, shared: Option<&str>) -> Command {
+    if cfg!(windows) {
         let mut command = Command::new(kit.join("bin/qemu-system-x86_64.exe"));
         command
             .env("OMARCHY_SDL_HOLD_WINDOWS_MS", "86400000")
@@ -172,14 +219,13 @@ fn qemu(
                 "virtio-vga-gl,blob=on,hostmem=1G",
                 "-display",
                 "sdl,gl=on",
-            ])
-            .args(["-append", "console=ttyS0 loglevel=4 panic=1"]);
-        if run.gpu_frames {
+            ]);
+        if textures {
             command.args(["-bios", "qboot.rom"]);
         }
         command
     } else {
-        let binary = if embedded.is_some() {
+        let binary = if textures {
             "bridge/qemu-system-aarch64"
         } else {
             "opt/qemu-virgl/bin/qemu-system-aarch64"
@@ -193,9 +239,8 @@ fn qemu(
             .args([
                 "-device",
                 "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=1G,blob-alignment=on",
-            ])
-            .args(["-append", "console=ttyAMA0 quiet panic=1"]);
-        if let Some(shared) = &session.shared {
+            ]);
+        if let Some(shared) = shared {
             command
                 .args(["-machine", "virt,accel=hvf,nvdimm=on"])
                 .arg("-object")
@@ -207,43 +252,42 @@ fn qemu(
             command.args(["-machine", "virt,accel=hvf"]);
         }
         command
-    };
-    command.env_remove("APERTURE_BRIDGE_KEY");
-    if let Some(namespace) = bridge {
-        command.env("APERTURE_BRIDGE_KEY", namespace);
     }
+}
+
+fn clear_encoder_env(command: &mut Command) {
+    command.env_remove("APERTURE_HOST_ENCODER");
+    for key in ["APERTURE_ENCODER_KEY", "APERTURE_BRIDGE_KEY"] {
+        command
+            .env_remove(key)
+            .env_remove(format!("{key}_2"))
+            .env_remove(format!("{key}_3"));
+    }
+}
+
+fn configure(
+    command: &mut Command,
+    kit: &Path,
+    guest: &Guest,
+    session: &Session,
+) -> anyhow::Result<()> {
+    clear_encoder_env(command);
     command
         .stdin(Stdio::null())
-        .env_remove("APERTURE_HOST_ENCODER")
-        .env_remove("APERTURE_ENCODER_KEY");
-    #[cfg(unix)]
-    if let Some((listener, key)) = embedded {
-        command
-            .stdin(std::os::fd::OwnedFd::from(listener))
-            .env("APERTURE_HOST_ENCODER", "stdin")
-            .env("APERTURE_ENCODER_KEY", key);
-    }
-    command
         .current_dir(kit)
         .kill_on_drop(true)
-        .args(["-name", "Aperture-GPU", "-no-reboot", "-nodefaults"])
-        .args(["-cpu", "host", "-smp"])
-        .arg(cpus.to_string())
-        .arg("-m")
-        .arg(if run.shared_frames {
-            "4096M,slots=1,maxmem=5G".to_owned()
-        } else {
-            memory.to_string()
-        })
+        .args([
+            "-name",
+            "Aperture-GPU",
+            "-no-reboot",
+            "-nodefaults",
+            "-cpu",
+            "host",
+        ])
         .arg("-kernel")
         .arg(guest.boot.join("kernel"))
         .arg("-initrd")
-        .arg(guest.boot.join("initrd"))
-        .arg("-serial")
-        .arg(format!("file:guest-{port}.log"))
-        .args(["-device", "virtio-net-pci,netdev=net0,romfile="])
-        .arg("-netdev")
-        .arg(format!("user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:7900"));
+        .arg(guest.boot.join("initrd"));
     let drives = [
         guest.session.as_path(),
         guest.mesa.as_path(),
@@ -266,7 +310,7 @@ fn qemu(
             .arg("-device")
             .arg(format!("virtio-blk-pci,drive={id}"));
     }
-    command.spawn().context("failed to start QEMU")
+    Ok(())
 }
 
 async fn session(vm: &mut Child, port: u16, token: &str, run: &Run) -> anyhow::Result<ExitCode> {
@@ -325,6 +369,10 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
         "--shared-frames requires the default memory layout"
     );
     let kit = std::path::absolute(kit)?;
+    if let Some(count) = run.vm_pool {
+        ensure!(run.gpu_frames, "--vm-pool requires GPU texture encoding");
+        return pool::run(&kit, guest, run, usize::from(count)).await;
+    }
     let interrupt = super::interrupted();
     tokio::pin!(interrupt);
     let mut vm = tokio::select! {

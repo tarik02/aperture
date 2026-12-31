@@ -8,6 +8,12 @@ Chromium and Aperture run in the Linux VM. Chromium uses ANGLE GLES and Wayland 
 
 The host blits the marked framebuffer into an IOSurface, waits for GL completion, then converts BGRA to BT.709 NV12 in Metal. Hardware VideoToolbox compresses the result. No CPU pixel mapping is needed for video. This still involves GPU copies and synchronization. Explicit screenshots and guest fallback can request CPU pixels.
 
+### Sharing one VM
+
+In `--vm-pool` mode one inherited loopback listener (`APERTURE_HOST_ENCODER=fd:N`) serves up to three APG2 lanes. Each lane pairs a distinct encoder key with its own GL marker key. The first pair uses `APERTURE_ENCODER_KEY` and `APERTURE_BRIDGE_KEY`; the others append `_2` and `_3`. A new authenticated connection replaces the previous stream on that lane only. Keep the runner and guest supervisor in sync: generation numbers must include the launch epoch to prevent reuse across restarts. The legacy single-session launcher still passes the listener on stdin.
+
+Each lane keeps two recent BGRA captures (previously four), with an allocation threshold of three per resolution. At 3840×2160 that is about 63 MiB of retained captures before alignment, not the total graphics footprint. Disconnect discards the older capture and flushes spare buffers; the latest remains available for a static window. VideoToolbox sessions are independent, but GL submission, GPU time and VM memory are shared. Prefer 1080p for multiple simultaneous viewers. Sharing is for one trusted owner only.
+
 ### Video quality
 
 Full on the GPU path now targets **20 Mbit/s at 3840×2160**. The average target scales with pixel count to the power of 0.75 (2.5–100 Mbit/s). This is not a hard cap. Low and Medium still use the runner's explicit budgets. Recordings can share the Full stream. For the previous higher-fidelity setting, start the CLI with `APERTURE_VT_UNBOUNDED=1`; this selects VideoToolbox Quality 0.9 instead of an average target for Full.

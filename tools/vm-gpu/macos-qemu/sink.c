@@ -26,13 +26,14 @@ typedef struct {
     CMSampleBufferRef sample;
 } Pending;
 
-static Pending pending[2];
-static unsigned submitted, received;
-static VTCompressionSessionRef session;
-static int64_t frame_index;
+// One encoder thread per lane. VideoToolbox callbacks use only the explicit Pending pointer.
+static _Thread_local Pending pending[2];
+static _Thread_local unsigned submitted, received;
+static _Thread_local VTCompressionSessionRef session;
+static _Thread_local int64_t frame_index;
 
-static unsigned char *packet;
-static size_t capacity;
+static _Thread_local unsigned char *packet;
+static _Thread_local size_t capacity;
 
 static void ap_vt_reset(void) {
     if (session) {
@@ -268,30 +269,44 @@ typedef struct {
 } Capture;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t available = PTHREAD_COND_INITIALIZER;
-static Capture captures[4];
+static Capture captures[APV_LANES][2];
 static int listener = -1;
-static unsigned char key[64];
+typedef struct {
+    char encoder[64], bridge[64];
+    int current, next;
+    pthread_cond_t connected;
+} Lane;
 
-void apv_publish(uint64_t generation, CVPixelBufferRef frame) {
+static Lane lanes[APV_LANES];
+static unsigned count;
+
+int apv_lane(const char *marker_key) {
+    for (unsigned i = 0; i < count; ++i)
+        if (!memcmp(marker_key, lanes[i].bridge, 64))
+            return (int)i;
+    return -1;
+}
+
+void apv_publish(unsigned lane, uint64_t generation, CVPixelBufferRef frame) {
     if (!frame)
         return;
-    Capture *slot = &captures[generation % 4];
+    Capture *slot = &captures[lane][generation % 2];
     CVPixelBufferRetain(frame);
     pthread_mutex_lock(&lock);
     CVPixelBufferRef old = slot->frame;
     *slot = (Capture){generation, frame};
-    pthread_cond_signal(&available);
+    pthread_cond_broadcast(&available);
     pthread_mutex_unlock(&lock);
     if (old)
         CVPixelBufferRelease(old);
 }
 
-static CVPixelBufferRef acquire(uint64_t generation, unsigned w, unsigned h) {
-    Capture *slot = &captures[generation % 4];
+static CVPixelBufferRef acquire(unsigned lane, uint64_t generation, unsigned w, unsigned h) {
+    Capture *slot = &captures[lane][generation % 2];
     CVPixelBufferRef frame = NULL;
     struct timeval t;
     gettimeofday(&t, NULL);
-    long ns = t.tv_usec * 1000L + 40000000L;
+    long ns = t.tv_usec * 1000L + 120000000L;
     struct timespec deadline = {t.tv_sec + ns / 1000000000L, ns % 1000000000L};
     pthread_mutex_lock(&lock);
     while (!slot->frame || slot->generation < generation) {
@@ -305,16 +320,17 @@ static CVPixelBufferRef acquire(uint64_t generation, unsigned w, unsigned h) {
     return frame;
 }
 
-static int receive(int socket, void *target, int len) {
-    char *p = target;
-    while (len > 0) {
-        int n = (int)recv(socket, p, len, 0);
-        if (n <= 0)
-            return 0;
-        p += n;
-        len -= n;
-    }
-    return 1;
+static void trim(unsigned lane) {
+    // A static window can request the latest frame again after reconnecting.
+    pthread_mutex_lock(&lock);
+    Capture *pair = captures[lane];
+    Capture *older = pair[0].generation < pair[1].generation ? &pair[0] : &pair[1];
+    CVPixelBufferRef frame = older->frame;
+    *older = (Capture){0};
+    pthread_mutex_unlock(&lock);
+    if (frame)
+        CVPixelBufferRelease(frame);
+    apv_trim(lane);
 }
 
 static int write_all(int socket, const void *data, int len) {
@@ -329,7 +345,7 @@ static int write_all(int socket, const void *data, int len) {
     return 1;
 }
 
-static void serve_apg2(int client) {
+static void serve_apg2(unsigned lane, int client) {
     enum { SLOT = 64 << 20 };
     int wake[2];
     if (pipe(wake))
@@ -395,7 +411,7 @@ static void serve_apg2(int client) {
         unsigned slot = submitted % 2;
         start[slot] = now();
         uint64_t generation = ((uint64_t)ntohl(header[5]) << 32) | ntohl(header[6]);
-        CVPixelBufferRef frame = stale ? NULL : acquire(generation, width, height);
+        CVPixelBufferRef frame = stale ? NULL : acquire(lane, generation, width, height);
         if (!frame) {
             if (submitted != frames) {
                 stale = 1;
@@ -419,27 +435,46 @@ static void serve_apg2(int client) {
         partial = 0;
     }
     ap_vt_reset();
+    trim(lane);
     close(wake[0]);
     close(wake[1]);
-    fprintf(stderr, "APG2 stream closed: %u frames stale=%u\n", frames, missed);
+    fprintf(stderr, "APG2 lane=%u closed: %u frames stale=%u\n", lane + 1, frames, missed);
 }
 
-static void authenticate(int fd) {
+static void *worker(void *arg) {
+    Lane *lane = arg;
+    for (;;) {
+        pthread_mutex_lock(&lock);
+        while (lane->next < 0)
+            pthread_cond_wait(&lane->connected, &lock);
+        int fd = lane->current = lane->next;
+        lane->next = -1;
+        pthread_mutex_unlock(&lock);
+        if (write_all(fd, "APG2", 4))
+            serve_apg2(lane - lanes, fd);
+        pthread_mutex_lock(&lock);
+        lane->current = -1;
+        pthread_mutex_unlock(&lock);
+        close(fd);
+    }
+}
+
+static Lane *authenticate(int fd) {
     int on = 1;
-    struct timeval timeout = {5, 0};
+    struct timeval handshake = {1, 0}, timeout = {5, 0};
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
     if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) ||
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &handshake, sizeof handshake) ||
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout))
-        return;
+        return NULL;
     unsigned char token[64];
-    if (!receive(fd, token, sizeof token))
-        return;
-    unsigned diff = 0;
-    for (unsigned i = 0; i < sizeof token; ++i)
-        diff |= token[i] ^ key[i];
-    if (!diff && write_all(fd, "APG2", 4))
-        serve_apg2(fd);
+    if (recv(fd, token, sizeof token, MSG_WAITALL) != sizeof token ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout))
+        return NULL;
+    for (unsigned i = 0; i < count; ++i)
+        if (!timingsafe_bcmp(token, lanes[i].encoder, sizeof token))
+            return &lanes[i];
+    return NULL;
 }
 
 static void *listen_loop(void *unused) {
@@ -450,27 +485,52 @@ static void *listen_loop(void *unused) {
             continue;
         if (client < 0)
             break;
-        authenticate(client);
-        close(client);
+        Lane *lane = authenticate(client);
+        if (!lane) {
+            close(client);
+            continue;
+        }
+        pthread_mutex_lock(&lock);
+        if (lane->current >= 0)
+            shutdown(lane->current, SHUT_RDWR);
+        if (lane->next >= 0)
+            close(lane->next);
+        lane->next = client;
+        pthread_cond_signal(&lane->connected);
+        pthread_mutex_unlock(&lock);
     }
     return NULL;
 }
 
-static int inherited(void) {
+static int inherited(const char *address) {
+    int source = STDIN_FILENO;
+    if (strcmp(address, "stdin")) {
+        if (strncmp(address, "fd:", 3))
+            return -1;
+        char *end;
+        long n = strtol(address + 3, &end, 10);
+        if (*end || n < 3 || n > INT_MAX)
+            return -1;
+        source = (int)n;
+    }
     struct sockaddr_in addr;
     socklen_t len = sizeof addr;
     int type = 0;
     socklen_t size = sizeof type;
-    if (getsockname(0, (struct sockaddr *)&addr, &len) || addr.sin_family != AF_INET ||
-        addr.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || getsockopt(0, SOL_SOCKET, SO_TYPE, &type, &size) ||
-        type != SOCK_STREAM || listen(0, 4))
+    if (getsockname(source, (struct sockaddr *)&addr, &len) || addr.sin_family != AF_INET ||
+        addr.sin_addr.s_addr != htonl(INADDR_LOOPBACK) ||
+        getsockopt(source, SOL_SOCKET, SO_TYPE, &type, &size) || type != SOCK_STREAM || listen(source, 4))
         return -1;
-    int fd = fcntl(0, F_DUPFD_CLOEXEC, 3);
+    int fd = fcntl(source, F_DUPFD_CLOEXEC, 3);
     if (fd < 0)
         return -1;
     if (fcntl(fd, F_SETFL, 0) < 0) {
         close(fd);
         return -1;
+    }
+    if (source != STDIN_FILENO) {
+        close(source);
+        return fd;
     }
     int null = open("/dev/null", O_RDONLY);
     if (null < 0 || dup2(null, 0) < 0) {
@@ -482,19 +542,51 @@ static int inherited(void) {
     return fd;
 }
 
+static int valid(const char *secret) {
+    return secret && strlen(secret) == 64 && strspn(secret, "0123456789abcdef") == 64;
+}
+
 static void start_once(void) {
-    const char *secret = getenv("APERTURE_ENCODER_KEY");
     const char *address = getenv("APERTURE_HOST_ENCODER");
-    if (!secret || strlen(secret) != sizeof key || strspn(secret, "0123456789abcdef") != sizeof key ||
-        !address || !*address)
+    if (!address)
         return;
-    memcpy(key, secret, sizeof key);
-    if (strcmp(address, "stdin"))
+    const char *suffix[APV_LANES] = {"", "_2", "_3"};
+    for (unsigned i = 0; i < APV_LANES; ++i) {
+        char name[32];
+        snprintf(name, sizeof name, "APERTURE_ENCODER_KEY%s", suffix[i]);
+        const char *encoder = getenv(name);
+        snprintf(name, sizeof name, "APERTURE_BRIDGE_KEY%s", suffix[i]);
+        const char *bridge = getenv(name);
+        if (!encoder && !bridge)
+            break;
+        if (!valid(encoder) || !valid(bridge))
+            return;
+        for (unsigned j = 0; j < i; ++j)
+            if (!memcmp(encoder, lanes[j].encoder, 64) || !memcmp(bridge, lanes[j].bridge, 64))
+                return;
+        Lane *lane = &lanes[i];
+        memcpy(lane->encoder, encoder, 64);
+        memcpy(lane->bridge, bridge, 64);
+        lane->current = lane->next = -1;
+        if (pthread_cond_init(&lane->connected, NULL))
+            return;
+        ++count;
+        if (!strcmp(address, "stdin"))
+            break;
+    }
+    if (!count)
         return;
-    listener = inherited();
+    listener = inherited(address);
     if (listener < 0)
         return;
     pthread_t thread;
+    for (unsigned i = 0; i < count; ++i) {
+        if (pthread_create(&thread, NULL, worker, &lanes[i])) {
+            close(listener);
+            return;
+        }
+        pthread_detach(thread);
+    }
     if (pthread_create(&thread, NULL, listen_loop, NULL)) {
         close(listener);
         return;

@@ -25,9 +25,9 @@ The first run downloads one release's `SHA256SUMS` and five archives. Each must 
 
 The VM and the `aperture-session` OCI image share the Nix builds of Chromium, the runner and its runtime tools. The VM uses read-only SquashFS disks instead of unpacking Linux OCI layers on Windows or macOS. Neither Docker nor an OCI layer cache is required. Existing OCI roots can also be used for manual kits (see below). A new run always gets a fresh writable overlay, not another browser's tabs, data or credentials.
 
-You can start several sessions from the same kit or release. They share the read-only disk files, not a Linux kernel or browser. Each CLI starts a separate VM with its own guest RAM, filesystem cache, writable overlay, encoder connection, texture namespace and credentials. Budget RAM per session, even when the host caches the disk files. The first session tries the preferred loopback port listed below; if it is taken or has a leftover auth file the CLI selects a free port. Use the actual port from stdout.
+By default, you can start several sessions from the same kit or release. They share the read-only disk files, not a Linux kernel or browser. Each CLI starts a separate VM with its own guest RAM, filesystem cache, writable overlay, encoder connection, texture namespace and credentials. Budget RAM per session, even when the host caches the disk files. The first session tries the preferred loopback port listed below; if it is taken or has a leftover auth file the CLI selects a free port. Use the actual port from stdout.
 
-GPU texture mode defaults to two virtual CPUs and 2048 MiB of guest RAM. For heavier sites, try `aperture run --gpu --vm-memory 4096 --vm-cpus 4`. These options also work with `--vm DIR`; the older shared-memory transport requires its fixed RAM layout. The RAM setting does not include host graphics or encoder allocations.
+Single-session GPU texture mode defaults to two virtual CPUs and 2048 MiB of guest RAM. For heavier sites, try `aperture run --gpu --vm-memory 4096 --vm-cpus 4`. These options also work with `--vm DIR`; the older shared-memory transport requires its fixed RAM layout. The RAM setting does not include host graphics or encoder allocations.
 
 ## Build a private release
 
@@ -50,6 +50,27 @@ Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` ther
 
 Under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on macOS), `aperture/gpu/[mirror-hash/]<platform>/releases/v<VERSION>` holds the manifest. Each installed archive is in `objects/<sha256>/` below the same platform. The host object is QEMU's working directory; look there for session files and the guest log. A private mirror cannot seed the default release cache. Stop all sessions before removing the platform directory to clear the cache. Objects can belong to several releases. Do not reuse a version for a different build.
 
+## Manage several sessions in one VM (experimental)
+
+Use a local child process with **private pipes**, not an interactive shell. Spawn `aperture run --gpu --vm-pool 3 --no-open` with matching pool-enabled assets, or use `run --vm DIR --host-encode --gpu-frames --vm-pool 3 --no-open` with a private kit. One parent owns the lifetime of the pool. Do not pipe its output to logs or expose its command stream on a network. Unlike ordinary single-session mode, **the started event contains the session bearer token**. Use it only in the intended client's authenticated connection. Keep the kit and cache private: the auth disk also contains credentials for future slots.
+
+Read one JSON object per line of stdout. Wait for `event: ready` before sending commands. Send one command per line of stdin and wait for its response before the next command:
+
+| Command | Response |
+| --- | --- |
+| `start 1` | `started` with slot, local port and fresh token once the authenticated runner responds |
+| `status` | `status` with active slots, memory target and guest available memory (MiB), cumulative PSI some/full stall times (µs) |
+| `stop 1` | `stopped` after teardown, also sent if a running session exits unexpectedly |
+| `quit` or EOF | Stop the whole VM and helpers; no profile survives |
+
+Slot numbers start at 1. Capacity is 1–3; each slot supports 16 starts per VM. No token is recycled. Invalid commands return an `error` event. Controllers must handle asynchronous `memory` and `stopped` events and EOF. Restart the pool on fatal protocol errors. Use a matched runner, boot disk and GPU bridge: the high byte of every texture generation separates consecutive occupants of one slot.
+
+For **one trusted owner only**. Each slot runs its own Chromium and runner under a separate UID with fresh data, temporary storage, shared memory, PID, IPC, UTS, mount and network namespaces. Each gets a virtual NIC on a separate user-mode network. This separates guest loopback and routes, not host reachability or outbound traffic policy. The kernel, GPU, system filesystem and host services remain shared. Cgroup v2 gives each slot equal CPU weight, a 1024-task limit and a 2 GiB memory ceiling; this is not a reservation. The VM also has 1 GiB of compressed zram swap capacity, not extra physical RAM.
+
+Windows uses two vCPUs per configured slot. It boots with 1024 MiB (1536 MiB for three slots because GPU allocations need non-movable pages), up to a default maximum of 4096 MiB. On Apple Silicon the default is two vCPUs **total** and fixed RAM of 2048, 2560 or 3072 MiB for one, two or three slots. More vCPUs degraded concurrent rendering on the tested M6. Use 1080p rather than 4K for simultaneous streams there.
+
+The controller samples Linux MemAvailable and pressure stall information every second. A pool with no room to grow rejects new starts below 320 MiB available. Windows adds capacity for new slots or memory pressure and waits for sustained headroom before shrinking in 512 MiB steps. `--vm-memory` is the pool ceiling, not the initial allocation. Windows uses ACPI DIMMs; backing memory is freed only after Linux completes ejection. On Apple Silicon the configured ceiling is allocated at boot: ballooning reduced guest availability but did not reliably lower physical footprint on HVF, so the pool leaves it off. Target, guest availability, process working set, private commit, physical footprint and VRAM are distinct; a target change does not guarantee a corresponding change in physical memory.
+
 ## Use a local kit
 
 Use a CLI built from this tree. `--vm` executes programs from the directory you name; use only a trusted, private, owner-writable kit on a local disk. It neither downloads packages nor installs system services. The Windows build uses WHPX (no WSL), the Apple Silicon build HVF. Chromium and the runner run in a disposable Linux VM. Your desktop browser only displays Workbench.
@@ -71,12 +92,14 @@ Workbench normally fits the viewport to the available space. Neither launcher fo
 - Omit `--host-encode`, `--gpu-frames` and `--shared-frames` to use the guest's own video encoder. Host encoding needs a matching guest kernel/initrd and runner, not just a copy of the helper. An older image may ignore the request. Check the guest log for the encoder actually used.
 - `--shared-frames` is optional, Apple Silicon only. It maps a fresh private 64 MiB `frames-PORT.raw` as a virtual NVDIMM shared between QEMU and the host encoder. With the matched APM2 guest and host enabled with `APERTURE_ENCODER_APM2=1`, two alternating 32 MiB slots allow another frame to be submitted while VideoToolbox compresses the previous one. This avoids sending frame payloads over TCP; it does **not** make GPU rendering and encoding zero-copy.
 - `--demo` opens the kit's GPU demo at `http://127.0.0.2:8081/` inside the guest, in tab 2. The kit chooses the browser, features and networking. Container options, custom engines, persistent profiles and tunnel options cannot be combined with `--vm`.
-- `--no-open` skips opening Workbench. Stdout shows only the loopback address, not the credential. For automation, read the first 64 bytes of `auth-PORT.raw` as the session bearer token while the CLI is running. Keep that file, Workbench URLs, logs and frame data private. Do not forward the port or use real profiles.
+- `--no-open` skips opening Workbench. Outside pool mode, stdout shows only the loopback address, not the credential. For automation, read the first 64 bytes of `auth-PORT.raw` as the session bearer token while the CLI is running. Keep that file, Workbench URLs, logs and frame data private. Do not forward the port or use real profiles.
 - Stop with Ctrl+C in the CLI terminal. It stops QEMU and the encoder and removes the private session files. A forced termination can leave files behind. Check that both processes are gone before deleting any stale `auth-PORT.raw` or `frames-PORT.raw`. Serial diagnostics remain in `guest-PORT.log`.
 
 ## Kit layout
 
-Both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The disks are read-only; a fresh 4096-byte third disk supplies 64 ASCII hex characters for the session, a five-digit host encoder port (`00000` when off) and a separate 64-character encoder key. GPU mode appends an independent 64-character texture namespace (offset 133). A split kit also attaches `runner.sqfs` as the fourth disk. The only forwarded port is guest TCP 7900 on the host's loopback.
+In a pool, the auth disk carries one 256-byte record per slot (the port and two keys at the same offsets as below). Byte 768 starts a 64-byte one-time console proof. The final 3072 bytes hold 16 rounds × 3 slots × 64 bytes of independent session credentials, round first. Only the authenticated controller chooses the slot and round. QMP stays on private child pipes.
+
+In single-session mode, both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The disks are read-only; a fresh 4096-byte third disk supplies 64 ASCII hex characters for the session, a five-digit host encoder port (`00000` when off) and a separate 64-character encoder key. GPU mode appends an independent 64-character texture namespace (offset 133). A split kit also attaches `runner.sqfs` as the fourth disk. The only forwarded port is guest TCP 7900 on the host's loopback.
 
 | Host | Preferred port | QEMU and firmware | Optional encoder |
 | --- | ---: | --- | --- |
@@ -87,6 +110,6 @@ Keep relative symlinks intact when moving a portable Mac kit. Older Mac kits con
 
 ## Host encoder protocol
 
-The runner connects to the host loopback listener via QEMU user networking and sends the 64-byte encoder key. The server serves one stream at a time. It replies with four bytes: APG1 (Windows texture), APG2 (Apple texture), APV1 (raw TCP), or APM1/APM2 (shared memory). The suffix is the maximum number of outstanding requests; replies are ordered.
+The runner connects to the host loopback listener via QEMU user networking and sends the 64-byte encoder key. Each encoder lane serves one stream at a time. It replies with four bytes: APG1 (Windows texture), APG2 (Apple texture), APV1 (raw TCP), or APM1/APM2 (shared memory). The suffix is the maximum number of outstanding requests; replies are ordered.
 
 Each request starts with five big-endian u32 values: even width, even height, fps, kbps (0 for full quality), force-IDR. APG adds a big-endian u64 generation corresponding to a marked VirGL render target. APV appends packed RGBA. APM writes the pixels to the mapping before sending the header. Each reply is a big-endian u32 length and an Annex B access unit; zero denotes a missed texture. After eight consecutive misses or a transport failure the runner falls back to local encoding. This private protocol does not change the viewer protocol.

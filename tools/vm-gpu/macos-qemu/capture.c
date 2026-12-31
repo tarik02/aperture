@@ -6,12 +6,18 @@
 #include <GLES2/gl2ext.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include "sink.h"
 
-static CVPixelBufferPoolRef pool;
-static int width, height;
+typedef struct {
+    CVPixelBufferPoolRef pool;
+    int width, height;
+} CapturePool;
+
+static CapturePool pools[APV_LANES];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static CFDictionaryRef limit;
 
 static CFNumberRef number(int value) { return CFNumberCreate(NULL, kCFNumberIntType, &value); }
@@ -21,13 +27,13 @@ static CFDictionaryRef dict(const void **keys, const void **values, int count) {
                               &kCFTypeDictionaryValueCallBacks);
 }
 
-static CVPixelBufferRef allocate(int w, int h) {
-    if (!pool || width != w || height != h) {
-        if (pool)
-            CVPixelBufferPoolRelease(pool);
-        pool = NULL;
+static CVPixelBufferRef allocate(CapturePool *c, int w, int h) {
+    if (!c->pool || c->width != w || c->height != h) {
+        if (c->pool)
+            CVPixelBufferPoolRelease(c->pool);
+        c->pool = NULL;
         if (!limit) {
-            const void *key = kCVPixelBufferPoolAllocationThresholdKey, *value = number(8);
+            const void *key = kCVPixelBufferPoolAllocationThresholdKey, *value = number(3);
             limit = dict(&key, &value, 1);
             CFRelease(value);
         }
@@ -42,20 +48,27 @@ static CVPixelBufferRef allocate(int w, int h) {
         CFDictionaryRef props = dict(keys, values, 6);
         for (int i = 0; i < 4; ++i)
             CFRelease(values[i]);
-        CVReturn status = CVPixelBufferPoolCreate(NULL, NULL, props, &pool);
+        CVReturn status = CVPixelBufferPoolCreate(NULL, NULL, props, &c->pool);
         CFRelease(props);
         if (status)
             return NULL;
-        width = w;
-        height = h;
+        c->width = w;
+        c->height = h;
         fprintf(stderr, "APV IOSurface %dx%d\n", w, h);
     }
     CVPixelBufferRef pixels = NULL;
-    CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, pool, limit, &pixels);
+    CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, c->pool, limit, &pixels);
     return pixels;
 }
 
-static int copy(EGLDisplay d, CVPixelBufferRef pixels, GLuint source) {
+void apv_trim(unsigned lane) {
+    pthread_mutex_lock(&lock);
+    if (pools[lane].pool)
+        CVPixelBufferPoolFlush(pools[lane].pool, kCVPixelBufferPoolFlushExcessBuffers);
+    pthread_mutex_unlock(&lock);
+}
+
+static int copy(EGLDisplay d, CVPixelBufferRef pixels, GLuint source, int width, int height) {
     EGLConfig config;
     EGLint count, bind;
     EGLint choose[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
@@ -126,8 +139,10 @@ void apv_marker(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei 
         glDebugMessageInsertKHR(source, type, id, severity, length, message);
         return;
     }
-    const char *key = getenv("APERTURE_BRIDGE_KEY");
-    if (length != 86 || !key || strlen(key) != 64 || memcmp(message + 5, key, 64) || message[69] != ':')
+    if (length != 86 || message[69] != ':')
+        return;
+    int lane = apv_lane(message + 5);
+    if (lane < 0)
         return;
     uint64_t generation = 0;
     for (int i = 70; i < 86; ++i) {
@@ -143,10 +158,12 @@ void apv_marker(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei 
     int w = viewport[2] & ~1, h = viewport[3] & ~1;
     if (!generation || !fbo || w < 2 || h < 2 || w > 4096 || h > 4096)
         return;
-    CVPixelBufferRef pixels = allocate(w, h);
+    pthread_mutex_lock(&lock);
+    CVPixelBufferRef pixels = allocate(&pools[lane], w, h);
+    pthread_mutex_unlock(&lock);
     if (!pixels)
         return;
-    if (copy(eglGetCurrentDisplay(), pixels, fbo))
-        apv_publish(generation, pixels);
+    if (copy(eglGetCurrentDisplay(), pixels, fbo, w, h))
+        apv_publish(lane, generation, pixels);
     CVPixelBufferRelease(pixels);
 }

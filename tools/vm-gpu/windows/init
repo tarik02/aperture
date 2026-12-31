@@ -8,10 +8,19 @@ mount -t sysfs sys /sys
 trap 'echo "guest stopped"; poweroff -f' EXIT
 set -e
 for f in /mods/*.ko; do insmod "$f"; done
-ip link set lo up
-ip link set eth0 up
-ip addr add 10.0.2.15/24 dev eth0
-ip route add default via 10.0.2.2
+pool=
+for opt in $(cat /proc/cmdline); do
+  case $opt in
+    pool=[123]) pool=${opt#pool=} ;;
+    pool=*) exit 1 ;;
+  esac
+done
+if [ -z "$pool" ]; then
+  ip link set lo up
+  ip link set eth0 up
+  ip addr add 10.0.2.15/24 dev eth0
+  ip route add default via 10.0.2.2
+fi
 mount -t squashfs -o ro /dev/vda /session
 mount -t squashfs -o ro /dev/vdb /graphics
 mount -t tmpfs tmpfs /rw
@@ -40,18 +49,24 @@ mount -t devpts devpts dev/pts
 mount -t tmpfs tmpfs data
 mount -t tmpfs tmpfs tmp
 chmod 1777 tmp dev/shm
-head -c 64 /dev/vdc >data/token
-port=$(dd if=/dev/vdc bs=1 skip=64 count=5 2>/dev/null)
-case "$port" in
-  00000) ;;
-  [0-9][0-9][0-9][0-9][0-9])
-    export APERTURE_HOST_ENCODER=$port APERTURE_ENCODER_KEY=$(dd if=/dev/vdc bs=1 skip=69 count=64 2>/dev/null)
-    bridge=$(dd if=/dev/vdc bs=1 skip=133 count=64 2>/dev/null | tr -cd '0-9a-f')
-    if [ "${#bridge}" = 64 ]; then export APERTURE_BRIDGE_KEY=$bridge; fi
-    ;;
-esac
-chmod 600 data/token
-chown 65534:65534 data data/token /dev/dri/renderD128
+if [ -n "$pool" ]; then
+  cp /pool /tenant .
+  chmod 600 /dev/vdc
+  chmod 666 /dev/dri/renderD128
+else
+  head -c 64 /dev/vdc >data/token
+  port=$(dd if=/dev/vdc bs=1 skip=64 count=5 2>/dev/null)
+  case "$port" in
+    00000) ;;
+    [0-9][0-9][0-9][0-9][0-9])
+      export APERTURE_HOST_ENCODER=$port APERTURE_ENCODER_KEY=$(dd if=/dev/vdc bs=1 skip=69 count=64 2>/dev/null)
+      bridge=$(dd if=/dev/vdc bs=1 skip=133 count=64 2>/dev/null | tr -cd '0-9a-f')
+      if [ "${#bridge}" = 64 ]; then export APERTURE_BRIDGE_KEY=$bridge; fi
+      ;;
+  esac
+  chmod 600 data/token
+  chown 65534:65534 data data/token /dev/dri/renderD128
+fi
 cp /bin/busybox bin/busybox
 ln -sf busybox bin/sh
 echo 'nameserver 10.0.2.3' >etc/resolv.conf
@@ -63,6 +78,9 @@ for w in nix/store/*aperture-chromium*/bin/chromium; do sed -i '2iexport VIRGL_D
 export APERTURE_DATA=/data APERTURE_EGRESS_ALLOW=127.0.0.2 APERTURE_LISTEN=10.0.2.15:7900 APERTURE_RUNTIME_DIR=/tmp/run
 export APERTURE_FEATURES=uploads,downloads,recordings,mcp,cdp,devtools,clipboard
 export HOME=/tmp
+if [ -n "$pool" ]; then
+  exec switch_root /guest /bin/sh /pool "$pool" ttyS0
+fi
 ls -l /dev/dri
 echo "Starting Aperture with $__EGL_VENDOR_LIBRARY_FILENAMES"
 exec switch_root /guest /bin/busybox su -p -s /bin/sh nobody -c 'cd /tmp; /bin/busybox httpd -h /demo -p 127.0.0.2:8081; exec /bin/aperture-runner serve'

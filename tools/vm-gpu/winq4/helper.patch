@@ -7,7 +7,7 @@
 +#include "consumer.h"
 +
  void encoder_reset(void) {
-+    for (unsigned i = 0; i < SLOTS; ++i) clear_slot(&slots[i]);
++    for (unsigned i = 0; i < SLOTS; ++i) clear_slot(&bridge.slots[i]);
      if (enc.locked) enc.api.nvEncUnlockBitstream(enc.session, enc.output);
      if (enc.mapped) enc.api.nvEncUnmapInputResource(enc.session, enc.mapped);
      if (enc.output) enc.api.nvEncDestroyBitstreamBuffer(enc.session, enc.output);

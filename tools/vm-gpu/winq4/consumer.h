@@ -1,16 +1,18 @@
 #include "bridge.h"
 
+static Bridge bridge;
+
 int start_bridge(void) {
     unsigned char key[65];
     if (GetEnvironmentVariableA("APERTURE_BRIDGE_KEY", (char *)key, sizeof key) != 64) return 0;
-    int ok = connect_ring(key, 1);
+    int ok = connect_ring(&bridge, key, 1);
     SecureZeroMemory(key, sizeof key);
     return ok;
 }
 
 static int open_texture(Slot *slot, unsigned n, LONG instance) {
     WCHAR name[96];
-    slot_name(name, n, instance);
+    slot_name(&bridge, name, n, instance);
     ID3D11Device1 *dev;
     if (FAILED(ID3D11Device_QueryInterface(enc.device, &IID_ID3D11Device1, (void **)&dev))) return 0;
     HRESULT hr = ID3D11Device1_OpenSharedResourceByName(dev, name,
@@ -35,18 +37,20 @@ static int copy_generation(const unsigned char wire[8]) {
     if (!raw || raw > INT64_MAX) return -1;
     LONG64 seq = (LONG64)raw;
     unsigned n = (unsigned)seq % SLOTS;
-    Slot *slot = &slots[n];
+    Slot *slot = &bridge.slots[n];
+    Ring *ring = bridge.ring;
     Published *ready = &ring->entries[n];
     ULONGLONG start = GetTickCount64();
-    LONG64 generation;
-    while (InterlockedCompareExchange64(&ring->latest, 0, 0) < seq) {
+    LONG64 latest;
+    while ((latest = InterlockedCompareExchange64(&ring->latest, 0, 0)) < seq) {
         if (GetTickCount64() - start > 1000) {
             fprintf(stderr, "APV texture wait timeout\n");
             return -1;
         }
         if (GetTickCount64() == start) SwitchToThread(); else Sleep(1);
     }
-    generation = InterlockedCompareExchange64(&ready->generation, 0, 0);
+    if (epoch(latest) != epoch(seq)) return 0;
+    LONG64 generation = InterlockedCompareExchange64(&ready->generation, 0, 0);
     if (generation != seq) return 0;
     LONG current = InterlockedCompareExchange(&ready->instance, 0, 0);
     if (slot->instance != current || !slot->lock) {

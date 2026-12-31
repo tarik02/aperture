@@ -1,10 +1,11 @@
 #import <Metal/Metal.h>
+#include <pthread.h>
 #include <CoreVideo/CoreVideo.h>
 static id<MTLDevice> gpu;
 static id<MTLCommandQueue> queue;
 static id<MTLComputePipelineState> pipeline;
 
-static int init_pipeline(void) {
+static void init_pipeline(void) {
     gpu = MTLCreateSystemDefaultDevice();
     NSError *error = nil;
     NSString *source =
@@ -29,11 +30,10 @@ static int init_pipeline(void) {
     id<MTLLibrary> lib = [gpu newLibraryWithSource:source options:nil error:&error];
     if (!lib) {
         NSLog(@"%@", error);
-        return -1;
+        return;
     }
     pipeline = [gpu newComputePipelineStateWithFunction:[lib newFunctionWithName:@"convert"] error:&error];
     queue = [gpu newCommandQueue];
-    return !pipeline || !queue;
 }
 
 static id<MTLTexture> tex(CVPixelBufferRef b, MTLPixelFormat fmt, int plane, BOOL read) {
@@ -50,7 +50,9 @@ static id<MTLTexture> tex(CVPixelBufferRef b, MTLPixelFormat fmt, int plane, BOO
 
 int apv_convert(CVPixelBufferRef in, CVPixelBufferRef dst) {
     @autoreleasepool {
-        if (!pipeline && init_pipeline())
+        static pthread_once_t once = PTHREAD_ONCE_INIT;
+        pthread_once(&once, init_pipeline);
+        if (!pipeline || !queue)
             return -1;
         if (!CVPixelBufferGetIOSurface(dst) || CVPixelBufferGetPlaneCount(dst) != 2)
             return -1;

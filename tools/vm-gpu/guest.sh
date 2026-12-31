@@ -16,6 +16,8 @@ package_guest() (
     ln -s busybox "$rd/bin/sh"
     install -m 644 "$src/../windows/demo.html" "$rd/demo.html"
     install -m 755 "$src/init" "$rd/init"
+    install -m 644 "$src/../pool" "$src/../tenant" "$rd/"
+    set -- "$@" zram
     if [[ -n $replacement && $replacement != --split ]]; then
         install -m 755 "$replacement" "$rd/new-runner"
     fi

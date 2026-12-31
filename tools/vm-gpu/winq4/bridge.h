@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define SLOTS 4
+#define SLOTS 2
 
 typedef struct {
     volatile LONG64 generation;
@@ -21,14 +21,20 @@ typedef struct {
     HANDLE handle;
 } Slot;
 
-static Slot slots[SLOTS];
 typedef struct {
     Published entries[SLOTS];
     volatile LONG64 latest;
 } Ring;
 
-static Ring *ring;
-static WCHAR prefix[64];
+typedef struct {
+    Ring *ring;
+    WCHAR prefix[64];
+    Slot slots[SLOTS];
+} Bridge;
+
+static unsigned epoch(LONG64 seq) {
+    return (unsigned)(seq >> 56);
+}
 
 static void clear_slot(Slot *slot) {
     if (slot->handle) CloseHandle(slot->handle);
@@ -37,11 +43,11 @@ static void clear_slot(Slot *slot) {
     *slot = (Slot){0};
 }
 
-static void slot_name(WCHAR name[96], unsigned n, LONG instance) {
-    swprintf(name, 96, L"%ls_%u_%ld", prefix, n, instance);
+static void slot_name(const Bridge *bridge, WCHAR name[96], unsigned n, LONG instance) {
+    swprintf(name, 96, L"%ls_%u_%ld", bridge->prefix, n, instance);
 }
 
-static int connect_ring(const unsigned char key[64], int create) {
+static int connect_ring(Bridge *bridge, const unsigned char key[64], int create) {
     BCRYPT_ALG_HANDLE alg;
     BYTE digest[32];
     if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) != 0) return 0;
@@ -52,7 +58,8 @@ static int connect_ring(const unsigned char key[64], int create) {
     if (hash) BCryptDestroyHash(hash);
     BCryptCloseAlgorithmProvider(alg, 0);
     if (status) return 0;
-    wcscpy(prefix, L"Local\\Aperture_");
+    WCHAR *prefix = bridge->prefix;
+    wcscpy(prefix, L"Local\\Aperture_APG1x2_");
     for (int i = 0; i < 16; ++i) swprintf(prefix + wcslen(prefix), 3, L"%02x", digest[i]);
     HANDLE file;
     if (create) {
@@ -62,7 +69,7 @@ static int connect_ring(const unsigned char key[64], int create) {
         file = OpenFileMappingW(FILE_MAP_WRITE, FALSE, prefix);
     }
     if (!file) return 0;
-    ring = MapViewOfFile(file, FILE_MAP_WRITE, 0, 0, sizeof(Ring));
-    if (!create || !ring) CloseHandle(file);
-    return ring != NULL;
+    bridge->ring = MapViewOfFile(file, FILE_MAP_WRITE, 0, 0, sizeof(Ring));
+    if (!create || !bridge->ring) CloseHandle(file);
+    return bridge->ring != NULL;
 }
