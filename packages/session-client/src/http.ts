@@ -1,6 +1,9 @@
+/// <reference path="./tus.d.ts" />
 import * as UrlPath from "@aperture-browser/shared/url-path";
 import * as Effect from "effect/Effect";
-import * as Tus from "tus-js-client";
+// The build for browsers by its name: only `XMLHttpRequest` is used, and not every bundler
+// goes by the `browser` field that would lead from Node's build to it.
+import * as Tus from "tus-js-client/lib.esm/browser/index.js";
 import type { DetailedError } from "tus-js-client";
 import { type Address, headers, route } from "./address.ts";
 import { SessionError } from "./errors.ts";
