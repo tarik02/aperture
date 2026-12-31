@@ -58,6 +58,6 @@ session.input.text("привіт");
 session.input.press("Enter");
 ```
 
-Video and sound come over WebRTC alone there. `onVideo` gives the video; the sound is played by the `RTCPeerConnection` given, as native libraries do, and is muted by disabling its track. Where no picture comes, `getSnapshot().picture.failure` says why.
+Where there is no global `WebSocket`, `platform` takes one too. Video and sound come over WebRTC alone there. `onVideo` gives the video; the sound is played by the `RTCPeerConnection` given, as native libraries do, and is muted by disabling its track. Where no picture comes, `getSnapshot().picture.failure` says why.
 
 `keepConnected({ admit, platform })` keeps a session connected: it asks `admit` for a new ticket for every connection, and comes back to the tab that was watched.

@@ -15,6 +15,8 @@ export interface Platform {
    */
   readonly RTCPeerConnection: new () => RTCPeerConnection;
   readonly MediaStream: new (tracks: MediaStreamTrack[]) => MediaStream;
+  /** Connects to the session. The global one when left out, which not every engine has. */
+  readonly WebSocket?: (new (url: string) => WebSocket) | undefined;
   /** The clipboard here; what the session copies is only told of without one. */
   readonly clipboard?: PlatformClipboard | undefined;
   /** This is a phone: a finger points at it and its screen is narrow. */

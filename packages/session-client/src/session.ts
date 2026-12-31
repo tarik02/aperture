@@ -478,7 +478,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const watched = () => snapshot.targets.find((target) => target.tab === snapshot.selected);
   let background = false;
 
-  const socket = yield* Socket.open(socketUrl(address), {
+  const handlers: Socket.Handlers = {
     opened: () => {
       update({ connection: { state: "open" } });
       socket.send({ case: "device", value: { phone: snapshot.phone } });
@@ -498,7 +498,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       // A picture that comes on a connection of its own would go on without the session.
       runFork(stop());
     },
-  });
+  };
+  const socket = yield* Socket.open(socketUrl(address), handlers, platform?.WebSocket);
   const sound = yield* Sound.make();
   const surface = makeSurface();
   const scope = yield* Effect.scope;

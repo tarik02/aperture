@@ -48,11 +48,15 @@ const decode = (data: unknown) => {
 };
 
 /** Opens the session socket. Closing the scope closes it, and `closed` is not told then. */
-export const open = Effect.fn("Socket.open")(function* (url: string, handlers: Handlers) {
+export const open = Effect.fn("Socket.open")(function* (
+  url: string,
+  handlers: Handlers,
+  Made: new (url: string) => WebSocket = WebSocket,
+) {
   const listening = new AbortController();
   const socket = yield* Effect.acquireRelease(
     Effect.sync(() => {
-      const opened = new WebSocket(url);
+      const opened = new Made(url);
       opened.binaryType = "arraybuffer";
       return opened;
     }),
@@ -89,9 +93,9 @@ export const open = Effect.fn("Socket.open")(function* (url: string, handlers: H
   );
 
   return {
-    isOpen: () => socket.readyState === WebSocket.OPEN,
+    isOpen: () => socket.readyState === socket.OPEN,
     send: (message) => {
-      if (socket.readyState !== WebSocket.OPEN) {
+      if (socket.readyState !== socket.OPEN) {
         return false;
       }
       socket.send(encode(message));
