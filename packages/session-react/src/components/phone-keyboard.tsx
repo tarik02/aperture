@@ -3,8 +3,7 @@ import { Keyboard } from "lucide-react";
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useKeyboardUp } from "@aperture-browser/ui/keyboard-inset";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useSessionSnapshot } from "../session.tsx";
+import { useInputState, useSessionSnapshot } from "@aperture-browser/workbench-core";
 
 /** How long after a tap on the picture a field that gets the focus got it by that tap. */
 const FIELD_AFTER_TAP_MS = 1500;

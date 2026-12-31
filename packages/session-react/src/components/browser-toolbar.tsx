@@ -21,10 +21,13 @@ import {
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { InputGroup, InputGroupInput } from "@aperture-browser/ui/components/input-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useAddress } from "../hooks/use-address.ts";
+import {
+  useAddress,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useFinger, useShortWindow } from "../hooks/use-media.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchSlot } from "../workbench/slot.tsx";
 import { setSideTabsHidden, useSideTabsHidden, useTabsOnSide } from "../tabs-placement.ts";

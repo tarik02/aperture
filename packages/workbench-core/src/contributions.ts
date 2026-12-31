@@ -89,7 +89,7 @@ export function groupContributions(
 ): ReadonlyArray<readonly [group: string, contributions: readonly WorkbenchContribution[]]> {
   const ordered = contributions
     .filter((one) => one.slot === slot)
-    .toSorted((left, right) => (left.order ?? 0) - (right.order ?? 0));
+    .sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
   const groups = new Map<string, WorkbenchContribution[]>();
   for (const one of ordered) {
     const group = one.group ?? "";

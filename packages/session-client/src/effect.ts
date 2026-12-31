@@ -13,6 +13,8 @@ export {
   type SessionService,
   type SnapshotStore,
 } from "./session.ts";
+export type { SessionInput } from "./acts.ts";
 export type { Address } from "./address.ts";
 export type { Surfaces } from "./input.ts";
 export type * from "./model.ts";
+export type { Platform, PlatformClipboard, View } from "./platform.ts";

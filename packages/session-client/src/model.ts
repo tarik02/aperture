@@ -1,5 +1,15 @@
 import * as pb from "./gen/aperture/live/v1/live_pb.ts";
 
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** How the picture of the watched target reaches the client. */
 export type PictureWay = "video" | "frames" | "tiles";
 
@@ -352,6 +362,8 @@ export interface Picture {
   readonly settings: PictureSettings;
   /** The state of the WebRTC connection while the picture comes as video. */
   readonly rtc: RTCPeerConnectionState | undefined;
+  /** Why no picture comes, once there is no other way left to try. */
+  readonly failure: string | undefined;
 }
 
 export interface Connection {
@@ -369,7 +381,10 @@ export interface Snapshot {
   readonly fileRequests: readonly FileRequest[];
   /** A CSS cursor value. */
   readonly cursor: string;
-  /** Dimensions of the latest picture drawn onto an attached surface; null until drawn. */
+  /**
+   * Dimensions of the latest picture drawn onto an attached surface; null until drawn, and
+   * where the picture is shown by another program than a page.
+   */
   readonly drawn: { readonly width: number; readonly height: number } | null;
   readonly picture: Picture;
   /** Nothing is granted until the session has told. */
@@ -383,7 +398,7 @@ export interface Snapshot {
   readonly restoring: Restoring | undefined;
   /** The numbers of the tabs that are muted here; the others are heard while watched. */
   readonly muted: readonly number[];
-  /** The session's right-click report, at the client coordinates of the click. */
+  /** The session's right-click report, at the place of the click on this screen. */
   readonly menu: (Menu & { readonly x: number; readonly y: number }) | undefined;
   /**
    * A field to write into has the focus in the watched tab, as far as the session told this

@@ -97,11 +97,14 @@ const ENCODERS: &[Candidate] = &[
         at_bitrate: "vapostproc ! vah264enc rate-control=cbr bitrate={kbit} b-frames=0 \
             target-usage=7",
     },
+    // The bitrate is only the most that `pass=qual` spends. Left out it is 2 Mbit/s, which
+    // the keyframes of a picture that stands still used up, each looking worse than the one
+    // before: a client that gets no frames asks for one every few seconds.
     Candidate {
         name: "x264enc",
         format: Format::H264,
         constant: "videoconvert ! x264enc tune=zerolatency speed-preset=ultrafast pass=qual \
-            quantizer=23 bframes=0 key-int-max=600",
+            quantizer=23 bitrate=40000 bframes=0 key-int-max=600",
         // A bitrate is spent better by a slower preset, and has fewer frames to spend on.
         at_bitrate: "videoconvert ! x264enc tune=zerolatency speed-preset=veryfast pass=cbr \
             bitrate={kbit} vbv-buf-capacity=400 bframes=0 key-int-max=600",
@@ -128,8 +131,8 @@ const ENCODERS: &[Candidate] = &[
         name: "x264enc",
         format: Format::FullChroma,
         constant: "videoconvert ! video/x-raw,format=Y444,colorimetry=bt709 ! x264enc \
-            tune=zerolatency speed-preset=ultrafast pass=qual quantizer=23 bframes=0 \
-            key-int-max=600",
+            tune=zerolatency speed-preset=ultrafast pass=qual quantizer=23 bitrate=40000 \
+            bframes=0 key-int-max=600",
         at_bitrate: "videoconvert ! video/x-raw,format=Y444,colorimetry=bt709 ! x264enc \
             tune=zerolatency speed-preset=veryfast pass=cbr bitrate={kbit} \
             vbv-buf-capacity=400 bframes=0 key-int-max=600",

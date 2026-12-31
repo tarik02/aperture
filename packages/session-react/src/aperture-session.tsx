@@ -2,12 +2,14 @@ import { Loader2 } from "lucide-react";
 import type { ConnectOptions, Session } from "@aperture-browser/session-client";
 import { Toaster } from "@aperture-browser/ui/components/sonner";
 import { SessionWorkbench, type SessionWorkbenchProps } from "./components/session-workbench.tsx";
-import type { ApertureSessionFeatures } from "./features.ts";
-import { SessionProvider, useConnectedSession } from "./session.tsx";
+import { type ApertureSessionFeatures, SessionProvider } from "@aperture-browser/workbench-core";
+import { useConnectedSession } from "./connected-session.ts";
 import { ApertureUIRoot, type ApertureTheme } from "./ui-root.tsx";
 
 export interface ApertureSessionProps
-  extends ConnectOptions, Omit<SessionWorkbenchProps, "features" | "appearance" | "children"> {
+  extends
+    Omit<ConnectOptions, "platform">,
+    Omit<SessionWorkbenchProps, "features" | "appearance" | "children"> {
   readonly features?: ApertureSessionFeatures | undefined;
   readonly theme?: ApertureTheme | undefined;
   /** With it, the browser menu offers to change the theme. */
