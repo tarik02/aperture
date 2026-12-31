@@ -1,4 +1,4 @@
-import { type Member, pictureBox } from "@aperture-browser/session-client";
+import type { Member } from "@aperture-browser/session-client";
 import {
   automationName,
   useMemberPointers,
@@ -6,31 +6,23 @@ import {
   useShownPointers,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Animated, StyleSheet, useAnimatedValue, View } from "react-native";
 import { Icon } from "../ui/icon.tsx";
 import { EVENLY, useMove } from "../ui/motion.tsx";
 import { Text } from "../ui/text.tsx";
 import { memberColor } from "./members.tsx";
+import { PicturePlace } from "./picture-place.tsx";
 
 export function MemberPointers() {
   const { presence, cursor } = useSessionSnapshot();
   const watched = useWatchedTarget();
   const pointers = useMemberPointers();
   const [isShown] = useShownPointers();
-  const [stage, setStage] = useState({ width: 0, height: 0 });
-
-  const box = watched === undefined ? stage : pictureBox(stage, watched);
-  const scale = watched === undefined ? 1 : box.width / Math.max(watched.width, 1);
   return (
-    <View
-      style={styles.stage}
-      onLayout={({ nativeEvent: { layout } }) =>
-        setStage({ width: layout.width, height: layout.height })
-      }
-    >
-      <View style={[styles.picture, box]}>
-        {(isShown ? [...pointers] : []).map(([id, { tab, point }]) => {
+    <PicturePlace>
+      {(scale) =>
+        (isShown ? [...pointers] : []).map(([id, { tab, point }]) => {
           const member = presence?.members.find((one) => one.id === id);
           if (
             member === undefined ||
@@ -40,9 +32,9 @@ export function MemberPointers() {
             return null;
           }
           return <Pointer key={id} member={member} x={point.x * scale} y={point.y * scale} />;
-        })}
-      </View>
-    </View>
+        })
+      }
+    </PicturePlace>
   );
 }
 
@@ -82,8 +74,6 @@ function Pointer({
 }
 
 const styles = StyleSheet.create({
-  stage: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
-  picture: { overflow: "hidden" },
   pointer: {
     alignItems: "flex-start",
     flexDirection: "row",

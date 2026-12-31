@@ -44,6 +44,7 @@ export interface Surface {
   readonly covered: number;
   readonly locate: (view: ViewRef | null) => Anchor | undefined;
   readonly locatePoint: (x: number, y: number) => Anchor;
+  readonly closeByEscape: (close: () => void) => () => void;
 }
 
 const SurfaceContext = createContext<Surface | null>(null);
@@ -64,6 +65,8 @@ export interface SurfaceViewProps extends Pick<ViewProps, "onKeyDownCapture"> {
   readonly style?: StyleProp<ViewStyle>;
   readonly onLayout?: ((event: LayoutChangeEvent) => void) | undefined;
   readonly giveKeyboardBack: () => void;
+  /** Over all that opens. */
+  readonly above?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -77,8 +80,9 @@ export function SurfaceView({
   style,
   onLayout,
   giveKeyboardBack,
+  onKeyDownCapture,
+  above,
   children,
-  ...keys
 }: SurfaceViewProps) {
   const own = useRef<ViewRef>(null);
   const view = ref ?? own;
@@ -93,18 +97,27 @@ export function SurfaceView({
     [view],
   );
 
+  const closers = useRef<readonly (() => void)[]>([]);
+  const closeByEscape = useCallback((close: () => void) => {
+    closers.current = [...closers.current, close];
+    return () => {
+      closers.current = closers.current.filter((one) => one !== close);
+    };
+  }, []);
+
   const surface = useMemo<Surface>(
     () => ({
       room,
       edges,
       covered,
+      closeByEscape,
       locate: (located) => {
         const box = located?.getBoundingClientRect();
         return box && { ...locatePoint(box.x, box.y), width: box.width, height: box.height };
       },
       locatePoint,
     }),
-    [room, edges, covered, locatePoint],
+    [room, edges, covered, closeByEscape, locatePoint],
   );
 
   return (
@@ -120,10 +133,23 @@ export function SurfaceView({
               setRoom({ width, height });
               onLayout?.(event);
             }}
-            {...keys}
+            onKeyDownCapture={
+              onKeyDownCapture &&
+              ((event) => {
+                const close = closers.current.at(-1);
+                if (event.nativeEvent.key === "Escape" && close !== undefined) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  close();
+                  return;
+                }
+                onKeyDownCapture(event);
+              })
+            }
           >
             {children}
             <PortalHost portal={portal} />
+            {above}
           </View>
         </KeyboardContext>
       </PortalContext>

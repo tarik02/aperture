@@ -14,6 +14,7 @@ import type {
   ViewportSize,
 } from "./http.ts";
 import type { SessionInput } from "./acts.ts";
+import type { FileDrag } from "./drags.ts";
 import type { Surfaces } from "./input.ts";
 import type {
   ClipboardEvent,
@@ -121,6 +122,12 @@ export interface Session {
   readonly setView: (view?: View) => void;
   /** What a person does to the watched tab, for a program that shows the picture itself. */
   readonly input: SessionInput;
+  /**
+   * Files dragged over the picture from outside of the program, in the same places. The page
+   * sees them come, and gets them once they are in the session: `onDropUpload` tells how
+   * that goes.
+   */
+  readonly fileDrag: FileDrag;
   /** Gives the keyboard to the session, as a click on the picture does. */
   readonly focus: () => void;
   readonly dismissMenu: () => void;
@@ -275,6 +282,7 @@ export const connect = (options: ConnectOptions): Session => {
     onVideo: session.onVideo,
     setView: (view) => Effect.runSync(session.setView(view)),
     input: session.input,
+    fileDrag: session.fileDrag,
     focus: () => Effect.runSync(session.focus),
     dismissMenu: () => Effect.runSync(session.dismissMenu),
     copyPicture: (url) => Effect.runSync(session.copyPicture(url)),

@@ -5,6 +5,7 @@ import { Dimensions, Platform as System, type StyleProp, type ViewStyle } from "
 import { clipboardOf, type NativeClipboard } from "./clipboard.ts";
 import type { NativeShortcuts } from "./edit-keys.ts";
 import type { NativeFiles } from "./files.ts";
+import type { NativePlayer } from "./player.ts";
 
 /** What shows a stream, as `RTCView` of `react-native-webrtc` does. */
 export interface VideoViewProps {
@@ -30,8 +31,10 @@ export interface NativeParts {
   };
   /** Without one nothing is copied or pasted. */
   readonly clipboard?: NativeClipboard | undefined;
-  /** Without them a page that asks for a file can only be told that there is none. */
+  /** Without them files get in only where a desktop has them dropped, and none gets out. */
   readonly files?: NativeFiles | undefined;
+  /** Without one recordings are listed and saved, and not played. */
+  readonly player?: NativePlayer | undefined;
   /**
    * Keeps what is chosen in the menus, as `AsyncStorage` does. Without one it is kept for as
    * long as the app runs.
@@ -49,6 +52,7 @@ export interface NativeParts {
 export interface NativePlatform extends Platform {
   readonly VideoView: ComponentType<VideoViewProps>;
   readonly files: NativeFiles | undefined;
+  readonly player: NativePlayer | undefined;
   readonly shortcuts: NativeShortcuts | undefined;
   /** Done once `storage` has told what it keeps; none without one. */
   readonly remembered: Promise<void> | undefined;
@@ -70,6 +74,7 @@ export const nativePlatform = ({
   webrtc,
   clipboard,
   files,
+  player,
   storage,
   shortcuts,
   phone,
@@ -81,6 +86,7 @@ export const nativePlatform = ({
   phone: phone ?? onPhone(),
   clipboard: clipboard && clipboardOf(clipboard),
   files,
+  player,
   shortcuts,
   remembered: storage && rememberIn(storage),
 });

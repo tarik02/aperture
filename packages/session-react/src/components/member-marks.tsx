@@ -1,49 +1,24 @@
-import { useEffect, useEffectEvent, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { MousePointer2 } from "lucide-react";
-import type { Member, Target } from "@aperture-browser/session-client";
+import type { Member, Point, Size, Target } from "@aperture-browser/session-client";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
 import {
   automationName,
   type MemberPointer,
+  STROKE_WIDTH,
+  strokeOpacity,
   useMemberPointers,
-  useSession,
   useSessionSnapshot,
   useShownPointers,
+  useStrokes,
 } from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { memberColor } from "./session-presence.tsx";
 import { pictureBox } from "./session-viewport.tsx";
 
-/** How long a stroke that ended takes to fade. */
-const STROKE_FADES_MS = 7000;
-const STROKE_WIDTH = 4;
-/** A stroke that long is thinned out: nobody sees its every point. */
-const STROKE_POINTS = 2048;
-/** The others are told where a stroke goes this often at most. */
-const DRAW_EVERY_MS = 24;
-/** And where the pointer that draws is. */
-const POINT_EVERY_MS = 40;
 /** Of a member who left, or whose colour is not known yet. */
 const UNKNOWN_COLOR = "oklch(0.55 0.02 260)";
-
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-interface Stroke {
-  readonly member: number;
-  readonly stroke: number;
-  points: Point[];
-  /** When it ended, on the page's clock; none while it is drawn. */
-  endedAt: number | undefined;
-}
-
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
 
 /**
  * What the session's members show each other over the watched tab: where their pointers
@@ -59,17 +34,15 @@ export function MemberMarks() {
 }
 
 function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }) {
-  const session = useSession();
   const snapshot = useSessionSnapshot();
   const { drawing } = useWorkbench();
   const [shownPointers] = useShownPointers();
-  const pointed = useRef(0);
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const strokes = useRef<Stroke[]>([]);
+  const { strokes: drawn, pencil } = useStrokes();
+  const strokes = useRef(drawn);
+  strokes.current = drawn;
   const painting = useRef<number | undefined>(undefined);
-  const own = useRef<{ stroke: number; told: number } | undefined>(undefined);
-  const drawn = useRef(0);
 
   const { presence } = snapshot;
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
@@ -90,16 +63,6 @@ function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }
       return;
     }
     const now = performance.now();
-    const here = new Set(members.current.map((member) => member.id));
-    for (const stroke of strokes.current) {
-      // Whoever left drew their last.
-      if (stroke.endedAt === undefined && !here.has(stroke.member)) {
-        stroke.endedAt = now;
-      }
-    }
-    strokes.current = strokes.current.filter(
-      (stroke) => stroke.endedAt === undefined || now - stroke.endedAt < STROKE_FADES_MS,
-    );
     const pixels = window.devicePixelRatio;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
@@ -114,8 +77,7 @@ function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }
     for (const stroke of strokes.current) {
       const member = members.current.find((one) => one.id === stroke.member);
       const color = member === undefined ? UNKNOWN_COLOR : memberColor(member);
-      context.globalAlpha =
-        stroke.endedAt === undefined ? 1 : 1 - (now - stroke.endedAt) / STROKE_FADES_MS;
+      context.globalAlpha = strokeOpacity(stroke, now);
       context.strokeStyle = color;
       context.fillStyle = color;
       trace(context, stroke.points);
@@ -128,45 +90,19 @@ function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }
     painting.current ??= requestAnimationFrame(() => paint.current());
   };
 
-  const add = (member: number, stroke: number, phase: "start" | "move" | "end", at: Point) => {
-    let open = strokes.current.find(
-      (one) => one.member === member && one.stroke === stroke && one.endedAt === undefined,
-    );
-    if (open === undefined) {
-      // A stroke whose start was missed begins where it is first seen.
-      open = { member, stroke, points: [], endedAt: undefined };
-      strokes.current.push(open);
-    }
-    open.points.push(at);
-    if (open.points.length > STROKE_POINTS) {
-      open.points = open.points.filter((_, index) => index % 2 === 0);
-    }
-    if (phase === "end") {
-      open.endedAt = performance.now();
-    }
-    repaint();
-  };
-  const onStroke = useEffectEvent(
-    (member: number, stroke: number, phase: "start" | "move" | "end", at: Point) =>
-      add(member, stroke, phase, at),
-  );
-
-  useEffect(() => {
-    const unhear = session.onStroke((point) =>
-      onStroke(point.member, point.stroke, point.phase, point),
-    );
-    return () => {
-      unhear();
+  useEffect(
+    () => () => {
       if (painting.current !== undefined) {
         cancelAnimationFrame(painting.current);
         painting.current = undefined;
       }
-    };
-  }, [session]);
+    },
+    [],
+  );
 
   useEffect(() => {
     repaint();
-  }, [box.width, box.height, watched?.width, presence]);
+  }, [box.width, box.height, watched?.width, presence, drawn]);
 
   if (watched === undefined || presence === undefined || box.width <= 0) {
     return (
@@ -182,18 +118,7 @@ function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }
     const bounds = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - bounds.left) / scale, y: (event.clientY - bounds.top) / scale };
   };
-  const draw = (phase: "start" | "move" | "end", point: Point) => {
-    const mine = own.current;
-    if (mine === undefined) {
-      return;
-    }
-    session.draw(mine.stroke, phase, point);
-    add(presence.you, mine.stroke, phase, point);
-  };
-  const end = (event: ReactPointerEvent<HTMLDivElement>) => {
-    draw("end", at(event));
-    own.current = undefined;
-  };
+  const end = (event: ReactPointerEvent<HTMLDivElement>) => pencil.end(at(event));
 
   return (
     <div
@@ -215,24 +140,10 @@ function TabMarks({ pointers }: { pointers: ReadonlyMap<number, MemberPointer> }
             return;
           }
           event.currentTarget.setPointerCapture(event.pointerId);
-          drawn.current += 1;
-          own.current = { stroke: drawn.current, told: performance.now() };
-          draw("start", at(event));
+          pencil.begin(at(event));
         }}
-        onPointerMove={(event) => {
-          const now = performance.now();
-          if (now - pointed.current >= POINT_EVERY_MS) {
-            pointed.current = now;
-            session.point(at(event));
-          }
-          const mine = own.current;
-          if (mine === undefined || now - mine.told < DRAW_EVERY_MS) {
-            return;
-          }
-          mine.told = now;
-          draw("move", at(event));
-        }}
-        onPointerLeave={() => session.point()}
+        onPointerMove={(event) => pencil.move(at(event))}
+        onPointerLeave={pencil.leave}
         onPointerUp={end}
         onPointerCancel={end}
       >

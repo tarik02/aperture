@@ -35,8 +35,8 @@ export interface Workbench extends WorkbenchState, Parts {}
 const PartsContext = createContext<Parts | null>(null);
 
 const KEPT: WorkbenchHost["kept"] = {
-  screenshot: "It is in the session's files.",
-  edit: "It is in the session's files, next to the raw recording.",
+  screenshot: "It is in the recording menu and in the session's files.",
+  edit: "It is in the recording menu, next to the raw recording.",
 };
 
 export function WorkbenchProvider({ children, ...props }: WorkbenchProviderProps) {

@@ -21,6 +21,7 @@ import {
 } from "./address.ts";
 import * as Clipboard from "./clipboard.ts";
 import { CODECS, decodable, waysHere } from "./codecs.ts";
+import { type FileDrag, inputBeside, makeDrags, makeFileDrag } from "./drags.ts";
 import type { SessionError } from "./errors.ts";
 import { DragPhase, type Tile, type VideoFrame } from "./gen/aperture/live/v1/live_pb.ts";
 import * as Http from "./http.ts";
@@ -230,6 +231,8 @@ export interface SessionService {
   readonly setView: (view?: View) => Effect.Effect<void>;
   /** What a person does to the watched tab, in the places of the view that was set. */
   readonly input: SessionInput;
+  /** Files dragged over the picture from outside of the program, in the same places. */
+  readonly fileDrag: FileDrag;
   /** Gives the keyboard to the session, as a click on the picture does. */
   readonly focus: Effect.Effect<void>;
   readonly dismissMenu: Effect.Effect<void>;
@@ -1302,7 +1305,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       y: (y - picture.y) * (target.height / picture.height),
     };
   };
-  const { end: endActs, ...input } = makeActs({
+  const { end: endActs, ...acts } = makeActs({
     send,
     keyboard,
     position: placed,
@@ -1323,12 +1326,28 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     dragged: wiring.dragged,
     touchscreen: wiring.touchscreen,
   });
+  const drags = makeDrags(wiring);
+  const input = inputBeside(acts, drags);
+  const within = (at: Point) => {
+    const target = watched();
+    const place = target === undefined ? undefined : placed(at);
+    return (
+      target &&
+      place && {
+        x: Math.min(Math.max(place.x, 0), target.width - 1),
+        y: Math.min(Math.max(place.y, 0), target.height - 1),
+      }
+    );
+  };
+  const fileDrag = makeFileDrag(drags, within);
 
   let resizing: ReturnType<typeof setTimeout> | undefined;
   const setView = (next: View | undefined) => {
     const before = view;
     view = next;
     if (next === undefined) {
+      drags.cancel();
+      fileDrag.leave();
       endActs();
       return;
     }
@@ -1643,6 +1662,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     },
     setView: (next) => Effect.sync(() => setView(next)),
     input,
+    fileDrag,
     focus: Effect.sync(() => attached?.keys.focus({ preventScroll: true })),
     dismissMenu: Effect.sync(() => update({ menu: undefined })),
     copyPicture: (url) => Effect.sync(() => send({ case: "copyPicture", value: { url } })),

@@ -2,6 +2,7 @@ import {
   type ApertureTheme,
   type LeaseItem,
   recordingRuns,
+  useDrawToggle,
   useInputState,
   useLeaseItems,
   useReconnect,
@@ -34,6 +35,19 @@ export function KeyboardAction() {
       onPress={gives ? focusSession : undefined}
     />
   ) : null;
+}
+
+export function DrawAction() {
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
+    <IconButton
+      icon="pencil"
+      label={draw.label}
+      state={{ selected: draw.isDrawing }}
+      variant={draw.isDrawing ? "secondary" : "ghost"}
+      onPress={draw.toggle}
+    />
+  );
 }
 
 const useIsRecording = () => useWorkbench().recordings.recordings.some(recordingRuns);

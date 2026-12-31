@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   use,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -98,6 +99,11 @@ function MenuPopup({
   );
 
   const takeKeyboard = useKeyboardOf(layer, isShown);
+  const { closeByEscape } = useSurface();
+  useEffect(
+    () => (isShown ? closeByEscape(() => levels.current.at(-1)?.takeKey("Escape")) : undefined),
+    [closeByEscape, isShown, levels],
+  );
 
   return (
     <MenuRootContext value={root}>

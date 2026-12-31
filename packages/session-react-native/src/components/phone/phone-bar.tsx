@@ -59,7 +59,7 @@ export function PhoneBar({
 }: PhoneBarProps) {
   const session = useSession();
   const { edges, covered } = useSurface();
-  const { features } = useWorkbench();
+  const { features, drawing, setDrawing } = useWorkbench();
   const { changes } = useInputState();
   const watched = useWatchedTarget();
   const phone = use(PhoneContext);
@@ -129,6 +129,18 @@ export function PhoneBar({
               ) : isRail ? null : (
                 <View style={styles.rest} />
               )}
+              {drawing ? (
+                <IconButton
+                  hidesLabel
+                  isRound
+                  icon="pencil"
+                  label="Stop drawing"
+                  size={PRESSED}
+                  state={{ selected: true }}
+                  variant="secondary"
+                  onPress={() => setDrawing(false)}
+                />
+              ) : null}
               {isRail ? null : people}
               <WorkbenchSlot name="toolbar.end" />
               {features.tabs ? <TabsButton count={targets.length} onPress={onTabs} /> : null}

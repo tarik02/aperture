@@ -2,7 +2,7 @@ export { ApertureSession, type ApertureSessionProps } from "./aperture-session.t
 export { ApertureUIRoot, type ApertureUIRootProps } from "./ui-root.tsx";
 export type { NativeClipboard } from "./clipboard.ts";
 export type { NativeShortcuts } from "./edit-keys.ts";
-export { giveFiles, type NativeFiles, type PickedFile } from "./files.ts";
+export { giveFiles, type NativeFiles, type PickedFile, type SessionFile } from "./files.ts";
 export {
   type KeptSessionOptions,
   type KeptSessionState,
@@ -10,6 +10,7 @@ export {
   useSnapshotOf,
   useVideoUrl,
 } from "./hooks.ts";
+export type { NativePlayer, PlayerViewProps, VideoPlayer, VideoSource } from "./player.ts";
 export {
   type NativeParts,
   type NativePlatform,
@@ -41,8 +42,14 @@ export { useLayout, type WorkbenchLayout } from "./workbench/layout.ts";
 export { WorkbenchMenuSlot } from "./workbench/menu-slot.tsx";
 export { workbenchContributions } from "./workbench/own.ts";
 export { type ClipboardActs, useClipboardActs } from "./workbench/clipboard.ts";
+export { type Files, useFiles } from "./workbench/files.ts";
 export { AddressBar } from "./components/address-bar.tsx";
 export { BrowserViewport, type BrowserViewportProps } from "./components/browser-viewport.tsx";
+export { SessionFilesButton } from "./components/files/files-button.tsx";
+export { FilesSheet, type FilesSheetProps } from "./components/files/files-sheet.tsx";
+export { FilesView, type FilesViewProps } from "./components/files/files-view.tsx";
+export { KeptGallery } from "./components/kept/kept-gallery.tsx";
+export { KeptItems } from "./components/kept/kept-items.tsx";
 export { LeaseOverlay } from "./components/lease-overlay.tsx";
 export { MemberAvatar, type MemberAvatarProps, MemberDot } from "./components/members.tsx";
 export * from "./components/page-menu.tsx";
@@ -74,6 +81,7 @@ export {
   IconButton,
   type IconButtonProps,
 } from "./ui/button.tsx";
+export { Checkbox, type CheckboxProps } from "./ui/checkbox.tsx";
 export { Field, type FieldProps } from "./ui/field.tsx";
 export { HoverCard, type HoverCardProps } from "./ui/hover-card.tsx";
 export { Icon, type IconName, type IconProps } from "./ui/icon.tsx";

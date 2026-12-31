@@ -1,18 +1,19 @@
 import type { Placement } from "@floating-ui/core";
-import { type ReactNode, useRef } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
+import { Pressable, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { TOUCHED } from "../platform.ts";
 import { useFloating } from "./floating.ts";
 import { Floats, useIsShown } from "./floats.tsx";
 import { KeyboardContext, useKeyboardOf } from "./keyboard.ts";
 import { Popup } from "./popup.tsx";
-import type { Anchor, ViewRef } from "./surface.tsx";
+import { type Anchor, useSurface, type ViewRef } from "./surface.tsx";
 import { useBackButton } from "./use-back-button.ts";
 
 export interface PopoverProps {
   readonly label: string;
   readonly anchor: Anchor | undefined;
   readonly placement?: Placement | undefined;
+  readonly style?: StyleProp<ViewStyle>;
   readonly onClose: () => void;
   readonly children: ReactNode;
 }
@@ -27,6 +28,7 @@ function PopoverCard({
   label,
   anchor,
   placement = "bottom",
+  style,
   onClose,
   children,
 }: PopoverProps & { readonly anchor: Anchor }) {
@@ -35,6 +37,9 @@ function PopoverCard({
   useBackButton(onClose, isShown);
   const layer = useRef<ViewRef>(null);
   const takeKeyboard = useKeyboardOf(layer, isShown);
+  const { closeByEscape } = useSurface();
+  const close = useEffectEvent(onClose);
+  useEffect(() => (isShown ? closeByEscape(() => close()) : undefined), [closeByEscape, isShown]);
   return (
     <View
       ref={layer}
@@ -53,7 +58,7 @@ function PopoverCard({
           onPress={onClose}
         />
       ) : null}
-      <Popup accessibilityLabel={label} floating={floating} style={styles.card}>
+      <Popup accessibilityLabel={label} floating={floating} style={[styles.card, style]}>
         <KeyboardContext value={takeKeyboard}>{children}</KeyboardContext>
       </Popup>
     </View>

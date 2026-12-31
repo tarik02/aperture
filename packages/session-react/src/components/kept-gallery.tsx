@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import type { Recording } from "@aperture-browser/session-client";
+import type { Recording, Size } from "@aperture-browser/session-client";
 import {
   Camera,
   ChevronLeft,
@@ -40,36 +38,28 @@ import {
   SliderTrack,
 } from "@aperture-browser/ui/components/slider";
 import { ToggleGroup, ToggleGroupItem } from "@aperture-browser/ui/components/toggle-group";
-import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
-import { useLast } from "@aperture-browser/ui/hooks/use-last";
 import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { cn } from "@aperture-browser/ui/utils";
 import {
-  editOptions,
-  type EditSettings,
-  editSettings,
+  fileNameOf,
   formatDuration,
   formatStarted,
   type Kept,
-  keptOf,
-  recordingIsEdited,
+  keptPage,
+  keptPreview,
+  keptSize,
+  type RecordingTrack,
+  trackAt,
+  type TrackPart,
+  useAwake,
+  useEditAgain,
+  useKeptGallery,
+  useRecordingVideo,
   useSession,
-  useSessionSnapshot,
 } from "@aperture-browser/workbench-core";
-import {
-  useRecordingTimeline,
-  type RecordingTimeline,
-  type TimelineEvent,
-} from "../hooks/use-timeline.ts";
-import { failureText, showNotice } from "../notices.ts";
 import { useWorkbench } from "../workbench/context.tsx";
 import { Thumbnail } from "./menu-parts.tsx";
-import { EditSettingsItems, KeptFacts, keptPreview } from "./recording-menu.tsx";
-
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
+import { EditSettingsItems, KeptFacts } from "./recording-menu.tsx";
 
 /** What the dialog is as wide as until what it shows has told its size. */
 const UNKNOWN: Size = { width: 1280, height: 720 };
@@ -80,44 +70,24 @@ const BARS_STAY_MS = 2500;
 const BAR =
   "aperture:absolute aperture:inset-x-0 aperture:z-10 aperture:flex aperture:items-center aperture:gap-2 aperture:bg-background/70 aperture:backdrop-blur-md aperture:transition-opacity aperture:duration-200";
 
-function useIdleHide(stayMs: number) {
-  const [awake, setAwake] = useState(true);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  const wake = useCallback(() => {
-    setAwake(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setAwake(false), stayMs);
-  }, [stayMs]);
-
-  useEffect(() => {
-    timer.current = setTimeout(() => setAwake(false), stayMs);
-    return () => clearTimeout(timer.current);
-  }, [stayMs]);
-
-  return [awake, wake] as const;
-}
-
 /**
  * One of the session's recordings or screenshots, as large as the window lets it be and no
  * larger than it is: a screenshot as the picture it is, a recording in a player that shows
  * what happened in it. The others are a panel away. Opened by the workbench's `view`.
  */
 export function KeptGallery() {
-  const { recordings, viewed, view } = useWorkbench();
+  const { viewed, view } = useWorkbench();
   const session = useSession();
-  const kept = keptOf(recordings);
-  // What was shown stays while the dialog closes: it leaves as it was, not emptied.
-  const showing = useLast(viewed);
-  const at = kept.findIndex((one) => one.id === showing);
-  const shown = kept[at];
+  const { isOpen, kept, showing, shown, newer, older } = useKeptGallery();
   const [listed, setListed] = useState(false);
   const [size, setSize] = useState<{ id: string; size: Size } | undefined>(undefined);
   const content =
-    (size !== undefined && size.id === shown?.id ? size.size : undefined) ?? sizeOf(shown);
+    (size !== undefined && size.id === shown?.id ? size.size : undefined) ??
+    (shown === undefined ? undefined : keptSize(shown)) ??
+    UNKNOWN;
 
   // The bars show while the pointer moves, and while it rests on one of them.
-  const [awake, wake] = useIdleHide(BARS_STAY_MS);
+  const [awake, wake] = useAwake(BARS_STAY_MS);
   const [onBar, setOnBar] = useState(false);
   const onBars = usePointerBounds({ enter: () => setOnBar(true), leave: () => setOnBar(false) });
   const [playingId, setPlayingId] = useState<string | undefined>(undefined);
@@ -129,17 +99,9 @@ export function KeptGallery() {
   };
   const hidden = bars ? undefined : "aperture:pointer-events-none aperture:opacity-0";
 
-  const step = (by: number) => {
-    const next = kept[at + by];
-    if (next !== undefined) {
-      wake();
-      view(next.id);
-    }
-  };
-
   return (
     <Dialog
-      open={viewed !== undefined}
+      open={isOpen}
       onOpenChange={(open) => {
         if (open) {
           wake();
@@ -200,7 +162,7 @@ export function KeptGallery() {
               {shown === undefined ? null : <KeptFacts kept={shown} />}
               {shown === undefined ? null : (
                 <span className="aperture:min-w-0 aperture:flex-1 aperture:truncate aperture:text-muted-foreground">
-                  {pageOf(shown)}
+                  {keptPage(shown)}
                 </span>
               )}
             </DialogTitle>
@@ -211,13 +173,23 @@ export function KeptGallery() {
                   file={shown.screenshot.file}
                 />
               ) : null}
-              <BarButton label="Newer" disabled={at <= 0} onClick={() => step(-1)}>
+              <BarButton
+                label="Newer"
+                disabled={newer === undefined}
+                onClick={() => {
+                  wake();
+                  newer?.();
+                }}
+              >
                 <ChevronLeft />
               </BarButton>
               <BarButton
                 label="Older"
-                disabled={at < 0 || at >= kept.length - 1}
-                onClick={() => step(1)}
+                disabled={older === undefined}
+                onClick={() => {
+                  wake();
+                  older?.();
+                }}
               >
                 <ChevronRight />
               </BarButton>
@@ -251,20 +223,6 @@ export function KeptGallery() {
       </DialogContent>
     </Dialog>
   );
-}
-
-/** The size a kept thing says it has, before its picture is there to tell. */
-function sizeOf(kept: Kept | undefined): Size {
-  if (kept?.kind === "screenshot" && kept.screenshot.width > 0 && kept.screenshot.height > 0) {
-    return { width: kept.screenshot.width, height: kept.screenshot.height };
-  }
-  return UNKNOWN;
-}
-
-/** The page a kept thing is of. */
-function pageOf(kept: Kept): string {
-  const { title, url } = kept.kind === "screenshot" ? kept.screenshot : kept.recording;
-  return title.trim() === "" ? url : title;
 }
 
 function BarButton({
@@ -304,7 +262,7 @@ function FileLinks({ href, file }: { href: string; file: string }) {
       size="icon-xs"
       aria-label="Download"
       title="Download"
-      render={<a href={href} download={file.split("/").at(-1) ?? ""} />}
+      render={<a href={href} download={fileNameOf(file)} />}
     >
       <Download />
     </Button>
@@ -333,18 +291,15 @@ function RecordingView({
 }) {
   const session = useSession();
   const { recording } = kept;
-  const timeline = useRecordingTimeline(recording);
-  const edited =
-    recording.edit?.state === "finished" && recording.edit.file !== null
-      ? recording.edit.file
-      : undefined;
-  // The edit is what a recording was made for, and what every browser plays.
-  const [raw, setRaw] = useState(false);
-  const playsRaw = raw || edited === undefined;
-  const file = playsRaw ? recording.file : (edited ?? recording.file);
-  // An edit that was made again has the file of the one before, and is another video.
-  const made = playsRaw ? null : (recording.edit?.made_at_ms ?? null);
-  const src = made === null ? session.fileUrl(file) : madeAt(session.fileUrl(file), made);
+  const {
+    hasEdit,
+    isRaw,
+    setRaw,
+    file,
+    url: src,
+    track,
+    duration: told,
+  } = useRecordingVideo(recording);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -364,8 +319,7 @@ function RecordingView({
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
-  const told = playsRaw ? timeline?.duration_ms : timeline?.edited_duration_ms;
-  const duration = told === undefined ? length : told / 1000;
+  const duration = told ?? length;
 
   const toggle = () => {
     const video = videoRef.current;
@@ -428,7 +382,7 @@ function RecordingView({
           onError={() =>
             setFailed(
               recording.failure ??
-                (playsRaw && edited !== undefined
+                (isRaw && hasEdit
                   ? "This browser does not play the raw recording. Download it, or watch the edit."
                   : "This browser does not play the file. Download it instead."),
             )
@@ -461,16 +415,15 @@ function RecordingView({
         <Track
           duration={duration}
           time={time}
-          timeline={timeline}
-          raw={playsRaw}
+          track={track}
           onSeek={(seconds) => {
             onActivity();
             seek(seconds);
           }}
         />
-        {edited === undefined ? null : (
+        {hasEdit ? (
           <ToggleGroup
-            value={[raw ? "raw" : "edit"]}
+            value={[isRaw ? "raw" : "edit"]}
             spacing={0}
             className="aperture:shrink-0 aperture:rounded-md aperture:bg-foreground/10 aperture:p-0.5"
             onValueChange={(next) => {
@@ -489,7 +442,7 @@ function RecordingView({
               title="With the cuts and marks of its edit"
               className={cn(
                 "aperture:h-5 aperture:min-w-0 aperture:rounded aperture:px-1.5 aperture:text-xs aperture:leading-5 aperture:aria-pressed:bg-background",
-                !raw
+                !isRaw
                   ? "aperture:bg-background aperture:shadow-xs"
                   : "aperture:text-muted-foreground aperture:hover:bg-transparent aperture:hover:text-foreground",
               )}
@@ -501,7 +454,7 @@ function RecordingView({
               title="The video as it was recorded"
               className={cn(
                 "aperture:h-5 aperture:min-w-0 aperture:rounded aperture:px-1.5 aperture:text-xs aperture:leading-5 aperture:aria-pressed:bg-background",
-                raw
+                isRaw
                   ? "aperture:bg-background aperture:shadow-xs"
                   : "aperture:text-muted-foreground aperture:hover:bg-transparent aperture:hover:text-foreground",
               )}
@@ -509,7 +462,7 @@ function RecordingView({
               Raw
             </ToggleGroupItem>
           </ToggleGroup>
-        )}
+        ) : null}
         <div className="aperture:flex aperture:shrink-0 aperture:items-center">
           <EditAgain recording={recording} />
           <Button
@@ -529,38 +482,12 @@ function RecordingView({
   );
 }
 
-/**
- * Makes the edit of a recording again, of the same raw video and as chosen here: what the
- * edit there is was made with, until something else is. The new edit takes its place.
- */
 function EditAgain({ recording }: { recording: Recording }) {
-  const session = useSession();
-  const { recordings } = useWorkbench();
-  const allowed = useSessionSnapshot().features.recordings.write;
-  const [chosen, setChosen] = useState<EditSettings | undefined>(undefined);
-  const settings = chosen ?? editSettings(recording.edit?.options);
-  const editing = recordingIsEdited(recording);
-  const edit = useEffectCallback(
-    () =>
-      session.effect.recordings.edit(recording.id, editOptions(settings)).pipe(
-        Effect.tap(() => Effect.sync(() => setChosen(undefined))),
-        Effect.ensuring(Effect.sync(() => recordings.refresh())),
-      ),
-    {
-      onError: (cause) =>
-        showNotice({
-          level: "error",
-          message: "The recording was not edited again",
-          description: failureText(Cause.squash(cause)),
-        }),
-    },
-  );
-
-  // A session that makes no edits has none to make again, and a recording that failed has
-  // no video to make one of.
-  if (recording.edit === null || recording.state !== "finished") {
+  const again = useEditAgain(recording);
+  if (again === undefined) {
     return null;
   }
+  const { settings, choose, isMaking, make } = again;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -570,9 +497,9 @@ function EditAgain({ recording }: { recording: Recording }) {
             variant="ghost"
             size="icon-xs"
             aria-label="Edit again…"
-            title={editing ? "The edit is being made" : "Edit again…"}
+            title={isMaking ? "The edit is being made" : "Edit again…"}
             data-kept-edit-again=""
-            disabled={editing || edit.pending || !allowed}
+            disabled={make === undefined}
           />
         }
       >
@@ -580,87 +507,15 @@ function EditAgain({ recording }: { recording: Recording }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" className="aperture:w-64">
         <DropdownMenuLabel>Edit again</DropdownMenuLabel>
-        <EditSettingsItems settings={settings} onChange={setChosen} />
+        <EditSettingsItems settings={settings} onChange={choose} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem data-kept-edit-make="" onClick={() => edit()}>
+        <DropdownMenuItem data-kept-edit-make="" onClick={make}>
           <Scissors />
           Make the edit
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/** A file's address as of one making of it, which no cache has for another. */
-function madeAt(address: string, made: number): string {
-  const url = new URL(address);
-  url.searchParams.set("made", String(made));
-  return url.toString();
-}
-
-/** What an event of the timeline is, in a few words. */
-function eventLabel(event: TimelineEvent): string {
-  const text = (field: string) => {
-    const value = event[field];
-    return typeof value === "string" ? value : undefined;
-  };
-  switch (event.kind) {
-    case "call": {
-      return `${text("tool") ?? "tool"}${event.ok === false ? " (failed)" : ""}`;
-    }
-    case "press": {
-      const button = text("button") ?? "left";
-      const times = event.count === 2 ? "double " : "";
-      return button === "left" ? `${times}click` : `${times}${button} click`;
-    }
-    case "wheel": {
-      return "scroll";
-    }
-    case "caption": {
-      return text("text") ?? "caption";
-    }
-    default: {
-      return event.kind;
-    }
-  }
-}
-
-/** Pointer moves, wheel turns and keys no further apart than this are one run of them. */
-const RUN_GAP_MS = 300;
-
-/** A stretch of the track: where it is, and what the edit made of it. */
-interface Stretch {
-  readonly start: number;
-  readonly end: number;
-  readonly note: string;
-  readonly cut: boolean;
-}
-
-/** The stretches the edit sped up or cut, in the time of the video that plays. */
-function stretches(timeline: RecordingTimeline, raw: boolean): readonly Stretch[] {
-  const found: Stretch[] = [];
-  let before = 0;
-  for (const piece of timeline.map) {
-    if (raw && piece.raw_start_ms > before) {
-      found.push({ start: before, end: piece.raw_start_ms, note: "Cut from the edit", cut: true });
-    }
-    before = piece.raw_end_ms;
-    if (piece.speed > 1) {
-      const length = piece.raw_end_ms - piece.raw_start_ms;
-      found.push({
-        start: raw ? piece.raw_start_ms : piece.edited_start_ms,
-        end: raw ? piece.raw_end_ms : piece.edited_start_ms + length / piece.speed,
-        note: raw
-          ? `${piece.speed}× faster in the edit`
-          : `${piece.speed}× faster than it happened`,
-        cut: false,
-      });
-    }
-  }
-  if (raw && timeline.duration_ms > before) {
-    found.push({ start: before, end: timeline.duration_ms, note: "Cut from the edit", cut: true });
-  }
-  return found;
 }
 
 /**
@@ -671,16 +526,13 @@ function stretches(timeline: RecordingTimeline, raw: boolean): readonly Stretch[
 function Track({
   duration,
   time,
-  timeline,
-  raw,
+  track,
   onSeek,
 }: {
   /** In seconds, as `time` is. */
   duration: number;
   time: number;
-  timeline: RecordingTimeline | undefined;
-  /** The raw video plays, and not its edit. */
-  raw: boolean;
+  track: RecordingTrack;
   onSeek: (seconds: number) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -688,39 +540,10 @@ function Track({
   const max = Math.max(duration, 0.001);
   const total = Math.max(duration * 1000, 1);
   const share = (ms: number) => `${Math.min(Math.max(ms / total, 0), 1) * 100}%`;
-  const span = (event: TimelineEvent) =>
-    raw
-      ? ([event.at_ms, event.end_ms] as const)
-      : ([event.edited_at_ms, event.edited_end_ms] as const);
-  const events = timeline?.events ?? [];
-  const calls = events.filter((event) => event.kind === "call");
-  const runKinds = ["move", "wheel", "key", "input"];
-  const marks = events.filter((event) => event.kind !== "call" && !runKinds.includes(event.kind));
-  // The pointer's way, the wheel's turns and typing are many small events: each run of them
-  // is one.
-  const runs = (kind: string, label: string) => {
-    const found: { start: number; end: number; label: string }[] = [];
-    for (const event of events) {
-      if (event.kind !== kind) {
-        continue;
-      }
-      const [start, end] = span(event);
-      const before = found.at(-1);
-      if (before !== undefined && start - before.end <= RUN_GAP_MS) {
-        before.end = Math.max(before.end, end);
-      } else {
-        found.push({ start, end, label });
-      }
-    }
-    return found;
-  };
-  const moves = [
-    ...runs("move", "pointer moves"),
-    ...runs("wheel", "scroll"),
-    ...runs("key", "typing"),
-    ...runs("input", "input"),
-  ];
-  const marked = timeline === undefined ? [] : stretches(timeline, raw);
+  const place = ({ start, end }: TrackPart) => ({
+    left: share(start),
+    width: `calc(${share(end)} - ${share(start)})`,
+  });
 
   const msAt = (clientX: number) => {
     const box = trackRef.current?.getBoundingClientRect();
@@ -730,24 +553,7 @@ function Track({
     return Math.min(Math.max((clientX - box.left) / box.width, 0), 1) * total;
   };
 
-  // What is near enough to the pointer to be meant: a few pixels of the track either way.
-  const near = total * 0.012;
-  const there =
-    pointed === undefined
-      ? []
-      : [
-          ...calls.filter(
-            (event) => span(event)[0] - near <= pointed && pointed <= span(event)[1] + near,
-          ),
-          ...marks.filter((event) => Math.abs(span(event)[0] - pointed) <= near),
-        ];
-  const moving =
-    pointed === undefined
-      ? []
-      : moves.filter((run) => run.start - near <= pointed && pointed <= run.end + near);
-  const stretch = marked.find(
-    (one) => pointed !== undefined && one.start <= pointed && pointed <= one.end,
-  );
+  const there = pointed === undefined ? undefined : trackAt(track, pointed, total);
 
   return (
     <Slider
@@ -767,44 +573,35 @@ function Track({
         onPointerMove={(event) => setPointed(msAt(event.clientX))}
         onPointerLeave={() => setPointed(undefined)}
       >
-        {moves.map((run, index) => (
+        {track.runs.map((run, index) => (
           <span
             key={index}
             data-kept-run={run.label}
             className="aperture:absolute aperture:top-1.5 aperture:h-0.5 aperture:min-w-0.5 aperture:rounded-full aperture:bg-foreground/35"
-            style={{
-              left: share(run.start),
-              width: `calc(${share(run.end)} - ${share(run.start)})`,
-            }}
+            style={place(run)}
           />
         ))}
-        {calls.map((event, index) => (
+        {track.calls.map((call, index) => (
           <span
             key={index}
             data-kept-call=""
             className={cn(
               "aperture:absolute aperture:top-2.5 aperture:h-1 aperture:min-w-1 aperture:rounded-full",
-              event.ok === false ? "aperture:bg-destructive" : "aperture:bg-sky-500",
+              call.isFailed ? "aperture:bg-destructive" : "aperture:bg-sky-500",
             )}
-            style={{
-              left: share(span(event)[0]),
-              width: `calc(${share(span(event)[1])} - ${share(span(event)[0])})`,
-            }}
+            style={place(call)}
           />
         ))}
         <SliderTrack className="aperture:absolute aperture:inset-x-0 aperture:top-5 aperture:h-1 aperture:overflow-visible">
           <span className="aperture:pointer-events-none aperture:absolute aperture:inset-0 aperture:overflow-hidden aperture:rounded-full">
-            {marked.map((one, index) => (
+            {track.stretches.map((stretch, index) => (
               <span
                 key={index}
                 className={cn(
                   "aperture:absolute aperture:inset-y-0",
-                  one.cut ? "aperture:bg-foreground/35" : "aperture:bg-amber-500/60",
+                  stretch.isCut ? "aperture:bg-foreground/35" : "aperture:bg-amber-500/60",
                 )}
-                style={{
-                  left: share(one.start),
-                  width: `calc(${share(one.end)} - ${share(one.start)})`,
-                }}
+                style={place(stretch)}
               />
             ))}
             <SliderIndicator />
@@ -815,18 +612,18 @@ function Track({
             className="aperture:h-4 aperture:w-0.5 aperture:rounded-full aperture:bg-primary aperture:opacity-100"
           />
         </SliderTrack>
-        {marks.map((event, index) => (
+        {track.marks.map((mark, index) => (
           <span
             key={index}
-            data-kept-mark={event.kind}
+            data-kept-mark={mark.kind}
             className={cn(
               "aperture:absolute aperture:top-4.5 aperture:size-2 aperture:-translate-x-1/2 aperture:rounded-full aperture:ring-1 aperture:ring-background",
-              event.kind === "caption" ? "aperture:bg-amber-500" : "aperture:bg-foreground/70",
+              mark.kind === "caption" ? "aperture:bg-amber-500" : "aperture:bg-foreground/70",
             )}
-            style={{ left: share(span(event)[0]) }}
+            style={{ left: share(mark.start) }}
           />
         ))}
-        {pointed === undefined ? null : (
+        {pointed === undefined || there === undefined ? null : (
           <span
             data-kept-track-tip=""
             className="aperture:pointer-events-none aperture:absolute aperture:bottom-full aperture:z-10 aperture:mb-1 aperture:flex aperture:w-max aperture:max-w-64 aperture:-translate-x-1/2 aperture:flex-col aperture:gap-0.5 aperture:rounded-md aperture:bg-popover aperture:px-2 aperture:py-1 aperture:text-xs aperture:text-popover-foreground aperture:shadow-md aperture:ring-1 aperture:ring-foreground/10"
@@ -835,22 +632,16 @@ function Track({
             <span className="aperture:text-muted-foreground aperture:tabular-nums">
               {formatDuration(pointed)}
             </span>
-            {there.slice(0, 4).map((event, index) => (
+            {there.told.map(({ label, lasts }, index) => (
               <span key={index} className="aperture:truncate">
-                {eventLabel(event)}
-                {span(event)[1] - span(event)[0] >= 100 ? (
-                  <span className="aperture:text-muted-foreground">
-                    {" "}
-                    · {((span(event)[1] - span(event)[0]) / 1000).toFixed(1)} s
-                  </span>
-                ) : null}
+                {label}
+                {lasts === undefined ? null : (
+                  <span className="aperture:text-muted-foreground"> · {lasts}</span>
+                )}
               </span>
             ))}
-            {there.length === 0
-              ? moving.slice(0, 2).map((run, index) => <span key={index}>{run.label}</span>)
-              : null}
-            {stretch === undefined ? null : (
-              <span className="aperture:text-muted-foreground">{stretch.note}</span>
+            {there.stretch === undefined ? null : (
+              <span className="aperture:text-muted-foreground">{there.stretch}</span>
             )}
           </span>
         )}

@@ -7,14 +7,31 @@ export interface PickedFile {
   readonly type?: string | undefined;
 }
 
-/** How the app has files picked, as `expo-document-picker` does. */
+/** A file of the session, for the app to fetch. */
+export interface SessionFile {
+  readonly name: string;
+  /** It lets whoever has it at the file: hand on what was fetched, and not this. */
+  readonly url: string;
+}
+
+/** What the app does with files, each as far as it can. */
 export interface NativeFiles {
-  /** The files that were picked; none where the picker was dismissed. */
-  readonly pick: (options: { readonly multiple: boolean }) => Promise<readonly PickedFile[]>;
+  /**
+   * Has files picked, as `expo-document-picker` does; none where that was dismissed. Without
+   * it files are uploaded only where a desktop has them dropped.
+   */
+  readonly pick?:
+    | ((options: { readonly multiple: boolean }) => Promise<readonly PickedFile[]>)
+    | undefined;
+  /**
+   * Fetches a file of the session and has it kept or shared, as `expo-file-system` and
+   * `expo-sharing` do. Without it the session's files are listed and cannot be taken out.
+   */
+  readonly save?: ((file: SessionFile) => Promise<void>) | undefined;
 }
 
 /** Reads the file as React Native reads what is on the device: `fetch` may not. */
-const read = ({ uri, name, type }: PickedFile) =>
+export const readFile = ({ uri, name, type }: PickedFile) =>
   new Promise<File>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("GET", uri);
@@ -23,7 +40,7 @@ const read = ({ uri, name, type }: PickedFile) =>
       const blob: Blob = request.response;
       resolve(new File([blob], name, { type: type ?? blob.type }));
     };
-    request.onerror = () => reject(new Error(`${name} was not read`));
+    request.onerror = () => reject(new Error("The file was not read"));
     request.send();
   });
 
@@ -40,7 +57,7 @@ export const giveFiles = async (
 ): Promise<void> => {
   const names: string[] = [];
   for (const one of picked) {
-    const uploaded = await session.upload(await read(one), (progress) =>
+    const uploaded = await session.upload(await readFile(one), (progress) =>
       onProgress?.(one.name, progress),
     );
     names.push(uploaded.name);

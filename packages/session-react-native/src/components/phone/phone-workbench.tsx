@@ -9,7 +9,10 @@ import { StyleSheet, View } from "react-native";
 import { useThumbSide } from "../../ui/side.ts";
 import { useSurface } from "../../ui/surface.tsx";
 import { useWorkbench } from "../../workbench/context.tsx";
+import { useFiles } from "../../workbench/files.ts";
 import { BrowserViewport } from "../browser-viewport.tsx";
+import { FilesSheet } from "../files/files-sheet.tsx";
+import { KeptGallery } from "../kept/kept-gallery.tsx";
 import { PageMenu } from "../page-menu.tsx";
 import { CompactContext } from "../toolbar.tsx";
 import { BarMark } from "./bar-mark.tsx";
@@ -24,13 +27,14 @@ type Opened = "address" | "tabs" | "people" | "menu";
 const RAIL_ROOM = 48;
 
 export function PhoneWorkbench() {
-  const { features } = useWorkbench();
+  const { features, viewed, drawing } = useWorkbench();
   const { edges, covered } = useSurface();
   const side = useThumbSide();
   const { connection, fileRequests } = useSessionSnapshot();
   const watched = useWatchedTarget();
   const lease = useLease();
   const [opened, setOpened] = useState<Opened | undefined>(undefined);
+  const files = useFiles();
   const change = (what: Opened) => (isOpen: boolean) =>
     setOpened((before) => (isOpen ? what : before === what ? undefined : before));
 
@@ -46,6 +50,9 @@ export function PhoneWorkbench() {
   const stays =
     stands ||
     opened !== undefined ||
+    files.open ||
+    viewed !== undefined ||
+    drawing ||
     fileRequests.length > 0 ||
     lease.state === "asked-of-you" ||
     connection.state !== "open" ||
@@ -58,8 +65,9 @@ export function PhoneWorkbench() {
         setPlace("away");
       },
       onMenu: change("menu"),
+      files: { label: files.label, setOpen: files.setOpen },
     }),
-    [setPlace],
+    [setPlace, files.label, files.setOpen],
   );
 
   return (
@@ -96,7 +104,7 @@ export function PhoneWorkbench() {
         />
         <FieldKeyboard
           isAboveBar={side === "bottom" && place === "shown"}
-          isHidden={opened !== undefined}
+          isHidden={opened !== undefined || files.open || viewed !== undefined || drawing}
           onBrought={phone.hideBar}
         />
         {features.tabs ? (
@@ -105,7 +113,9 @@ export function PhoneWorkbench() {
         {features.presence ? (
           <PeopleSheet open={opened === "people"} onOpenChange={change("people")} />
         ) : null}
+        {features.files ? <FilesSheet files={files} /> : null}
         {features.pageMenu ? <PageMenu /> : null}
+        <KeptGallery />
       </CompactContext>
     </PhoneContext>
   );

@@ -25,10 +25,14 @@ import {
   type ViewProps,
   type ViewStyle,
 } from "react-native";
+import { type IncomingFile, useFileDrop } from "./file-drop.ts";
 import { useSnapshotOf, useVideoUrl } from "./hooks.ts";
 import { useOver } from "./over.ts";
 import { type NativePlatform, TOUCHED } from "./platform.ts";
 import { SessionKeys, type SessionKeysHandle } from "./session-keys.tsx";
+import { fade } from "./theme/color.ts";
+import { useTheme } from "./theme/theme.tsx";
+import { Text } from "./ui/text.tsx";
 import type { WheelEvent } from "./wheel.ts";
 
 export interface SessionPictureHandle {
@@ -51,6 +55,8 @@ export interface SessionPictureProps {
   readonly style?: StyleProp<ViewStyle>;
   /** What only shows, laid on the picture and beneath what takes its input. */
   readonly marks?: ReactNode;
+  /** Hears of a file that was dropped on the picture and could not be read. */
+  readonly onUnread?: ((name: string, cause: unknown) => void) | undefined;
   /** Laid over the picture, such as the connection's state. */
   readonly children?: ReactNode;
 }
@@ -96,6 +102,7 @@ export function SessionPicture({
   fits = true,
   style,
   marks,
+  onUnread,
   children,
 }: SessionPictureProps) {
   const snapshot = useSnapshotOf(session);
@@ -103,7 +110,7 @@ export function SessionPicture({
   const [stage, setStage] = useState(NOWHERE);
   const keys = useRef<SessionKeysHandle>(null);
   useImperativeHandle(ref, () => ({ focus: () => focus() }));
-  const { input } = session;
+  const { input, fileDrag } = session;
 
   const watched = snapshot.targets.find((target) => target.tab === snapshot.selected);
   const box = watched === undefined ? NOWHERE : pictureBox(stage, watched);
@@ -228,8 +235,32 @@ export function SessionPicture({
     },
   };
 
+  const readAll = (files: readonly IncomingFile[]) =>
+    Promise.all(
+      files.map((file) =>
+        file.read().catch((cause: unknown) => {
+          onUnread?.(file.name, cause);
+          return undefined;
+        }),
+      ),
+    );
+  const fileDrop = useFileDrop({
+    isOn: gives && snapshot.features.uploads.write,
+    onOver: fileDrag.over,
+    onLeave: fileDrag.leave,
+    onDrop: (at, files) => {
+      void readAll(files).then((read) =>
+        fileDrag.drop(
+          at,
+          read.filter((file) => file !== undefined),
+        ),
+      );
+    },
+  });
+
   return (
     <View
+      {...fileDrop.handlers}
       style={[styles.stage, style]}
       onLayout={({ nativeEvent: { layout } }) =>
         setStage({ width: layout.width, height: layout.height })
@@ -242,6 +273,7 @@ export function SessionPicture({
         </View>
       ) : null}
       {marks}
+      {fileDrop.isOver && snapshot.dragTargetAccepted === false ? <DropHint /> : null}
       <View
         accessibilityLabel={watched?.title}
         style={[StyleSheet.absoluteFill, TOUCHED ? undefined : cursorOf(snapshot.cursor)]}
@@ -253,10 +285,56 @@ export function SessionPicture({
   );
 }
 
+/** For a page that does nothing with files itself: they go to the session's uploads. */
+function DropHint() {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        styles.drop,
+        {
+          backgroundColor: fade(colors.primary, 0.05),
+          borderColor: fade(colors.primary, 0.6),
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.dropSaid,
+          { backgroundColor: fade(colors.popover, 0.95), borderColor: colors.border },
+        ]}
+      >
+        <Text size="xs" tone="popoverForeground" weight="500">
+          Drop to upload
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** The cursors of a desktop have the names of CSS, of which React Native's types know two. */
-const cursorOf = (cursor: string) => ({ cursor }) as unknown as ViewStyle;
+export const cursorOf = (cursor: string) => ({ cursor }) as unknown as ViewStyle;
 
 const styles = StyleSheet.create({
   stage: { flex: 1, overflow: "hidden" },
   picture: { position: "absolute" },
+  drop: {
+    alignItems: "center",
+    borderRadius: 8,
+    borderStyle: "dashed",
+    borderWidth: 2,
+    bottom: 8,
+    left: 8,
+    paddingTop: 16,
+    position: "absolute",
+    right: 8,
+    top: 8,
+  },
+  dropSaid: {
+    borderRadius: 12,
+    borderWidth: 1,
+    boxShadow: "0 4px 6px rgba(0, 0, 0, 0.1)",
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
 });

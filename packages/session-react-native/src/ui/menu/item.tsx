@@ -12,6 +12,8 @@ import { type MenuRow, useMenuRoot, useMenuRow } from "./level.ts";
 export interface RowLook {
   readonly title: string;
   readonly detail?: string | undefined;
+  /** Below the title, as `detail` is. */
+  readonly facts?: ReactNode;
   readonly icon?: IconName | undefined;
   readonly iconColor?: Color | undefined;
   readonly picture?: ReactNode;
@@ -32,6 +34,7 @@ export function MenuRowFace({
   row: { view, isHighlighted, isOpen, point },
   title,
   detail,
+  facts,
   icon,
   iconColor,
   picture,
@@ -83,6 +86,7 @@ export function MenuRowFace({
             {detail}
           </Text>
         )}
+        {facts}
       </View>
       {value === undefined ? null : (
         <Text

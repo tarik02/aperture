@@ -1,6 +1,8 @@
 import type { Restoring } from "@aperture-browser/session-client";
 import {
+  failureText,
   useLease,
+  useNotices,
   useReconnect,
   useSession,
   useSessionSnapshot,
@@ -20,6 +22,7 @@ import { Card } from "./card.tsx";
 import { ConnectionOverlay, Waiting } from "./connection.tsx";
 import { LeaseOverlay } from "./lease-overlay.tsx";
 import { MemberPointers } from "./member-pointers.tsx";
+import { MemberStrokes } from "./strokes/member-strokes.tsx";
 
 export interface BrowserViewportProps {
   readonly style?: StyleProp<ViewStyle>;
@@ -35,6 +38,7 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
   const { features, marks, pictureRef, stageRef } = useWorkbench();
   const { restoring, targets, selected, features: access } = useSessionSnapshot();
   const lease = useLease();
+  const notices = useNotices();
   const isOpen = connection.state === "open";
   const isBare = isOpen && restoring === undefined && targets.length === 0;
   const isWatching = targets.some(({ tab }) => tab === selected);
@@ -49,13 +53,21 @@ export function BrowserViewport({ style }: BrowserViewportProps) {
         session={session}
         marks={
           <>
+            <PortalHost portal={marks} />
             {isOpen && features.presence ? <MemberPointers /> : null}
             {isOpen && features.presence && lease.state === "view-only" ? <ViewOnly /> : null}
-            <PortalHost portal={marks} />
           </>
         }
         style={{ backgroundColor: fade(colors.muted, 0.4) }}
+        onUnread={(name, cause) =>
+          notices.tell({
+            kind: "failed",
+            message: `${name} was not uploaded`,
+            description: failureText(cause),
+          })
+        }
       >
+        {isWatching && features.presence ? <MemberStrokes key={selected} /> : null}
         {isOpen && restoring !== undefined ? <Restored restoring={restoring} /> : null}
         {isBare ? (
           <View style={styles.middle}>

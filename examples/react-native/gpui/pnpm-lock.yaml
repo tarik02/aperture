@@ -14,12 +14,21 @@ importers:
       '@aperture-browser/gpui-webrtc':
         specifier: file:../../../packages/gpui-webrtc
         version: file:../../../packages/gpui-webrtc(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      '@react-native-documents/picker':
+        specifier: 11.0.4
+        version: 11.0.4(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@react-native-gpui/codegen':
         specifier: github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/codegen
         version: https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/codegen(@babel/core@7.29.21(supports-color@8.1.1))
       '@react-native-gpui/core':
         specifier: github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/core
         version: https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/core(@babel/core@7.29.21(supports-color@8.1.1))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      '@react-native-gpui/documents-picker':
+        specifier: 11.0.1
+        version: 11.0.1(@react-native-documents/picker@11.0.4(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))
+      '@react-native-gpui/fs':
+        specifier: 0.0.1-alpha.2
+        version: 0.0.1-alpha.2(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))
       '@react-native-gpui/hermes':
         specifier: github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/hermes
         version: https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/hermes
@@ -741,6 +750,12 @@ packages:
     engines: {node: '>=20.19.4'}
     hasBin: true
 
+  '@react-native-documents/picker@11.0.4':
+    resolution: {integrity: sha512-lbwcBwXMwZ5eTvNI6j/HqPjyB87moRCA8k7EoLCXF4KsLNt2jYDBXkUONX/WcMRMyQEaJPWB77W2zMCcRdX4jw==}
+    peerDependencies:
+      react: '*'
+      react-native: '>=0.79.0'
+
   '@react-native-gpui/cli@https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/cli':
     resolution: {gitHosted: true, path: /packages/cli, tarball: https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094}
     version: 0.89.0-alpha.0
@@ -756,6 +771,17 @@ packages:
     peerDependencies:
       react: 19.3.0
       react-native: 0.89.x
+
+  '@react-native-gpui/documents-picker@11.0.1':
+    resolution: {integrity: sha512-RUTKLMJey3FlHFvXziTO9hM1+Ex0pjT0dUyBBdoBwaeG+Aa45LyZ/9SCYvWDNg93cpHGoa1k6S65XAER1deN1Q==}
+    peerDependencies:
+      '@react-native-documents/picker': 11.0.x
+      react-native: 0.87.x
+
+  '@react-native-gpui/fs@0.0.1-alpha.2':
+    resolution: {integrity: sha512-+BJqLMPjxYYKHK9pxA1X9tTxDaPdYvRHZ+OoJxOzB3Z0dwsPPYiDoSXG4V2gfeJRilkBcki4s8c2aBJeQBfDtA==}
+    peerDependencies:
+      react-native: 0.87.x
 
   '@react-native-gpui/hermes@https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/hermes':
     resolution: {gitHosted: true, path: /packages/hermes, tarball: https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094}
@@ -3152,6 +3178,11 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@react-native-documents/picker@11.0.4(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
+    dependencies:
+      react: 19.3.0
+      react-native: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
+
   '@react-native-gpui/cli@https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/cli': {}
 
   '@react-native-gpui/codegen@https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/codegen(@babel/core@7.29.21(supports-color@8.1.1))':
@@ -3170,6 +3201,15 @@ snapshots:
     transitivePeerDependencies:
       - '@babel/core'
       - '@types/react'
+
+  '@react-native-gpui/documents-picker@11.0.1(@react-native-documents/picker@11.0.4(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))':
+    dependencies:
+      '@react-native-documents/picker': 11.0.4(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      react-native: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
+
+  '@react-native-gpui/fs@0.0.1-alpha.2(react-native@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))':
+    dependencies:
+      react-native: 0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@21.1.2(supports-color@8.1.1))(@react-native/metro-config@0.89.1(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
 
   '@react-native-gpui/hermes@https://codeload.github.com/streetwriters/react-native-gpui/tar.gz/8356c045bc286acf68058f5ec56dc98360a81094#path:/packages/hermes': {}
 

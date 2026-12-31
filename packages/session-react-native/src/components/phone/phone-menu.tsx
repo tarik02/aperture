@@ -1,5 +1,6 @@
 import {
   recordingRuns,
+  useDrawToggle,
   useInputState,
   useSession,
   useWatchedTarget,
@@ -144,6 +145,21 @@ export function PhoneClipboardItem() {
       <SelectAllItem />
     </MenuSub>
   );
+}
+
+export function PhoneDrawItem() {
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
+    <MenuItem icon="pencil" title={draw.label} onPress={draw.toggle} />
+  );
+}
+
+export function PhoneFilesItem() {
+  const { features } = useWorkbench();
+  const { files } = use(PhoneContext);
+  return features.files && files !== undefined ? (
+    <MenuItem icon="folderOpen" title={files.label} onPress={() => files.setOpen(true)} />
+  ) : null;
 }
 
 export function PhoneRecordingItem() {

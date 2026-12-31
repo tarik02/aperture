@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type { Uploaded } from "@aperture-browser/session-client";
 import { useFork, useForkCallback } from "@aperture-browser/ui/hooks/use-effect";
-import { useSession, useSessionSnapshot } from "@aperture-browser/workbench-core";
+import { useSession, useSessionSnapshot } from "../session.tsx";
 
 /** A file on its way into the session. */
 export interface UploadInProgress {
@@ -52,7 +52,8 @@ export function useUploads(enabled = true): UploadsControl {
     }
     return session.effect.uploads.pipe(
       Effect.tap((listed) =>
-        Effect.sync(() => setUploads(listed.toSorted((a, b) => a.name.localeCompare(b.name)))),
+        // By no `toSorted`, which React Native's engine does not have.
+        Effect.sync(() => setUploads([...listed].sort((a, b) => a.name.localeCompare(b.name)))),
       ),
       // The list stays as it was until it is asked for again.
       Effect.ignore,

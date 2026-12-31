@@ -28,14 +28,16 @@ import {
   choiceLabel,
   EDIT_RATES,
   type EditSettings,
-  formatBytes,
   formatDuration,
   formatStarted,
   IDLES,
   type Kept,
+  KEPT_LISTED,
+  keptFacts,
   keptOf,
+  keptPreview,
   PACES,
-  recordingIsEdited,
+  recordingOutcome,
   useRecordingActs,
   useRecordingSettings,
   useSession,
@@ -44,9 +46,6 @@ import {
 } from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
 import { Described, SettingSubTrigger, Thumbnail } from "./menu-parts.tsx";
-
-/** How many recordings that ended and screenshots the menu lists. */
-const LISTED = 6;
 
 /** Starts a recording of the watched tab. */
 export function RecordItem() {
@@ -104,7 +103,7 @@ export function KeptItems() {
   return (
     <>
       <DropdownMenuLabel>Recordings and screenshots</DropdownMenuLabel>
-      {kept.slice(0, LISTED).map((one) => (
+      {kept.slice(0, KEPT_LISTED).map((one) => (
         <DropdownMenuItem
           key={one.id}
           data-kept={one.kind}
@@ -120,7 +119,7 @@ export function KeptItems() {
           </span>
         </DropdownMenuItem>
       ))}
-      {kept.length > LISTED ? (
+      {kept.length > KEPT_LISTED ? (
         <DropdownMenuItem onClick={() => view(kept[0]?.id)}>
           <Images />
           All {kept.length}
@@ -130,49 +129,27 @@ export function KeptItems() {
   );
 }
 
-export function keptPreview(kept: Kept, fileUrl: (path: string) => string): string | undefined {
-  if (kept.kind === "screenshot") {
-    return fileUrl(kept.screenshot.preview);
-  }
-  return kept.recording.preview === null ? undefined : fileUrl(kept.recording.preview);
-}
-
 /** What a kept thing is and how it went, in a line. */
 export function KeptFacts({ kept }: { kept: Kept }) {
   if (kept.kind === "screenshot") {
     return (
       <span className="aperture:truncate aperture:text-xs aperture:text-muted-foreground">
-        Screenshot · {formatBytes(kept.screenshot.bytes)}
+        {keptFacts(kept)}
       </span>
     );
   }
-  const { recording } = kept;
-  const editing = recordingIsEdited(recording);
-  const failed = recording.state === "failed" || recording.edit?.state === "failed";
-  let state = "Finished";
-  if (recording.state === "failed") {
-    state = "Failed";
-  } else if (editing) {
-    state = "Editing";
-  } else if (recording.edit?.state === "failed") {
-    state = "Edit failed";
-  }
-  const facts = [
-    "Recording",
-    recording.duration_ms === null ? undefined : formatDuration(recording.duration_ms),
-    recording.bytes === null ? undefined : formatBytes(recording.bytes),
-    state,
-  ].filter((fact) => fact !== undefined);
+  const outcome = recordingOutcome(kept.recording);
+  const failed = outcome === "Failed" || outcome === "Edit failed";
 
   return (
     <span
-      data-recording-state={state}
+      data-recording-state={outcome}
       className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:text-xs aperture:text-muted-foreground aperture:[&_svg]:size-3 aperture:[&_svg]:shrink-0"
     >
-      {editing ? <Loader2 className="aperture:animate-spin" /> : null}
-      {!editing && failed ? <CircleAlert className="aperture:text-destructive" /> : null}
-      {!editing && !failed ? <CircleCheck className="aperture:text-emerald-600" /> : null}
-      <span className="aperture:truncate">{facts.join(" · ")}</span>
+      {outcome === "Editing" ? <Loader2 className="aperture:animate-spin" /> : null}
+      {failed ? <CircleAlert className="aperture:text-destructive" /> : null}
+      {outcome === "Finished" ? <CircleCheck className="aperture:text-emerald-600" /> : null}
+      <span className="aperture:truncate">{keptFacts(kept)}</span>
     </span>
   );
 }
