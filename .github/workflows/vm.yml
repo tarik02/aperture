@@ -10,6 +10,7 @@ on:
       - crates/cli/src/run.rs
       - crates/release/**
       - crates/runner/src/live/host.rs
+      - crates/runner/src/live/encoders.rs
       - flake.nix
       - flake.lock
 
@@ -70,5 +71,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y kmod cpio squashfs-tools xz-utils zstd
+      - uses: actions/cache@v6.1.0
+        id: mesa
+        with:
+          path: ${{ runner.temp }}/mesa
+          key: vm-mesa-${{ matrix.arch }}-${{ hashFiles('tools/vm-gpu/mesa.sh') }}
+      - name: Package the pinned graphics runtime
+        if: steps.mesa.outputs.cache-hit != 'true'
+        run: bash tools/vm-gpu/mesa.sh "$RUNNER_TEMP/mesa"
       - name: Build Linux guest from this checkout
+        env:
+          APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
         run: bash tools/vm-gpu/archive.sh guest "$RUNNER_TEMP/files"

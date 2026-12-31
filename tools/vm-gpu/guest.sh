@@ -33,20 +33,22 @@ package_guest() (
         find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 --reproducible
     ) | gzip -n -9 >initrd
 
-    # Only store objects, never the local store's db, locks or .links index.
-    mkdir -p "$stage/mesa/nix/store"
-    for path in "$graphics"/nix/store/*; do
-        [[ ${path##*/} =~ ^[a-z0-9]{32}- && $path != *.lock ]] || continue
-        [[ -e root/nix/store/${path##*/} ]] || cp -a --no-preserve=links --reflink=auto "$path" "$stage/mesa/nix/store/"
-    done
-    for path in "$stage"/mesa/nix/store/*-mesa-26.*; do
-        chmod u+w "$path/lib" "$path/share/vulkan/icd.d"
-        find "$path/lib" -name 'libvulkan_*.so' ! -name libvulkan_virtio.so -delete
-        find "$path/share/vulkan/icd.d" -name '*.json' ! -name 'virtio_icd.*' -delete
-    done
     local args=(-all-root -no-xattrs -comp zstd -Xcompression-level 15 -b 1M -processors 2 -noappend -no-progress)
     export SOURCE_DATE_EPOCH=0
-    mksquashfs "$stage/mesa" mesa.sqfs "${args[@]}"
+    if [[ $replacement != --split ]]; then
+        # Only store objects, never the local store's db, locks or .links index.
+        mkdir -p "$stage/mesa/nix/store"
+        for path in "$graphics"/nix/store/*; do
+            [[ ${path##*/} =~ ^[a-z0-9]{32}- && $path != *.lock ]] || continue
+            [[ -e root/nix/store/${path##*/} ]] || cp -a --no-preserve=links --reflink=auto "$path" "$stage/mesa/nix/store/"
+        done
+        for path in "$stage"/mesa/nix/store/*-mesa-26.*; do
+            chmod u+w "$path/lib" "$path/share/vulkan/icd.d"
+            find "$path/lib" -name 'libvulkan_*.so' ! -name libvulkan_virtio.so -delete
+            find "$path/share/vulkan/icd.d" -name '*.json' ! -name 'virtio_icd.*' -delete
+        done
+        mksquashfs "$stage/mesa" mesa.sqfs "${args[@]}"
+    fi
     mksquashfs "$(realpath root)" session.sqfs "${args[@]}"
     local disks=(session.sqfs mesa.sqfs)
     if [[ $replacement == --split ]]; then
@@ -59,19 +61,18 @@ package_guest() (
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 src=$(cd "$(dirname "$0")" && pwd)
+source "$src/mesa.sh"
 case $(uname -sm) in
     'Linux x86_64')
         arch=amd64
         packages=tools
         graphics=stack
-        mesa=1q1p6fz6s8988rgymvxx5m4hsimwz4hc-mesa-26.3.3
         pack=windows/package.sh
         ;;
     'Linux aarch64')
         arch=arm64
         packages=t7
         graphics=m2
-        mesa=wdx1npjfcx030xp7qn67xw4v92s40k18-mesa-26.2.5
         pack=macos-qemu/guest.sh
         ;;
     *) echo 'Build the guest on Linux amd64 or arm64' >&2; exit 1 ;;
@@ -82,22 +83,32 @@ out=$(cd "$1" && pwd)
 mkdir "$out"/{boot,session,mesa,runner}
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work"; rm -rf "$work"' EXIT
+if [[ -n ${APERTURE_VM_MESA_DIR:-} ]]; then
+    mesa_dir=$(cd "$APERTURE_VM_MESA_DIR" && pwd)
+else
+    mesa_dir=$work/mesa
+    bash "$src/mesa.sh" "$mesa_dir"
+fi
 cd "$work"
+[[ -s $mesa_dir/complete-paths ]]
+cp --reflink=auto "$mesa_dir/mesa.sqfs" mesa.sqfs
+# Let the manual-kit entry points check the actual packed drivers.
+unsquashfs -no-progress -d "$graphics" mesa.sqfs "${mesa#/}/lib/dri" "${mesa#/}/lib/libvulkan_virtio.so"
+
 nix build "$src/../..#aperture-vm-session" --out-link session-pkg --print-build-logs
 nix build "$src/../..#aperture-vm-runner" --out-link runner-pkg --print-build-logs
-nix copy --from https://cache.nixos.org --to "local?root=$PWD/$graphics" "/nix/store/$mesa"
 
 mkdir -p root/{bin,data,tmp,run,nix/store} runner/{bin,nix/store}
 cp -a session-pkg/etc root/
 cp -a session-pkg/bin/chromium root/bin/
-ln -s "/nix/store/$mesa" root/run/opengl-driver
+ln -s "$mesa" root/run/opengl-driver
 ln -s "$(realpath runner-pkg)/bin/aperture-runner" runner/bin/aperture-runner
 # The runner disk contains just the wrapper and binaries. Keep the stable
 # runtime (including ffmpeg, GStreamer and the browser) on the session disk.
 cp -a --no-preserve=links --reflink=auto "$(realpath runner-pkg)" runner/nix/store/
-nix path-info -r "$(realpath session-pkg)" "$(realpath runner-pkg)" | sort -u > paths
+nix path-info -r "$(realpath session-pkg)" "$(realpath runner-pkg)" | sort -u | comm -23 - "$mesa_dir/complete-paths" > paths
 while read -r path; do
-    [[ $path -ef session-pkg || $path -ef runner-pkg || -e $graphics$path ]] && continue
+    [[ $path -ef session-pkg || $path -ef runner-pkg ]] && continue
     cp -a --no-preserve=links --reflink=auto "$path" root/nix/store/
 done < paths
 
