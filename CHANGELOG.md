@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.24](https://github.com/tarik02/aperture/compare/v1.0.0-beta.23...v1.0.0-beta.24) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** center click ripples on the cursor in scaled recordings ([#389](https://github.com/tarik02/aperture/issues/389)) ([cd0712b](https://github.com/tarik02/aperture/commit/cd0712be6346618570f5be136c42c1824bdd79a8))
+
 ## [1.0.0-beta.23](https://github.com/tarik02/aperture/compare/v1.0.0-beta.22...v1.0.0-beta.23) (2026-12-31)
 
 
