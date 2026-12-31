@@ -2,6 +2,7 @@ package com.margelo.nitro.aperture
 
 import com.margelo.nitro.core.ArrayBuffer
 import com.margelo.nitro.core.Callback
+import com.margelo.nitro.core.callSync
 import com.margelo.nitro.core.invoke
 import java.time.Duration
 import okhttp3.OkHttpClient
@@ -39,8 +40,8 @@ class HybridSocket private constructor(private val url: String) : HybridSocketSp
     native = client.newWebSocket(Request.Builder().url(url).build(), listener)
   }
 
-  override fun send(message: ArrayBuffer) {
-    native?.send(message.toByteArray().toByteString())
+  override fun send(message: Callback<() -> ArrayBuffer>) {
+    native?.send(message.callSync().toByteArray().toByteString())
   }
 
   override fun close() {

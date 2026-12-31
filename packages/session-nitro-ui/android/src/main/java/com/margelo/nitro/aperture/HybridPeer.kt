@@ -83,7 +83,7 @@ class HybridPeer : HybridPeerSpec() {
   }
 
   private fun <T> negotiate(step: (PeerConnection, Promise<T>) -> Unit): Promise<T> {
-    val promise = Promise.pending<T>()
+    val promise = Promise<T>()
     WebRtc.queue.execute {
       val connection = native
       if (connection == null) {

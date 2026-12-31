@@ -12,7 +12,7 @@ final class HybridPeer: HybridPeerSpec {
   private var native: LKRTCPeerConnection?
   private var channels: [HybridChannel] = []
 
-  init() throws {
+  override init() throws {
     try super.init()
     delegate.onState = { [weak self] next in
       DispatchQueue.main.async { self?.became(next) }
@@ -82,7 +82,7 @@ final class HybridPeer: HybridPeerSpec {
   ) -> any Promise<T> {
     WebRtc.queue.async { [self] in
       guard let native else {
-        promise.reject(withError: RuntimeError("The connection is closed"))
+        promise.reject(error: RuntimeError("The connection is closed"))
         return
       }
       step(native, promise)
@@ -96,7 +96,7 @@ final class HybridPeer: HybridPeerSpec {
         if let offer {
           promise.resolve(result: offer.sdp)
         } else {
-          promise.reject(withError: error ?? RuntimeError("WebRTC made no offer"))
+          promise.reject(error: error ?? RuntimeError("WebRTC made no offer"))
         }
       }
     }
@@ -106,7 +106,7 @@ final class HybridPeer: HybridPeerSpec {
     return negotiate(.pending()) { connection, promise in
       connection.setLocalDescription(LKRTCSessionDescription(type: .offer, sdp: sdp)) { error in
         if let error {
-          promise.reject(withError: error)
+          promise.reject(error: error)
         } else {
           promise.resolve(result: sdp)
         }
@@ -118,7 +118,7 @@ final class HybridPeer: HybridPeerSpec {
     return negotiate(.pending()) { connection, promise in
       connection.setRemoteDescription(LKRTCSessionDescription(type: .answer, sdp: sdp)) { error in
         if let error {
-          promise.reject(withError: error)
+          promise.reject(error: error)
         } else {
           promise.resolve()
         }

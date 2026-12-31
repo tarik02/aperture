@@ -62,9 +62,10 @@ final class HybridSocket: HybridSocketSpec, @unchecked Sendable {
     }
   }
 
-  func send(message: ArrayBuffer) throws {
+  func send(message: any Callback<(), ArrayBuffer>) throws {
+    let bytes = try message.callSync().toData(copyIfNeeded: true)
     // Messages leave in the order they were given. One that could not be sent has the connection end.
-    task.send(.data(message.toData(copyIfNeeded: true))) { [task] error in
+    task.send(.data(bytes)) { [task] error in
       if error != nil {
         task.cancel(with: .abnormalClosure, reason: nil)
       }

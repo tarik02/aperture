@@ -1,6 +1,8 @@
 package com.margelo.nitro.aperture
 
 import com.margelo.nitro.core.ArrayBuffer
+import com.margelo.nitro.core.Callback
+import com.margelo.nitro.core.callSync
 import java.nio.ByteBuffer
 import livekit.org.webrtc.DataChannel
 
@@ -24,9 +26,9 @@ class HybridChannel : HybridChannelSpec(), DataChannel.Observer {
     native = null
   }
 
-  override fun send(message: ArrayBuffer) {
+  override fun send(message: Callback<() -> ArrayBuffer>) {
     // JavaScript's memory is gone by the time the queue gets there.
-    val bytes = message.toByteArray()
+    val bytes = message.callSync().toByteArray()
     WebRtc.queue.execute {
       if (isOpen) {
         native?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true))

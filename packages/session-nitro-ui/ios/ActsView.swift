@@ -1,4 +1,5 @@
 internal import NitroModules
+internal import NitroModulesCxx
 internal import NitroUIErrorReporting
 internal import UIKit
 
@@ -59,8 +60,7 @@ final class ActsView: UIView {
     }
     for touch in touches {
       if touch.type == .indirectPointer {
-        let mask = event?.buttonMask ?? .primary
-        let button: MouseButton = mask.contains(.secondary) ? .right : mask.contains(.button(3)) ? .middle : .left
+        let button = MouseButton(event?.buttonMask ?? .primary)
         buttons[ObjectIdentifier(touch)] = button
         pressed(button, true, touch, event)
       } else {
@@ -101,17 +101,18 @@ final class ActsView: UIView {
 
   private func touched(_ phase: FingerPhase, _ touch: UITouch, _ number: Int) {
     let place = touch.preciseLocation(in: self)
-    let finger = FingerPlace(id: Double(number), x: place.x, y: place.y, time: touch.timestamp * 1000)
+    let finger = FingerPlace(id: Double(number), x: Double(place.x), y: Double(place.y), time: touch.timestamp * 1000)
     ask { try onFinger?.callSync(phase, finger) }
   }
 
   private func pressed(_ button: MouseButton, _ isPressed: Bool, _ touch: UITouch, _ event: UIEvent?) {
     let place = touch.location(in: self)
-    ask { try onButton?.callSync(button, isPressed, place.x, place.y, HeldModifiers(event?.modifierFlags ?? [])) }
+    let modifiers = HeldModifiers(event?.modifierFlags ?? [])
+    ask { try onButton?.callSync(button, isPressed, Double(place.x), Double(place.y), modifiers) }
   }
 
   private func moved(to place: CGPoint) {
-    ask { try onMove?.callSync(place.x, place.y) }
+    ask { try onMove?.callSync(Double(place.x), Double(place.y)) }
   }
 
   @objc private func hovered(_ pointer: UIHoverGestureRecognizer) {
@@ -132,7 +133,11 @@ final class ActsView: UIView {
     guard by != .zero else { return }
     let place = wheel.location(in: self)
     // The page goes with the fingers: what the wheel turns by is the other way.
-    ask { try onWheel?.callSync(place.x, place.y, -by.x, -by.y, .pixels, HeldModifiers(wheel.modifierFlags)) }
+    let modifiers = HeldModifiers(wheel.modifierFlags)
+    ask {
+      try onWheel?.callSync(
+        Double(place.x), Double(place.y), Double(-by.x), Double(-by.y), TurnedBy.pixels, modifiers)
+    }
   }
 
   // MARK: Keys

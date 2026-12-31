@@ -26,25 +26,36 @@ enum KeyNames {
     .keypadSlash: "NumpadDivide", .keypadPeriod: "NumpadDecimal",
   ]
 
-  private static func numbered(_ usage: UIKeyboardHIDUsage) -> String? {
-    let place = usage.rawValue
-    func after(_ first: UIKeyboardHIDUsage) -> Int { return place - first.rawValue }
-    switch usage {
-    case .keyboardA ... .keyboardZ: return "Key\(Character(UnicodeScalar(UInt8(65 + after(.keyboardA)))))"
-    case .keyboard1 ... .keyboard9: return "Digit\(1 + after(.keyboard1))"
-    case .keypad1 ... .keypad9: return "Numpad\(1 + after(.keypad1))"
-    case .keyboardF1 ... .keyboardF12: return "F\(1 + after(.keyboardF1))"
-    default: return nil
+  private static let numbered: [UIKeyboardHIDUsage: String] = {
+    var names: [UIKeyboardHIDUsage: String] = [:]
+    func name(from first: UIKeyboardHIDUsage, _ all: [String]) {
+      for (step, code) in all.enumerated() {
+        if let usage = UIKeyboardHIDUsage(rawValue: first.rawValue + step) {
+          names[usage] = code
+        }
+      }
     }
+    name(from: .keyboardA, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { "Key\($0)" })
+    name(from: .keyboard1, (1...9).map { "Digit\($0)" })
+    name(from: .keypad1, (1...9).map { "Numpad\($0)" })
+    return names
+  }()
+
+  private static let functions = (1...12).map { "F\($0)" }
+
+  private static func function(_ usage: UIKeyboardHIDUsage) -> String? {
+    let step = usage.rawValue - UIKeyboardHIDUsage.keyboardF1.rawValue
+    return functions.indices.contains(step) ? functions[step] : nil
   }
 
   static func isNamed(_ usage: UIKeyboardHIDUsage) -> Bool {
-    return named[usage] != nil || (.keyboardF1 ... .keyboardF12).contains(usage)
+    return named[usage] != nil || function(usage) != nil
   }
 
   /** None for a key that there is no name for here. */
   static func hardKey(_ key: UIKey) -> HardKey? {
-    guard let code = named[key.keyCode] ?? writing[key.keyCode] ?? numbered(key.keyCode) else { return nil }
+    guard let code = named[key.keyCode] ?? function(key.keyCode) ?? writing[key.keyCode] ?? numbered[key.keyCode]
+    else { return nil }
     let flags = key.modifierFlags
     let written = flags.isDisjoint(with: [.control, .command]) ? key.characters : key.charactersIgnoringModifiers
     return HardKey(
@@ -58,11 +69,5 @@ enum KeyNames {
       return modifier
     }
     return code == "NumpadEnter" ? "Enter" : code
-  }
-}
-
-extension UIKeyboardHIDUsage: @retroactive Comparable {
-  public static func < (one: UIKeyboardHIDUsage, other: UIKeyboardHIDUsage) -> Bool {
-    return one.rawValue < other.rawValue
   }
 }

@@ -25,10 +25,10 @@ final class HybridChannel: HybridChannelSpec {
     DispatchQueue.main.async { self.isOpen = false }
   }
 
-  func send(message: ArrayBuffer) throws {
-    let data = message.toData(copyIfNeeded: true)
+  func send(message: any Callback<(), ArrayBuffer>) throws {
+    let sent = LKRTCDataBuffer(data: try message.callSync().toData(copyIfNeeded: true), isBinary: true)
     WebRtc.queue.async { [self] in
-      _ = native?.sendData(LKRTCDataBuffer(data: data, isBinary: true))
+      _ = native?.sendData(sent)
     }
   }
 }

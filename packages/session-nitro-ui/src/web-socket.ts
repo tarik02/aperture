@@ -36,7 +36,7 @@ export class SessionSocket extends Listeners<SocketEvents> {
   }
 
   send(message: Uint8Array<ArrayBuffer>): void {
-    this.#native.send(whole(message));
+    this.#native.send(() => whole(message));
   }
 
   close(): void {

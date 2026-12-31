@@ -17,7 +17,7 @@ export declare class Socket extends HybridObject {
     onBytes: (message: ArrayBuffer) => void,
     onClose: (code: number, reason: string) => void,
   ): void;
-  /** Messages leave in the order they are given. */
-  send(message: ArrayBuffer): void;
+  /** Messages leave in the order they are given. Asked for at once, see `Channel`. */
+  send(message: () => ArrayBuffer): void;
   close(): void;
 }

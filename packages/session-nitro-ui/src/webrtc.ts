@@ -43,7 +43,7 @@ class PeerChannel {
   }
 
   send(message: Uint8Array<ArrayBuffer>): void {
-    this.native.send(whole(message));
+    this.native.send(() => whole(message));
   }
 }
 
