@@ -327,10 +327,10 @@ impl Ready {
         }
         self.mobile = mobile;
         let next = if mobile {
-            // A viewport as narrow as a phone's was asked for a phone already: the tab
-            // keeps it, and had none of a desktop's to come back to.
+            // A phone may have sized the tab before taking it. Only a size of the
+            // tab's own is then a desktop viewport to come back to.
             let asked = self.asked.filter(|asked| asked.width < NARROWEST);
-            self.desktop = asked.is_none().then_some(now);
+            self.desktop = (self.own || asked.is_none()).then_some(now);
             asked.unwrap_or(PHONE)
         } else {
             self.desktop.take().unwrap_or(otherwise)
