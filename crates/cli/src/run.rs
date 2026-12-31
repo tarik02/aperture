@@ -217,7 +217,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     let url = format!("http://{}", started.address);
 
     let ready = tokio::select! {
-        ready = ready(&mut started.child, &url, &started.token, Duration::from_secs(5)) => ready,
+        ready = ready(&mut started.child, &url, &started.token, Duration::from_secs(5), Duration::from_secs(1)) => ready,
         () = interrupted() => return Ok(code(started.stop().await?)),
     };
     if let Err(err) = ready {
@@ -269,6 +269,7 @@ async fn ready(
     url: &str,
     token: &str,
     probe_timeout: Duration,
+    retry: Duration,
 ) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
         .no_proxy()
@@ -295,7 +296,7 @@ async fn ready(
                 anyhow::bail!("the session refused its token: {status}");
             }
         }
-        tokio::time::sleep(probe_timeout / 5).await;
+        tokio::time::sleep(retry).await;
     }
 }
 

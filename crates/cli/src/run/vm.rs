@@ -3,7 +3,7 @@
 use std::{
     fs::{self, File},
     io::Write,
-    net::TcpListener,
+    net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
     time::Duration,
@@ -19,8 +19,30 @@ use tracing::warn;
 
 use super::Run;
 
-const PORT: u16 = if cfg!(windows) { 29768 } else { 39785 };
-const SHARED: &str = "frames.raw";
+const PREFERRED_PORT: u16 = if cfg!(windows) { 29768 } else { 39785 };
+
+struct Session {
+    port: u16,
+    auth: String,
+    shared: Option<String>,
+}
+
+impl Session {
+    fn reserve(kit: &Path, shared: bool) -> anyhow::Result<(Self, TcpListener)> {
+        let preferred = (Ipv4Addr::LOCALHOST, PREFERRED_PORT);
+        let listener = match TcpListener::bind(preferred) {
+            Ok(socket) if !kit.join(format!("auth-{PREFERRED_PORT}.raw")).exists() => socket,
+            Ok(_) | Err(_) => TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?,
+        };
+        let port = listener.local_addr()?.port();
+        let session = Self {
+            port,
+            auth: format!("auth-{port}.raw"),
+            shared: shared.then(|| format!("frames-{port}.raw")),
+        };
+        Ok((session, listener))
+    }
+}
 
 struct Scratch(PathBuf);
 
@@ -67,7 +89,7 @@ struct Encoder {
 
 async fn encoder(
     kit: &Path,
-    shared: bool,
+    shared: Option<&str>,
     key: &str,
     bridge: Option<&str>,
 ) -> anyhow::Result<Encoder> {
@@ -77,8 +99,8 @@ async fn encoder(
     if let Some(namespace) = bridge {
         command.env("APERTURE_BRIDGE_KEY", namespace);
     }
-    if shared {
-        command.arg(SHARED);
+    if let Some(file) = shared {
+        command.arg(file);
     }
     let mut child = command
         .current_dir(kit)
@@ -130,10 +152,11 @@ fn qemu(
     kit: &Path,
     guest: &Guest,
     run: &Run,
-    auth: &str,
+    session: &Session,
     bridge: Option<&str>,
     embedded: Option<(TcpListener, &str)>,
 ) -> anyhow::Result<Child> {
+    let port = session.port;
     let memory = run
         .vm_memory
         .unwrap_or(if run.gpu_frames { 2048 } else { 4096 });
@@ -151,6 +174,9 @@ fn qemu(
                 "sdl,gl=on",
             ])
             .args(["-append", "console=ttyS0 loglevel=4 panic=1"]);
+        if run.gpu_frames {
+            command.args(["-bios", "qboot.rom"]);
+        }
         command
     } else {
         let binary = if embedded.is_some() {
@@ -168,13 +194,13 @@ fn qemu(
                 "-device",
                 "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=1G,blob-alignment=on",
             ])
-            .args(["-append", "console=ttyAMA0 earlycon panic=1"]);
-        if run.shared_frames {
+            .args(["-append", "console=ttyAMA0 quiet panic=1"]);
+        if let Some(shared) = &session.shared {
             command
                 .args(["-machine", "virt,accel=hvf,nvdimm=on"])
                 .arg("-object")
                 .arg(format!(
-                    "memory-backend-file,id=buf,mem-path={SHARED},size=64M,share=on"
+                    "memory-backend-file,id=buf,mem-path={shared},size=64M,share=on"
                 ))
                 .args(["-device", "nvdimm,memdev=buf,addr=0x140000000"]);
         } else {
@@ -214,14 +240,14 @@ fn qemu(
         .arg("-initrd")
         .arg(guest.boot.join("initrd"))
         .arg("-serial")
-        .arg(format!("file:guest-{PORT}.log"))
+        .arg(format!("file:guest-{port}.log"))
         .args(["-device", "virtio-net-pci,netdev=net0,romfile="])
         .arg("-netdev")
-        .arg(format!("user,id=net0,hostfwd=tcp:127.0.0.1:{PORT}-:7900"));
+        .arg(format!("user,id=net0,hostfwd=tcp:127.0.0.1:{port}-:7900"));
     let drives = [
         guest.session.as_path(),
         guest.mesa.as_path(),
-        Path::new(auth),
+        Path::new(&session.auth),
     ];
     for (id, file) in drives
         .into_iter()
@@ -243,15 +269,21 @@ fn qemu(
     command.spawn().context("failed to start QEMU")
 }
 
-async fn session(vm: &mut Child, token: &str, run: &Run) -> anyhow::Result<ExitCode> {
-    let url = format!("http://127.0.0.1:{PORT}");
+async fn session(vm: &mut Child, port: u16, token: &str, run: &Run) -> anyhow::Result<ExitCode> {
+    let url = format!("http://127.0.0.1:{port}");
     // QEMU may accept a forwarded connection before Linux has brought up its network.
     timeout(
         Duration::from_secs(60),
-        super::ready(vm, &url, token, Duration::from_millis(750)),
+        super::ready(
+            vm,
+            &url,
+            token,
+            Duration::from_millis(750),
+            Duration::from_millis(30),
+        ),
     )
     .await
-    .with_context(|| format!("VM startup timed out; see guest-{PORT}.log"))??;
+    .with_context(|| format!("VM startup timed out; see guest-{port}.log"))??;
     let tab = if run.demo {
         reqwest::Client::builder()
             .no_proxy()
@@ -303,7 +335,7 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
     let result = tokio::select! {
         biased;
         () = &mut interrupt => Ok(ExitCode::SUCCESS),
-        result = session(&mut vm.child, &vm.token, run) => result,
+        result = session(&mut vm.child, vm.port, &vm.token, run) => result,
         result = monitor(&mut vm.encoder) => result,
     };
     let _ = vm.child.kill().await;
@@ -321,6 +353,7 @@ async fn monitor(helper: &mut Option<Encoder>) -> anyhow::Result<ExitCode> {
 }
 
 struct Vm {
+    port: u16,
     child: Child,
     encoder: Option<Encoder>,
     token: String,
@@ -329,22 +362,22 @@ struct Vm {
 }
 
 async fn start(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<Vm> {
-    let name = format!("auth-{PORT}.raw");
-    let (auth, mut file) = Scratch::create(kit.join(&name), 4096)?;
-    let shared = if run.shared_frames {
-        Some(Scratch::create(kit.join(SHARED), 64 << 20)?.0)
+    let (session, reservation) = Session::reserve(kit, run.shared_frames)?;
+    let (auth, mut file) = Scratch::create(kit.join(&session.auth), 4096)?;
+    let shared = if let Some(name) = &session.shared {
+        Some(Scratch::create(kit.join(name), 64 << 20)?.0)
     } else {
         None
     };
     let key = secret();
     let bridge = run.gpu_frames.then(secret);
     let embedded = if cfg!(target_os = "macos") && run.gpu_frames {
-        Some(TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?)
+        Some(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?)
     } else {
         None
     };
     let helper = if run.host_encode && embedded.is_none() {
-        let start = encoder(kit, run.shared_frames, &key, bridge.as_deref());
+        let start = encoder(kit, session.shared.as_deref(), &key, bridge.as_deref());
         Some(
             timeout(Duration::from_secs(15), start)
                 .await
@@ -363,14 +396,14 @@ async fn start(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<Vm> {
         file.write_all(namespace.as_bytes())?;
     }
     drop(file);
-    TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, PORT))
-        .with_context(|| format!("port {PORT} already in use"))?;
+    drop(reservation);
     Ok(Vm {
+        port: session.port,
         child: qemu(
             kit,
             guest,
             run,
-            &name,
+            &session,
             bridge.as_deref(),
             embedded.map(|socket| (socket, key.as_str())),
         )?,
