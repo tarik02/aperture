@@ -62,9 +62,12 @@ const roomOf = ({ width = 0, height = 0 }: EventPayload): Size => ({
  */
 const PROBE: StyleDesc = { position: "absolute", top: 0, left: 0, width: 0.51, height: 0.34 };
 
+/** Scales are told in this many parts of 1, which the length of a pixel is not exact to. */
+const SCALE_PARTS = 120;
+
 const scaleOf = ({ width = 0, height = 0 }: EventPayload) => {
   const pixel = height > 0 ? height : width;
-  return pixel > 0 ? 1 / pixel : 1;
+  return pixel > 0 ? Math.round(SCALE_PARTS / pixel) / SCALE_PARTS : 1;
 };
 
 const NOWHERE: Size = { width: 0, height: 0 };
@@ -136,6 +139,10 @@ export function SessionPicture({
     }
   }, [session, settled]);
 
+  useLayoutEffect(() => {
+    // An image without a source says so in the place of it, until the first frame.
+    image.current?.setImagePixels(1, 1, new Uint8Array(4));
+  }, []);
   useEffect(() => {
     let unwatch: (() => void) | undefined;
     const unsubscribe = session.onVideo((stream) => {

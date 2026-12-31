@@ -16,7 +16,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build:native": "napi build --platform --release --esm --no-const-enum --manifest-path native/Cargo.toml --output-dir native --js index.js --dts index.d.ts",
+    "build:native": "napi build --platform --release --no-js --no-const-enum --no-dts-header --manifest-path native/Cargo.toml --output-dir native --dts index.d.ts",
     "typecheck": "effect-tsgo tsc --noEmit",
     "example": "bun example/app.tsx"
   },

@@ -119,15 +119,17 @@ export const makeSessionKeys = (session: Session): SessionKeys => {
       held.set(event.key ?? "", press);
     },
     up: (event) => {
-      const press = held.get(event.key ?? "");
-      held.delete(event.key ?? "");
+      const name = event.key ?? "";
+      const press = held.get(name);
+      if (press !== undefined) {
+        held.delete(name);
+        input.keyUp({ ...press, ...modifiersOf(event.modifiers) });
+      }
       // Nothing tells of a modifier that is let go of by itself, nor of a key that has another
       // name by now, as after Shift was: with the last key all of them are.
       if (press === undefined || held.size === 0) {
         letGo();
-        return;
       }
-      input.keyUp({ ...press, ...modifiersOf(event.modifiers) });
     },
     blur: letGo,
   };

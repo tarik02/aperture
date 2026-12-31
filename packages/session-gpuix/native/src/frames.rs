@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures::{
-    FutureExt, StreamExt,
+    FutureExt, Stream, StreamExt,
     channel::{mpsc, oneshot},
     executor::block_on,
     select,
@@ -118,12 +118,20 @@ pub struct Feed {
 
 impl Feed {
     pub fn of(track: RtcVideoTrack) -> Self {
+        Self::from(move || NativeVideoStream::new(track))
+    }
+
+    /// Of a stream that is opened on the feed's own thread.
+    pub fn from<Frames>(open: impl FnOnce() -> Frames + Send + 'static) -> Self
+    where
+        Frames: Stream<Item = BoxVideoFrame> + Unpin + Send,
+    {
         let shared = Arc::<Shared>::default();
         let (watched, mut news) = mpsc::unbounded::<()>();
         let (held, released) = oneshot::channel::<()>();
         let feeding = shared.clone();
         let feed = async move {
-            let mut frames = NativeVideoStream::new(track).fuse();
+            let mut frames = open().fuse();
             let mut released = released.fuse();
             // A page that rests sends no more frames: whoever comes later is shown the last one.
             let mut last = None;
