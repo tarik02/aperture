@@ -1,0 +1,30 @@
+{
+  "name": "aperture-example-nitro-ui",
+  "version": "0.0.0",
+  "private": true,
+  "description": "One session on a phone or a tablet, in an app that NitroUI draws.",
+  "type": "module",
+  "scripts": {
+    "android": "nitro-ui android",
+    "ios": "nitro-ui ios",
+    "native": "nitro-ui prepare",
+    "start": "nitro-ui start",
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*",
+    "@aperture-browser/session-nitro-ui": "workspace:*",
+    "effect": "catalog:",
+    "nitro-core": "catalog:nitro-ui",
+    "nitro-networking": "catalog:nitro-ui",
+    "nitro-ui-cli": "catalog:nitro-ui",
+    "nitro-ui-core": "catalog:nitro-ui",
+    "nitro-ui-renderer": "catalog:nitro-ui",
+    "nitro-ui-runtime": "catalog:nitro-ui",
+    "react": "catalog:nitro-ui"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "bun": "catalog:nitro-ui"
+  }
+}

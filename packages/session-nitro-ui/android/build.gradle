@@ -1,0 +1,5 @@
+dependencies {
+  // LiveKit's build of WebRTC, whose classes have names of their own: an app may have another one beside it.
+  implementation("io.github.webrtc-sdk:android-prefixed:150.7871.10")
+  implementation("com.squareup.okhttp3:okhttp:5.5.1")
+}

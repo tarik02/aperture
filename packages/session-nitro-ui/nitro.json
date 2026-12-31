@@ -1,0 +1,8 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "environment": "bare",
+  "cxxNamespace": ["aperture"],
+  "apple": { "moduleName": "ApertureSession" },
+  "android": { "namespace": ["aperture"], "cxxLibName": "ApertureSession" },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

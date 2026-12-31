@@ -2,6 +2,7 @@ packages:
   - apps/*
   - packages/*
   - extensions/*
+  - examples/*
   - e2e
   - tools
 
@@ -81,6 +82,17 @@ catalogs:
     react: "^19.2.7"
     react-dom: "^19.2.7"
 
+  # Exact, and in lockstep: an app builds the native half of each from the package itself.
+  nitro-ui:
+    bun: 1.5.0
+    nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+    nitro-networking: 0.8.0
+    nitro-ui-cli: 0.8.0
+    nitro-ui-core: 0.8.0
+    nitro-ui-renderer: 0.8.0
+    nitro-ui-runtime: 0.8.0
+    react: 19.3.0
+
 catalogMode: strict
 
 overrides:
@@ -101,6 +113,7 @@ peerDependencyRules:
     vitest: "*"
 
 allowBuilds:
+  bun: true
   "@parcel/watcher": false
   vue-demi: false
   esbuild: true

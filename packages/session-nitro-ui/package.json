@@ -1,0 +1,43 @@
+{
+  "name": "@aperture-browser/session-nitro-ui",
+  "version": "1.0.0-beta.22",
+  "private": true,
+  "description": "One Aperture session in an app that NitroUI draws: its picture, its sound and what a person does to it.",
+  "homepage": "https://github.com/tarik02/aperture#readme",
+  "bugs": "https://github.com/tarik02/aperture/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02/aperture.git",
+    "directory": "packages/session-nitro-ui"
+  },
+  "type": "module",
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsc --noEmit"
+  },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "nitro-core": "catalog:nitro-ui",
+    "nitro-ui-core": "catalog:nitro-ui",
+    "nitro-ui-renderer": "catalog:nitro-ui",
+    "react": "catalog:nitro-ui"
+  },
+  "peerDependencies": {
+    "effect": "catalog:peers",
+    "nitro-core": "catalog:nitro-ui",
+    "nitro-ui-core": "catalog:nitro-ui",
+    "nitro-ui-renderer": "catalog:nitro-ui",
+    "react": "catalog:peers"
+  }
+}

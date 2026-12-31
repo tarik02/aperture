@@ -1,0 +1,8 @@
+.nitro/
+nitro-env.d.ts
+**/xcuserdata/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+android/**/.cxx/
