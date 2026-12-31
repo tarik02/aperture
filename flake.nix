@@ -1012,6 +1012,20 @@
         packages = {
           default = aperture;
           inherit aperture container;
+          aperture-vm-root =
+            pkgs.runCommand "aperture-vm-root-${version}" { nativeBuildInputs = [ pkgs.makeWrapper ]; }
+              ''
+                mkdir -p $out/bin
+                cp -r ${pkgs.dockerTools.fakeNss}/etc $out/
+                chmod u+w $out/etc
+                cp -r ${pkgs.dockerTools.caCertificates}/etc/. $out/etc/
+                makeWrapper ${apertureUnwrapped}/bin/aperture-runner $out/bin/aperture-runner \
+                  ${lib.escapeShellArgs runnerTools} \
+                  --set-default APERTURE_TAR ${lib.getExe pkgs.gnutar} \
+                  --set-default APERTURE_ZSTD ${lib.getExe pkgs.zstd} \
+                  --set-default APERTURE_CHROMIUM ${lib.getExe' runtimeChromium "chromium"} \
+                  --set-default APERTURE_CERTUTIL ${lib.getExe' pkgs.nssTools "certutil"}
+              '';
           aperture-unwrapped = apertureUnwrapped;
           aperture-dependencies = programsDependencies;
           aperture-workbench = workbench;

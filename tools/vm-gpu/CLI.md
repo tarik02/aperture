@@ -1,5 +1,37 @@
 # Experimental local QEMU sessions
 
+## Download a matched runtime
+
+On Windows x64 (WHPX, NVIDIA with NVENC API 13) or Apple Silicon (macOS 27 or later), use a CLI and release that include GPU runtime support:
+
+```sh
+aperture run --gpu
+aperture run --gpu --demo --no-open
+```
+
+The first run downloads two archives: a host QEMU kit and a Linux guest of the same version. Each must match its SHA-256 in the release's `SHA256SUMS` before extraction. On later runs the CLI reuses both, without a network request for a fixed version. `--runner-version nightly` resolves a version online. An older release without GPU assets will fail rather than start another engine or pull a container. Use `--container --gpu` to choose the older container path explicitly. On Linux, `--gpu` still uses a container.
+
+**Distribution status:** No public VM assets are published by this workflow. The first users need a trusted private mirror (below) or a manual kit. Keep all components private until corresponding sources, licenses and notices are ready for distribution. Do not copy the temporary session files into release archives.
+
+## Build a private release
+
+From the same checkout and version on each builder, run:
+
+| Asset | Builder | Command |
+| --- | --- | --- |
+| Windows host | x86_64 Linux | `bash tools/vm-gpu/archive.sh host files` |
+| macOS host | Apple Silicon | `bash tools/vm-gpu/archive.sh host files` |
+| Windows guest | x86_64 Linux | `bash tools/vm-gpu/archive.sh guest files` |
+| macOS guest | arm64 Linux | `bash tools/vm-gpu/archive.sh guest files` |
+
+See [.github/workflows/vm.yml](../../.github/workflows/vm.yml) for build dependencies. Hosts use the [Windows](windows/README.md) or [Mac](macos-qemu/README.md) scripts and zstd. Guests use the flake's Chromium-only runner closure, a signed Mesa closure and the Debian packages pinned in `guest-packages.txt`. The snapshot file IDs locate the packages; SHA-256 verifies them. Pin updates must be checked against the guest's kernel module list and the host's supported graphics features.
+
+Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` there with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS` and serve the `files/` directory over HTTPS. This is the same flat asset layout as GitHub Releases. Set `APERTURE_GPU_RELEASES` to the trusted base URL **without** the version directory. Use an exact version (the CLI's version by default). For local verification only, HTTP on 127.0.0.1 is accepted. A mirror is a source of executable code; checksums from the same server cannot protect against a malicious mirror. No credentials in the URL.
+
+Cache layout: `aperture/gpu/[mirror-hash/]<platform>/<version>/{host,guest}` under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on macOS). Only `host/` receives session files. A private mirror cannot seed the default release cache. Stop all sessions before removing the version directory to reinstall. Do not reuse a version for a different build.
+
+## Use a local kit
+
 Use a CLI built from this tree. `--vm` executes programs from the directory you name; use only a trusted, private, owner-writable kit on a local disk. It neither downloads packages nor installs system services. One session at a time per machine. The Windows build uses WHPX (no WSL), the Apple Silicon build HVF. Chromium and the runner run in a disposable Linux VM. Your desktop browser only displays Workbench.
 
 ```powershell
@@ -31,7 +63,7 @@ Both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The d
 | Windows x64 | 29768 | `bin/qemu-system-x86_64.exe`, `bin/share` | `host-encoder.exe` |
 | Apple Silicon | 39785 | `opt/qemu-virgl/bin/qemu-system-aarch64`, `opt/qemu-virgl/share/qemu`, `opt/vulkan-loader/lib`, `kosmic.json` | `bridge/` for GPU, `host-encoder` for raw pixels |
 
-The Mac dylibs and Vulkan ICD can contain absolute paths; don't move that kit after preparation. Keep the Windows kit under a directory with private ACLs. The user of the CLI must be able to create files in the kit directory.
+Keep relative symlinks intact when moving a portable Mac kit. Older Mac kits contain absolute paths and must stay where they were built. Keep the Windows kit under a directory with private ACLs. The user of the CLI must be able to create files in the kit directory.
 
 ## Host encoder protocol
 

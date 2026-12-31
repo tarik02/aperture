@@ -106,7 +106,7 @@ async fn encoder(
 
 fn qemu(
     kit: &Path,
-    shared: bool,
+    run: &Run,
     auth: &str,
     bridge: Option<&str>,
     embedded: Option<(TcpListener, &str)>,
@@ -149,7 +149,7 @@ fn qemu(
                 "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=1G,blob-alignment=on",
             ])
             .args(["-append", "console=ttyAMA0 earlycon panic=1"]);
-        if shared {
+        if run.shared_frames {
             command
                 .args([
                     "-machine",
@@ -182,19 +182,25 @@ fn qemu(
             .env("APERTURE_HOST_ENCODER", "stdin")
             .env("APERTURE_ENCODER_KEY", key);
     }
+    let guest = if run.vm.is_some() { "" } else { "../guest/" };
     command
         .current_dir(kit)
         .kill_on_drop(true)
         .args(["-name", "Aperture-GPU", "-no-reboot", "-nodefaults"])
-        .args([
-            "-cpu", "host", "-smp", "4", "-kernel", "kernel", "-initrd", "initrd",
-        ])
+        .args(["-cpu", "host", "-smp", "4", "-kernel"])
+        .arg(format!("{guest}kernel"))
+        .arg("-initrd")
+        .arg(format!("{guest}initrd"))
         .arg("-serial")
         .arg(format!("file:guest-{PORT}.log"))
         .args(["-device", "virtio-net-pci,netdev=net0,romfile="])
         .arg("-netdev")
         .arg(format!("user,id=net0,hostfwd=tcp:127.0.0.1:{PORT}-:7900"));
-    for (id, file) in [("a", "session.sqfs"), ("b", "mesa.sqfs"), ("c", auth)] {
+    for (id, file) in [
+        ("a", format!("{guest}session.sqfs")),
+        ("b", format!("{guest}mesa.sqfs")),
+        ("c", auth.to_owned()),
+    ] {
         command
             .arg("-drive")
             .arg(format!(
@@ -323,7 +329,7 @@ async fn start(kit: &Path, run: &Run) -> anyhow::Result<Vm> {
     Ok(Vm {
         child: qemu(
             kit,
-            run.shared_frames,
+            run,
             &name,
             bridge.as_deref(),
             embedded.map(|socket| (socket, key.as_str())),

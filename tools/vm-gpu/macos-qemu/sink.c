@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
@@ -124,6 +125,10 @@ static OSStatus begin(unsigned w, unsigned h, unsigned fps, unsigned kbps) {
         return status;
     VTSessionSetProperty(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
                          kCFBooleanTrue);
+    if (!kbps && !getenv("APERTURE_VT_UNBOUNDED")) {
+        double area = (double)w * h / (3840. * 2160.);
+        kbps = (unsigned)fmin(100000., fmax(2500., 20000. * pow(area, 0.75)));
+    }
     status = kbps ? number(kVTCompressionPropertyKey_AverageBitRate, kbps * 1000.)
                   : number(kVTCompressionPropertyKey_Quality, 0.9);
     if (status)

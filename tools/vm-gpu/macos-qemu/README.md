@@ -8,22 +8,46 @@ Chromium and Aperture run in the Linux VM. Chromium uses ANGLE GLES and Wayland 
 
 The host blits the marked framebuffer into an IOSurface, waits for GL completion, then converts BGRA to BT.709 NV12 in Metal. Hardware VideoToolbox compresses the result. No CPU pixel mapping is needed for video. This still involves GPU copies and synchronization. Explicit screenshots and guest fallback can request CPU pixels.
 
+### Video quality
+
+Full on the GPU path now targets **20 Mbit/s at 3840×2160**. The average target scales with pixel count to the power of 0.75 (2.5–100 Mbit/s). This is not a hard cap. Low and Medium still use the runner's explicit budgets. Recordings can share the Full stream. For the previous higher-fidelity setting, start the CLI with `APERTURE_VT_UNBOUNDED=1`; this selects VideoToolbox Quality 0.9 instead of an average target for Full.
+
+On an M6, replaying the same 720 NV12 frames from the 4K WebGL demo at 60 fps gave:
+
+| Setting | Actual Mbit/s | PSNR (dB) | SSIM |
+| --- | ---: | ---: | ---: |
+| Quality 0.9 | 106.18 | 56.71 | 0.99865 |
+| 11.892 Mbit/s | 12.17 | 46.69 | 0.99067 |
+| 16 Mbit/s | 16.34 | 48.29 | 0.99311 |
+| 20 Mbit/s | 20.27 | 49.46 | 0.99447 |
+| 25 Mbit/s | 23.50 | 50.31 | 0.99525 |
+
+These are re-encodes against a **decoded** high-bitrate stream, not lossless browser pixels or a comparison with NVENC. The caption stayed legible, but the moving grid was softer at 20 than at Quality 0.9. Moving from 20 to 25 cost 16% more bytes for another 0.85 dB on this scene.
+
 ## Rebuild the private kit
 
-From the repository root on Apple Silicon, choose a **new**, short local path. Keep it in place: the Mach-O binaries and ICD contain absolute paths.
+**Runtime:** Apple Silicon with macOS 27 or later. No Homebrew, Xcode or Python is required. Move the entire kit together, preserving executable bits and relative symlinks. The CLI starts QEMU in the kit directory: VirGL starts `./render_server` there. The libraries use `@loader_path`, and `kosmic.json` names the driver relative to the manifest.
+
+**Build:** use an Apple Silicon Mac with Python 3 and Xcode command line tools. From the repository root, choose a **new** directory:
 
 ```sh
 umask 077
 kit="$HOME/Aperture-QEMU-GPU"
 src=tools/vm-gpu/macos-qemu
-python3 "$src/host.py" "$kit"
-bash "$src/bridge.sh" "$kit" "$kit/bridge"
+bash "$src/portable.sh" "$kit"
+```
+
+The builder checks the SHA-256 of every archive against `bottles.json` before extraction. The [milesbuckton tap](https://github.com/milesbuckton/homebrew-qemu-virgl) publishes a mutable `latest` release only. If those files change, the build fails; review new binaries before changing pins. The builder ad-hoc signs private copies and verifies the hypervisor entitlement. It runs both QEMU binaries with `--version` only on macOS 27+, so older arm64 CI runners can package without launching QEMU.
+
+Add the Linux guest files at the kit root. For a local standalone demo, also build the matching CLI with Rust:
+
+```sh
 cargo build --locked --release -p aperture-cli
 install -m 700 target/release/aperture "$kit/aperture"
 install -m 700 "$src/start-gpu.command" "$kit/start-gpu.command"
 ```
 
-Use Python 3, Xcode command line tools and Rust. `bottles.json` pins the [milesbuckton tap](https://github.com/milesbuckton/homebrew-qemu-virgl) and Homebrew dependencies. Mutable downloads must match the pinned digests. The scripts relocate and ad-hoc sign private copies, preserving the hypervisor entitlement. The bridge links only into the private QEMU renderer. Do not mix builds.
+**Redistribution:** this private build retains the bottles' notices and receipts in `opt/`, and Aperture's license and adapter sources in `LICENSES/` and `provenance/`. It is not a complete source distribution. Before publishing, audit third-party notices and provide corresponding sources and build scripts for QEMU (GPLv2), other copyleft dependencies and the Linux guest.
 
 ### Linux guest
 

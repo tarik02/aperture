@@ -30,8 +30,8 @@ ALIAS(glSampleMaski);
             abort();                                                                                         \
     } while (0)
 __attribute__((constructor)) static void init(void) {
-    void *angle = load(ANGLE_LIB);
-    has = dlsym(load(EPOXY_LIB), "epoxy_has_gl_extension");
+    void *angle = load("@loader_path/../opt/libangle/lib/libGLESv2.dylib");
+    has = dlsym(load("@loader_path/../opt/libepoxy-angle/lib/libepoxy.0.dylib"), "epoxy_has_gl_extension");
     if (!has)
         abort();
     BIND(glTexStorage2DMultisample, glTexStorage2DMultisample);

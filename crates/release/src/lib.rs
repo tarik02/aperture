@@ -129,19 +129,29 @@ impl Drop for Cleanup {
 /// `into`, unless something is there already. What is there is whole: it is unpacked
 /// beside `into` and given its name once it is.
 pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> anyhow::Result<()> {
-    if into.exists() {
+    let base = format!("https://github.com/{REPOSITORY}/releases/download/v{version}");
+    unpack_from(client, &base, name, into).await
+}
+
+/// Download an archive and its SHA256SUMS from the same trusted release directory.
+pub async fn unpack_from(
+    client: &Client,
+    base: &str,
+    name: &str,
+    into: &Path,
+) -> anyhow::Result<()> {
+    if into.is_dir() {
         return Ok(());
     }
     let parent = into.parent().context("no directory to unpack into")?;
     std::fs::create_dir_all(parent)
         .with_context(|| format!("failed to make {}", parent.display()))?;
-    let base = format!("https://github.com/{REPOSITORY}/releases/download/v{version}");
     let sums = client
         .get(format!("{base}/SHA256SUMS"))
         .send()
         .await?
         .error_for_status()
-        .with_context(|| format!("release {version} has no SHA256SUMS"))?
+        .with_context(|| format!("release at {base} has no SHA256SUMS"))?
         .text()
         .await?;
     let expected = sums
@@ -150,7 +160,7 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
             let (sum, file) = line.split_once(char::is_whitespace)?;
             (file.trim_start().trim_start_matches('*') == name).then(|| sum.to_lowercase())
         })
-        .with_context(|| format!("release {version} has no {name}"))?;
+        .with_context(|| format!("release at {base} has no {name}"))?;
 
     let mut response = client
         .get(format!("{base}/{name}"))
@@ -204,7 +214,7 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
             Ok(())
         }
         // Another unpacked it in the meantime.
-        Err(_) if into.exists() => Ok(()),
+        Err(_) if into.is_dir() => Ok(()),
         Err(err) => Err(err).with_context(|| format!("failed to move to {}", into.display())),
     }
 }

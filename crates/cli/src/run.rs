@@ -1,6 +1,7 @@
 //! A session on this machine: on Linux the release's runner, which this downloads, and
 //! which downloads its own browser; a container; or a local QEMU kit.
 
+mod runtime;
 mod vm;
 
 use std::{
@@ -62,7 +63,7 @@ pub struct Run {
     #[arg(long, requires = "host_encode", conflicts_with = "shared_frames")]
     gpu_frames: bool,
     /// Open the kit's WebGL demo inside the session.
-    #[arg(long, requires = "vm")]
+    #[arg(long)]
     demo: bool,
     /// Run the session in a container where it could run here as well. The default on
     /// macOS and Windows.
@@ -75,9 +76,8 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
-    /// Draw the session on this machine's GPU, in a container: NVIDIA's GPUs where the
-    /// container runtime is told of them (CDI), Intel's and AMD's through `/dev/dri`
-    /// otherwise.
+    /// Use the GPU. Windows x64 and Apple Silicon download a disposable Linux VM
+    /// runtime. On Linux or with --container, use the container runtime's GPU.
     #[arg(long)]
     gpu: bool,
     /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
@@ -97,6 +97,14 @@ pub struct Run {
 }
 
 impl Run {
+    fn requests_container(&self) -> bool {
+        self.container
+            || self.runtime.is_some()
+            || self.image.is_some()
+            || !self.devices.is_empty()
+            || self.shared_proc
+    }
+
     fn session_name(&self) -> String {
         match self.engine {
             None | Some(Engine::Chromium) => "session".to_owned(),
@@ -177,6 +185,13 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if let Some(kit) = &run.vm {
         return vm::run(kit, &run).await;
     }
+    if run.gpu && cfg!(any(windows, target_os = "macos")) && !run.requests_container() {
+        return runtime::launch(run).await;
+    }
+    anyhow::ensure!(
+        !run.demo,
+        "--demo requires --vm or the Windows or Apple Silicon GPU runtime"
+    );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
@@ -184,12 +199,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     }
     // The runner downloaded here takes no GPU: its drivers would be the machine's, built
     // against another C library than its own.
-    let in_container = run.container
-        || run.runtime.is_some()
-        || run.image.is_some()
-        || run.gpu
-        || !run.devices.is_empty()
-        || run.shared_proc;
+    let in_container = run.gpu || run.requests_container();
     let mut started = match in_container {
         #[cfg(target_os = "linux")]
         false => match local(&run, &features).await? {

@@ -4,14 +4,14 @@ For one watched window in one trusted Linux VM, on Windows x64 with WHPX and a s
 
 ## Cross-build on Linux
 
-Use a scratch directory with Bash, Python 3, curl, GNU tar, patch, sha256sum, sed, pkgconf, zstd, xz and LLVM-MinGW UCRT on PATH. The toolchain tested on Debian trixie was `llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz` from [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215), SHA256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Put its `bin` first on PATH. From the repository root:
+For the full [Windows host kit](../windows/README.md), `portable.sh` automates these steps. To build just the DLL and helper, use a scratch directory on x86_64 Linux with Bash, CPython 3.12–3.14, curl, GNU tar, patch, sha256sum, sed, pkgconf, zstd, xz and LLVM-MinGW UCRT on PATH. The toolchain tested on Debian trixie was `llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz` from [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215), SHA256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Put its `bin` first on PATH. From the repository root:
 
 ```bash
 set -euo pipefail
 work=$(mktemp -d)
 python3 -m venv "$work/venv"
 . "$work/venv/bin/activate"
-pip install meson==1.13.1 ninja==1.13.2 mako==1.4.3 markupsafe==3.0.4 pyyaml==6.0.5
+python -m pip --isolated install --only-binary=:all: --require-hashes -r tools/vm-gpu/winq4/requirements.txt
 bash tools/vm-gpu/winq4/build.sh "$work/out"
 ```
 
