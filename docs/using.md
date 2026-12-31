@@ -236,7 +236,7 @@ Things to know:
 - **A ticket runs out**, after ten minutes by default. A page that is open stays connected; ask for a fresh ticket when the page is opened again.
 - **The path changes** when a session moves to another node. Take the base from a fresh ticket's `url`, not from one you stored.
 - **Another origin than Aperture's** gets the picture, input, tabs and sound. What the workbench fetches from the session over HTTP, such as its files and recordings, is held to [the origins the node names](configuration.md#origins-cors-and-embedding), and through the proxy is not open to other origins yet: leave `files` and `recordings` out, as above, or serve the page from Aperture's origin.
-- `features` leaves parts of the workbench out, and `contributions` adds to its menus and toolbar. [`@aperture-browser/session-client`](../packages/session-client) is the client under both, for a page that draws everything itself.
+- `features` leaves parts of the workbench out, and `contributions` adds to its menus and toolbar. [`@aperture-browser/session-client`](../packages/session-client) is the client under both, for a page that draws everything itself. It runs without a page too: [`@aperture-browser/session-react-native`](../packages/session-react-native) shows a session in an app for phones and desktops.
 
 ## Share links
 

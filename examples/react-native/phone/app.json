@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Aperture example",
+    "slug": "aperture-example",
+    "version": "0.0.0",
+    "userInterfaceStyle": "automatic",
+    "platforms": ["ios", "android"],
+    "android": {
+      "package": "dev.aperture.example",
+      "permissions": ["android.permission.ACCESS_NETWORK_STATE"],
+      "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+    },
+    "ios": {
+      "bundleIdentifier": "dev.aperture.example"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ]
+  }
+}

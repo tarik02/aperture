@@ -10,7 +10,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schedule from "effect/Schedule";
 import { Plus, Smartphone, X } from "lucide-react";
-import type { Presence, Session, Target } from "@aperture-browser/session-client";
+import { hostOf, type Presence, type Session, type Target } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   Drawer,
@@ -419,18 +419,6 @@ function useSwipeAway(
               : `translate ${SWIPE_MOVES_MS}ms ease-out, opacity ${SWIPE_MOVES_MS}ms ease-out`,
           },
   };
-}
-
-/** What a tab's address says of where its page is from. */
-export function hostOf(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return parsed.host === ""
-      ? parsed.protocol.replace(/:$/u, "")
-      : parsed.host.replace(/^www\./u, "");
-  } catch {
-    return url;
-  }
 }
 
 function TabPicture({ target, asked, wide }: { target: Target; asked: boolean; wide: boolean }) {

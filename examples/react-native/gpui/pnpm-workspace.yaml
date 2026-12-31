@@ -1,0 +1,9 @@
+# Its own, apart from the repository's: phones and desktops have another React Native each,
+# and its tools look for packages in one flat folder.
+packages: []
+nodeLinker: hoisted
+autoInstallPeers: false
+# The renderer is that of one commit: what is published is for React Native 0.87.
+blockExoticSubdeps: false
+overrides:
+  "@react-native-gpui/codegen": "github:streetwriters/react-native-gpui#8356c045bc286acf68058f5ec56dc98360a81094&path:/packages/codegen"

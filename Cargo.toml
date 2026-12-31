@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Built by an app of React Native, with the dependencies of its renderer.
+exclude = ["examples", "packages"]
 
 [workspace.package]
 version = "1.0.0-beta.22"

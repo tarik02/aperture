@@ -261,9 +261,15 @@ const uploadResumable = (
     });
     sending.findPreviousUploads().then(
       (previous) => {
-        const latest = previous.toSorted((a, b) => b.creationTime.localeCompare(a.creationTime));
-        if (latest[0] !== undefined) {
-          sending.resumeFromPreviousUpload(latest[0]);
+        // By no `toSorted`, which React Native's engine does not have.
+        let latest = previous[0];
+        for (const one of previous) {
+          if (latest !== undefined && one.creationTime.localeCompare(latest.creationTime) > 0) {
+            latest = one;
+          }
+        }
+        if (latest !== undefined) {
+          sending.resumeFromPreviousUpload(latest);
         }
         sending.start();
       },

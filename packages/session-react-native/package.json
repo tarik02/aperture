@@ -1,0 +1,61 @@
+{
+  "name": "@aperture-browser/session-react-native",
+  "version": "1.0.0-beta.22",
+  "description": "React Native components for watching and controlling one Aperture session: its picture and input, or a small browser around them.",
+  "homepage": "https://github.com/tarik02/aperture#readme",
+  "bugs": "https://github.com/tarik02/aperture/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02/aperture.git",
+    "directory": "packages/session-react-native"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "example": "cd example && vp pack",
+    "icons": "node scripts/generate-icons.ts",
+    "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p scripts"
+  },
+  "dependencies": {
+    "@aperture-browser/session-client": "workspace:*",
+    "@bufbuild/protobuf": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@resvg/resvg-js": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "effect": "catalog:",
+    "lucide-react": "catalog:",
+    "publint": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-native": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:peers",
+    "react": "catalog:peers",
+    "react-native": "catalog:peers"
+  }
+}

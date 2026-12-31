@@ -1,0 +1,4 @@
+# libwebrtc is a static library with categories of Objective-C, which the linker leaves out
+# otherwise.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-ObjC"]

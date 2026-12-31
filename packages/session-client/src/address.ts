@@ -8,10 +8,11 @@ export interface Address {
 }
 
 const based = (address: Address, path: string) => {
-  const origin: string | undefined = globalThis.location?.href;
-  const base = new URL(address.url, origin);
-  base.pathname = `${base.pathname.replace(/\/+$/u, "")}${path}`;
-  return base;
+  const here: string | undefined = globalThis.location?.href;
+  const { origin, pathname, search } = new URL(address.url, here);
+  // Put together anew rather than changed in place: the URL of React Native is not changed
+  // but for its search.
+  return new URL(`${origin}${pathname.replace(/\/+$/u, "")}${path}${search}`);
 };
 
 /** A route below the session's base, for a request that carries the token in a header. */
@@ -34,8 +35,7 @@ export const socketUrl = (address: Address) => {
   if (address.name !== undefined && address.name !== "") {
     url.searchParams.set("name", address.name);
   }
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return url.toString();
+  return url.toString().replace(/^http/u, "ws");
 };
 
 export const fileUrl = (address: Address, path: string) =>

@@ -9,6 +9,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { makeActs, type SessionInput } from "./acts.ts";
 import {
   type Address,
   devtoolsUrl,
@@ -44,6 +45,7 @@ import {
   menuOf,
   type Picture,
   type PictureSettings,
+  type Point,
   type PointerMark,
   pointerOf,
   STROKE_PHASE,
@@ -65,6 +67,7 @@ import {
   targetOf,
   type VideoFormat,
 } from "./model.ts";
+import type { Platform, View } from "./platform.ts";
 import * as Socket from "./socket.ts";
 import * as Sound from "./sound.ts";
 import { makeSurface } from "./surface.ts";
@@ -77,6 +80,12 @@ export interface ConnectOptions extends Address {
    * session has no such tab.
    */
   readonly tab?: number | undefined;
+  /**
+   * What stands in for a browser where there is none, as in React Native. The picture is
+   * then shown by whoever connects, by `onVideo` and `setView`, and input is told with
+   * `input`; nothing is attached.
+   */
+  readonly platform?: Platform | undefined;
 }
 
 /** Where the watched target's page is taken. */
@@ -209,6 +218,18 @@ export interface SessionService {
    * set of surfaces at a time.
    */
   readonly attach: (surfaces: Input.Surfaces) => Effect.Effect<void, never, Scope.Scope>;
+  /**
+   * The watched target's video with its sound, now and whenever it is another one; none
+   * while no connection brings it. For a program that shows it itself.
+   */
+  readonly onVideo: (listener: (stream: MediaStream | undefined) => void) => () => void;
+  /**
+   * Where the picture is shown, for a program that shows it itself; nowhere when left out.
+   * A viewport that fits follows it, and input is told by it.
+   */
+  readonly setView: (view?: View) => Effect.Effect<void>;
+  /** What a person does to the watched tab, in the places of the view that was set. */
+  readonly input: SessionInput;
   /** Gives the keyboard to the session, as a click on the picture does. */
   readonly focus: Effect.Effect<void>;
   readonly dismissMenu: Effect.Effect<void>;
@@ -306,6 +327,11 @@ const RTC_CONNECTS_WITHIN = "8 seconds";
  * frames are decoded here. Over WebRTC the session picks what every browser takes.
  */
 const BEST_FRAMES: readonly VideoFormat[] = ["full-chroma", "h264"];
+/**
+ * What is asked for on another platform than a browser. The session sends the first that
+ * the connection takes, and a library without a decoder for H.264 leaves that out.
+ */
+const PLATFORM_FORMATS: readonly VideoFormat[] = ["h264", "vp9"];
 
 /** How long sound that was sent before a tab was to be heard keeps arriving. */
 const SOUND_SETTLES_MS = 300;
@@ -337,7 +363,9 @@ const onPhone = () =>
  */
 export const make = Effect.fn("Session.make")(function* (options: ConnectOptions) {
   const address: Address = { url: options.url, token: options.token, name: options.name };
-  const ways = waysHere();
+  const { platform } = options;
+  const ways: readonly PictureWay[] = platform === undefined ? waysHere() : ["video"];
+  const Rtc = platform ?? globalThis;
 
   let way = ways[Math.max(0, ways.indexOf(options.pixels ?? "video"))] ?? "tiles";
   let settings: PictureSettings = {};
@@ -345,6 +373,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   let sounds = false;
   let fitting = false;
   let attached: Input.Surfaces | undefined;
+  let view: View | undefined;
   let menuAt = { x: 0, y: 0 };
 
   let snapshot: Snapshot = {
@@ -356,7 +385,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     fileRequests: [],
     cursor: "default",
     drawn: null,
-    picture: { way, ways, status: undefined, formats: [], settings, rtc: undefined },
+    picture: {
+      way,
+      ways,
+      status: undefined,
+      formats: [],
+      settings,
+      rtc: undefined,
+      failure: undefined,
+    },
     features: NO_FEATURES,
     pace: "fast",
     restoring: undefined,
@@ -365,7 +402,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     typing: false,
     dragTargetAccepted: undefined,
     fit: false,
-    phone: onPhone(),
+    phone: platform?.phone ?? onPhone(),
   };
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
@@ -415,6 +452,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const failures = makeTopic<Failure>();
   const pointer = makeTopic<PointerMark>();
   const stroke = makeTopic<StrokePoint>();
+  const video = makeTopic<MediaStream | undefined>();
   const syncDrawn = () => {
     const size =
       attached === undefined
@@ -525,7 +563,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       settings = kept;
     }
     updatePicture({ formats: decoded, settings });
-    const best = asked === "frames" ? BEST_FRAMES.filter((format) => decoded.includes(format)) : [];
+    const best =
+      platform !== undefined
+        ? PLATFORM_FORMATS
+        : asked === "frames"
+          ? BEST_FRAMES.filter((format) => decoded.includes(format))
+          : [];
     const wanted = settings.format === undefined ? best : [settings.format];
     send({
       case: "hello",
@@ -554,11 +597,24 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   const fall = (reason: string) => {
     const failed = way;
     const next = ways[ways.indexOf(failed) + 1];
-    if (closed || next === undefined || !socket.isOpen()) {
+    if (closed || !socket.isOpen()) {
+      return;
+    }
+    if (next === undefined) {
+      runFork(stop().pipe(Effect.andThen(Effect.sync(() => updatePicture({ failure: reason })))));
       return;
     }
     way = next;
     runFork(Effect.logWarning(`${failed}: ${reason}`).pipe(Effect.andThen(start())));
+  };
+
+  /** Shows the stream that brings the picture from now on. */
+  const bring = (brought: MediaStream | undefined) => {
+    stream = brought;
+    if (attached !== undefined) {
+      attached.video.srcObject = brought ?? null;
+    }
+    video.emit(brought);
   };
 
   const watchVideo = Effect.fn("Session.watchVideo")(function* (
@@ -566,18 +622,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     within: Scope.Closeable,
   ) {
     const connection = yield* Effect.acquireRelease(
-      Effect.sync(() => new RTCPeerConnection()),
+      Effect.sync(() => new Rtc.RTCPeerConnection()),
       (made) =>
         Effect.sync(() => {
           made.close();
           if (peer?.connection === made) {
             peer = undefined;
           }
-          stream = undefined;
+          bring(undefined);
           sound.track(undefined);
-          if (attached !== undefined) {
-            attached.video.srcObject = null;
-          }
         }),
     ).pipe(Scope.provide(within));
     connection.addTransceiver("video", { direction: "recvonly" });
@@ -585,6 +638,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     // A move that is lost is not worth waiting for: the next one says where the pointer is.
     const pointer = connection.createDataChannel("pointer", { ordered: true, maxRetransmits: 0 });
     peer = { connection, pointer };
+    let connected = false;
 
     connection.addEventListener("track", (event) => {
       if (event.track.kind === "audio") {
@@ -595,18 +649,24 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       const receiver: RTCRtpReceiver & { playoutDelayHint?: number } = event.receiver;
       receiver.jitterBufferTarget = 0;
       receiver.playoutDelayHint = 0;
-      stream = new MediaStream([event.track]);
-      if (attached !== undefined) {
-        attached.video.srcObject = stream;
-      }
+      bring(new Rtc.MediaStream([event.track]));
     });
     connection.addEventListener("connectionstatechange", () => {
       if (peer?.connection !== connection) {
         return;
       }
       updatePicture({ rtc: connection.connectionState });
+      if (connection.connectionState === "connected") {
+        connected = true;
+      }
       if (connection.connectionState === "failed") {
-        fall("WebRTC failed");
+        // One that worked was lost with the network it was on. Where nothing else brings
+        // the picture, another is made by the network there is now.
+        if (connected && ways.at(-1) === "video") {
+          runFork(start());
+        } else {
+          fall("WebRTC failed");
+        }
       }
     });
 
@@ -661,7 +721,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     }
     const within = yield* Scope.fork(pictureScope);
     wayScope = within;
-    updatePicture({ way, status: undefined, rtc: undefined });
+    updatePicture({ way, status: undefined, rtc: undefined, failure: undefined });
     yield* Scope.addFinalizer(within, Effect.sync(closeDecoder));
     yield* hello();
     if (closed || turn !== turns || way !== "video") {
@@ -751,13 +811,21 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   });
   runFork(Effect.forever(Queue.take(tiles).pipe(Effect.flatMap(drawTile))));
 
+  /** Puts content on the clipboard here, and tells whether it took it. */
+  const writeHere = (forms: readonly ClipboardForm[]) =>
+    Effect.tryPromise(() =>
+      platform === undefined
+        ? Clipboard.write(forms)
+        : (platform.clipboard?.write(forms) ?? Promise.resolve(false)),
+    ).pipe(Effect.orElseSucceed(() => false));
+
   /** What the session copied goes to the clipboard here, where the browser lets it. */
   const copied = (forms: readonly ClipboardForm[]) => {
     if (forms.length === 0 || background) {
       return;
     }
     runFork(
-      Effect.promise(() => Clipboard.write(forms)).pipe(
+      writeHere(forms).pipe(
         Effect.andThen((written) => Effect.sync(() => clipboard.emit({ forms, written }))),
       ),
     );
@@ -800,7 +868,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         break;
       }
       case "rtcRefused": {
-        fall(message.value.reason);
+        // One that comes once the picture comes another way refuses what was given up.
+        if (way === "video") {
+          fall(message.value.reason);
+        }
         break;
       }
       case "videoStatus": {
@@ -946,8 +1017,18 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   /** The held tab and mode last fitted while this member held its lease. */
   let heldFitted: string | undefined;
 
+  /** The room there is for the picture, and how many of the screen's pixels are in one of it. */
+  const stage = () =>
+    attached === undefined
+      ? view && { ...view.stage, scale: view.scale }
+      : {
+          width: attached.stage.clientWidth,
+          height: attached.stage.clientHeight,
+          scale: window.devicePixelRatio,
+        };
+
   const scheduleFit = (stillApplies: () => boolean) => {
-    if (attached === undefined) {
+    if (stage() === undefined) {
       return;
     }
     // Subscribers lay out the selected tab first; its stage may differ from the last
@@ -971,7 +1052,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       heldFitted = undefined;
       return;
     }
-    if (!fitting || attached === undefined || !isLookedAt() || snapshot.presence === undefined) {
+    if (!fitting || stage() === undefined || !isLookedAt() || snapshot.presence === undefined) {
       return;
     }
     if (holdsTab(target)) {
@@ -1006,13 +1087,15 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
    * `unasked` is for what no one chose just now, such as the window changing its size.
    */
   const fitTarget = (target: Target, unasked: boolean, onlyIfChanged: boolean) => {
-    if (!fitting || attached === undefined) {
+    const room = stage();
+    if (!fitting || room === undefined) {
       return;
     }
     if (unasked && (!isLookedAt() || !freeTarget(target))) {
       return;
     }
-    const { clientWidth, clientHeight } = attached.stage;
+    const clientWidth = Math.round(room.width);
+    const clientHeight = Math.round(room.height);
     if (clientWidth <= 0 || clientHeight <= 0) {
       return;
     }
@@ -1020,7 +1103,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       // A phone's page has the size of a phone: of this one, where this is one, each of
       // its pixels as many of the screen's as the screen has, up to what is worth sending.
       if (snapshot.phone) {
-        const scale = Math.min(Math.max(window.devicePixelRatio, 1), SHARPEST);
+        const scale = Math.min(Math.max(room.scale, 1), SHARPEST);
         if (
           onlyIfChanged &&
           target.width === clientWidth &&
@@ -1204,12 +1287,67 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     yield* Input.wire(surfaces, wiring);
   });
 
+  /** A place on this screen in the watched target's page, by the view that was set. */
+  const placed = ({ x, y }: Point) => {
+    const target = watched();
+    if (view === undefined || target === undefined) {
+      return undefined;
+    }
+    const { picture } = view;
+    if (picture.width <= 0 || picture.height <= 0) {
+      return undefined;
+    }
+    return {
+      x: (x - picture.x) * (target.width / picture.width),
+      y: (y - picture.y) * (target.height / picture.height),
+    };
+  };
+  const { end: endActs, ...input } = makeActs({
+    send,
+    keyboard,
+    position: placed,
+    over: ({ x, y }) => {
+      if (view === undefined) {
+        return false;
+      }
+      const { picture } = view;
+      return (
+        x >= picture.x &&
+        y >= picture.y &&
+        x < picture.x + picture.width &&
+        y < picture.y + picture.height
+      );
+    },
+    menuAt: wiring.menuAt,
+    dismissMenu: wiring.dismissMenu,
+    dragged: wiring.dragged,
+    touchscreen: wiring.touchscreen,
+  });
+
+  let resizing: ReturnType<typeof setTimeout> | undefined;
+  const setView = (next: View | undefined) => {
+    const before = view;
+    view = next;
+    if (next === undefined) {
+      endActs();
+      return;
+    }
+    if (before === undefined) {
+      follow();
+      return;
+    }
+    if (!Equal.equals(before.stage, next.stage) || before.scale !== next.scale) {
+      clearTimeout(resizing);
+      resizing = setTimeout(() => fit(true), Input.RESIZE_SETTLES_MS);
+    }
+  };
+
   const paste = Effect.fn("Session.paste")(function* (given?: readonly ClipboardForm[]) {
     const forms =
       given ??
-      (yield* Effect.tryPromise(() => Clipboard.read()).pipe(
-        Effect.orElseSucceed((): ClipboardForm[] => []),
-      ));
+      (yield* Effect.tryPromise(async () =>
+        platform === undefined ? Clipboard.read() : ((await platform.clipboard?.read()) ?? []),
+      ).pipe(Effect.orElseSucceed((): readonly ClipboardForm[] => [])));
     if (forms.length === 0) {
       return false;
     }
@@ -1230,7 +1368,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       }
       return;
     }
-    if (asked !== undefined && asked !== way && ways.includes(asked)) {
+    // Asked for again, a way that failed is tried again.
+    const again = snapshot.picture.failure !== undefined;
+    if (asked !== undefined && (asked !== way || again) && ways.includes(asked)) {
       way = asked;
       runFork(start());
       return;
@@ -1240,7 +1380,11 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
 
   // What this client is used from changes as its window does: a phone turned on its side
   // is still one, a window made narrow under a mouse is none.
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  if (
+    platform === undefined &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function"
+  ) {
     const coarse = window.matchMedia("(pointer: coarse)");
     const looked = () => {
       const phone = onPhone();
@@ -1283,6 +1427,8 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     Effect.sync(() => {
       closed = true;
       clearTimeout(unmuting);
+      clearTimeout(resizing);
+      endActs();
       // A socket that closed by itself has said why.
       if (snapshot.connection.state !== "closed") {
         update({ connection: { state: "closed" } });
@@ -1377,7 +1523,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
         if (
           target !== undefined &&
           fitting &&
-          attached !== undefined &&
+          stage() !== undefined &&
           isLookedAt() &&
           snapshot.presence !== undefined
         ) {
@@ -1490,6 +1636,13 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     lease: (action) =>
       Effect.sync(() => send({ case: "lease", value: { action: LEASE_ACTIONS[action] } })),
     attach,
+    onVideo: (listener) => {
+      const unsubscribe = video.listen(listener);
+      listener(stream);
+      return unsubscribe;
+    },
+    setView: (next) => Effect.sync(() => setView(next)),
+    input,
     focus: Effect.sync(() => attached?.keys.focus({ preventScroll: true })),
     dismissMenu: Effect.sync(() => update({ menu: undefined })),
     copyPicture: (url) => Effect.sync(() => send({ case: "copyPicture", value: { url } })),
@@ -1498,7 +1651,10 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     paste,
     copySelection: Effect.sync(() => keyboard.chord(KEY.c)),
     selectAll: Effect.sync(() => keyboard.chord(KEY.a)),
-    copyHere: (forms) => Effect.promise(() => Clipboard.writeByHand(forms)),
+    copyHere: (forms) =>
+      platform === undefined
+        ? Effect.promise(() => Clipboard.writeByHand(forms))
+        : writeHere(forms),
 
     upload: (file, onProgress) => {
       const refused = Http.tooLarge(file, snapshot.features.uploadMost);

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as Effect from "effect/Effect";
-import { SESSION_FILES_MIME } from "@aperture-browser/session-client";
+import { pictureBox, SESSION_FILES_MIME, type Size } from "@aperture-browser/session-client";
 import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-callback";
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useElementSize } from "@aperture-browser/ui/hooks/use-element-size";
 import { useSession, useSessionSnapshot } from "../session.tsx";
+
+export { pictureBox };
 
 export interface SessionViewportProps {
   readonly className?: string | undefined;
@@ -18,11 +20,6 @@ const PICTURE_WITHIN_MS = 1000;
 const RESIZED_AFTER_MS = 200;
 const SETTLING_BLUR_PX = 6;
 const SETTLING_FADE_MS = 160;
-
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
 
 const ZERO_SIZE: Size = { width: 0, height: 0 };
 
@@ -235,17 +232,5 @@ function shapedIn(place: Size, shape: Size): Size {
   return {
     width: Math.floor(shape.width * scale),
     height: Math.floor(shape.height * scale),
-  };
-}
-
-/** The place the picture of a target has in a stage: its own size, or smaller to fit. */
-export function pictureBox(stage: Size, target: Size): Size {
-  if (target.width <= 0 || target.height <= 0) {
-    return { width: 0, height: 0 };
-  }
-  const scale = Math.min(1, stage.width / target.width, stage.height / target.height);
-  return {
-    width: Math.floor(target.width * scale),
-    height: Math.floor(target.height * scale),
   };
 }

@@ -354,7 +354,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-eMA50g8jO6UWx5BVWhlU5vdUzPAaAxDbKhnJKS2rz0c=";
+          hash = "sha256-2plpX0/S9DmLYTvCcWuL3vJbcjcvtVog6THrg1T7VeE=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the

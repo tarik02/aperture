@@ -106,9 +106,6 @@ export const KEYS: Readonly<Record<string, number>> = {
 };
 
 export const KEY = {
-  enter: 28,
-  backspace: 14,
-  delete: 111,
   a: 30,
   c: 46,
   v: 47,

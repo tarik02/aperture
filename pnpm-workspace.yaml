@@ -47,6 +47,7 @@ catalog:
   publint: 0.3.25
   react: "^19.3.1"
   react-dom: "^19.3.1"
+  react-native: "^0.89.1"
   react-resizable-panels: "^4.28.2"
   "@resvg/resvg-js": "^2.6.2"
   sonner: "^2.0.8"
@@ -80,6 +81,7 @@ catalogs:
     effect: "^4.0.0"
     react: "^19.2.7"
     react-dom: "^19.2.7"
+    react-native: ">=0.88.0"
 
 catalogMode: strict
 
