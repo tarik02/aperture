@@ -1,0 +1,40 @@
+# Experimental local QEMU sessions
+
+Use a CLI built from this tree. `--vm` executes programs from the directory you name; use only a trusted, private, owner-writable kit on a local disk. It neither downloads packages nor installs system services. One session at a time per machine. The Windows build uses WHPX (no WSL), the Apple Silicon build HVF. Chromium and the runner run in a disposable Linux VM. Your desktop browser only displays Workbench.
+
+```powershell
+.\aperture.exe run --vm . --demo --host-encode --gpu-frames
+```
+
+```sh
+./aperture run --vm . --demo --host-encode --gpu-frames
+```
+
+Run these commands from the kit directory. See [Windows prerequisites](windows/README.md) and [Apple Silicon prerequisites](macos-qemu/README.md).
+
+Workbench normally fits the viewport to the available space. Neither launcher forces 4K. For benchmark measurements use one 3840×2160 viewport, H.264 frames, full quality and 60 fps. Count received access units after warmup and check a visible browser counter on decoded frames; the rate requested of the encoder is not a measurement.
+
+- Apple Silicon: `--gpu-frames` selects the private `bridge/qemu-system-aarch64` with Metal and VideoToolbox. This needs the matching guest and does not use a separate helper.
+- Windows: [the matched GPU bridge](winq4/README.md) uses `--gpu-frames` with `--host-encode`. This path sends texture generations, not raw pixels. It needs the matching VirGL DLL, helper and updated guest. Do not mix the TCP and GPU kits.
+- Omit `--host-encode`, `--gpu-frames` and `--shared-frames` to use the guest's own video encoder. Host encoding needs a matching guest kernel/initrd and runner, not just a copy of the helper. An older image may ignore the request. Check the guest log for the encoder actually used.
+- `--shared-frames` is optional, Apple Silicon only. It maps a fresh private 64 MiB `frames.raw` as a virtual NVDIMM shared between QEMU and the host encoder. With the matched APM2 guest and host enabled with `APERTURE_ENCODER_APM2=1`, two alternating 32 MiB slots allow another frame to be submitted while VideoToolbox compresses the previous one. This avoids sending frame payloads over TCP; it does **not** make GPU rendering and encoding zero-copy.
+- `--demo` opens the kit's GPU demo at `http://127.0.0.2:8081/` inside the guest, in tab 2. The kit chooses the browser, features and networking. Container options, custom engines, persistent profiles and tunnel options cannot be combined with `--vm`.
+- `--no-open` skips opening Workbench. Stdout shows only the loopback address, not the credential. For automation, read the first 64 bytes of `auth-PORT.raw` as the session bearer token while the CLI is running. Keep that file, Workbench URLs, logs and frame data private. Do not forward the port or use real profiles.
+- Stop with Ctrl+C in the CLI terminal. It stops QEMU and the encoder and removes the private session files. A forced termination can leave files behind. Check that both processes are gone before deleting any stale `auth-PORT.raw` or `frames.raw`. Serial diagnostics remain in `guest-PORT.log`.
+
+## Kit layout
+
+Both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The disks are read-only; a fresh 4096-byte third disk supplies 64 ASCII hex characters for the session, a five-digit host encoder port (`00000` when off) and a separate 64-character encoder key. GPU mode appends an independent 64-character texture namespace (offset 133). The only forwarded port is guest TCP 7900 on the host's loopback.
+
+| Host | Port | QEMU and firmware | Optional encoder |
+| --- | ---: | --- | --- |
+| Windows x64 | 29768 | `bin/qemu-system-x86_64.exe`, `bin/share` | `host-encoder.exe` |
+| Apple Silicon | 39785 | `opt/qemu-virgl/bin/qemu-system-aarch64`, `opt/qemu-virgl/share/qemu`, `opt/vulkan-loader/lib`, `kosmic.json` | `bridge/` for GPU, `host-encoder` for raw pixels |
+
+The Mac dylibs and Vulkan ICD can contain absolute paths; don't move that kit after preparation. Keep the Windows kit under a directory with private ACLs. The user of the CLI must be able to create files in the kit directory.
+
+## Host encoder protocol
+
+The runner connects to the host loopback listener via QEMU user networking and sends the 64-byte encoder key. The server serves one stream at a time. It replies with four bytes: APG1 (Windows texture), APG2 (Apple texture), APV1 (raw TCP), or APM1/APM2 (shared memory). The suffix is the maximum number of outstanding requests; replies are ordered.
+
+Each request starts with five big-endian u32 values: even width, even height, fps, kbps (0 for full quality), force-IDR. APG adds a big-endian u64 generation corresponding to a marked VirGL render target. APV appends packed RGBA. APM writes the pixels to the mapping before sending the header. Each reply is a big-endian u32 length and an Annex B access unit; zero denotes a missed texture. After eight consecutive misses or a transport failure the runner falls back to local encoding. This private protocol does not change the viewer protocol.

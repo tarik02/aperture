@@ -118,6 +118,8 @@ pub struct Frame {
     /// The frame where it was drawn, when that is on the GPU and in a layout its takers
     /// take.
     pub buffer: Option<GpuBuffer>,
+    /// A frame in the VM graphics bridge's texture ring, if enabled.
+    pub host_texture: Option<u64>,
     /// On the compositor's clock, which starts with it.
     pub time: Duration,
     /// How many pixels changed since the window was first watched, counted up from frame

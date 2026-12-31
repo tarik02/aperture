@@ -1,0 +1,99 @@
+--- a/windows.c
++++ b/windows.c
+@@ -19,7 +19,10 @@
+     uint64_t index;
+ } enc;
+
++#include "consumer.h"
++
+ void encoder_reset(void) {
++    for (unsigned i = 0; i < SLOTS; ++i) clear_slot(&slots[i]);
+     if (enc.locked) enc.api.nvEncUnlockBitstream(enc.session, enc.output);
+     if (enc.mapped) enc.api.nvEncUnmapInputResource(enc.session, enc.mapped);
+     if (enc.output) enc.api.nvEncDestroyBitstreamBuffer(enc.session, enc.output);
+@@ -139,10 +142,10 @@
+     return 0;
+ }
+
+-int encode_frame(const unsigned char *rgba, unsigned width, unsigned height,
++int encode_frame(const unsigned char *generation, unsigned width, unsigned height,
+                  unsigned fps, unsigned kbps, int force_idr,
+                  const unsigned char **out, unsigned *out_len) {
+-    if (!rgba || !width || !height || ((width | height) & 1) || width > 4096 || height > 4096 ||
++    if (!generation || !width || !height || ((width | height) & 1) || width > 4096 || height > 4096 ||
+         !fps || fps > 240 || kbps > 1000000) return -1;
+     if (!enc.session && initialize(width, height, fps, kbps)) return -1;
+     if (width != enc.width || height != enc.height) return -1;
+@@ -150,8 +153,9 @@
+         NV(nvEncUnlockBitstream(enc.session, enc.output));
+         enc.locked = 0;
+     }
+-    ID3D11DeviceContext_UpdateSubresource(enc.context, (ID3D11Resource *)enc.texture,
+-                                         0, NULL, rgba, width * 4, 0);
++    int copied = copy_generation(generation);
++    if (copied < 0) return -1;
++    if (!copied) { *out_len = 0; return 0; }
+     NV_ENC_MAP_INPUT_RESOURCE map = {
+         .version = NV_ENC_MAP_INPUT_RESOURCE_VER, .registeredResource = enc.registered,
+     };
+--- a/server.c
++++ b/server.c
+@@ -170,12 +170,13 @@
+         return;
+     }
+ #endif
+-    if (!write_all(client, mapped ? "APM1" : "APV1", 4)) return;
++    if (!write_all(client, "APG1", 4)) return;
+     // A still page may not produce another frame until the next interaction.
+     memset(&timeout, 0, sizeof timeout);
+     setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout);
+     uint32_t previous[4] = {0};
+-    unsigned char *pixels = NULL;
++    (void)mapped;
++    unsigned char generation[8];
+     unsigned frames = 0;
+     double elapsed = 0;
+     for (;;) {
+@@ -187,35 +188,31 @@
+         if (width < 2 || width > 8192 || height < 2 || height > 8192 ||
+             width * height > 16777216 || ((width | height) & 1) ||
+             !fps || fps > 240 || kbps > 100000) break;
+-        unsigned bytes = width * height * 4;
+         if (memcmp(header, previous, sizeof previous)) {
+             encoder_reset();
+-            if (!mapped) {
+-                free(pixels);
+-                pixels = malloc(bytes);
+-                if (!pixels) break;
+-            }
+             memcpy(previous, header, sizeof previous);
+             force = 1;
+         }
+-        if (!mapped && !receive(client, pixels, bytes)) break;
++        if (!receive(client, generation, sizeof generation)) break;
+         double start = now();
+         const unsigned char *data = NULL;
+         unsigned len = 0;
+-        if (encode_frame(mapped ? mapped : pixels, width, height, fps, kbps, force, &data, &len) ||
+-            !data || !len || len > (16u << 20)) break;
++        if (encode_frame(generation, width, height, fps, kbps, force, &data, &len) ||
++            (len && !data) || len > (16u << 20)) break;
+         elapsed += now() - start;
+         uint32_t length = htonl(len);
+         if (!write_all(client, &length, 4) || !write_all(client, data, len)) break;
+-        if (++frames % 60 == 0)
++        if (len && ++frames % 60 == 0)
+             fprintf(stderr, "%ux%u frames=%u encode_mean_ms=%.3f\n", width, height, frames, elapsed * 1000 / frames);
+     }
+     encoder_reset();
+-    free(pixels);
+     fprintf(stderr, "host stream closed: %u frames\n", frames);
+ }
+
++int start_bridge(void);
++
+ int main(int argc, char **argv) {
++    if (!start_bridge()) return 1;
+     const unsigned char *mapped = NULL;
+ #ifdef _WIN32
+     (void)argv;

@@ -1,5 +1,7 @@
 //! A session on this machine: on Linux the release's runner, which this downloads, and
-//! which downloads its own browser; elsewhere the session's image, in a container.
+//! which downloads its own browser; a container; or a local QEMU kit.
+
+mod vm;
 
 use std::{
     path::{Path, PathBuf},
@@ -44,7 +46,25 @@ pub struct Run {
     /// The release that runs the session, or `nightly`. This program's own by default.
     #[arg(long, value_name = "VERSION")]
     runner_version: Option<String>,
-    /// Run the session in a container where it could run here as well. Always so on
+    /// Start a disposable Linux VM from a trusted local QEMU kit (experimental).
+    #[arg(long, value_name = "DIR", conflicts_with_all = [
+        "engine", "tunnel", "routes", "features", "data", "runner_version", "container",
+        "runtime", "image", "gpu", "devices", "shared_proc",
+    ])]
+    vm: Option<PathBuf>,
+    /// Start the kit's hardware video encoder on the host.
+    #[arg(long, requires = "vm")]
+    host_encode: bool,
+    /// Share a frame buffer with the VM via a virtual NVDIMM (Apple Silicon only).
+    #[arg(long, requires = "host_encode")]
+    shared_frames: bool,
+    /// Encode rendered GPU textures without reading pixels back into the guest (experimental).
+    #[arg(long, requires = "host_encode", conflicts_with = "shared_frames")]
+    gpu_frames: bool,
+    /// Open the kit's WebGL demo inside the session.
+    #[arg(long, requires = "vm")]
+    demo: bool,
+    /// Run the session in a container where it could run here as well. The default on
     /// macOS and Windows.
     #[arg(long)]
     container: bool,
@@ -71,7 +91,7 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address, and open no browser at it.
+    /// Print the workbench's address (without a token for --vm) and open no browser.
     #[arg(long)]
     no_open: bool,
 }
@@ -154,6 +174,9 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
+    if let Some(kit) = &run.vm {
+        return vm::run(kit, &run).await;
+    }
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
@@ -227,6 +250,8 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 /// Waits until the session answers, for as long as it runs.
 async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(5))
         .build()?;
     loop {

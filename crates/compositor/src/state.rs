@@ -80,8 +80,18 @@ const KEY_REPEATS_AFTER_MS: i32 = 600;
 const KEY_REPEATS_A_SECOND: i32 = 25;
 
 /// Windows are told to draw, and drawn, this often.
-const REFRESH: i32 = 60_000;
-const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000_000 / REFRESH as u64);
+static REFRESH: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| {
+    std::env::var("APERTURE_VM_HZ")
+        .ok()
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|hz| (60..=240).contains(hz))
+        .unwrap_or(60)
+        * 1000
+});
+
+fn frame_interval() -> Duration {
+    Duration::from_nanos(1_000_000_000_000 / *REFRESH as u64)
+}
 
 /// The slowest a small area changes over and over for it to be a flicker rather than
 /// something moving.
@@ -321,7 +331,7 @@ impl State {
         handle
             .insert_source(Timer::immediate(), |deadline, (), state| {
                 state.tick();
-                TimeoutAction::ToInstant((deadline + FRAME_INTERVAL).max(Instant::now()))
+                TimeoutAction::ToInstant((deadline + frame_interval()).max(Instant::now()))
             })
             .map_err(|err| anyhow::anyhow!("failed to insert the frame timer: {err}"))?;
 
@@ -478,7 +488,7 @@ impl State {
     fn apply_output_mode(&mut self) {
         let mode = Mode {
             size: (self.viewport.width as i32, self.viewport.height as i32).into(),
-            refresh: REFRESH,
+            refresh: *REFRESH,
         };
         let previous = self.output.current_mode();
         self.output.change_current_state(
@@ -689,6 +699,7 @@ impl State {
                         sized,
                         rgba: frame.pixels().to_vec(),
                         buffer: frame.shared(),
+                        host_texture: frame.host_texture,
                         time,
                         changed: watched.changed,
                     })));
@@ -712,6 +723,7 @@ impl State {
             sized: self.sized(&window),
             rgba: frame.pixels().to_vec(),
             buffer: None,
+            host_texture: None,
             time: self.start.elapsed(),
             changed: 0,
         })
@@ -733,7 +745,7 @@ impl State {
         let now = self.clock.now();
         for (window, _) in &windows {
             let output = &self.output;
-            window.send_frame(output, time, Some(FRAME_INTERVAL), |_, _| {
+            window.send_frame(output, time, Some(frame_interval()), |_, _| {
                 Some(output.clone())
             });
             let mut feedback = OutputPresentationFeedback::new(output);
@@ -744,7 +756,7 @@ impl State {
             );
             feedback.presented(
                 now,
-                Refresh::Fixed(FRAME_INTERVAL),
+                Refresh::Fixed(frame_interval()),
                 self.presented,
                 wp_presentation_feedback::Kind::Vsync,
             );
@@ -767,6 +779,10 @@ impl State {
         } else {
             self.cursor_frames
                 .send_if_modified(|previous| previous.pointer.take().is_some());
+        }
+        // Let the browser begin its next frame while we composite this one.
+        if *REFRESH > 60_000 {
+            let _ = self.display_handle.flush_clients();
         }
         let scales: HashMap<WindowId, (f64, bool)> = windows
             .iter()
