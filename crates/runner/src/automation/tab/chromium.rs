@@ -127,6 +127,26 @@ struct Commands {
 }
 
 impl Commands {
+    // `browse` captures the visual viewport. Include the scrollbar gutters and use
+    // the page's pixel ratio, not that of the window it is drawn into.
+    fn viewport(&self, metrics: &mut Value) {
+        let targets = self.tab.targets.borrow();
+        let Some(target) = targets.iter().find(|target| target.id == self.tab.target) else {
+            return;
+        };
+        let css = &metrics["cssVisualViewport"];
+        if !target.own || target.mobile || css["scale"] != 1.0 || css["zoom"] != 1.0 {
+            return;
+        }
+        for (key, side) in [
+            ("clientWidth", target.width),
+            ("clientHeight", target.height),
+        ] {
+            metrics["cssVisualViewport"][key] = json!(side);
+            metrics["visualViewport"][key] = json!(f64::from(side) * target.scale);
+        }
+    }
+
     fn input(&self, method: &str, params: &Value) -> Option<Input> {
         let window = self.tab.window()?;
         let zoom = self.tab.zoom();
@@ -240,7 +260,11 @@ impl Cdp for Commands {
             params,
         );
         if method != "Page.captureScreenshot" {
-            return call.await.map_err(CdpError::from);
+            let mut answer = call.await?;
+            if method == "Page.getLayoutMetrics" && session_id.is_none() {
+                self.viewport(&mut answer);
+            }
+            return Ok(answer);
         }
         match timeout(DRAWN_WITHIN, call).await {
             Ok(answer) => answer.map_err(CdpError::from),

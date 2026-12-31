@@ -231,7 +231,7 @@ const SAYS_BROWSER: &str = r#"(() => {
 async fn show(
     browser: &cdp::Client,
     session: &str,
-    agent: &str,
+    agent: &mut Option<String>,
     shown: Shown,
     says: &mut Option<String>,
 ) -> Result<(), cdp::Error> {
@@ -244,21 +244,43 @@ async fn show(
             )
             .await?;
             call("Runtime.evaluate", json!({ "expression": SAYS_BROWSER })).await?;
+            call("Emulation.setUserAgentOverride", json!({ "userAgent": "" })).await?;
+            call(
+                "Emulation.setEmitTouchEventsForMouse",
+                json!({ "enabled": false }),
+            )
+            .await?;
+            call(
+                "Emulation.setTouchEmulationEnabled",
+                json!({ "enabled": false }),
+            )
+            .await?;
         }
-        call("Emulation.setUserAgentOverride", json!({ "userAgent": "" })).await?;
-        call("Emulation.clearDeviceMetricsOverride", json!({})).await?;
-        call(
-            "Emulation.setEmitTouchEventsForMouse",
-            json!({ "enabled": false }),
-        )
-        .await?;
-        call(
-            "Emulation.setTouchEmulationEnabled",
-            json!({ "enabled": false }),
-        )
-        .await?;
+        if shown.zoom > 1.0 {
+            call(
+                "Emulation.setDeviceMetricsOverride",
+                json!({
+                    "width": shown.width,
+                    "height": shown.height,
+                    "deviceScaleFactor": shown.scale,
+                    "mobile": false,
+                    "scale": shown.zoom,
+                    "dontSetVisibleSize": true,
+                }),
+            )
+            .await?;
+        } else {
+            call("Emulation.clearDeviceMetricsOverride", json!({})).await?;
+        }
         return Ok(());
     }
+    if agent.is_none() {
+        let told = browser.call("Browser.getVersion", json!({})).await?;
+        *agent = told["userAgent"].as_str().and_then(phone_agent);
+    }
+    let agent = agent
+        .as_deref()
+        .ok_or_else(|| cdp::Error::Refused("the browser does not say what it is".into()))?;
     call("Emulation.setUserAgentOverride", phone(agent)).await?;
     if says.is_none() {
         let added = call(
@@ -348,6 +370,8 @@ pub struct Pages {
     uploads: bool,
     open: watch::Sender<Vec<Open>>,
     bindings: Bindings,
+    /// The viewports applied by the page sessions, after Chromium has acknowledged them.
+    shown: watch::Sender<HashMap<String, (Shown, u32)>>,
     /// The targets' pages by the DevTools session each is attached as.
     attached: Arc<watch::Sender<Vec<(String, String)>>>,
     /// Which ways the history of each target's page goes.
@@ -386,6 +410,7 @@ impl Pages {
                 Browser::Native(native) => native.bindings().clone(),
                 Browser::Chromium(_) => Bindings::default(),
             },
+            shown: watch::Sender::new(HashMap::new()),
             attached: Arc::new(watch::Sender::new(Vec::new())),
             history: Arc::new(watch::Sender::new(HashMap::new())),
         };
@@ -401,7 +426,6 @@ impl Pages {
             asked: 0,
             frames: Vec::new(),
             agent: None,
-            shown: HashMap::new(),
             says: HashMap::new(),
         };
         // The pages there are by now are looked at first.
@@ -424,6 +448,22 @@ impl Pages {
             }
         });
         pages
+    }
+
+    pub async fn wait_for_size(&self, target: &Target) -> anyhow::Result<()> {
+        if self.browser.cdp().is_some() {
+            self.tabs.wait_for_window(target).await?;
+            let expected = Shown::of(target);
+            self.shown
+                .subscribe()
+                .wait_for(|shown| {
+                    shown
+                        .get(&target.id)
+                        .is_some_and(|(current, _)| *current == expected)
+                })
+                .await?;
+        }
+        Ok(())
     }
 
     fn follow_native(&self) {
@@ -625,10 +665,9 @@ impl Pages {
         if !url.is_empty() {
             ensure_web(url)?;
         }
-        let phone = like.is_some_and(|like| like.mobile);
-        // A page asked for before the tab is shown as on a phone would be a desktop's:
-        // the tab opens empty, and goes to its page once it is shown as it is to be.
-        let first = match (url.is_empty(), phone) {
+        let emulate =
+            self.browser.cdp().is_some() && like.as_ref().is_some_and(Like::needs_emulation);
+        let first = match (url.is_empty(), emulate) {
             (true, _) if self.browser.cdp().is_none() => "about:blank",
             (true, _) => NEW_TAB,
             (false, true) => "about:blank",
@@ -978,8 +1017,6 @@ struct Follower {
     frames: Vec<(String, String)>,
     /// A phone's user agent of this browser's make, once it was asked what it is.
     agent: Option<String>,
-    /// How each target's page is shown, and how many times it was told to load again.
-    shown: HashMap<String, (Shown, u32)>,
     /// The script that tells a phone's platform, of each page that has it.
     says: HashMap<String, Option<String>>,
 }
@@ -988,7 +1025,9 @@ impl Follower {
     /// Attaches the pages that are new, and forgets what was of those that are gone.
     async fn keep(&mut self, targets: Vec<Target>) {
         let pages: Vec<String> = targets.iter().map(|target| target.id.clone()).collect();
-        self.shown.retain(|target, _| pages.contains(target));
+        self.pages
+            .shown
+            .send_modify(|shown| shown.retain(|target, _| pages.contains(target)));
         self.says.retain(|target, _| pages.contains(target));
         for target in &targets {
             let session = {
@@ -1037,25 +1076,23 @@ impl Follower {
     /// again too: a tab the browser brought back, or one a page opened.
     async fn show(&mut self, target: &Target, session: &str, new: bool) {
         let now = (Shown::of(target), target.loads);
-        let before = self.shown.get(&target.id).copied();
-        if before == Some(now) || (before.is_none() && !target.mobile) {
-            self.shown.insert(target.id.clone(), now);
+        let before = self.pages.shown.borrow().get(&target.id).copied();
+        if before == Some(now) {
             return;
         }
         let browser = &self.browser;
-        if self.agent.is_none() {
-            let told = browser.call("Browser.getVersion", json!({})).await;
-            self.agent = told
-                .ok()
-                .and_then(|told| phone_agent(told["userAgent"].as_str()?));
-        }
-        let Some(agent) = &self.agent else {
-            warn!("the browser does not say what it is: no page is shown as on a phone");
-            return;
-        };
-        let says = self.says.entry(target.id.clone()).or_default();
-        if before.map(|(shown, _)| shown) != Some(now.0)
-            && let Err(err) = show(browser, session, agent, now.0, says).await
+        let previous = before.map(|(shown, _)| shown);
+        let needs_override = |shown: Shown| shown.mobile || shown.zoom > 1.0;
+        if previous != Some(now.0)
+            && (needs_override(now.0) || previous.is_some_and(needs_override))
+            && let Err(err) = show(
+                browser,
+                session,
+                &mut self.agent,
+                now.0,
+                self.says.entry(target.id.clone()).or_default(),
+            )
+            .await
         {
             warn!(
                 page = target.id,
@@ -1081,9 +1118,11 @@ impl Follower {
         }
         let again = match before {
             Some((_, loads)) => loads != now.1,
-            None => new && target.url.starts_with("http"),
+            None => new && target.mobile && target.url.starts_with("http"),
         };
-        self.shown.insert(target.id.clone(), now);
+        self.pages.shown.send_modify(|shown| {
+            shown.insert(target.id.clone(), now);
+        });
         if again
             && let Err(err) = browser
                 .call_in(Some(session), "Page.reload", json!({}))
@@ -1127,7 +1166,9 @@ impl Follower {
                 // has the document that comes say the platform the browser is on: it is
                 // told again what a phone's says.
                 let phone_shown = self
+                    .pages
                     .shown
+                    .borrow()
                     .get(&target)
                     .is_some_and(|(shown, _)| shown.mobile);
                 let came = event.method == "Page.frameNavigated"
