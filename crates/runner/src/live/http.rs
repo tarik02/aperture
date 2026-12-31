@@ -53,7 +53,7 @@ use crate::{
 #[derive(Clone)]
 pub struct Live {
     /// The browser, for what is asked of it directly.
-    pub browser: cdp::Client,
+    pub browser: Option<cdp::Client>,
     pub compositor: Handle,
     pub streams: Arc<Streams>,
     pub targets: watch::Receiver<Vec<Target>>,
@@ -570,6 +570,9 @@ async fn mode_set(
     Json(asked): Json<ModeView>,
 ) -> Result<StatusCode, Refusal> {
     let target = live.target(Some(&id))?;
+    if live.browser.is_none() {
+        return Err(Refusal::bad_request("page mode requires Chromium"));
+    }
     let reload = asked.reload.unwrap_or(true);
     live.tabs.set_mode(&target.id, asked.mode, None, reload);
     Ok(StatusCode::NO_CONTENT)
@@ -719,7 +722,11 @@ async fn state_export(
 ) -> Result<Json<state::State>, Refusal> {
     let asked = body.map(|Json(asked)| asked).unwrap_or_default();
     let targets = live.targets.borrow().clone();
-    let exported = state::export(&live.browser, &targets, asked).await;
+    let browser = live
+        .browser
+        .as_ref()
+        .ok_or_else(|| Refusal::bad_request("storage state export requires Chromium"))?;
+    let exported = state::export(browser, &targets, asked).await;
     Ok(Json(
         exported.map_err(|err| Refusal::bad_request(format!("{err:#}")))?,
     ))
@@ -750,6 +757,10 @@ async fn state_import(
     State(live): State<Live>,
     Json(given): Json<state::State>,
 ) -> Result<StatusCode, Refusal> {
+    let browser = live
+        .browser
+        .as_ref()
+        .ok_or_else(|| Refusal::bad_request("storage state import requires Chromium"))?;
     let awaited = live.restore.held();
     let ended = |failure: Option<String>| match failure {
         Some(reason) if awaited => Restore::Failed(reason),
@@ -764,7 +775,7 @@ async fn state_import(
         cookies: given.cookies.len() as u32,
         origins: given.origins.len() as u32,
     });
-    match state::import(&live.browser, &given).await {
+    match state::import(browser, &given).await {
         Ok(()) => {
             live.restore.set(ended(None));
             Ok(StatusCode::NO_CONTENT)

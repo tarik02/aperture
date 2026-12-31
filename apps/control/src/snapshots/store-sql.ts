@@ -13,11 +13,12 @@ export const makeSnapshotsStore = Effect.fn("SnapshotsStore.make")(function* () 
   const insert = Effect.fn("SnapshotsStore.insert")(function* (snapshot: NewSnapshot) {
     return yield* sql`
       INSERT INTO snapshots (
-        id, account_id, workspace_id, name, description, tags, session_id, node_id, shared, created_at
+        id, engine, account_id, workspace_id, name, description, tags, session_id,
+        node_id, shared, created_at
       )
       VALUES (
-        ${snapshot.id}, ${snapshot.accountId}, ${snapshot.workspaceId}, ${snapshot.name},
-        ${snapshot.description},
+        ${snapshot.id}, ${snapshot.engine}, ${snapshot.accountId}, ${snapshot.workspaceId},
+        ${snapshot.name}, ${snapshot.description},
         ${JSON.stringify(snapshot.tags)}::jsonb, ${snapshot.sessionId}, ${snapshot.nodeId},
         ${snapshot.shared}, ${snapshot.createdAt}
       )

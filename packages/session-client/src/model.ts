@@ -108,6 +108,8 @@ export interface Features {
   readonly uploadMost: number | null;
   /** Fingers go into the tab as on a touchscreen; or as the pointer and the wheel. */
   readonly touch: boolean;
+  /** The browser can show pages as a mobile browser would. */
+  readonly pageMode: boolean;
   /** The session knows `Session.rest`; one of before that goes on taking this client for one who watches. */
   readonly rest: boolean;
 }
@@ -130,6 +132,7 @@ export const NO_FEATURES: Features = {
   tunnel: NOTHING,
   uploadMost: null,
   touch: false,
+  pageMode: false,
   rest: false,
 };
 
@@ -151,6 +154,7 @@ export const featuresOf = (features: pb.Features): Features => ({
   tunnel: grantOf(features.tunnel),
   uploadMost: features.uploadMost === undefined ? null : Number(features.uploadMost),
   touch: features.touch,
+  pageMode: features.pageMode ?? true,
   rest: features.rest,
 });
 

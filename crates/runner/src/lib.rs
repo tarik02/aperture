@@ -40,9 +40,49 @@ pub static VERSION: LazyLock<String> = LazyLock::new(|| {
     }
 });
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    #[default]
+    Chromium,
+    Firefox,
+    Webkit,
+}
+
+impl Engine {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Chromium => "chromium",
+            Self::Firefox => "firefox",
+            Self::Webkit => "webkit",
+        }
+    }
+
+    /// What a browser leaves in its profile that belongs to the process alone.
+    pub fn process_files(self) -> &'static [&'static str] {
+        match self {
+            Self::Chromium => &[
+                "SingletonLock",
+                "SingletonSocket",
+                "SingletonCookie",
+                "DevToolsActivePort",
+            ],
+            Self::Firefox => &[
+                "lock",
+                ".parentlock",
+                "MarionetteActivePort",
+                "WebDriverBiDiActivePort",
+            ],
+            Self::Webkit => &[],
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Spec {
     pub session_id: String,
+    #[serde(default)]
+    pub engine: Engine,
     /// Sockets, the status and the lock live here. The path must be short enough for the
     /// sockets below it (108 bytes).
     pub runtime_dir: PathBuf,
@@ -114,7 +154,7 @@ impl Default for TabClose {
     }
 }
 
-/// How the browser behaves, where it is not as Chromium is by itself.
+/// How the browser behaves, where it differs from its defaults.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Browser {
@@ -232,6 +272,18 @@ pub struct Features {
 }
 
 impl Features {
+    pub fn for_engine(self, engine: Engine) -> Self {
+        match engine {
+            Engine::Chromium => self,
+            Engine::Firefox | Engine::Webkit => Self {
+                sound: false,
+                cdp: false,
+                devtools: false,
+                ..self
+            },
+        }
+    }
+
     pub fn has(&self, feature: Feature) -> bool {
         match feature {
             Feature::Sound => self.sound,
@@ -294,8 +346,11 @@ pub struct Profile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Tools {
     pub bwrap: PathBuf,
-    /// The browser, as its sandbox sees it.
-    pub chromium: PathBuf,
+    /// The browsers and Firefox's NSS tool, as the sandbox sees them.
+    pub chromium: Option<PathBuf>,
+    pub firefox: Option<PathBuf>,
+    pub webkit: Option<PathBuf>,
+    pub certutil: Option<PathBuf>,
     /// The store a downloaded browser is in, which its sandbox sees as `/nix/store`, over
     /// the machine's own.
     #[serde(default)]
@@ -309,6 +364,16 @@ pub struct Tools {
     /// pasta, which gives a browser a network of its own; needed for any [`Network`] but the proxied one.
     #[serde(default)]
     pub pasta: Option<PathBuf>,
+}
+
+impl Tools {
+    pub fn browser(&self, engine: Engine) -> Option<&Path> {
+        match engine {
+            Engine::Chromium => self.chromium.as_deref(),
+            Engine::Firefox => self.firefox.as_deref(),
+            Engine::Webkit => self.webkit.as_deref(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

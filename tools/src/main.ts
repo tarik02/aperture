@@ -183,7 +183,7 @@ const smoke = Command.make("smoke").pipe(
     Command.make(
       "bundles",
       { runner: Argument.String("runner-bundle"), browser: Argument.String("browser-bundle") },
-      ({ runner, browser }) => SmokeBundles.bundles(runner, browser),
+      ({ runner, browser }) => SmokeBundles.bundles(runner, browser).pipe(Effect.scoped),
     ).pipe(Command.withDescription("A session from a release's runner and browser")),
     Command.make(
       "image",

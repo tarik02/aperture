@@ -29,6 +29,7 @@ import { ListEmpty, ListNoMatch } from "#/components/list-empty.tsx";
 import { PageHeaderActions } from "#/components/page-header-actions.tsx";
 import { Skeleton } from "@aperture-browser/ui/components/skeleton";
 import { useAccess } from "#/features/auth/access.ts";
+import { ENGINE_NAME } from "#/features/session/engine.ts";
 import { SessionPicture, useSessionPicture } from "#/features/session/session-picture.tsx";
 import { SessionStatusBadge } from "#/features/session/session-status-badge.tsx";
 import { useOpenNewSession } from "#/features/session/session.mutations.ts";
@@ -73,10 +74,11 @@ type Order = (typeof ORDERS)[number]["value"];
 
 const tagOf = (key: string, value: string) => `${key}=${value}`;
 
-/** Whether a snapshot is one that is sought: by its name, description, id, tags or session. */
+/** Whether a snapshot is one that is sought: by name, description, id, browser, tags or session. */
 const matches = (snapshot: Snapshot, from: Session | undefined, sought: string) =>
   [
     snapshot.id,
+    ENGINE_NAME[snapshot.engine],
     snapshot.name ?? "",
     snapshot.description ?? "",
     snapshot.sessionId ?? "",
@@ -249,6 +251,7 @@ function SnapshotRow({
           </p>
         )}
         <p className="aperture:min-w-0 aperture:truncate aperture:text-xs aperture:text-muted-foreground">
+          {ENGINE_NAME[snapshot.engine]} ·{" "}
           <span title={when.format(createdAt)}>Saved {ago(createdAt.getTime())}</span>
           {snapshot.sessionId === null ? null : (
             <>
@@ -314,7 +317,7 @@ function SnapshotRow({
                       </DropdownMenuList>
                       <DropdownMenuEmpty>
                         {sessions.length === 0
-                          ? "No session to update it from."
+                          ? `No ${ENGINE_NAME[snapshot.engine]} session to update it from.`
                           : "No session matches."}
                       </DropdownMenuEmpty>
                     </DropdownMenuSubContent>
@@ -603,7 +606,7 @@ export function SnapshotsPage() {
                   from={
                     snapshot.sessionId === null ? undefined : sessionsById.get(snapshot.sessionId)
                   }
-                  sessions={updatable}
+                  sessions={updatable.filter((session) => session.engine === snapshot.engine)}
                   tag={tag}
                   onTag={setTag}
                   selected={selected.has(snapshot.id)}

@@ -2,7 +2,7 @@
 //! has and how its browser behaves. The executor's own options are what a session has
 //! where it says nothing, and the most a session may have.
 
-use aperture_runner::{Browser, Feature, Features, Network, Tcp, Udp, options::Setup};
+use aperture_runner::{Browser, Engine, Feature, Features, Network, Tcp, Udp, options::Setup};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ impl Asked {
 
     /// What a session with these options runs with: no more than the executor lets it
     /// have now, whatever it let it have when the session was created.
-    pub fn within(&self, setup: &Setup) -> (Features, Network) {
+    pub fn within(&self, setup: &Setup, engine: Engine) -> (Features, Network) {
         let offered = setup.features();
         let features = match &self.features {
             Some(own) => own.iter().filter(|feature| offered.has(**feature)).fold(
@@ -64,6 +64,6 @@ impl Asked {
                 _ => Udp::None,
             },
         };
-        (features, network)
+        (features.for_engine(engine), network)
     }
 }

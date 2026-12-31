@@ -344,6 +344,7 @@ export const listSnapshots = Effect.fn("listSnapshots")(function* (connection: C
     Snapshots.list.all({ query: { workspaceId: inPlace(connection) } }),
   );
   return snapshots
+    .filter((snapshot) => snapshot.engine === "chromium")
     .toSorted((one, other) => other.createdAt.epochMilliseconds - one.createdAt.epochMilliseconds)
     .map(({ id, name }): BaseSnapshot => ({ id, name: name ?? `Unnamed (${id.slice(0, 8)})` }));
 });

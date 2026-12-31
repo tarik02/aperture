@@ -609,7 +609,10 @@ struct Probe<'a> {
 }
 
 impl<'a> Probe<'a> {
-    async fn attach(browser: &'a cdp::Client, target: &str) -> anyhow::Result<Self> {
+    async fn attach(browser: &'a Option<cdp::Client>, target: &str) -> anyhow::Result<Self> {
+        let browser = browser
+            .as_ref()
+            .context("tracking an element requires Chromium")?;
         let attached = browser
             .call(
                 "Target.attachToTarget",

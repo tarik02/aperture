@@ -441,7 +441,7 @@ impl Client {
                 Ok(())
             }
             Message::Device(device) => {
-                self.phone = device.phone;
+                self.phone = device.phone && self.live.browser.is_some();
                 self.drive();
                 Ok(())
             }
@@ -706,6 +706,7 @@ impl Client {
 
     /// Sets how the watched tab's pages are shown, for a client that holds the tab.
     fn set_mode(&self, mode: Option<pb::PageMode>) -> anyhow::Result<()> {
+        ensure!(self.live.browser.is_some(), "page mode requires Chromium");
         ensure!(self.grant(Area::Tabs).write, NOT_ALLOWED);
         let mode = match mode {
             Some(pb::PageMode::PAGE_MODE_AUTO) => Mode::Auto,
@@ -852,7 +853,16 @@ impl Client {
     /// Answers a page's request for files with uploads, named.
     async fn choose_files(&mut self, chosen: &pb::FilesChosen) -> anyhow::Result<()> {
         ensure!(self.grant(Area::Uploads).write, NOT_ALLOWED);
-        self.held()?;
+        let held = self.held()?;
+        if let Some(request) = self
+            .live
+            .pages
+            .open_requests()
+            .into_iter()
+            .find(|r| r.id == chosen.id)
+        {
+            ensure!(request.target == held, NOT_ALLOWED);
+        }
         let uploads = self.live.files.join(files::UPLOADS);
         let files = chosen.files.iter().map(|name| {
             files::named(&uploads, name)

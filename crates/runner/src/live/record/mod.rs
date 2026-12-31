@@ -260,7 +260,7 @@ pub struct Editor {
 pub struct Sources {
     pub streams: Arc<Streams>,
     pub compositor: Handle,
-    pub browser: cdp::Client,
+    pub browser: Option<cdp::Client>,
     pub targets: watch::Receiver<Vec<Target>>,
     pub sound: Arc<Sound>,
 }
@@ -268,7 +268,7 @@ pub struct Sources {
 struct Inner {
     streams: Arc<Streams>,
     compositor: Handle,
-    browser: cdp::Client,
+    browser: Option<cdp::Client>,
     targets: watch::Receiver<Vec<Target>>,
     files: PathBuf,
     editor: Editor,

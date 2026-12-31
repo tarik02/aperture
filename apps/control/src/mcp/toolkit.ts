@@ -2,6 +2,7 @@ import {
   Access,
   AccountNotFound,
   CurrentAccount,
+  Engine,
   EventKind,
   EventPage,
   EventResource,
@@ -29,7 +30,9 @@ import {
   ShareNotFound,
   ShareRole,
   Snapshot,
+  SnapshotEngineMismatch,
   SnapshotNotFound,
+  StorageStateUnsupported,
   Workspace,
   WorkspaceInUse,
   WorkspaceMember,
@@ -60,7 +63,9 @@ const Refusal = Schema.Union([
   Forbidden,
   SessionNotFound,
   SessionHasNoNode,
+  SnapshotEngineMismatch,
   SnapshotNotFound,
+  StorageStateUnsupported,
   WorkspaceNotFound,
   WorkspaceInUse,
   AccountNotFound,
@@ -112,6 +117,13 @@ const SessionsCreate = writes(
     description:
       "Create a browser session and start it. Its `id` is the `session_id` the browser tools take. Without a snapshot it starts with an empty profile, signed in nowhere.",
     parameters: Schema.Struct({
+      engine: Schema.optional(
+        Engine.annotate(
+          said(
+            "Browser engine (webkit is WebKitGTK). Defaults to chromium, or inherits the snapshot's engine, which must match. Only Chromium supports sound, CDP, DevTools and mobile emulation.",
+          ),
+        ),
+      ),
       snapshot_id: Schema.optional(
         Schema.NonEmptyString.annotate(said("A snapshot whose profile the session starts with.")),
       ),
@@ -181,7 +193,7 @@ const SessionsPromote = writes(
       replaces: Schema.optional(
         Schema.NonEmptyString.annotate(
           said(
-            "A snapshot this one takes the place of. Its name, description and tags stay where nothing else is given.",
+            "A snapshot of the same engine this one takes the place of. Its name, description and tags stay where nothing else is given.",
           ),
         ),
       ),

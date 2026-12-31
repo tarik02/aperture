@@ -223,7 +223,7 @@ async fn main() -> anyhow::Result<()> {
     )?;
     let setup = arguments
         .options
-        .setup(aperture_runner::Features::default())?;
+        .setup(aperture_runner::Features::default(), None)?;
     let limits = Limits {
         memory: arguments.session_memory,
         swap: arguments.session_swap,

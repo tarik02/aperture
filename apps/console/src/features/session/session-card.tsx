@@ -6,6 +6,7 @@ import { Layers, Pin } from "lucide-react";
 import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { useRef, useState } from "react";
 import { TagList } from "#/components/tag-list.tsx";
+import { ENGINE_NAME } from "#/features/session/engine.ts";
 import {
   SessionActionsMenu,
   SessionContextMenu,
@@ -198,6 +199,7 @@ export function SessionCard({
                     {target?.url ?? when.format(new Date(session.createdAt.epochMilliseconds))}
                   </span>
                   <span className="aperture:truncate aperture:font-mono aperture:text-[0.7rem] aperture:text-muted-foreground/80">
+                    <span className="aperture:font-sans">{ENGINE_NAME[session.engine]} · </span>
                     {session.id}
                   </span>
                   {/* One line of them: more would take the picture's room. */}

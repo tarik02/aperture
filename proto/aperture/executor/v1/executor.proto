@@ -86,6 +86,8 @@ message Executor {
   // Whether its snapshots are kept where other nodes find them: a session is created
   // from one of them on any node that names the same place.
   bool shares_snapshots = 6;
+  // Browser engines installed on this executor. Empty for Chromium-only legacy nodes.
+  repeated string engines = 7;
 }
 
 message GetExecutorRequest {}
@@ -121,7 +123,7 @@ message Features {
   repeated Feature on = 1;
 }
 
-// How a session's browser behaves, where it is not as Chromium is by itself.
+// How a session's browser behaves, where it differs from its defaults.
 message Browser {
   // Scrollbars are drawn over the page, and take none of its width.
   bool overlay_scrollbars = 1;
@@ -187,6 +189,8 @@ message Session {
   Network network = 12;
   // How its browser behaves when it runs.
   Browser browser = 13;
+  // The profile's browser engine: chromium, firefox or webkit.
+  string engine = 14;
 }
 
 // What a session may use, and how long it may sit idle. Resources are held only by an
@@ -235,7 +239,7 @@ message Usage {
 // Where a running session is reached: the executor's paths of it.
 message Endpoints {
   // The browser's CDP WebSocket. `<cdp_path>/json/version` and the other discovery routes
-  // are below it.
+  // are below it. Empty for engines without CDP.
   string cdp_path = 1;
   // The session itself, whose own routes are below it: `<path>/ws` is the session socket,
   // which carries `aperture.live.v1`, `<path>/targets/<id>/screenshot.png` is a browser
@@ -309,6 +313,8 @@ message Snapshot {
   // The session it was taken of.
   string session_id = 3;
   google.protobuf.Timestamp created_at = 4;
+  // The browser engine a session created from this snapshot uses.
+  string engine = 5;
 }
 
 message CreateSessionRequest {
@@ -327,12 +333,15 @@ message CreateSessionRequest {
   Network network = 6;
   // Cookies, the storage of origins and tabs for the session's browser to start with,
   // over what its snapshot has: the JSON a session's `storage-state` route takes. Not for
-  // a session that is created suspended. The session is answered with as soon as its
-  // browser runs, in the state `RESTORING`: it is `RUNNING` once all of the state is in,
-  // and `FAILED`, with its browser stopped, where its browser did not take it.
+  // a suspended session or an engine other than Chromium. The session is answered with
+  // as soon as its browser runs, in the state `RESTORING`: it is `RUNNING` once all of
+  // the state is in, and `FAILED`, with its browser stopped, where its browser did not
+  // take it.
   optional string storage_state = 7;
-  // How the session's browser behaves. Left out, as Chromium does by itself.
+  // How the session's browser behaves. Left out, the engine's defaults.
   Browser browser = 8;
+  // chromium (the default), firefox or webkit. With a snapshot, its engine only.
+  optional string engine = 9;
 }
 
 message CreateSessionResponse {
@@ -399,7 +408,7 @@ message UpdateSessionFeaturesResponse {}
 
 message UpdateSessionBrowserRequest {
   string id = 1;
-  // Left out, as Chromium does by itself.
+  // Left out, the engine's defaults.
   Browser browser = 2;
 }
 
@@ -451,6 +460,7 @@ message StoredSession {
   google.protobuf.Timestamp created_at = 3;
   // The node that says it has the session, where nodes say so and one does.
   optional string held_by = 4;
+  string engine = 5;
 }
 
 message CreateSnapshotRequest {

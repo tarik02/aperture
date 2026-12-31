@@ -12,7 +12,10 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::watch;
 
-use crate::{beneath::Beneath, cdp};
+use crate::{
+    beneath::Beneath,
+    native::{Browser, Saved},
+};
 
 pub const DOWNLOADS: &str = "downloads";
 pub const UPLOADS: &str = "uploads";
@@ -145,12 +148,28 @@ impl Downloads {
 /// follows what it downloads.
 pub async fn follow_downloads(
     notices: crate::events::Events,
-    browser: cdp::Client,
+    browser: Browser,
     files: &Path,
     allowed: bool,
 ) -> anyhow::Result<Downloads> {
     let directory = files.join(DOWNLOADS);
     tokio::fs::create_dir_all(&directory).await?;
+    let told = Arc::new(watch::Sender::new(Vec::new()));
+    let downloads = Downloads {
+        told: told.clone(),
+        files: files.to_owned(),
+        allowed,
+    };
+    let browser = match browser {
+        Browser::Chromium(browser) => browser,
+        Browser::Native(native) => {
+            if allowed {
+                let directory = Beneath::open(files)?.directory(Path::new(DOWNLOADS))?;
+                tokio::spawn(follow_files(native.downloads(), directory, told, notices));
+            }
+            return Ok(downloads);
+        }
+    };
     let mut events = browser.events();
     let behavior = if allowed {
         json!({ "behavior": "allow", "downloadPath": directory, "eventsEnabled": true })
@@ -160,12 +179,6 @@ pub async fn follow_downloads(
     browser
         .call("Browser.setDownloadBehavior", behavior)
         .await?;
-    let told = Arc::new(watch::Sender::new(Vec::new()));
-    let downloads = Downloads {
-        told: told.clone(),
-        files: files.to_owned(),
-        allowed,
-    };
     tokio::spawn(async move {
         let mut last = Instant::now();
         while let Some(event) = events.next().await {
@@ -221,4 +234,44 @@ pub async fn follow_downloads(
         }
     });
     Ok(downloads)
+}
+
+async fn follow_files(
+    mut saved: tokio::sync::broadcast::Receiver<Saved>,
+    directory: Beneath,
+    told: Arc<watch::Sender<Vec<Download>>>,
+    notices: crate::events::Events,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let file = match saved.recv().await {
+            Ok(file) => file,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let Some(name) = file.filepath.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Ok(metadata) = directory
+            .file(Path::new(name))
+            .and_then(|file| file.metadata())
+        else {
+            continue;
+        };
+        told.send_modify(|list| {
+            list.retain(|d| d.name != name);
+            if list.len() == KEPT {
+                list.remove(0);
+            }
+            list.push(Download {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: name.to_owned(),
+                url: file.url,
+                received: metadata.len(),
+                total: Some(metadata.len()),
+                state: Progress::Done,
+            });
+        });
+        notices.downloaded();
+    }
 }
