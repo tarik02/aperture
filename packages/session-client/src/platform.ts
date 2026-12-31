@@ -9,8 +9,9 @@ import type { ClipboardForm, Point, Size } from "./model.ts";
  */
 export interface Platform {
   /**
-   * Brings the picture and the sound, which are decoded and played without this client: it
-   * only makes the connection and hands on the stream, see `Session.onVideo`.
+   * Brings the picture and the sound, which are decoded without this client. It hands on
+   * the stream of the picture, see `Session.onVideo`. The sound is played by the connection
+   * itself, as native libraries do, unless its track is disabled: so a tab is muted.
    */
   readonly RTCPeerConnection: new () => RTCPeerConnection;
   readonly MediaStream: new (tracks: MediaStreamTrack[]) => MediaStream;

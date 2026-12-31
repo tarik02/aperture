@@ -220,7 +220,7 @@ export interface SessionService {
    */
   readonly attach: (surfaces: Input.Surfaces) => Effect.Effect<void, never, Scope.Scope>;
   /**
-   * The watched target's video with its sound, now and whenever it is another one; none
+   * The watched target's video without its sound, now and whenever it is another one; none
    * while no connection brings it. For a program that shows it itself.
    */
   readonly onVideo: (listener: (stream: MediaStream | undefined) => void) => () => void;

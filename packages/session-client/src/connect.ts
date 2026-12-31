@@ -110,7 +110,7 @@ export interface Session {
    */
   readonly attach: (surfaces: Surfaces) => () => void;
   /**
-   * The watched target's video with its sound: hears of it at once, and whenever it is
+   * The watched target's video, without its sound: hears of it at once, and whenever it is
    * another one; of none while no connection brings it. For a program that shows the
    * picture itself, see `ConnectOptions.platform`.
    */
