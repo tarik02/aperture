@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.0-beta.23](https://github.com/tarik02/aperture/compare/v1.0.0-beta.22...v1.0.0-beta.23) (2026-12-31)
+
+
+### Features
+
+* run Firefox and WebKitGTK sessions alongside Chromium ([#376](https://github.com/tarik02/aperture/issues/376)) ([9b9a3ef](https://github.com/tarik02/aperture/commit/9b9a3efc0b1004af8da1cb7e976294144d0e956e))
+* run Firefox Developer Tools in the Workbench iframe alongside BiDi ([#378](https://github.com/tarik02/aperture/issues/378)) ([f906d12](https://github.com/tarik02/aperture/commit/f906d1229c6bcd693232239947290367e3ea915c))
+* **session-client:** show and control a session without a web page ([#382](https://github.com/tarik02/aperture/issues/382)) ([8652ecb](https://github.com/tarik02/aperture/commit/8652ecb84bac12fabec6a2accd870ae67232f72f))
+* share WebKit Web Inspector with MCP in the workbench ([#379](https://github.com/tarik02/aperture/issues/379)) ([9d55410](https://github.com/tarik02/aperture/commit/9d55410cc6790fe538806dfa7d8fb26e3087be00))
+
+
+### Bug Fixes
+
+* **runner:** honor desktop viewports narrower than Chromium windows ([#384](https://github.com/tarik02/aperture/issues/384)) ([349d19b](https://github.com/tarik02/aperture/commit/349d19bf6932e7bd2bc67fb29bb4e32fda017b1e))
+
 ## [1.0.0-beta.22](https://github.com/tarik02/aperture/compare/v1.0.0-beta.21...v1.0.0-beta.22) (2026-12-28)
 
 
