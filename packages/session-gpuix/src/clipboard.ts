@@ -1,5 +1,5 @@
 import type { ClipboardForm, PlatformClipboard } from "@aperture-browser/session-client";
-import { type ClipboardContent, readClipboard, writeClipboard } from "../native/index.js";
+import { type ClipboardContent, readClipboard, writeClipboard } from "../native/index.cjs";
 
 const TEXT = "text/plain";
 const HTML = "text/html";

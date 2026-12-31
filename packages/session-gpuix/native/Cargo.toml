@@ -17,6 +17,10 @@ napi-derive = "3"
 png = "0.18"
 yuv = "0.8"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = "0.3"
+objc2-core-video = "0.3"
+
 [build-dependencies]
 napi-build = "2"
 

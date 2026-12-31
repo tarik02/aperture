@@ -16,9 +16,10 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build:native": "napi build --platform --release --no-js --no-const-enum --no-dts-header --manifest-path native/Cargo.toml --output-dir native --dts index.d.ts",
+    "build:native": "napi build --platform --release --no-js --no-const-enum --no-dts-header --manifest-path native/Cargo.toml --output-dir native --dts index.d.cts",
     "typecheck": "effect-tsgo tsc --noEmit",
-    "example": "bun example/app.tsx"
+    "example": "bun example/app.tsx",
+    "example:mac-app": "bun example/mac-app.ts"
   },
   "dependencies": {
     "@aperture-browser/session-client": "workspace:*"
@@ -27,6 +28,7 @@
     "@gpuix/native": "catalog:",
     "@gpuix/react": "catalog:",
     "@napi-rs/cli": "catalog:",
+    "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "effect": "catalog:",

@@ -5,7 +5,7 @@ import {
   type MediaKind,
   Peer,
   type PeerEvent,
-} from "../native/index.js";
+} from "../native/index.cjs";
 
 // The names and the behaviour are those of the WebRTC of a browser, as far as it goes: a
 // connection here receives video and sound, and sends on channels.

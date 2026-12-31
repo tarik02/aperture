@@ -4,7 +4,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "@gpuix/react",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "types": ["bun", "node"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "example/**/*.ts", "example/**/*.tsx"]
 }
