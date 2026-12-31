@@ -957,6 +957,7 @@ impl Sessions {
                         (record.engine, endpoint),
                         (Engine::Chromium, Devtools::Chromium(_))
                             | (Engine::Firefox, Devtools::Firefox { .. })
+                            | (Engine::Webkit, Devtools::WebKit { .. })
                     )
             });
         }

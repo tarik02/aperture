@@ -422,7 +422,9 @@ impl Session {
                 Engine::Firefox => Some(Devtools::Firefox {
                     toolbox: live.socket.clone(),
                 }),
-                Engine::Webkit => None,
+                Engine::Webkit => Some(Devtools::WebKit {
+                    inspector: live.socket.clone(),
+                }),
             };
         }
         status.phase = Phase::Running;
@@ -649,10 +651,9 @@ impl Session {
         ));
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
-        let inspector = if self.toolbox.is_some() {
-            live::frontend::firefox(spec)?
-        } else {
-            axum::Router::new()
+        let inspector = match &driver {
+            Browser::Native(native) if spec.features.devtools => native.clone().inspector(spec)?,
+            _ => axum::Router::new(),
         };
         let served = live::Live {
             toolbox: self.toolbox.clone(),

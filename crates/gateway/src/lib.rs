@@ -71,6 +71,7 @@ pub struct Cdp {
 pub enum Devtools {
     Chromium(Cdp),
     Firefox { toolbox: PathBuf },
+    WebKit { inspector: PathBuf },
 }
 
 /// Where the session is watched and controlled: the session socket, screenshots and the

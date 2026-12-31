@@ -220,6 +220,10 @@ impl Firefox {
 
 #[async_trait]
 impl Native for Firefox {
+    fn inspector(self: Arc<Self>, spec: &aperture_runner::Spec) -> anyhow::Result<axum::Router> {
+        crate::live::frontend::firefox(spec)
+    }
+
     fn bindings(&self) -> &Bindings {
         &self.bindings
     }

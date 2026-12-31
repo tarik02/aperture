@@ -1,10 +1,12 @@
 //! The GTK host identifies the view that owns each toplevel. Its WebPage id is only
 //! for attaching the inspector: it changes on a cross-site process swap.
+mod frontend;
 mod inspector;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::Duration,
 };
 
@@ -18,7 +20,7 @@ use serde_json::{Value, json};
 use tokio::{
     io::AsyncWriteExt,
     net::UnixStream,
-    sync::{broadcast, mpsc, oneshot, watch},
+    sync::{Mutex, broadcast, mpsc, oneshot, watch},
     time::{sleep, timeout},
 };
 
@@ -125,7 +127,13 @@ impl View {
     }
 }
 
+const COMMAND_LIMIT: usize = 128 * 1024;
+
+type Slot = Arc<Mutex<Weak<inspector::Inspector>>>;
+
 struct WebKit {
+    stopping: watch::Sender<bool>,
+    inspectors: std::sync::Mutex<HashMap<String, Slot>>,
     shared: PathBuf,
     bindings: Bindings,
     commands: mpsc::Sender<Command>,
@@ -170,6 +178,8 @@ pub(super) async fn connect(
     });
     tokio::spawn(bind(current.clone(), compositor.windows(), pages));
     Ok(Arc::new(WebKit {
+        stopping: watch::channel(false).0,
+        inspectors: Default::default(),
         shared: shared.to_owned(),
         bindings,
         commands,
@@ -337,32 +347,11 @@ impl Native for WebKit {
         call(&self.commands, json!({"action":action,"target":id})).await?;
         Ok(())
     }
+    fn inspector(self: Arc<Self>, spec: &aperture_runner::Spec) -> anyhow::Result<axum::Router> {
+        frontend::routes(self, spec)
+    }
     async fn attach(&self, id: &str) -> anyhow::Result<Arc<dyn TabDriver>> {
-        let page = || {
-            self.views
-                .borrow()
-                .iter()
-                .find(|view| view.id == id)
-                .map(|view| view.page)
-                .context("the WebKit view closed")
-        };
-        for _ in 0..3 {
-            let current = page()?;
-            let attached = inspector::attach(
-                &self.shared,
-                current,
-                View {
-                    updates: self.views.clone(),
-                    commands: self.commands.clone(),
-                    id: id.into(),
-                },
-            )
-            .await;
-            if page()? == current {
-                return attached;
-            }
-        }
-        bail!("the WebKit view kept navigating")
+        Ok(self.inspector_for(id).await?)
     }
     async fn answer(&self, id: u64, files: Vec<PathBuf>) -> anyhow::Result<bool> {
         Ok(call(
@@ -373,7 +362,60 @@ impl Native for WebKit {
             == true)
     }
     async fn shutdown(&self) -> anyhow::Result<()> {
+        self.stopping.send_replace(true);
+        if timeout(Duration::from_secs(2), self.stopping.closed())
+            .await
+            .is_err()
+        {
+            tracing::warn!("WebKit inspectors did not detach in time");
+        }
         call(&self.commands, json!({"action":"shutdown"})).await?;
         Ok(())
+    }
+}
+
+impl WebKit {
+    async fn inspector_for(&self, id: &str) -> anyhow::Result<Arc<inspector::Inspector>> {
+        let page = || {
+            self.views
+                .borrow()
+                .iter()
+                .find(|view| view.id == id)
+                .map(|view| view.page)
+                .context("the WebKit view closed")
+        };
+        let stopping = self.stopping.subscribe();
+        anyhow::ensure!(!*stopping.borrow(), "WebKit is shutting down");
+        page()?;
+        let slot = {
+            let mut inspectors = self.inspectors.lock().expect("not poisoned");
+            let views = self.views.borrow();
+            inspectors.retain(|id, _| views.iter().any(|view| view.id == *id));
+            inspectors.entry(id.to_owned()).or_default().clone()
+        };
+        let mut attached = slot.lock().await;
+        if let Some(active) = attached.upgrade().filter(|i| i.connected()) {
+            return Ok(active);
+        }
+        for _ in 0..3 {
+            let current = page()?;
+            let result = inspector::attach(
+                &self.shared,
+                current,
+                stopping.clone(),
+                View {
+                    updates: self.views.clone(),
+                    commands: self.commands.clone(),
+                    id: id.into(),
+                },
+            )
+            .await;
+            if page()? == current {
+                let inspector = result?;
+                *attached = Arc::downgrade(&inspector);
+                return Ok(inspector);
+            }
+        }
+        bail!("the WebKit view kept navigating")
     }
 }

@@ -12,13 +12,19 @@ struct Document {
     loader: String,
 }
 
+pub(super) struct Execution {
+    pub id: u64,
+    pub params: Value,
+}
+
 #[derive(Default)]
 pub(super) struct Tree {
     pub target: String,
     top: Option<FrameId>,
     navigating: bool,
     frames: HashMap<FrameId, Document>,
-    pub contexts: HashMap<Realm, u64>,
+    pub contexts: HashMap<Realm, Execution>,
+    pub has_document: bool,
     pub owners: HashMap<u64, FrameId>,
 }
 
@@ -53,7 +59,7 @@ impl Tree {
             frame: main.id.clone(),
             world: World::Isolated,
         };
-        Some((main.document, *self.contexts.get(&realm)?))
+        Some((main.document, self.contexts.get(&realm)?.id))
     }
 
     pub fn loading(&mut self, load: Load, url: &str, events: &Events) {
@@ -165,6 +171,12 @@ impl Tree {
         }
     }
 
+    pub fn document(&mut self, root: &Value) {
+        self.has_document = true;
+        self.owners.clear();
+        self.nodes(root);
+    }
+
     pub fn nodes(&mut self, node: &Value) {
         if let (Some(id), Some(child)) = (
             node["nodeId"].as_u64(),
@@ -192,12 +204,16 @@ impl Tree {
                     _ => return,
                 };
                 if let (Some(frame), Some(id)) = (c["frameId"].as_str(), c["id"].as_u64()) {
+                    let realm = Realm {
+                        frame: frame.into(),
+                        world,
+                    };
                     self.contexts.insert(
-                        Realm {
-                            frame: frame.into(),
-                            world,
+                        realm,
+                        Execution {
+                            id,
+                            params: params.clone(),
                         },
-                        id,
                     );
                 }
             }
@@ -218,7 +234,10 @@ impl Tree {
                     self.loaded(frame.document, state, events);
                 }
             }
-            "DOM.documentUpdated" => self.owners.clear(),
+            "DOM.documentUpdated" => {
+                self.has_document = false;
+                self.owners.clear();
+            }
             "DOM.setChildNodes" => {
                 if let Some(nodes) = params["nodes"].as_array() {
                     for node in nodes {

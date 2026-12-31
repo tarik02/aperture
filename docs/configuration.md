@@ -250,7 +250,9 @@ A feature is something a session offers only where it is turned on. A node's ses
 | `devtools` | The browser inspector in the workbench, independently of the raw CDP endpoint |
 | `tunnel` | Clients attach tunnels, for routing rules that say `via: local` |
 
-`sound` and raw `cdp` are only available on Chromium, even when enabled on the node. Standalone Chromium and Firefox sessions enable `devtools` by default; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+`sound` and `cdp` are only available on Chromium, even when enabled on the node. Standalone sessions enable [DevTools](using.md#devtools) by default on all three engines; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+
+The WebKit package includes WebInspectorUI extracted from its own WebKitGTK library. If supplying your own `APERTURE_WEBKIT` launcher at `<prefix>/bin/webkit`, run `bash nix/webkit-inspector.sh /path/to/libwebkitgtk-6.0.so.4 <prefix>/share/aperture/inspector` with the matching library and `gresource` installed. This directory must be trusted and read-only to sessions.
 
 ## Proxy
 

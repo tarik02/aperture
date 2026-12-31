@@ -86,6 +86,15 @@ async fn frontend(
                 "connect-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'"
             ),
         ),
+        Ok(Devtools::WebKit { inspector }) => (
+            inspector,
+            "/devtools/frontend/",
+            concat!(
+                "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self'; ",
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; ",
+                "connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"
+            ),
+        ),
         Err(refused) => return refused.into_response(),
     };
     let asset = uri
@@ -196,6 +205,7 @@ async fn target(
             let (socket, limit) = match endpoint {
                 Devtools::Chromium(cdp) => (cdp.socket, usize::MAX),
                 Devtools::Firefox { toolbox } => (toolbox, 1024 * 1024),
+                Devtools::WebKit { inspector } => (inspector, 128 * 1024),
             };
             connect(upgrade, socket, path.to_owned(), limit, here, out).await
         }

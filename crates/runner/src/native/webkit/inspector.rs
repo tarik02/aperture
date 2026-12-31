@@ -20,7 +20,7 @@ use browse_core::{
 };
 use serde_json::json;
 use tokio::{
-    sync::{Mutex, broadcast},
+    sync::{broadcast, watch},
     time::timeout,
 };
 
@@ -44,30 +44,26 @@ impl Events {
     }
 }
 
-struct Inspector {
+pub(super) struct Inspector {
     wire: wire::Client,
     view: View,
     events: Arc<Events>,
-    dom: Mutex<()>,
 }
 
 pub(super) async fn attach(
     shared: &Path,
     page_id: u64,
+    stopping: watch::Receiver<bool>,
     view: View,
-) -> anyhow::Result<Arc<dyn TabDriver>> {
+) -> anyhow::Result<Arc<Inspector>> {
     let events = Arc::new(Events {
         pages: broadcast::channel(1024).0,
         console: broadcast::channel(256).0,
         network: broadcast::channel(512).0,
     });
-    let wire = wire::Client::connect(shared, page_id, view.clone(), events.clone()).await?;
-    Ok(Arc::new(Inspector {
-        wire,
-        view,
-        events,
-        dom: Mutex::new(()),
-    }))
+    let wire =
+        wire::Client::connect(shared, page_id, stopping, view.clone(), events.clone()).await?;
+    Ok(Arc::new(Inspector { wire, view, events }))
 }
 
 fn interrupted(error: anyhow::Error) -> DriverError {
@@ -78,6 +74,14 @@ fn interrupted(error: anyhow::Error) -> DriverError {
 }
 
 impl Inspector {
+    pub(super) fn connected(&self) -> bool {
+        self.wire.connected()
+    }
+
+    pub(super) async fn inspect(&self, socket: axum::extract::ws::WebSocket) {
+        self.wire.inspect(socket).await;
+    }
+
     async fn main(&self) -> DriverResult<Frame> {
         self.frames()
             .await?

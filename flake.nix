@@ -193,6 +193,7 @@
             dontUnpack = true;
             nativeBuildInputs = [
               pkgs.gobject-introspection
+              pkgs.glib.dev
               pkgs.wrapGAppsHook4
             ];
             buildInputs = gstPlugins ++ [
@@ -204,6 +205,8 @@
             ];
             installPhase = ''
               install -Dm644 ${./crates/runner/webkit.py} $out/share/aperture/webkit.py
+              bash ${./nix/webkit-inspector.sh} \
+                ${pkgs.webkitgtk_6_0}/lib/libwebkitgtk-6.0.so.4 $out/share/aperture/inspector
             '';
             dontWrapGApps = true;
             preFixup = ''
