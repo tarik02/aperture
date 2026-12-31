@@ -10,7 +10,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schedule from "effect/Schedule";
 import { Plus, Smartphone, X } from "lucide-react";
-import type { Presence, Session, Target } from "@aperture-browser/session-client";
+import { hostOf, type Presence, type Session, type Target } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
 import {
   Drawer,
@@ -24,11 +24,16 @@ import { useDebouncedCallback } from "@aperture-browser/ui/hooks/use-debounced-c
 import { useFork } from "@aperture-browser/ui/hooks/use-effect";
 import { useInView } from "@aperture-browser/ui/hooks/use-element-size";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
+import {
+  automationName,
+  tabLabel,
+  useInputState,
+  useSession,
+  useSessionSnapshot,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
-import { TabFavicon, tabLabel } from "./browser-tab-strip.tsx";
-import { automationName, MemberDot } from "./session-presence.tsx";
+import { TabFavicon } from "./browser-tab-strip.tsx";
+import { MemberDot } from "./session-presence.tsx";
 
 /** How much of the window's height the sheet takes: as it opens, and dragged up. */
 const HEIGHTS = [0.5, 1];
@@ -419,18 +424,6 @@ function useSwipeAway(
               : `translate ${SWIPE_MOVES_MS}ms ease-out, opacity ${SWIPE_MOVES_MS}ms ease-out`,
           },
   };
-}
-
-/** What a tab's address says of where its page is from. */
-export function hostOf(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return parsed.host === ""
-      ? parsed.protocol.replace(/:$/u, "")
-      : parsed.host.replace(/^www\./u, "");
-  } catch {
-    return url;
-  }
 }
 
 function TabPicture({ target, asked, wide }: { target: Target; asked: boolean; wide: boolean }) {

@@ -3,8 +3,9 @@ import { TooltipProvider } from "@aperture-browser/ui/components/tooltip";
 import { useMediaQuery } from "@aperture-browser/ui/hooks/use-media-query";
 import { PortalContainerProvider } from "@aperture-browser/ui/portal";
 import { cn } from "@aperture-browser/ui/utils";
+import type { ApertureTheme } from "@aperture-browser/workbench-core";
 
-export type ApertureTheme = "light" | "dark" | "system";
+export type { ApertureTheme };
 
 export interface ApertureUIRootProps {
   readonly theme?: ApertureTheme;

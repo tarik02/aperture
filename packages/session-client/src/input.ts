@@ -1,9 +1,10 @@
 import * as Effect from "effect/Effect";
+import { makeActs, type PointerButton } from "./acts.ts";
 import { CLIPBOARD_MOST, filesOf, form, png, texts } from "./clipboard.ts";
-import { DragPhase, MouseButton, TouchPhase } from "./gen/aperture/live/v1/live_pb.ts";
-import { KEY, KEYS, type Keyboard, US } from "./keys.ts";
-import type { ClipboardForm, PictureWay } from "./model.ts";
-import type { Outgoing } from "./socket.ts";
+import { type Dragged, type DragsWiring, makeDrags } from "./drags.ts";
+import type { FingerPhase } from "./fingers.ts";
+import type { Keyboard } from "./keys.ts";
+import type { ClipboardForm, PictureWay, Point, Size } from "./model.ts";
 
 /** The elements a session is shown in and takes input from. */
 export interface Surfaces {
@@ -15,16 +16,6 @@ export interface Surfaces {
   readonly keys: HTMLTextAreaElement;
   /** What the picture is laid out in, whose size a fitted viewport follows. */
   readonly stage: HTMLElement;
-}
-
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
-
-interface Point {
-  readonly x: number;
-  readonly y: number;
 }
 
 /** Custom MIME type for dragging already-present session files (`uploads/...`, `downloads/...`). */
@@ -52,13 +43,6 @@ const previewFileTypesOf = (carried: DataTransfer): string[] => {
   }
   return types;
 };
-
-const TEXT_ENCODER = new TextEncoder();
-const DRAG_MOVE_INTERVAL_MS = 25;
-const DRAG_SETTLE_MOVES = 4;
-const DRAG_SETTLE_INTERVAL_MS = 50;
-// Sites like Discord clear their drag overlay if no `dragover` arrives for ~1 s.
-const DRAG_KEEPALIVE_INTERVAL_MS = 250;
 
 /** Parses session-relative file paths carried by a drag from the Files panel. */
 export const sessionFilesOf = (carried: DataTransfer): string[] => {
@@ -95,27 +79,9 @@ const acceptDrop = (event: DragEvent) => {
 };
 
 /** What the wiring needs of the session it wires. */
-export interface Wiring {
-  readonly send: (message: Outgoing) => void;
+export interface Wiring extends DragsWiring {
   readonly keyboard: Keyboard;
   readonly way: () => PictureWay;
-  /** The size of the watched target in logical pixels, which positions are in. */
-  readonly watched: () => Size | undefined;
-  /** Puts files into the session and gives the form that names them there. */
-  readonly listed: (
-    files: readonly File[],
-    options?: {
-      readonly signal?: AbortSignal;
-      readonly cancel?: () => void;
-      readonly escToCancel?: boolean;
-    },
-  ) => Promise<ClipboardForm>;
-  /** Builds a `text/uri-list` form for files already in the session (`uploads/...`, `downloads/...`). */
-  readonly sessionFiles: (paths: readonly string[]) => ClipboardForm;
-  /** Whether the watched page accepted the active drag (`undefined` when unknown). */
-  readonly dragTargetAccepted: () => boolean | undefined;
-  /** Currently watched tab number, so a held drop upload cancels if the user switches tabs. */
-  readonly watchedTab: () => number | undefined;
   /** The right button went down at a place, where a menu the session reports is shown. */
   readonly menuAt: (at: Point) => void;
   readonly dismissMenu: () => void;
@@ -125,30 +91,13 @@ export interface Wiring {
   readonly touchscreen: () => boolean;
   /** The stage has another size. */
   readonly resized: () => void;
-  readonly failed: (what: string, cause: unknown) => void;
 }
 
-/** `MouseEvent.button` to the protocol's buttons. */
-const BUTTONS = [
-  MouseButton.LEFT,
-  MouseButton.MIDDLE,
-  MouseButton.RIGHT,
-  MouseButton.BACK,
-  MouseButton.FORWARD,
-];
+/** The buttons by `MouseEvent.button`. */
+const BUTTONS: readonly PointerButton[] = ["left", "middle", "right", "back", "forward"];
 
 /** How long the stage has to keep a size before the viewport follows it. */
-const RESIZE_SETTLES_MS = 200;
-
-/** Pixels and lines of a wheel to a notch of it. */
-const NOTCH = { pixels: 100, lines: 3 };
-
-/** How far a finger may stray, in pixels here, and still be a tap and not a drag. */
-const TAP_SLOP = 10;
-/** How long a finger rests in place before it is a press of the right button. */
-const LONG_PRESS_MS = 500;
-/** What a page that was flung keeps of its speed after each millisecond, and where it stops. */
-const FLING = { keeps: 0.996, least: 0.05, stops: 0.01 };
+export const RESIZE_SETTLES_MS = 200;
 
 /**
  * The part of an element's box its picture covers. An element whose box has not the
@@ -182,13 +131,10 @@ const covered = (view: HTMLElement, picture: Size) => {
 export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wiring: Wiring) {
   const { video, canvas, keys, stage } = surfaces;
   const { send, keyboard } = wiring;
+  const drags = makeDrags(wiring);
   const wired = yield* Effect.acquireRelease(
     Effect.sync(() => new AbortController()),
-    (controller) =>
-      Effect.sync(() => {
-        controller.abort();
-        keyboard.releaseAll();
-      }),
+    (controller) => Effect.sync(() => controller.abort()),
   );
   const { signal } = wired;
 
@@ -228,299 +174,39 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     }
   };
 
+  const acts = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      makeActs({
+        send,
+        keyboard,
+        position: ({ x, y }) => position({ clientX: x, clientY: y }),
+        // The surfaces tell only of what begins on them, and they are the picture.
+        over: () => true,
+        menuAt: wiring.menuAt,
+        dismissMenu: wiring.dismissMenu,
+        dragged: wiring.dragged,
+        touchscreen: wiring.touchscreen,
+      }),
+    ),
+    (made) => Effect.sync(made.end),
+  );
+
+  const placeOf = (event: MouseEvent): Point => ({ x: event.clientX, y: event.clientY });
+
   const button = (surface: HTMLElement, pressed: boolean) => (event: PointerEvent) => {
     focus();
-    keyboard.settle(event);
     if (pressed) {
-      wiring.dismissMenu();
       capturePointer(surface, event.pointerId);
     }
-    if (event.button === 2) {
-      wiring.menuAt({ x: event.clientX, y: event.clientY });
-    }
-    const at = position(event);
-    const pressedButton = BUTTONS[event.button];
-    if (at !== undefined && pressedButton !== undefined) {
-      send({ case: "pointerButton", value: { ...at, button: pressedButton, pressed } });
+    const which = BUTTONS[event.button];
+    if (which !== undefined) {
+      acts.button(placeOf(event), which, pressed, event);
     }
     event.preventDefault();
   };
 
-  /**
-   * A finger is no mouse: it has no buttons and nothing to turn. One that is put down and
-   * lifted in place is a click of the left button; one that rests is a click of the right;
-   * one that moves turns the wheel, so that the page scrolls under it as a page under a
-   * finger does, and goes on for a while when it is flung. More fingers move the page as
-   * one does: nothing is pressed while they are down.
-   */
-  const touches = (surface: HTMLElement) => {
-    const fingers = new Map<number, { clientX: number; clientY: number }>();
-    let gesture:
-      | {
-          kind: "tap" | "scroll" | "held";
-          /** Where it began, here and in the page: the page scrolls what is there. */
-          readonly began: { readonly clientX: number; readonly clientY: number };
-          readonly at: Point;
-          /** The middle of the fingers when they were last looked at. */
-          middle: Point | undefined;
-          moved: number;
-          speed: Point;
-        }
-      | undefined;
-    let resting: ReturnType<typeof setTimeout> | undefined;
-    let flung: number | undefined;
-
-    const still = () => {
-      clearTimeout(resting);
-      if (flung !== undefined) {
-        cancelAnimationFrame(flung);
-        flung = undefined;
-      }
-    };
-    signal.addEventListener("abort", still);
-
-    /** The middle of the fingers, in the target's pixels. */
-    const middle = () => {
-      let clientX = 0;
-      let clientY = 0;
-      for (const finger of fingers.values()) {
-        clientX += finger.clientX / fingers.size;
-        clientY += finger.clientY / fingers.size;
-      }
-      return position({ clientX, clientY });
-    };
-
-    const click = (at: Point, pressedButton: MouseButton) => {
-      send({ case: "pointerMotion", value: at });
-      send({ case: "pointerButton", value: { ...at, button: pressedButton, pressed: true } });
-      send({ case: "pointerButton", value: { ...at, button: pressedButton, pressed: false } });
-    };
-
-    const scroll = (at: Point, by: Point) => {
-      send({
-        case: "pointerScroll",
-        value: { ...at, dx: by.x / NOTCH.pixels, dy: by.y / NOTCH.pixels },
-      });
-      wiring.dragged(by);
-    };
-
-    const fling = (at: Point, speed: Point) => {
-      let before = performance.now();
-      let going = speed;
-      const step = (now: number) => {
-        const elapsed = Math.min(now - before, 50);
-        before = now;
-        const kept = FLING.keeps ** elapsed;
-        going = { x: going.x * kept, y: going.y * kept };
-        if (Math.hypot(going.x, going.y) < FLING.stops) {
-          flung = undefined;
-          return;
-        }
-        scroll(at, { x: going.x * elapsed, y: going.y * elapsed });
-        flung = requestAnimationFrame(step);
-      };
-      flung = requestAnimationFrame(step);
-    };
-
-    const down = (event: PointerEvent) => {
-      event.preventDefault();
-      still();
-      wiring.dismissMenu();
-      capturePointer(surface, event.pointerId);
-      fingers.set(event.pointerId, event);
-      const at = position(event);
-      if (fingers.size > 1 || at === undefined) {
-        if (gesture !== undefined) {
-          gesture.kind = gesture.kind === "held" ? "held" : "scroll";
-          gesture.middle = undefined;
-        }
-        return;
-      }
-      const began = { clientX: event.clientX, clientY: event.clientY };
-      gesture = { kind: "tap", began, at, middle: at, moved: 0, speed: { x: 0, y: 0 } };
-      // The page shows what is under the finger as under a pointer.
-      send({ case: "pointerMotion", value: at });
-      resting = setTimeout(() => {
-        if (gesture?.kind === "tap") {
-          gesture.kind = "held";
-          wiring.menuAt({ x: began.clientX, y: began.clientY });
-          click(at, MouseButton.RIGHT);
-        }
-      }, LONG_PRESS_MS);
-    };
-
-    const move = (event: PointerEvent) => {
-      if (gesture === undefined || !fingers.has(event.pointerId)) {
-        return;
-      }
-      fingers.set(event.pointerId, event);
-      if (gesture.kind === "tap") {
-        const strayed = Math.hypot(
-          event.clientX - gesture.began.clientX,
-          event.clientY - gesture.began.clientY,
-        );
-        if (strayed <= TAP_SLOP) {
-          return;
-        }
-        clearTimeout(resting);
-        gesture.kind = "scroll";
-        gesture.middle = undefined;
-      }
-      if (gesture.kind !== "scroll") {
-        return;
-      }
-      const now = middle();
-      const before = gesture.middle;
-      gesture.middle = now;
-      if (now === undefined || before === undefined) {
-        gesture.moved = event.timeStamp;
-        return;
-      }
-      // The page goes with the finger: what the wheel turns by is the other way.
-      const by = { x: before.x - now.x, y: before.y - now.y };
-      scroll(gesture.at, by);
-      const elapsed = Math.max(event.timeStamp - gesture.moved, 1);
-      gesture.moved = event.timeStamp;
-      // Evened out over the last moves: the last one alone is no measure of a fling.
-      gesture.speed = {
-        x: gesture.speed.x * 0.6 + (by.x / elapsed) * 0.4,
-        y: gesture.speed.y * 0.6 + (by.y / elapsed) * 0.4,
-      };
-    };
-
-    const up = (lifted: boolean) => (event: PointerEvent) => {
-      if (!fingers.delete(event.pointerId) || gesture === undefined) {
-        return;
-      }
-      event.preventDefault();
-      if (fingers.size > 0) {
-        gesture.middle = undefined;
-        return;
-      }
-      clearTimeout(resting);
-      const ended = gesture;
-      gesture = undefined;
-      if (!lifted) {
-        return;
-      }
-      if (ended.kind === "tap") {
-        click(ended.at, MouseButton.LEFT);
-      } else if (
-        ended.kind === "scroll" &&
-        event.timeStamp - ended.moved < 100 &&
-        Math.hypot(ended.speed.x, ended.speed.y) > FLING.least
-      ) {
-        fling(ended.at, ended.speed);
-      }
-    };
-
-    return { down, move, up: up(true), cancel: up(false) };
-  };
-
-  /**
-   * Fingers as a touchscreen's, where the session takes them: the browser scrolls, flings,
-   * zooms and presses by them as under fingers of its own. A finger that rests still has
-   * the page's menu shown where it is, and one alone that moves tells the page moved.
-   */
-  const touchscreen = (surface: HTMLElement) => {
-    /**
-     * The fingers that are down, each by the slot the session knows it by: the smallest
-     * one free. A browser's own ids are no slots: Safari's are as large as it likes.
-     */
-    const fingers = new Map<
-      number,
-      { readonly slot: number; readonly clientX: number; readonly clientY: number }
-    >();
-    let resting:
-      | { readonly timer: ReturnType<typeof setTimeout>; readonly began: PointerEvent }
-      | undefined;
-    const still = () => {
-      clearTimeout(resting?.timer);
-      resting = undefined;
-    };
-    signal.addEventListener("abort", still);
-
-    const freeSlot = () => {
-      const taken = new Set([...fingers.values()].map((finger) => finger.slot));
-      let slot = 0;
-      while (taken.has(slot)) {
-        slot += 1;
-      }
-      return slot;
-    };
-
-    const tell = (slot: number, phase: TouchPhase, at: Point | undefined) => {
-      send({ case: "touch", value: { id: slot, phase, ...(at ?? { x: 0, y: 0 }) } });
-    };
-
-    const down = (event: PointerEvent) => {
-      event.preventDefault();
-      still();
-      const at = position(event);
-      if (at === undefined) {
-        return;
-      }
-      wiring.dismissMenu();
-      capturePointer(surface, event.pointerId);
-      const slot = freeSlot();
-      fingers.set(event.pointerId, { slot, clientX: event.clientX, clientY: event.clientY });
-      tell(slot, TouchPhase.DOWN, at);
-      if (fingers.size === 1) {
-        const began = { x: event.clientX, y: event.clientY };
-        resting = { timer: setTimeout(() => wiring.menuAt(began), LONG_PRESS_MS), began: event };
-      }
-    };
-
-    const move = (event: PointerEvent) => {
-      const before = fingers.get(event.pointerId);
-      if (before === undefined) {
-        return;
-      }
-      fingers.set(event.pointerId, {
-        slot: before.slot,
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
-      const at = position(event);
-      tell(before.slot, TouchPhase.MOVE, at);
-      if (resting !== undefined) {
-        const strayed = Math.hypot(
-          event.clientX - resting.began.clientX,
-          event.clientY - resting.began.clientY,
-        );
-        if (fingers.size > 1 || strayed > TAP_SLOP) {
-          still();
-        }
-      }
-      const from = position(before);
-      if (fingers.size === 1 && from !== undefined && at !== undefined) {
-        // The page goes with the finger: it was moved the other way.
-        wiring.dragged({ x: from.x - at.x, y: from.y - at.y });
-      }
-    };
-
-    const up = (event: PointerEvent) => {
-      const finger = fingers.get(event.pointerId);
-      if (finger === undefined) {
-        return;
-      }
-      fingers.delete(event.pointerId);
-      event.preventDefault();
-      still();
-      tell(finger.slot, TouchPhase.UP, undefined);
-    };
-
-    // A finger the browser here stops following takes all the others with it.
-    const cancel = (event: PointerEvent) => {
-      if (!fingers.has(event.pointerId)) {
-        return;
-      }
-      fingers.clear();
-      still();
-      tell(0, TouchPhase.CANCEL, undefined);
-    };
-
-    return { down, move, up, cancel };
+  const finger = (phase: FingerPhase, event: PointerEvent) => {
+    acts.finger(phase, { ...placeOf(event), id: event.pointerId, time: event.timeStamp });
   };
 
   const dropped = async (
@@ -542,48 +228,44 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
 
   const pictures: HTMLElement[] = [video, canvas];
   for (const surface of pictures) {
-    const asPointer = touches(surface);
-    const asTouch = touchscreen(surface);
-    const finger = () => (wiring.touchscreen() ? asTouch : asPointer);
     const byFinger = (event: PointerEvent) => event.pointerType === "touch";
     const pressed = button(surface, true);
     const released = button(surface, false);
     surface.addEventListener(
       "pointermove",
       (event) => {
-        if (pendingPreviewDrop !== undefined) {
+        if (drags.isHeld()) {
           return;
         }
         if (byFinger(event)) {
-          finger().move(event);
+          finger("move", event);
           return;
         }
-        const at = position(event);
-        if (at !== undefined) {
-          send({ case: "pointerMotion", value: at });
-        }
+        acts.move(placeOf(event));
       },
       { signal },
     );
     surface.addEventListener(
       "pointerleave",
       () => {
-        if (pendingPreviewDrop !== undefined) {
+        if (drags.isHeld()) {
           return;
         }
-        send({ case: "pointerLeave", value: {} });
+        acts.leave();
       },
       { signal },
     );
     surface.addEventListener(
       "pointerdown",
       (event) => {
-        if (pendingPreviewDrop !== undefined) {
+        if (drags.isHeld()) {
           event.preventDefault();
           return;
         }
         if (byFinger(event)) {
-          finger().down(event);
+          event.preventDefault();
+          capturePointer(surface, event.pointerId);
+          finger("down", event);
         } else {
           pressed(event);
         }
@@ -593,12 +275,13 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     surface.addEventListener(
       "pointerup",
       (event) => {
-        if (pendingPreviewDrop !== undefined) {
+        if (drags.isHeld()) {
           event.preventDefault();
           return;
         }
         if (byFinger(event)) {
-          finger().up(event);
+          event.preventDefault();
+          finger("up", event);
         } else {
           released(event);
         }
@@ -607,24 +290,19 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     );
     surface.addEventListener(
       "pointercancel",
-      (event) => (byFinger(event) ? finger().cancel(event) : undefined),
+      (event) => (byFinger(event) ? finger("cancel", event) : undefined),
       { signal },
     );
     surface.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
     surface.addEventListener(
       "wheel",
       (event) => {
-        if (pendingPreviewDrop !== undefined) {
+        if (drags.isHeld()) {
           event.preventDefault();
           return;
         }
-        keyboard.settle(event);
-        const at = position(event);
-        const notch = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? NOTCH.pixels : NOTCH.lines;
-        if (at !== undefined) {
-          const scrolled = { ...at, dx: event.deltaX / notch, dy: event.deltaY / notch };
-          send({ case: "pointerScroll", value: scrolled });
-        }
+        const unit = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? "pixels" : "lines";
+        acts.wheel(placeOf(event), { x: event.deltaX, y: event.deltaY }, unit, event);
         event.preventDefault();
       },
       { passive: false, signal },
@@ -632,132 +310,48 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   }
   // Accept drops anywhere on the viewport stage (video, canvas, or letterbox around it) and
   // stream live drag hover into the compositor so remote pages show their own drop previews.
-  let liveDrag:
-    | {
-        readonly kind: "session" | "os" | "text";
-        moves: number;
-        lastSent: number;
-        lastX: number;
-        lastY: number;
-      }
-    | undefined;
-
-  let pendingPreviewDrop:
-    | {
-        cancelled: boolean;
-        readonly cancel: () => void;
-      }
-    | undefined;
-
-  const cancelPendingPreviewDrop = () => {
-    pendingPreviewDrop?.cancel();
-  };
-
-  const endLiveDrag = () => {
-    if (liveDrag === undefined) {
-      return;
+  const draggedBy = (carried: DataTransfer): Dragged | undefined => {
+    if (carried.types.includes(SESSION_FILES_MIME) && activeSessionFiles !== undefined) {
+      return { kind: "session", paths: activeSessionFiles };
     }
-    liveDrag = undefined;
-    send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
+    if (carried.types.includes("Files")) {
+      return { kind: "os", types: previewFileTypesOf(carried) };
+    }
+    if (carried.types.includes("text/plain") || carried.types.includes("text/uri-list")) {
+      return { kind: "text" };
+    }
+    return undefined;
   };
 
   const enterLiveDrag = (event: DragEvent) => {
-    cancelPendingPreviewDrop();
-    const carried = event.dataTransfer;
+    drags.cancel();
     const at = position(event, { clamp: true });
-    if (carried === null || at === undefined) {
-      return;
-    }
-    const now = performance.now();
-    if (carried.types.includes(SESSION_FILES_MIME) && activeSessionFiles !== undefined) {
-      liveDrag = { kind: "session", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
-      send({
-        case: "drag",
-        value: {
-          phase: DragPhase.ENTER,
-          ...at,
-          content: { forms: [wiring.sessionFiles(activeSessionFiles)] },
-        },
-      });
-      return;
-    }
-    if (carried.types.includes("Files")) {
-      const previewFileTypes = previewFileTypesOf(carried);
-      if (previewFileTypes.length === 0) {
-        return;
-      }
-      liveDrag = { kind: "os", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
-      send({
-        case: "drag",
-        value: { phase: DragPhase.ENTER, ...at, previewFileTypes },
-      });
-      return;
-    }
-    if (carried.types.includes("text/plain") || carried.types.includes("text/uri-list")) {
-      liveDrag = { kind: "text", moves: 0, lastSent: now, lastX: at.x, lastY: at.y };
-      send({
-        case: "drag",
-        value: {
-          phase: DragPhase.ENTER,
-          ...at,
-          content: { forms: [{ type: "text/plain", data: TEXT_ENCODER.encode(" ") }] },
-        },
-      });
+    const dragged = event.dataTransfer === null ? undefined : draggedBy(event.dataTransfer);
+    if (at !== undefined && dragged !== undefined) {
+      drags.enter(at, dragged);
     }
   };
 
   const moveLiveDrag = (event: DragEvent) => {
-    if (liveDrag === undefined) {
+    if (drags.kind() === undefined) {
       enterLiveDrag(event);
       return;
     }
     const at = position(event, { clamp: true });
-    if (at === undefined) {
-      return;
-    }
-    const now = performance.now();
-    const moved = Math.abs(at.x - liveDrag.lastX) >= 0.5 || Math.abs(at.y - liveDrag.lastY) >= 0.5;
-    if (moved) {
-      if (now - liveDrag.lastSent < DRAG_MOVE_INTERVAL_MS) {
-        return;
-      }
-      liveDrag.moves += 1;
-      liveDrag.lastSent = now;
-      liveDrag.lastX = at.x;
-      liveDrag.lastY = at.y;
-      send({ case: "drag", value: { phase: DragPhase.MOVE, ...at } });
-      return;
-    }
-    // Even when the pointer pauses, pulse a nudged motion rapidly while settling and then
-    // periodically as a keepalive so sites with dragover inactivity timers (e.g. Discord's
-    // 1 s `dragOverTimeout`) keep their drop overlay open.
-    const interval =
-      liveDrag.moves < DRAG_SETTLE_MOVES ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS;
-    if (now - liveDrag.lastSent >= interval) {
-      liveDrag.moves += 1;
-      liveDrag.lastSent = now;
-      const width = wiring.watched()?.width ?? 0;
-      const nudge = liveDrag.moves % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
-      send({
-        case: "drag",
-        value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
-      });
+    if (at !== undefined) {
+      drags.move(at);
     }
   };
 
   signal.addEventListener("abort", () => {
-    cancelPendingPreviewDrop();
-    endLiveDrag();
+    drags.cancel();
+    drags.leave();
   });
   stage.addEventListener(
     "dragenter",
     (event) => {
       acceptDrop(event);
-      if (liveDrag === undefined) {
-        enterLiveDrag(event);
-      } else {
-        moveLiveDrag(event);
-      }
+      moveLiveDrag(event);
     },
     { signal },
   );
@@ -773,7 +367,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     "dragleave",
     (event) => {
       if (!stage.contains(event.relatedTarget as Node | null)) {
-        endLiveDrag();
+        drags.leave();
       }
     },
     { signal },
@@ -782,17 +376,17 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     "dragend",
     () => {
       activeSessionFiles = undefined;
-      endLiveDrag();
+      drags.leave();
     },
     { signal },
   );
   window.addEventListener(
     "keydown",
     (event) => {
-      if (event.key === "Escape" && pendingPreviewDrop !== undefined) {
+      if (event.key === "Escape" && drags.isHeld()) {
         event.preventDefault();
         event.stopPropagation();
-        cancelPendingPreviewDrop();
+        drags.cancel();
       }
     },
     { capture: true, signal },
@@ -804,159 +398,28 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       const at = position(event, { clamp: true });
       // What a drag carries is there to read only while its event is handled.
       const carried = event.dataTransfer;
-      const active = liveDrag;
-      liveDrag = undefined;
+      activeSessionFiles = undefined;
       if (at === undefined || carried === null) {
-        activeSessionFiles = undefined;
-        if (active !== undefined) {
-          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
-        }
+        drags.leave();
         return;
       }
       const existing = sessionFilesOf(carried);
-      if (active?.kind === "session" && existing.length > 0) {
-        activeSessionFiles = undefined;
-        send({ case: "drag", value: { phase: DragPhase.DROP, ...at } });
+      if (drags.kind() === "session" && existing.length > 0) {
+        drags.drop(at);
         return;
       }
-      activeSessionFiles = undefined;
       const files = existing.length === 0 ? filesOf(carried) : [];
-      if (active?.kind === "os" && files.length > 0) {
-        if (wiring.dragTargetAccepted() === false) {
-          // The page does not accept drops: release the preview grab immediately and upload
-          // straight to Uploads in the background without blocking page interaction.
-          send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
-          const abort = new AbortController();
-          wiring
-            .listed(files, {
-              signal: abort.signal,
-              cancel: () => abort.abort(),
-              escToCancel: false,
-            })
-            .catch((cause: unknown) => {
-              if (!abort.signal.aborted) {
-                wiring.failed("an upload", cause);
-              }
-            });
-          return;
-        }
-        // Hold the live preview drag open while uploading so the page's drop overlay stays
-        // up and receives the real files in a single gesture without closing and reopening.
-        // Keep pulsing nudged `MOVE` heartbeats during the upload so dragover inactivity
-        // timers (like Discord's 1 s timeout) and the tab lease stay alive until drop.
-        cancelPendingPreviewDrop();
-        const abort = new AbortController();
-        let heartbeatTimer: ReturnType<typeof setTimeout> | undefined;
-        let resolveSettle: (() => void) | undefined;
-        const pending = {
-          cancelled: false,
-          stopHeartbeat: () => {
-            clearTimeout(heartbeatTimer);
-            heartbeatTimer = undefined;
-            resolveSettle?.();
-            resolveSettle = undefined;
-          },
-          cancel: () => {
-            if (pending.cancelled) {
-              return;
-            }
-            pending.cancelled = true;
-            pending.stopHeartbeat();
-            abort.abort();
-            if (pendingPreviewDrop === pending) {
-              pendingPreviewDrop = undefined;
-            }
-            send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
-          },
-        };
-        pendingPreviewDrop = pending;
-        const remaining = Math.max(0, DRAG_SETTLE_MOVES - active.moves);
-        let step = 0;
-        const width = wiring.watched()?.width ?? 0;
-        const settled =
-          remaining === 0
-            ? Promise.resolve()
-            : new Promise<void>((resolve) => {
-                resolveSettle = resolve;
-              });
-        const startedTab = wiring.watchedTab();
-        const scheduleHeartbeat = (delay: number) => {
-          heartbeatTimer = setTimeout(() => {
-            if (pending.cancelled) {
-              return;
-            }
-            if (wiring.watchedTab() !== startedTab) {
-              pending.cancel();
-              return;
-            }
-            step += 1;
-            const nudge = step % 2 === 1 ? (at.x + 1 < width ? 1 : -1) : 0;
-            send({
-              case: "drag",
-              value: { phase: DragPhase.MOVE, x: Math.max(0, at.x + nudge), y: at.y },
-            });
-            if (step === remaining && resolveSettle !== undefined) {
-              const finish = resolveSettle;
-              resolveSettle = undefined;
-              setTimeout(finish, DRAG_SETTLE_INTERVAL_MS);
-            }
-            scheduleHeartbeat(
-              step < remaining ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS,
-            );
-          }, delay);
-        };
-        scheduleHeartbeat(remaining > 0 ? DRAG_SETTLE_INTERVAL_MS : DRAG_KEEPALIVE_INTERVAL_MS);
-        Promise.all([
-          wiring.listed(files, {
-            signal: abort.signal,
-            cancel: pending.cancel,
-            escToCancel: true,
-          }),
-          settled,
-        ]).then(
-          ([uploadedForm]) => {
-            if (pending.cancelled) {
-              return;
-            }
-            pending.stopHeartbeat();
-            if (pendingPreviewDrop === pending) {
-              pendingPreviewDrop = undefined;
-            }
-            if (wiring.watchedTab() !== startedTab) {
-              send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
-              return;
-            }
-            send({
-              case: "drag",
-              value: { phase: DragPhase.DROP, ...at, content: { forms: [uploadedForm] } },
-            });
-          },
-          (cause: unknown) => {
-            if (pending.cancelled) {
-              return;
-            }
-            pending.cancel();
-            wiring.failed("a drop", cause);
-          },
-        );
+      if (drags.kind() === "os" && files.length > 0) {
+        drags.dropFiles(at, files);
         return;
       }
-      if (active !== undefined) {
-        send({ case: "drag", value: { phase: DragPhase.LEAVE, x: 0, y: 0 } });
-      }
+      drags.leave();
       dropped(at, existing, files, texts(carried)).catch((cause: unknown) =>
         wiring.failed("a drop", cause),
       );
     },
     { signal },
   );
-
-  // The keyboard. A key goes as the physical key it is where the session's keyboard, a US
-  // one, writes the same with it, so that it is held and released as here; a key that
-  // writes something else here goes as the text it writes, and so does all that a phone's
-  // keyboard or an input method enters.
-  const text = (written: string, composing = false) =>
-    send({ case: "text", value: { text: written, composing } });
 
   // A phone's keyboard deletes only what there is to delete.
   const rest = () => {
@@ -967,57 +430,27 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "keydown",
     (event) => {
-      if (pendingPreviewDrop !== undefined) {
+      if (drags.isHeld()) {
         event.preventDefault();
         return;
-      }
-      keyboard.settle(event);
-      if (event.key === "Escape") {
-        wiring.dismissMenu();
       }
       // Composing, or a key of a phone's keyboard, which tells no key but 229: the text
       // comes of it.
       if (event.isComposing || event.keyCode === 229) {
+        keyboard.settle(event);
         return;
       }
-      const code = KEYS[event.code];
-      // Caps Lock here is not the session's to toggle: a Mac switches the layout with it
-      // and leaves the lock off. What a key writes with the lock on here goes as that text.
-      if (code === undefined || event.code === "CapsLock") {
-        return;
-      }
-      const shortcut = event.ctrlKey || event.metaKey;
-      // Pasting comes with what there is to paste.
-      if (shortcut && event.code === "KeyV") {
-        return;
-      }
-      if (event.metaKey && event.code.startsWith("Key")) {
-        keyboard.chord(code);
+      if (acts.keyDown(event)) {
         event.preventDefault();
-        return;
       }
-      const written = Array.from(event.key).length === 1 && !shortcut ? event.key : undefined;
-      const same = US[event.code]?.[event.shiftKey ? 1 : 0] === written;
-      if (written === undefined || same) {
-        keyboard.press(code, true);
-      } else {
-        text(written);
-      }
-      event.preventDefault();
     },
     { signal },
   );
   keys.addEventListener(
     "keyup",
     (event) => {
-      if (pendingPreviewDrop !== undefined) {
-        event.preventDefault();
-        return;
-      }
-      keyboard.settle(event);
-      const code = KEYS[event.code];
-      if (code !== undefined) {
-        keyboard.press(code, false);
+      if (!drags.isHeld()) {
+        acts.keyUp(event);
       }
       event.preventDefault();
     },
@@ -1030,7 +463,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     "blur",
     () => {
       keyboard.releaseAll();
-      endLiveDrag();
+      drags.leave();
     },
     { signal },
   );
@@ -1043,11 +476,11 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
     },
     { signal },
   );
-  keys.addEventListener("compositionupdate", (event) => text(event.data, true), { signal });
+  keys.addEventListener("compositionupdate", (event) => acts.text(event.data, true), { signal });
   keys.addEventListener(
     "compositionend",
     (event) => {
-      text(event.data);
+      acts.text(event.data);
       rest();
     },
     { signal },
@@ -1055,7 +488,7 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
   keys.addEventListener(
     "beforeinput",
     (event) => {
-      if (pendingPreviewDrop !== undefined) {
+      if (drags.isHeld()) {
         event.preventDefault();
         return;
       }
@@ -1064,16 +497,16 @@ export const wire = Effect.fn("Input.wire")(function* (surfaces: Surfaces, wirin
       }
       event.preventDefault();
       if (/^insert(?:Text|ReplacementText)$/u.test(event.inputType) && event.data) {
-        text(event.data);
+        acts.text(event.data);
       }
       if (/^insert(?:LineBreak|Paragraph)$/u.test(event.inputType)) {
-        keyboard.tap(KEY.enter);
+        acts.press("Enter");
       }
       if (event.inputType === "deleteContentBackward") {
-        keyboard.tap(KEY.backspace);
+        acts.press("Backspace");
       }
       if (event.inputType === "deleteContentForward") {
-        keyboard.tap(KEY.delete);
+        acts.press("Delete");
       }
     },
     { signal },

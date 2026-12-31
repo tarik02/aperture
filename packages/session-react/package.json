@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@aperture-browser/ui": "workspace:*",
+    "@aperture-browser/workbench-core": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@tailwindcss/cli": "catalog:",
     "@types/node": "catalog:",

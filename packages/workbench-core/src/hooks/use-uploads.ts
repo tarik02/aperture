@@ -52,7 +52,8 @@ export function useUploads(enabled = true): UploadsControl {
     }
     return session.effect.uploads.pipe(
       Effect.tap((listed) =>
-        Effect.sync(() => setUploads(listed.toSorted((a, b) => a.name.localeCompare(b.name)))),
+        // By no `toSorted`, which Hermes does not have.
+        Effect.sync(() => setUploads([...listed].sort((a, b) => a.name.localeCompare(b.name)))),
       ),
       // The list stays as it was until it is asked for again.
       Effect.ignore,

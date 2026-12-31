@@ -3,22 +3,12 @@ import { ContextMenuGroup } from "@aperture-browser/ui/components/context-menu";
 import { DropdownMenuGroup } from "@aperture-browser/ui/components/dropdown-menu";
 import {
   groupContributions,
-  type WorkbenchSlotName as SlotName,
-  type WorkbenchSlotProps,
-} from "./contributions.ts";
-import { useWorkbench } from "./context.tsx";
+  type SlotProps,
+  useWorkbenchState,
+  WorkbenchSlot,
+} from "@aperture-browser/workbench-core";
 
-export interface SlotProps extends WorkbenchSlotProps {
-  readonly name: SlotName;
-}
-
-/** What is contributed to a slot, one after the other. */
-export function WorkbenchSlot({ name, ...props }: SlotProps) {
-  const { contributions } = useWorkbench();
-  return groupContributions(contributions, name).flatMap(([, group]) =>
-    group.map((one) => <one.component key={one.id} {...props} />),
-  );
-}
+export { type SlotProps, WorkbenchSlot };
 
 const MENU_GROUPS = {
   dropdown: DropdownMenuGroup,
@@ -40,7 +30,7 @@ export function WorkbenchMenuSlot({
   kind = "dropdown",
   ...props
 }: SlotProps & { readonly kind?: keyof typeof MENU_GROUPS }) {
-  const { contributions } = useWorkbench();
+  const { contributions } = useWorkbenchState();
   const Group = MENU_GROUPS[kind];
   return groupContributions(contributions, name).map(([group, items]) => (
     <Group key={group} data-workbench-menu-group={group} className={PARTED}>

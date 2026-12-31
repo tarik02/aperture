@@ -1,0 +1,40 @@
+import type { Member, Presence, Target } from "@aperture-browser/session-client";
+
+export function tabLabel(target: Target): string {
+  return target.title.trim() === "" ? simplifyUrl(target.url) : target.title;
+}
+
+function simplifyUrl(url: string): string {
+  if (url === "" || url === "about:blank") {
+    return "about:blank";
+  }
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
+export interface TabPresence {
+  readonly watchers: readonly Member[];
+  readonly holder: number | undefined;
+  readonly askedOfYou: boolean;
+}
+
+export function tabPresence(target: Target, presence: Presence | undefined): TabPresence {
+  if (presence === undefined) {
+    return { watchers: [], holder: undefined, askedOfYou: false };
+  }
+  const held = presence.held.find((one) => one.tab === target.tab);
+  const others = presence.members.filter((member) => member.id !== presence.you);
+  const holding = others.filter((member) => member.id === held?.holder);
+  const watching = others.filter(
+    (member) => member.tab === target.tab && member.id !== held?.holder,
+  );
+  return {
+    watchers: [...holding, ...watching],
+    holder: held?.holder,
+    askedOfYou: held?.holder === presence.you && held.askedBy !== undefined,
+  };
+}

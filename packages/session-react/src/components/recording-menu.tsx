@@ -1,6 +1,4 @@
 import { Fragment } from "react";
-import * as Cause from "effect/Cause";
-import * as Schema from "effect/Schema";
 import {
   Camera,
   Circle,
@@ -12,13 +10,7 @@ import {
   Loader2,
   Square,
 } from "lucide-react";
-import type {
-  EditRecording,
-  Pace,
-  Recording,
-  RecordingOptions,
-  Target,
-} from "@aperture-browser/session-client";
+import type { Pace } from "@aperture-browser/session-client";
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuItem,
@@ -30,125 +22,36 @@ import {
   DropdownMenuSubTrigger,
 } from "@aperture-browser/ui/components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
-import { useEffectCallback } from "@aperture-browser/ui/hooks/use-effect";
 import { useNow } from "@aperture-browser/ui/hooks/use-now";
-import { keptOf, recordingIsEdited, recordingRuns, type Kept } from "../hooks/use-recordings.ts";
-import { useStored } from "../hooks/use-stored.ts";
-import { failureText, showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
-import { useWorkbench } from "../workbench/context.tsx";
 import {
-  Described,
-  formatBytes,
+  CAPTURES,
+  choiceLabel,
+  EDIT_RATES,
+  type EditSettings,
   formatDuration,
   formatStarted,
-  SettingSubTrigger,
-  Thumbnail,
-} from "./menu-parts.tsx";
-
-/** How many recordings that ended and screenshots the menu lists. */
-const LISTED = 6;
-
-const SETTINGS_KEY = "aperture.session.recording";
-
-/** How an edit is made, as the workbench offers it. */
-export interface EditSettings {
-  readonly capture: "continuous" | "bursts";
-  readonly idle: "keep" | "cut" | "speed";
-  readonly ripple: boolean;
-  readonly fps: 30 | 60;
-}
-
-/** What a recording is started and stopped with, as this browser remembers it. */
-export interface RecordingSettings extends EditSettings {
-  /** A new recording goes on with whichever tab automation acts on. */
-  readonly follow: boolean;
-}
-
-const DEFAULT_SETTINGS: RecordingSettings = {
-  follow: false,
-  capture: "continuous",
-  idle: "keep",
-  ripple: false,
-  fps: 60,
-};
-
-const CAPTURES = { continuous: "Continuous", bursts: "Bursts" } as const;
-const IDLES = { keep: "Keep", cut: "Cut", speed: "Speed up" } as const;
-const RATES = [30, 60] as const;
-
-const RecordingSettingsSchema = Schema.Struct({
-  follow: Schema.Boolean,
-  capture: Schema.Literals(["continuous", "bursts"]),
-  idle: Schema.Literals(["keep", "cut", "speed"]),
-  ripple: Schema.Boolean,
-  fps: Schema.Literals([30, 60]),
-});
-
-const isSettings: (value: unknown) => value is RecordingSettings =
-  Schema.is(RecordingSettingsSchema);
-
-export function useRecordingSettings() {
-  return useStored(SETTINGS_KEY, DEFAULT_SETTINGS, isSettings);
-}
-
-/** What the session is asked for an edit made as `settings` say. */
-export function editOptions(settings: EditSettings): EditRecording {
-  const bursts = settings.capture === "bursts";
-  return {
-    capture: settings.capture,
-    // Bursts keep only what happens, so there are no quiet stretches to shorten.
-    idle: bursts || settings.idle === "keep" ? null : settings.idle,
-    ripple: settings.ripple,
-    fps: settings.fps,
-  };
-}
-
-/** What the workbench offers of the options an edit was made with. */
-export function editSettings(options: RecordingOptions | undefined): EditSettings {
-  if (options === undefined) {
-    return DEFAULT_SETTINGS;
-  }
-  return {
-    capture: options.capture,
-    idle: options.idle ?? "keep",
-    ripple: options.ripple,
-    fps: options.fps > 30 ? 60 : 30,
-  };
-}
+  IDLES,
+  type Kept,
+  KEPT_LISTED,
+  keptFacts,
+  keptOf,
+  keptPreview,
+  PACES,
+  recordingOutcome,
+  useRecordingActs,
+  useRecordingSettings,
+  useSession,
+  useSessionSnapshot,
+  useSetPace,
+} from "@aperture-browser/workbench-core";
+import { useWorkbench } from "../workbench/context.tsx";
+import { Described, SettingSubTrigger, Thumbnail } from "./menu-parts.tsx";
 
 /** Starts a recording of the watched tab. */
 export function RecordItem() {
-  const { recordings } = useWorkbench();
-  const snapshot = useSessionSnapshot();
-  const [settings] = useRecordingSettings();
-  const watched = useWatchedTarget();
-  const allowed = snapshot.features.recordings.write;
-  const recordsWatched = recordings.recordings.some(
-    (one) => recordingRuns(one) && one.tab === watched?.tab,
-  );
-  const canStart =
-    snapshot.connection.state === "open" &&
-    allowed &&
-    watched !== undefined &&
-    !recordsWatched &&
-    !recordings.busy;
-
-  const start = () => {
-    if (watched === undefined) {
-      return;
-    }
-    recordings.start({ tab: watched.tab, follow: settings.follow }).catch((cause: unknown) => {
-      showNotice({
-        level: "error",
-        message: "The recording did not start",
-        description: failureText(cause),
-      });
-    });
-  };
-
+  const { allowed, record } = useRecordingActs();
   return (
-    <DropdownMenuItem disabled={!canStart} onClick={start}>
+    <DropdownMenuItem disabled={record === undefined} onClick={record}>
       <Circle />
       {allowed ? (
         "Record this tab"
@@ -161,38 +64,23 @@ export function RecordItem() {
 
 /** The recordings that run, each with the means to stop it. */
 export function RunningRecordingItems() {
-  const { recordings } = useWorkbench();
-  const snapshot = useSessionSnapshot();
-  const running = recordings.recordings.filter(recordingRuns);
+  const { running } = useRecordingActs();
   const now = useNow(running.length > 0);
-  const allowed = snapshot.features.recordings.write;
-  const [settings] = useRecordingSettings();
 
-  // One press: the edit is made as this browser last chose, which the menu shows below.
-  const stop = (recording: Recording) => {
-    recordings.stop(recording.id, editOptions(settings)).catch((cause: unknown) => {
-      showNotice({
-        level: "error",
-        message: "The recording did not stop",
-        description: failureText(cause),
-      });
-    });
-  };
-
-  return running.map((recording) => (
+  return running.map(({ recording, name, stop }) => (
     <Fragment key={recording.id}>
       <DropdownMenuLabel>
         <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:justify-between aperture:gap-2">
           <span className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1.5">
             <span className="aperture:size-2 aperture:shrink-0 aperture:animate-pulse aperture:rounded-full aperture:bg-destructive" />
-            <span className="aperture:truncate">{targetName(snapshot.targets, recording.tab)}</span>
+            <span className="aperture:truncate">{name}</span>
           </span>
           <span className="aperture:shrink-0 aperture:tabular-nums">
             {formatDuration(Math.max(0, now - recording.started_at_ms))}
           </span>
         </span>
       </DropdownMenuLabel>
-      <DropdownMenuItem disabled={recordings.busy || !allowed} onClick={() => stop(recording)}>
+      <DropdownMenuItem disabled={stop === undefined} onClick={stop}>
         <Square />
         Stop recording
       </DropdownMenuItem>
@@ -215,7 +103,7 @@ export function KeptItems() {
   return (
     <>
       <DropdownMenuLabel>Recordings and screenshots</DropdownMenuLabel>
-      {kept.slice(0, LISTED).map((one) => (
+      {kept.slice(0, KEPT_LISTED).map((one) => (
         <DropdownMenuItem
           key={one.id}
           data-kept={one.kind}
@@ -231,7 +119,7 @@ export function KeptItems() {
           </span>
         </DropdownMenuItem>
       ))}
-      {kept.length > LISTED ? (
+      {kept.length > KEPT_LISTED ? (
         <DropdownMenuItem onClick={() => view(kept[0]?.id)}>
           <Images />
           All {kept.length}
@@ -241,83 +129,40 @@ export function KeptItems() {
   );
 }
 
-export function keptPreview(kept: Kept, fileUrl: (path: string) => string): string | undefined {
-  if (kept.kind === "screenshot") {
-    return fileUrl(kept.screenshot.preview);
-  }
-  return kept.recording.preview === null ? undefined : fileUrl(kept.recording.preview);
-}
-
 /** What a kept thing is and how it went, in a line. */
 export function KeptFacts({ kept }: { kept: Kept }) {
   if (kept.kind === "screenshot") {
     return (
       <span className="aperture:truncate aperture:text-xs aperture:text-muted-foreground">
-        Screenshot · {formatBytes(kept.screenshot.bytes)}
+        {keptFacts(kept)}
       </span>
     );
   }
-  const { recording } = kept;
-  const editing = recordingIsEdited(recording);
-  const failed = recording.state === "failed" || recording.edit?.state === "failed";
-  let state = "Finished";
-  if (recording.state === "failed") {
-    state = "Failed";
-  } else if (editing) {
-    state = "Editing";
-  } else if (recording.edit?.state === "failed") {
-    state = "Edit failed";
-  }
-  const facts = [
-    "Recording",
-    recording.duration_ms === null ? undefined : formatDuration(recording.duration_ms),
-    recording.bytes === null ? undefined : formatBytes(recording.bytes),
-    state,
-  ].filter((fact) => fact !== undefined);
+  const outcome = recordingOutcome(kept.recording);
+  const failed = outcome === "Failed" || outcome === "Edit failed";
 
   return (
     <span
-      data-recording-state={state}
+      data-recording-state={outcome}
       className="aperture:flex aperture:min-w-0 aperture:items-center aperture:gap-1 aperture:text-xs aperture:text-muted-foreground aperture:[&_svg]:size-3 aperture:[&_svg]:shrink-0"
     >
-      {editing ? <Loader2 className="aperture:animate-spin" /> : null}
-      {!editing && failed ? <CircleAlert className="aperture:text-destructive" /> : null}
-      {!editing && !failed ? <CircleCheck className="aperture:text-emerald-600" /> : null}
-      <span className="aperture:truncate">{facts.join(" · ")}</span>
+      {outcome === "Editing" ? <Loader2 className="aperture:animate-spin" /> : null}
+      {failed ? <CircleAlert className="aperture:text-destructive" /> : null}
+      {outcome === "Finished" ? <CircleCheck className="aperture:text-emerald-600" /> : null}
+      <span className="aperture:truncate">{keptFacts(kept)}</span>
     </span>
   );
 }
 
 /** Takes a screenshot of the watched tab, which the session keeps in its files. */
 export function ScreenshotItem() {
-  const { recordings } = useWorkbench();
-  const snapshot = useSessionSnapshot();
-  const watched = useWatchedTarget();
-  const allowed = snapshot.features.recordings.write;
-  const takes = snapshot.connection.state === "open" && allowed && watched !== undefined;
-
-  const take = () => {
-    if (watched === undefined) {
-      return;
-    }
-    recordings.takeScreenshot(watched.tab).then(
-      () =>
-        showNotice({
-          level: "info",
-          message: "Screenshot taken",
-          description: "It is in the recording menu and in the session's files.",
-        }),
-      (cause: unknown) =>
-        showNotice({
-          level: "error",
-          message: "The screenshot was not taken",
-          description: failureText(cause),
-        }),
-    );
-  };
-
+  const { allowed, takeScreenshot } = useRecordingActs();
   return (
-    <DropdownMenuItem disabled={!takes} closeOnClick={false} onClick={take}>
+    <DropdownMenuItem
+      disabled={takeScreenshot === undefined}
+      closeOnClick={false}
+      onClick={takeScreenshot}
+    >
       <Camera />
       {allowed ? "Screenshot" : <Described title="Screenshot">Not yours to make here</Described>}
     </DropdownMenuItem>
@@ -356,19 +201,13 @@ export function RecordingSettingsItems() {
   );
 }
 
+const isPace = (value: unknown): value is Pace => PACES.some((one) => one.pace === value);
+
 /** The session's pace: how automation moves the pointer and types. */
 export function AutomationPaceItem() {
   const { features } = useWorkbench();
-  const session = useSession();
   const snapshot = useSessionSnapshot();
-  const set = useEffectCallback((pace: Pace) => session.effect.pace.set(pace), {
-    onError: (cause) =>
-      showNotice({
-        level: "error",
-        message: "The pace was not set",
-        description: failureText(Cause.squash(cause)),
-      }),
-  });
+  const setPace = useSetPace();
 
   if (!features.recordings) {
     return null;
@@ -382,7 +221,7 @@ export function AutomationPaceItem() {
             Automation pace
           </span>
           <span className="aperture:truncate aperture:text-muted-foreground">
-            {PACES[snapshot.pace]}
+            {PACES.find((one) => one.pace === snapshot.pace)?.label}
           </span>
         </span>
       </DropdownMenuSubTrigger>
@@ -391,27 +230,21 @@ export function AutomationPaceItem() {
           aria-label="Automation pace"
           value={snapshot.pace}
           onValueChange={(value) => {
-            if (value === "instant" || value === "fast" || value === "slow") {
-              set(value);
+            if (isPace(value)) {
+              setPace(value);
             }
           }}
         >
-          <DropdownMenuRadioItem value="instant" closeOnClick={false}>
-            <Described title="Instant">The pointer jumps straight to each action.</Described>
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="fast" closeOnClick={false}>
-            <Described title="Fast">The pointer travels quickly enough to keep up with.</Described>
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="slow" closeOnClick={false}>
-            <Described title="Slow">Unhurried travel and longer pauses, for demos.</Described>
-          </DropdownMenuRadioItem>
+          {PACES.map(({ pace, label, detail }) => (
+            <DropdownMenuRadioItem key={pace} value={pace} closeOnClick={false}>
+              <Described title={label}>{detail}</Described>
+            </DropdownMenuRadioItem>
+          ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   );
 }
-
-const PACES = { instant: "Instant", fast: "Fast", slow: "Slow" } as const;
 
 /** How an edit is made: what a recording is stopped with, or edited again with. */
 export function EditSettingsItems({
@@ -426,7 +259,7 @@ export function EditSettingsItems({
   return (
     <>
       <DropdownMenuSub>
-        <SettingSubTrigger name="Capture" value={CAPTURES[settings.capture]} />
+        <SettingSubTrigger name="Capture" value={choiceLabel(CAPTURES, settings.capture)} />
         <DropdownMenuSubContent className="aperture:w-64">
           <DropdownMenuRadioGroup
             aria-label="Capture"
@@ -437,24 +270,18 @@ export function EditSettingsItems({
               }
             }}
           >
-            <DropdownMenuRadioItem value="continuous" closeOnClick={false}>
-              <Described title="Continuous">
-                Keep the tab from start to stop, with what is done by hand.
-              </Described>
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="bursts" closeOnClick={false}>
-              <Described title="Automation bursts">
-                Keep only the stretches around what automation did. Clicking or typing here starts
-                none.
-              </Described>
-            </DropdownMenuRadioItem>
+            {CAPTURES.map(({ value, label, title = label, detail }) => (
+              <DropdownMenuRadioItem key={value} value={value} closeOnClick={false}>
+                <Described title={title}>{detail}</Described>
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       <DropdownMenuSub>
         <SettingSubTrigger
           name="Quiet stretches"
-          value={bursts ? "Continuous only" : IDLES[settings.idle]}
+          value={bursts ? "Continuous only" : choiceLabel(IDLES, settings.idle)}
         />
         <DropdownMenuSubContent className="aperture:w-64">
           <DropdownMenuRadioGroup
@@ -466,15 +293,16 @@ export function EditSettingsItems({
               }
             }}
           >
-            <DropdownMenuRadioItem value="keep" disabled={bursts} closeOnClick={false}>
-              <Described title="Keep">Leave pauses as long as they were.</Described>
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="cut" disabled={bursts} closeOnClick={false}>
-              <Described title="Cut">Leave out the stretches in which nothing happens.</Described>
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="speed" disabled={bursts} closeOnClick={false}>
-              <Described title="Speed up">Play those stretches faster.</Described>
-            </DropdownMenuRadioItem>
+            {IDLES.map(({ value, label, detail }) => (
+              <DropdownMenuRadioItem
+                key={value}
+                value={value}
+                disabled={bursts}
+                closeOnClick={false}
+              >
+                <Described title={label}>{detail}</Described>
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -485,13 +313,13 @@ export function EditSettingsItems({
             aria-label="Frame rate"
             value={String(settings.fps)}
             onValueChange={(value) => {
-              const fps = RATES.find((rate) => String(rate) === value);
+              const fps = EDIT_RATES.find((rate) => String(rate) === value);
               if (fps !== undefined) {
                 onChange({ ...settings, fps });
               }
             }}
           >
-            {RATES.map((rate) => (
+            {EDIT_RATES.map((rate) => (
               <DropdownMenuRadioItem key={rate} value={String(rate)} closeOnClick={false}>
                 {rate} fps
               </DropdownMenuRadioItem>
@@ -517,12 +345,4 @@ export function EditSettingsItems({
       </Tooltip>
     </>
   );
-}
-
-function targetName(targets: readonly Target[], tab: number): string {
-  const target = targets.find((one) => one.tab === tab);
-  if (target === undefined) {
-    return "A closed tab";
-  }
-  return target.title.trim() === "" ? target.url : target.title;
 }

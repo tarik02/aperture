@@ -750,6 +750,9 @@ importers:
       '@aperture-browser/ui':
         specifier: workspace:*
         version: link:../ui
+      '@aperture-browser/workbench-core':
+        specifier: workspace:*
+        version: link:../workbench-core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146))
@@ -846,6 +849,25 @@ importers:
       react-dom:
         specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
+
+  packages/workbench-core:
+    dependencies:
+      '@aperture-browser/session-client':
+        specifier: workspace:*
+        version: link:../session-client
+      '@aperture-browser/ui':
+        specifier: workspace:*
+        version: link:../ui
+    devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.4
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=15b2711b3952c6d628d598b0f450fb5d0e8a72fcbab5dc2e051b57dca0427146)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
 
   tools:
     dependencies:

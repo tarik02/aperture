@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { useMediaQuery } from "@aperture-browser/ui/hooks/use-media-query";
-import { useSessionSnapshot } from "../session.tsx";
+import { useSessionSnapshot } from "@aperture-browser/workbench-core";
 
 /** Whether a media query holds, as the window and what points at it change. */
 export const useMedia = (query: string): boolean => useMediaQuery(query);

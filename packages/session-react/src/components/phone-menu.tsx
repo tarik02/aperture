@@ -26,10 +26,14 @@ import {
 } from "@aperture-browser/ui/components/dropdown-menu";
 import type { DrawerSide } from "@aperture-browser/ui/components/drawer";
 import { cn } from "@aperture-browser/ui/utils";
-import { useInputState } from "../hooks/use-actions.ts";
-import { recordingRuns } from "../hooks/use-recordings.ts";
+import {
+  recordingRuns,
+  useInputState,
+  useSession,
+  useWatchedTarget,
+  useDrawToggle,
+} from "@aperture-browser/workbench-core";
 import { copyTextHere } from "../notices.ts";
-import { useSession, useSessionSnapshot, useWatchedTarget } from "../session.tsx";
 import { useWorkbench } from "../workbench/context.tsx";
 import { WorkbenchMenuSlot } from "../workbench/slot.tsx";
 import { sessionKeys } from "./phone-keyboard.tsx";
@@ -252,17 +256,11 @@ export function PhoneClipboardItem() {
 }
 
 export function PhoneDrawItem() {
-  const { features, drawing, setDrawing } = useWorkbench();
-  const members = useSessionSnapshot().presence?.members.length ?? 0;
-
-  // Nobody to draw for but oneself.
-  if (!features.presence || (members < 2 && !drawing)) {
-    return null;
-  }
-  return (
-    <DropdownMenuItem data-workbench-draw="" onClick={() => setDrawing(!drawing)}>
+  const draw = useDrawToggle();
+  return draw === undefined ? null : (
+    <DropdownMenuItem data-workbench-draw="" onClick={draw.toggle}>
       <Pencil />
-      {drawing ? "Stop drawing" : "Draw over the page for the others"}
+      {draw.label}
     </DropdownMenuItem>
   );
 }

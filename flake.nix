@@ -345,6 +345,7 @@
               ./packages/session-client
               ./packages/session-react
               ./packages/ui
+              ./packages/workbench-core
               ./packages/shared
             ];
           };

@@ -22,8 +22,6 @@ import {
   SESSION_FILES_MIME,
   setDraggedSessionFiles,
   type Download,
-  type FileRequest,
-  type Uploaded,
 } from "@aperture-browser/session-client";
 import { Button } from "@aperture-browser/ui/components/button";
 import { Checkbox } from "@aperture-browser/ui/components/checkbox";
@@ -31,25 +29,32 @@ import { Popover, PopoverContent, PopoverTrigger } from "@aperture-browser/ui/co
 import { Tooltip, TooltipContent, TooltipTrigger } from "@aperture-browser/ui/components/tooltip";
 import { usePointerBounds } from "@aperture-browser/ui/hooks/use-pointer-bounds";
 import { cn } from "@aperture-browser/ui/utils";
-import { useUploads, type UploadsControl } from "../hooks/use-uploads.ts";
+import {
+  countedFiles,
+  downloadKey,
+  downloadShown,
+  type FileKey,
+  fileNameOf,
+  type FilesPanel,
+  formatBytes,
+  percent,
+  uploadKey,
+  uploadShown,
+  useFileAnswer,
+  useFileChoice,
+  useFileRemoval,
+  useFilesPanel,
+  usePutFiles,
+  useSession,
+} from "@aperture-browser/workbench-core";
 import { useWorkbench } from "../workbench/context.tsx";
-import { failureText, showNotice } from "../notices.ts";
-import { useSession, useSessionSnapshot } from "../session.tsx";
-import { formatBytes } from "./menu-parts.tsx";
-
-const uploadKey = (name: string) => `uploads/${name}`;
-const downloadKey = (name: string) => `downloads/${name}`;
-const fileNameOf = (path: string) => {
-  const slash = path.indexOf("/");
-  return slash >= 0 ? path.slice(slash + 1) : path;
-};
 
 /**
  * Builds an offscreen themed drag-preview card for `dataTransfer.setDragImage`,
  * showing a clean file pill (plus a stacked backing and count badge for multi-file drags)
  * instead of the raw row with checkboxes and action buttons.
  */
-function createFileDragPreview(paths: readonly string[], host: Element): HTMLDivElement {
+function createFileDragPreview(paths: readonly FileKey[], host: Element): HTMLDivElement {
   const wrapper = document.createElement("div");
   wrapper.className =
     "aperture:pointer-events-none aperture:fixed aperture:-top-[1000px] aperture:-left-[1000px] aperture:z-50 aperture:p-2";
@@ -85,7 +90,8 @@ function createFileDragPreview(paths: readonly string[], host: Element): HTMLDiv
 
   const label = document.createElement("span");
   label.className = "aperture:max-w-52 aperture:truncate";
-  label.textContent = fileNameOf(paths[0] ?? "");
+  const [first] = paths;
+  label.textContent = first === undefined ? "" : fileNameOf(first);
   card.append(icon, label);
 
   if (paths.length > 1) {
@@ -175,71 +181,14 @@ export function SessionFilesButton() {
 }
 
 /**
- * The session's files as a panel that is opened from somewhere: whether it is open, which
- * it is by itself when a page asks for a file and when a download is done, and what tells
- * of it where it is opened from. In a `sheet` the panel is as long as what it holds, and
- * the sheet is what scrolls.
+ * The session's files as a panel that is opened from somewhere, and what tells of it there.
+ * In a `sheet` the panel is as long as what it holds, and the sheet is what scrolls.
  */
 export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
-  const session = useSession();
-  const snapshot = useSessionSnapshot();
-  const { features } = useWorkbench();
-  const uploads = useUploads(features.uploads);
-  const [open, setOpen] = useState(false);
+  const files = useFilesPanel({ opensForEarlier: true });
+  const { open, setOpen, request, busy, arrived, label } = files;
   const [draggingOut, setDraggingOut] = useState(false);
-  const [arrivedFiles, setArrivedFiles] = useState<readonly string[]>([]);
-  const arrivedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fadeFrame = useRef<number | undefined>(undefined);
-  const request = snapshot.fileRequests.find((one) => one.tab === snapshot.selected);
-  const running = snapshot.downloads.filter((download) => download.state === "running").length;
-  const done = snapshot.downloads.filter((download) => download.state === "done").length;
-  const busy = running + uploads.inProgress.length;
-
-  useEffect(() => {
-    const clearTimer = () => {
-      clearTimeout(arrivedTimer.current);
-      arrivedTimer.current = undefined;
-    };
-    const unsubscribe = session.onDropUpload((event) => {
-      if (event.state !== "done" || event.files.length === 0) {
-        return;
-      }
-      setArrivedFiles((current) => Array.from(new Set([...current, ...event.files])));
-      clearTimer();
-      arrivedTimer.current = setTimeout(() => {
-        arrivedTimer.current = undefined;
-        setArrivedFiles([]);
-      }, 4500);
-    });
-    return () => {
-      unsubscribe();
-      clearTimer();
-    };
-  }, [session]);
-
-  const { refresh } = uploads;
-  const [seen, setSeen] = useState({ request: request?.id, done });
-  const asked = request !== undefined && request.id !== seen.request;
-  const finished = done > seen.done;
-  if (seen.request !== request?.id || seen.done !== done) {
-    setSeen({ request: request?.id, done });
-    if (asked || finished) {
-      if (!open) {
-        setOpen(true);
-      }
-      refresh();
-    }
-  }
-  const changeOpen = useCallback(
-    (next: boolean) => {
-      setOpen(next);
-      // Another member may have uploaded since the panel was last open.
-      if (next) {
-        refresh();
-      }
-    },
-    [refresh],
-  );
 
   // Defer fading the popover by one frame so the browser captures the drag preview at full opacity.
   const handleDraggingOut = useCallback((active: boolean) => {
@@ -272,22 +221,15 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
 
   return {
     open,
-    setOpen: changeOpen,
+    setOpen,
     draggingOut,
     request,
     busy,
-    arrived: arrivedFiles.length,
-    label: request === undefined ? "Files" : "Files: a page asks for one",
+    arrived: arrived.length,
+    label,
     panel: (
       <SessionFiles
-        uploads={uploads}
-        arrivedFiles={arrivedFiles}
-        request={request}
-        downloads={snapshot.downloads}
-        offers={features}
-        puts={features.access.uploads.write}
-        removesDownloads={features.access.downloads.write}
-        canDrop={features.access.input.write}
+        files={files}
         sheet={sheet}
         onDraggingOutChange={handleDraggingOut}
         onDroppedOut={handleDroppedOut}
@@ -297,74 +239,35 @@ export function useSessionFiles({ sheet = false }: { sheet?: boolean } = {}) {
 }
 
 function SessionFiles({
-  uploads,
-  arrivedFiles,
-  request,
-  downloads,
-  offers,
-  puts,
-  removesDownloads,
-  canDrop,
+  files,
   sheet,
   onDraggingOutChange,
   onDroppedOut,
 }: {
-  uploads: UploadsControl;
-  arrivedFiles: readonly string[];
-  request: FileRequest | undefined;
-  downloads: readonly Download[];
-  /** Which of the two the session has. */
-  offers: { readonly uploads: boolean; readonly downloads: boolean };
-  /** This member may put and remove uploaded files, and answer pages with them. */
-  puts: boolean;
-  /** This member may delete downloaded files. */
-  removesDownloads: boolean;
-  /** This member may drop files onto the session's browser view. */
-  canDrop: boolean;
+  files: FilesPanel;
   sheet: boolean;
   onDraggingOutChange: (dragging: boolean) => void;
   onDroppedOut: () => void;
 }) {
   const session = useSession();
+  const { features } = useWorkbench();
+  const { uploads, downloads, request, arrived: arrivedFiles } = files;
+  const puts = features.access.uploads.write;
+  const removesDownloads = features.access.downloads.write;
+  /** This member may drop files onto the session's browser view. */
+  const canDrop = features.access.input.write;
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  // The upload or download whose single-row removal waits to be confirmed.
-  const [removing, setRemoving] = useState<string>();
-  // Selected file keys (`uploads/<name>` or `downloads/<name>`) for bulk delete or multi-drag.
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-  const [confirmingDeleteSelected, setConfirmingDeleteSelected] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [swiping, setSwiping] = useState(false);
   const swipeRef = useRef<{ readonly checked: boolean } | null>(null);
   const suppressClickRef = useRef<string | null>(null);
-  const lastToggledRef = useRef<string | null>(null);
 
-  // A choice made for one request is not one for the next.
-  const requestId = request?.id;
-  const [picked, setPicked] = useState<{ requestId: number | undefined; names: readonly string[] }>(
-    { requestId, names: [] },
-  );
-  const chosen = picked.requestId === requestId ? picked.names : [];
-
-  const listed = downloads.toReversed();
-  const uploadKeys =
-    offers.uploads && request === undefined && (puts || canDrop)
-      ? uploads.uploads.map((file) => uploadKey(file.name))
-      : [];
-  const downloadKeys =
-    offers.downloads && request === undefined && (removesDownloads || canDrop)
-      ? listed
-          .filter((download) => download.state === "done")
-          .map((download) => downloadKey(download.name))
-      : [];
-  const selectableKeys = [...uploadKeys, ...downloadKeys];
-  const selectableSet = new Set(selectableKeys);
-  const activeSelected = selectableKeys.filter((key) => selected.has(key));
+  const answer = useFileAnswer(files);
+  const put = usePutFiles(uploads);
+  const choice = useFileChoice(files, canDrop);
+  const removal = useFileRemoval(files, choice);
+  const { chosen: activeSelected, uploads: uploadKeys, downloads: downloadKeys } = choice;
   const activeSelectedSet = new Set(activeSelected);
-
-  const deletableSelected = activeSelected.filter((key) =>
-    key.startsWith("uploads/") ? puts : removesDownloads,
-  );
 
   useEffect(() => {
     const finish = () => {
@@ -389,173 +292,41 @@ function SessionFiles({
     };
   }, []);
 
-  const setKeys = useCallback((keys: readonly string[], checked: boolean) => {
-    setConfirmingDeleteSelected(false);
-    if (checked && keys.length > 0) {
-      setRemoving(undefined);
-    }
-    setSelected((current) => {
-      let changed = false;
-      const next = new Set(current);
-      for (const key of keys) {
-        if (checked) {
-          if (!next.has(key)) {
-            next.add(key);
-            changed = true;
-          }
-        } else if (next.delete(key)) {
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, []);
-
-  const handleCheckboxPointerDown = (key: string) => (event: ReactPointerEvent<HTMLElement>) => {
+  const handleCheckboxPointerDown = (key: FileKey) => (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || event.pointerType === "touch") {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
     const nextChecked = !activeSelectedSet.has(key);
-    if (event.shiftKey && lastToggledRef.current !== null) {
-      const from = selectableKeys.indexOf(lastToggledRef.current);
-      const to = selectableKeys.indexOf(key);
-      if (from >= 0 && to >= 0) {
-        const [start, end] = from <= to ? [from, to] : [to, from];
-        setKeys(selectableKeys.slice(start, end + 1), nextChecked);
-      } else {
-        setKeys([key], nextChecked);
-      }
-    } else {
-      setKeys([key], nextChecked);
+    choice.mark(key, nextChecked, event.shiftKey);
+    if (!event.shiftKey) {
       swipeRef.current = { checked: nextChecked };
       setSwiping(true);
     }
-    lastToggledRef.current = key;
     suppressClickRef.current = key;
   };
 
   // A swipe goes on onto the checkbox the pointer comes onto, which tells its key.
   const sweptOnto = usePointerBounds<HTMLElement>({
     enter: (event) => {
-      const key = (event.currentTarget as HTMLElement).dataset.sessionFileCheck;
-      if (swipeRef.current === null || key === undefined || !selectableSet.has(key)) {
-        return;
+      const told = (event.currentTarget as HTMLElement).dataset.sessionFileCheck;
+      const key = [...uploadKeys, ...downloadKeys].find((one) => one === told);
+      if (swipeRef.current !== null && key !== undefined) {
+        choice.mark(key, swipeRef.current.checked);
       }
-      setKeys([key], swipeRef.current.checked);
-      lastToggledRef.current = key;
     },
   });
 
-  const handleCheckboxChange = (key: string) => (checked: boolean) => {
+  const handleCheckboxChange = (key: FileKey) => (checked: boolean) => {
     if (suppressClickRef.current === key) {
       suppressClickRef.current = null;
       return;
     }
-    setKeys([key], checked);
-    lastToggledRef.current = key;
+    choice.mark(key, checked);
   };
 
-  const failed = (file: File, cause: unknown) =>
-    showNotice({
-      level: "error",
-      message: `${file.name} was not uploaded`,
-      description: failureText(cause),
-    });
-
-  const put = async (files: readonly File[], answers: FileRequest | undefined) => {
-    const uploaded = await uploads.upload(files, failed);
-    // Files picked while a page asks are the answer, as they are in a browser of one's own.
-    if (answers !== undefined && uploaded.length > 0) {
-      const names = uploaded.map((file) => file.name);
-      session.chooseFiles(answers.id, answers.multiple ? names : names.slice(0, 1));
-    }
-  };
-
-  const toggle = (name: string) => {
-    if (request === undefined) {
-      return;
-    }
-    if (!request.multiple) {
-      setPicked({ requestId: request.id, names: chosen.includes(name) ? [] : [name] });
-      return;
-    }
-    setPicked({
-      requestId: request.id,
-      names: chosen.includes(name) ? chosen.filter((one) => one !== name) : [...chosen, name],
-    });
-  };
-
-  const removeUpload = (file: Uploaded) => {
-    setRemoving(undefined);
-    setKeys([uploadKey(file.name)], false);
-    uploads.remove(file.name).catch((cause: unknown) => {
-      showNotice({
-        level: "error",
-        message: `${file.name} was not removed`,
-        description: failureText(cause),
-      });
-    });
-  };
-
-  const removeDownload = (download: Download) => {
-    setRemoving(undefined);
-    setKeys([downloadKey(download.name)], false);
-    session.removeDownload(download.name).catch((cause: unknown) => {
-      showNotice({
-        level: "error",
-        message: `${download.name} was not removed`,
-        description: failureText(cause),
-      });
-    });
-  };
-
-  const removeSelected = async () => {
-    if (deletableSelected.length === 0 || deleting) {
-      return;
-    }
-    setDeleting(true);
-    const targets = [...deletableSelected];
-    const results = await Promise.allSettled(
-      targets.map(async (key) => {
-        if (key.startsWith("uploads/")) {
-          const name = key.slice("uploads/".length);
-          await uploads.remove(name);
-        } else {
-          const name = key.slice("downloads/".length);
-          await session.removeDownload(name);
-        }
-        return key;
-      }),
-    );
-    const removed: string[] = [];
-    let firstFailure: unknown;
-    let failedCount = 0;
-    results.forEach((result) => {
-      if (result.status === "fulfilled") {
-        removed.push(result.value);
-      } else {
-        failedCount += 1;
-        firstFailure ??= result.reason;
-      }
-    });
-    if (removed.length > 0) {
-      setKeys(removed, false);
-    }
-    if (failedCount > 0) {
-      showNotice({
-        level: "error",
-        message:
-          failedCount === 1 ? "1 file was not removed" : `${failedCount} files were not removed`,
-        description: failureText(firstFailure),
-      });
-    }
-    setConfirmingDeleteSelected(false);
-    setDeleting(false);
-  };
-
-  const startFileDrag = (key: string) => (event: DragEvent<HTMLDivElement>) => {
+  const startFileDrag = (key: FileKey) => (event: DragEvent<HTMLDivElement>) => {
     if (
       event.target instanceof Element &&
       event.target.closest("button, [data-session-file-check], [data-session-file-action]") !== null
@@ -585,7 +356,7 @@ function SessionFiles({
   };
 
   const acceptUploadDrag = (event: DragEvent<HTMLDivElement>) => {
-    if (offers.uploads && puts && event.dataTransfer.types.includes("Files")) {
+    if (features.uploads && puts && event.dataTransfer.types.includes("Files")) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setDragging(true);
@@ -598,19 +369,19 @@ function SessionFiles({
     }
     event.preventDefault();
     setDragging(false);
-    if (!offers.uploads || !puts) {
+    if (!features.uploads || !puts) {
       return;
     }
-    const files = Array.from(event.dataTransfer.files);
-    if (files.length > 0) {
-      void put(files, undefined);
+    const dropped = Array.from(event.dataTransfer.files);
+    if (dropped.length > 0) {
+      void put(dropped, undefined);
     }
   };
 
-  const existing = chosen.filter((name) => uploads.uploads.some((file) => file.name === name));
   const selectedUploadsCount = uploadKeys.filter((key) => activeSelectedSet.has(key)).length;
   const selectedDownloadsCount = downloadKeys.filter((key) => activeSelectedSet.has(key)).length;
-  const selecting = request === undefined && activeSelected.length > 0;
+  const selecting = activeSelected.length > 0;
+  const deleting = removal.step === "underway";
 
   return (
     <div
@@ -635,14 +406,14 @@ function SessionFiles({
         multiple={request === undefined || request.multiple}
         data-session-file-input=""
         onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
+          const picked = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
-          if (files.length > 0) {
-            void put(files, request);
+          if (picked.length > 0) {
+            void put(picked, request);
           }
         }}
       />
-      {request === undefined ? null : (
+      {request === undefined || answer === undefined ? null : (
         <div
           data-session-file-request=""
           className="aperture:flex aperture:flex-col aperture:gap-2 aperture:border-b aperture:border-amber-500/40 aperture:bg-amber-500/10 aperture:p-2.5"
@@ -652,7 +423,7 @@ function SessionFiles({
           </span>
           <div className="aperture:flex aperture:flex-wrap aperture:items-center aperture:gap-1.5">
             {(() => {
-              const hasChosen = existing.length > 0;
+              const hasChosen = answer.chosen.length > 0;
               const uploadButton = (
                 <Button
                   key="upload"
@@ -672,11 +443,11 @@ function SessionFiles({
                   type="button"
                   size="sm"
                   variant={hasChosen ? "default" : "secondary"}
-                  disabled={!hasChosen || !puts}
-                  onClick={() => session.chooseFiles(request.id, existing)}
+                  disabled={answer.give === undefined}
+                  onClick={answer.give}
                 >
                   <Check />
-                  {giveLabel(request, existing.length)}
+                  {answer.label}
                 </Button>
               );
               return hasChosen ? [giveButton, uploadButton] : [uploadButton, giveButton];
@@ -686,8 +457,8 @@ function SessionFiles({
               size="sm"
               variant="ghost"
               className="aperture:ml-auto"
-              disabled={!puts}
-              onClick={() => session.chooseFiles(request.id, [])}
+              disabled={answer.dismiss === undefined}
+              onClick={answer.dismiss}
             >
               Cancel
             </Button>
@@ -695,7 +466,7 @@ function SessionFiles({
         </div>
       )}
       <div className={cn("aperture:flex-1", !sheet && "aperture:min-h-0 aperture:overflow-y-auto")}>
-        {offers.uploads ? (
+        {features.uploads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5">
             <header className="aperture:flex aperture:h-6 aperture:items-center aperture:justify-between aperture:gap-2 aperture:px-1.5">
               <div className="aperture:flex aperture:items-center aperture:gap-2">
@@ -708,7 +479,7 @@ function SessionFiles({
                     indeterminate={
                       selectedUploadsCount > 0 && selectedUploadsCount < uploadKeys.length
                     }
-                    onCheckedChange={(checked) => setKeys(uploadKeys, checked === true)}
+                    onCheckedChange={(checked) => choice.set(uploadKeys, checked === true)}
                   />
                 ) : null}
                 <h3 className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground">
@@ -740,9 +511,7 @@ function SessionFiles({
                     {file.name}
                   </span>
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
-                    {file.rate === undefined || file.rate <= 0
-                      ? percent(file.loaded, file.total)
-                      : `${speed(file.rate)} · ${left((file.total - file.loaded) / file.rate)} · ${percent(file.loaded, file.total)}`}
+                    {uploadShown(file)}
                   </span>
                   <Button
                     type="button"
@@ -766,7 +535,7 @@ function SessionFiles({
             ))}
             {uploads.uploads.map((file) => {
               const key = uploadKey(file.name);
-              const picked = chosen.includes(file.name);
+              const picked = answer?.chosen.includes(file.name) === true;
               const checked = activeSelectedSet.has(key);
               const arrived = arrivedFiles.includes(file.name);
               const showCheckbox = request === undefined && (puts || canDrop);
@@ -790,7 +559,7 @@ function SessionFiles({
                   )}
                   role={request === undefined ? undefined : "option"}
                   aria-selected={request === undefined ? undefined : picked}
-                  onClick={() => toggle(file.name)}
+                  onClick={() => answer?.toggle(file.name)}
                 >
                   {showCheckbox ? (
                     <span
@@ -821,7 +590,7 @@ function SessionFiles({
                   <span className="aperture:shrink-0 aperture:text-xs aperture:text-muted-foreground aperture:tabular-nums">
                     {formatBytes(file.size)}
                   </span>
-                  {!selecting && removing === key ? (
+                  {!selecting && removal.asked === key ? (
                     <>
                       <Button
                         type="button"
@@ -831,7 +600,7 @@ function SessionFiles({
                         className="aperture:shrink-0"
                         onClick={(event) => {
                           event.stopPropagation();
-                          setRemoving(undefined);
+                          removal.ask(undefined);
                         }}
                       >
                         <X />
@@ -845,7 +614,7 @@ function SessionFiles({
                         disabled={!puts}
                         onClick={(event) => {
                           event.stopPropagation();
-                          removeUpload(file);
+                          removal.remove(key);
                         }}
                       >
                         <Check />
@@ -894,7 +663,7 @@ function SessionFiles({
                         disabled={!puts || selecting}
                         onClick={(event) => {
                           event.stopPropagation();
-                          setRemoving(key);
+                          removal.ask(key);
                         }}
                       >
                         <Trash2 />
@@ -914,7 +683,7 @@ function SessionFiles({
             ) : null}
           </section>
         ) : null}
-        {offers.downloads ? (
+        {features.downloads ? (
           <section className="aperture:flex aperture:flex-col aperture:gap-1 aperture:p-2.5 aperture:not-first:border-t">
             <header className="aperture:flex aperture:h-6 aperture:items-center aperture:gap-2 aperture:px-1.5">
               {downloadKeys.length > 0 ? (
@@ -926,14 +695,14 @@ function SessionFiles({
                   indeterminate={
                     selectedDownloadsCount > 0 && selectedDownloadsCount < downloadKeys.length
                   }
-                  onCheckedChange={(checked) => setKeys(downloadKeys, checked === true)}
+                  onCheckedChange={(checked) => choice.set(downloadKeys, checked === true)}
                 />
               ) : null}
               <span className="aperture:text-xs aperture:font-medium aperture:text-muted-foreground">
                 Downloads
               </span>
             </header>
-            {listed.map((download) => {
+            {downloads.map((download) => {
               const key = downloadKey(download.name);
               const done = download.state === "done";
               const showCheckbox = done && request === undefined && (removesDownloads || canDrop);
@@ -949,19 +718,19 @@ function SessionFiles({
                   draggable={draggable}
                   canRemove={done && removesDownloads}
                   hideRemove={selecting}
-                  confirmingRemove={removing === key}
+                  confirmingRemove={removal.asked === key}
                   onCheckboxPointerDown={handleCheckboxPointerDown(key)}
                   checkboxRef={sweptOnto}
                   onCheckboxChange={handleCheckboxChange(key)}
                   onDragStart={draggable ? startFileDrag(key) : undefined}
                   onDragEnd={draggable ? endFileDrag : undefined}
-                  onStartRemove={() => setRemoving(key)}
-                  onCancelRemove={() => setRemoving(undefined)}
-                  onConfirmRemove={() => removeDownload(download)}
+                  onStartRemove={() => removal.ask(key)}
+                  onCancelRemove={() => removal.ask(undefined)}
+                  onConfirmRemove={() => removal.remove(key)}
                 />
               );
             })}
-            {listed.length === 0 ? (
+            {downloads.length === 0 ? (
               <p className="aperture:px-1.5 aperture:py-1 aperture:text-xs aperture:text-muted-foreground">
                 No downloads
               </p>
@@ -969,16 +738,15 @@ function SessionFiles({
           </section>
         ) : null}
       </div>
-      {request === undefined && activeSelected.length > 0 ? (
+      {selecting ? (
         <div
           data-session-files-selection=""
           className="aperture:flex aperture:items-center aperture:gap-1.5 aperture:border-t aperture:bg-muted/30 aperture:px-3 aperture:py-2"
         >
-          {confirmingDeleteSelected && deletableSelected.length > 0 ? (
+          {removal.step !== "none" && removal.removable.length > 0 ? (
             <>
               <span className="aperture:text-xs aperture:font-medium aperture:text-destructive aperture:tabular-nums">
-                Delete{" "}
-                {deletableSelected.length === 1 ? "1 file" : `${deletableSelected.length} files`}?
+                Delete {countedFiles(removal.removable.length)}?
               </span>
               <Button
                 type="button"
@@ -986,7 +754,7 @@ function SessionFiles({
                 variant="ghost"
                 className="aperture:ml-auto"
                 disabled={deleting}
-                onClick={() => setConfirmingDeleteSelected(false)}
+                onClick={() => removal.askForChosen(false)}
               >
                 Cancel
               </Button>
@@ -996,7 +764,7 @@ function SessionFiles({
                 variant="destructive"
                 data-session-files-confirm-delete-selected=""
                 disabled={deleting}
-                onClick={() => void removeSelected()}
+                onClick={() => void removal.removeChosen()}
               >
                 {deleting ? <Loader2 className="aperture:animate-spin" /> : <Check />}
                 Delete
@@ -1013,21 +781,18 @@ function SessionFiles({
                 variant="ghost"
                 className="aperture:ml-auto"
                 disabled={deleting}
-                onClick={() => {
-                  setConfirmingDeleteSelected(false);
-                  setSelected(new Set());
-                }}
+                onClick={() => choice.set(activeSelected, false)}
               >
                 Clear
               </Button>
-              {deletableSelected.length > 0 ? (
+              {removal.removable.length > 0 ? (
                 <Button
                   type="button"
                   size="xs"
                   variant="destructive"
                   data-session-files-delete-selected=""
                   disabled={deleting}
-                  onClick={() => setConfirmingDeleteSelected(true)}
+                  onClick={() => removal.askForChosen(true)}
                 >
                   <Trash2 />
                   Delete
@@ -1085,11 +850,6 @@ function DownloadRow({
   onConfirmRemove: () => void;
 }) {
   const { state } = download;
-  const received = formatBytes(download.receivedBytes);
-  const progress =
-    download.totalBytes === undefined || download.totalBytes === 0
-      ? received
-      : percent(download.receivedBytes, download.totalBytes);
 
   return (
     <div
@@ -1146,9 +906,7 @@ function DownloadRow({
           state === "failed" && "aperture:text-destructive",
         )}
       >
-        {state === "done" ? received : null}
-        {state === "failed" ? "Failed" : null}
-        {state !== "done" && state !== "failed" ? progress : null}
+        {downloadShown(download)}
       </span>
       {canRemove ? (
         !hideRemove && confirmingRemove ? (
@@ -1206,36 +964,4 @@ function DownloadRow({
       ) : null}
     </div>
   );
-}
-
-function giveLabel(request: FileRequest, chosen: number): string {
-  if (chosen > 1) {
-    return `Give ${chosen} files`;
-  }
-  return request.multiple && chosen === 0 ? "Give the files" : "Give the file";
-}
-
-function speed(bytesPerSecond: number): string {
-  const [unit, size] =
-    bytesPerSecond >= 1024 ** 3
-      ? ["GB", 1024 ** 3]
-      : bytesPerSecond >= 1024 ** 2
-        ? ["MB", 1024 ** 2]
-        : ["KB", 1024];
-  return `${Number((bytesPerSecond / size).toFixed(1))} ${unit}/s`;
-}
-
-function left(seconds: number): string {
-  const whole = Math.max(1, Math.ceil(seconds));
-  if (whole < 60) {
-    return `${whole} s left`;
-  }
-  const minutes = Math.ceil(whole / 60);
-  return minutes < 60
-    ? `${minutes} min left`
-    : `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
-}
-
-function percent(loaded: number, total: number): string {
-  return total <= 0 ? "0%" : `${Math.min(100, Math.round((100 * loaded) / total))}%`;
 }

@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, type Ref, type ReactNode } from "react";
 import { cn } from "@aperture-browser/ui/utils";
-import { resolveContributions, type WorkbenchContributions } from "../workbench/contributions.ts";
 import {
-  useWorkbench,
-  WorkbenchProvider,
+  resolveContributions,
+  useSessionSnapshot,
+  type WorkbenchContributions,
   type WorkbenchProviderProps,
-} from "../workbench/context.tsx";
+} from "@aperture-browser/workbench-core";
+import { useWorkbench, WorkbenchProvider } from "../workbench/context.tsx";
 import { workbenchContributions } from "../workbench/own.ts";
 import { useBrowserShortcuts } from "./browser-shortcuts.ts";
 import { WorkbenchTitlebar, WorkbenchToolbar } from "./browser-toolbar.tsx";
@@ -16,7 +17,6 @@ import { KeptGallery } from "./kept-gallery.tsx";
 import { PageMenu } from "./page-menu.tsx";
 import { PhoneWorkbench } from "./phone-bar.tsx";
 import { usePhone } from "../hooks/use-media.ts";
-import { useSessionSnapshot } from "../session.tsx";
 
 export interface SessionWorkbenchProps extends Omit<
   WorkbenchProviderProps,

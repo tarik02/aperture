@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
-import { useStored } from "./use-stored.ts";
+import { useStored } from "@aperture-browser/ui/hooks/use-stored";
 
-const POINTERS_KEY = "aperture.session.pointers";
+export const POINTERS_KEY = "aperture.session.pointers";
 
 const isBoolean = Schema.is(Schema.Boolean);
 
