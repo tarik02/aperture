@@ -3,6 +3,7 @@ import {
   pageModeShown,
   useInputState,
   useSession,
+  useSessionSnapshot,
   useWatchedTarget,
 } from "@aperture-browser/workbench-core";
 import { MenuRadioGroup } from "../ui/menu/item.tsx";
@@ -18,6 +19,11 @@ export function PageModeItem() {
   const session = useSession();
   const watched = useWatchedTarget();
   const { changes } = useInputState();
+  const { features } = useSessionSnapshot();
+  if (!features.pageMode) {
+    return null;
+  }
+
   return (
     <MenuSub
       icon={watched?.mobile === true ? "smartphone" : "monitor"}
