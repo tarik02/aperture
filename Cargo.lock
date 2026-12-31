@@ -96,7 +96,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "aperture-cli"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "aperture-release",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-compositor"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "smithay",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-executor"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "aperture-gateway",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-gateway"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "aperture-tunnel",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-release"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "data-encoding",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-runner"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "aperture-compositor",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-store"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "aperture-runner",
  "bytes",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "aperture-tunnel"
-version = "1.0.0-beta.23"
+version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
  "bytes",
