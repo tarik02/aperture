@@ -1,5 +1,5 @@
 //! The host kit and Linux guest are built separately, but always use the same release.
-use std::{path::PathBuf, process::ExitCode};
+use std::{fs, path::PathBuf, process::ExitCode};
 
 use anyhow::{Context, bail, ensure};
 use sha2::{Digest, Sha256};
@@ -40,16 +40,16 @@ pub(super) async fn launch(mut run: Run) -> anyhow::Result<ExitCode> {
         .runner_version
         .as_deref()
         .unwrap_or(aperture_release::VERSION);
-    let kit = tokio::select! {
+    let (kit, guest) = tokio::select! {
         result = install(platform, asked) => result?,
         () = super::interrupted() => return Ok(ExitCode::SUCCESS),
     };
     run.host_encode = true;
     run.gpu_frames = true;
-    vm::run(&kit, &run).await
+    vm::run(&kit, &guest, &run).await
 }
 
-async fn install(platform: &str, asked: &str) -> anyhow::Result<PathBuf> {
+async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Guest)> {
     let mut cache = dirs::cache_dir()
         .context("no user cache directory")?
         .join("aperture/gpu");
@@ -100,21 +100,58 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<PathBuf> {
         "invalid GPU runtime version"
     );
     let base = format!("{releases}/v{version}");
-    let root = cache.join(platform).join(&version);
-    let mut create = std::fs::DirBuilder::new();
+    let root = cache.join(platform);
+    let mut create = fs::DirBuilder::new();
     create.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut create, 0o700);
-    create.create(&root)?;
-    let guest = format!("linux-{}", aperture_release::arch()?);
-    for (part, target) in [("host", platform), ("guest", &guest)] {
-        let name = format!("aperture-vm-{part}-{version}-{target}.tar.zst");
-        let into = root.join(part);
+    create.create(root.join("releases"))?;
+
+    let index = root.join("releases").join(format!("v{version}"));
+    let cached = index.is_file();
+    let sums = if cached {
+        fs::read_to_string(&index)?
+    } else {
+        aperture_release::checksums(&client, &base).await?
+    };
+    let linux = format!("linux-{}", aperture_release::arch()?);
+    let objects = root.join("objects");
+    let layer = |component: &str, target: &str| -> anyhow::Result<_> {
+        let name = format!("aperture-vm-{component}-{version}-{target}.tar.zst");
+        let digest = aperture_release::checksum(&sums, &name)
+            .context("use a release with GPU runtime files or a local --vm kit")?;
+        Ok((name, digest))
+    };
+    let host = layer("host", platform)?;
+    let boot = layer("boot", &linux)?;
+    let session = layer("session", &linux)?;
+    let mesa = layer("mesa", &linux)?;
+    let runner = layer("runner", &linux)?;
+
+    for (name, digest) in [&host, &boot, &session, &mesa, &runner] {
+        let into = objects.join(digest);
         if !into.is_dir() {
             eprintln!("Installing {name}…");
-            aperture_release::unpack_from(&client, &base, &name, &into).await
-                .with_context(|| format!("cannot install {name}; use a release with GPU runtime files or a local --vm kit"))?;
+            aperture_release::unpack_verified(&client, &base, name, digest, &into)
+                .await
+                .with_context(|| format!("cannot install {name}"))?;
         }
     }
-    Ok(root.join("host"))
+    if !cached {
+        let temp = index.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&temp, &sums)?;
+        if let Err(err) = fs::rename(&temp, &index) {
+            let _ = fs::remove_file(temp);
+            if !index.is_file() {
+                return Err(err.into());
+            }
+        }
+    }
+    let guest = vm::Guest {
+        boot: objects.join(boot.1),
+        session: objects.join(session.1).join("session.sqfs"),
+        mesa: objects.join(mesa.1).join("mesa.sqfs"),
+        runner: Some(objects.join(runner.1).join("runner.sqfs")),
+    };
+    Ok((objects.join(host.1), guest))
 }

@@ -9,9 +9,23 @@ aperture run --gpu
 aperture run --gpu --demo --no-open
 ```
 
-The first run downloads two archives: a host QEMU kit and a Linux guest of the same version. Each must match its SHA-256 in the release's `SHA256SUMS` before extraction. On later runs the CLI reuses both, without a network request for a fixed version. `--runner-version nightly` resolves a version online. An older release without GPU assets will fail rather than start another engine or pull a container. Use `--container --gpu` to choose the older container path explicitly. On Linux, `--gpu` still uses a container.
+The first run downloads one release's `SHA256SUMS` and five archives. Each must match its SHA-256 before extraction. A fixed version starts offline after installation. Upgrading downloads the new manifest and only the archives whose digests are missing from the cache. `--runner-version nightly` resolves a version online. An older release without GPU assets will fail rather than start another engine or pull a container. Use `--container --gpu` to choose the older container path explicitly. On Linux, `--gpu` still uses a container.
 
 **Distribution status:** No public VM assets are published by this workflow. The first users need a trusted private mirror (below) or a manual kit. Keep all components private until corresponding sources, licenses and notices are ready for distribution. Do not copy the temporary session files into release archives.
+
+### What is reused
+
+| Archive | Contents |
+| --- | --- |
+| `host` | QEMU, GPU bridge and hardware encoder |
+| `boot` | Linux kernel and BusyBox initramfs |
+| `session` | Chromium, fonts, sandbox, multimedia tools and shared libraries |
+| `mesa` | Guest graphics drivers and dependencies |
+| `runner` | Runner, browser shim, native host and their wrapper |
+
+The VM and the `aperture-session` OCI image share the Nix builds of Chromium, the runner and its runtime tools. The VM uses read-only SquashFS disks instead of unpacking Linux OCI layers on Windows or macOS. Neither Docker nor an OCI layer cache is required. Existing OCI roots can also be used for manual kits (see below). A new run always gets a fresh writable overlay, not another browser's tabs, data or credentials.
+
+GPU texture mode defaults to two virtual CPUs and 2048 MiB of guest RAM. For heavier sites, try `aperture run --gpu --vm-memory 4096 --vm-cpus 4`. These options also work with `--vm DIR`; the older shared-memory transport requires its fixed RAM layout. The RAM setting does not include host graphics or encoder allocations.
 
 ## Build a private release
 
@@ -26,9 +40,11 @@ From the same checkout and version on each builder, run:
 
 See [.github/workflows/vm.yml](../../.github/workflows/vm.yml) for build dependencies. Hosts use the [Windows](windows/README.md) or [Mac](macos-qemu/README.md) scripts and zstd. Guests use the flake's Chromium-only runner closure, a signed Mesa closure and the Debian packages pinned in `guest-packages.txt`. The snapshot file IDs locate the packages; SHA-256 verifies them. Pin updates must be checked against the guest's kernel module list and the host's supported graphics features.
 
+Reuse an unchanged archive **byte for byte** under its new filename (`aperture-vm-<part>-<version>-<target>.tar.zst`). Repacking the same files can change metadata and therefore the digest. For a runner-only change, keep the previous host, boot, session and Mesa archives after checking that the runtime dependencies and protocols still match.
+
 Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` there with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS` and serve the `files/` directory over HTTPS. This is the same flat asset layout as GitHub Releases. Set `APERTURE_GPU_RELEASES` to the trusted base URL **without** the version directory. Use an exact version (the CLI's version by default). For local verification only, HTTP on 127.0.0.1 is accepted. A mirror is a source of executable code; checksums from the same server cannot protect against a malicious mirror. No credentials in the URL.
 
-Cache layout: `aperture/gpu/[mirror-hash/]<platform>/<version>/{host,guest}` under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on macOS). Only `host/` receives session files. A private mirror cannot seed the default release cache. Stop all sessions before removing the version directory to reinstall. Do not reuse a version for a different build.
+Under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on macOS), `aperture/gpu/[mirror-hash/]<platform>/releases/v<VERSION>` holds the manifest. Each installed archive is in `objects/<sha256>/` below the same platform. The host object is QEMU's working directory; look there for session files and the guest log. A private mirror cannot seed the default release cache. Stop all sessions before removing the platform directory to clear the cache. Objects can belong to several releases. Do not reuse a version for a different build.
 
 ## Use a local kit
 
@@ -56,7 +72,7 @@ Workbench normally fits the viewport to the available space. Neither launcher fo
 
 ## Kit layout
 
-Both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The disks are read-only; a fresh 4096-byte third disk supplies 64 ASCII hex characters for the session, a five-digit host encoder port (`00000` when off) and a separate 64-character encoder key. GPU mode appends an independent 64-character texture namespace (offset 133). The only forwarded port is guest TCP 7900 on the host's loopback.
+Both platforms require `kernel`, `initrd`, `session.sqfs` and `mesa.sqfs`. The disks are read-only; a fresh 4096-byte third disk supplies 64 ASCII hex characters for the session, a five-digit host encoder port (`00000` when off) and a separate 64-character encoder key. GPU mode appends an independent 64-character texture namespace (offset 133). A split kit also attaches `runner.sqfs` as the fourth disk. The only forwarded port is guest TCP 7900 on the host's loopback.
 
 | Host | Port | QEMU and firmware | Optional encoder |
 | --- | ---: | --- | --- |

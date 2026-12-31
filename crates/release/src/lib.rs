@@ -129,15 +129,49 @@ impl Drop for Cleanup {
 /// `into`, unless something is there already. What is there is whole: it is unpacked
 /// beside `into` and given its name once it is.
 pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> anyhow::Result<()> {
+    if into.is_dir() {
+        return Ok(());
+    }
     let base = format!("https://github.com/{REPOSITORY}/releases/download/v{version}");
-    unpack_from(client, &base, name, into).await
+    let sums = checksums(client, &base).await?;
+    let digest = checksum(&sums, name)?;
+    unpack_verified(client, &base, name, &digest, into).await
 }
 
-/// Download an archive and its SHA256SUMS from the same trusted release directory.
-pub async fn unpack_from(
+/// Fetch a release's manifest once for all files installed together.
+pub async fn checksums(client: &Client, base: &str) -> anyhow::Result<String> {
+    Ok(client
+        .get(format!("{base}/SHA256SUMS"))
+        .send()
+        .await?
+        .error_for_status()
+        .with_context(|| format!("release at {base} has no SHA256SUMS"))?
+        .text()
+        .await?)
+}
+
+/// The canonical digest can also serve as a directory name in a shared cache.
+pub fn checksum(sums: &str, name: &str) -> anyhow::Result<String> {
+    let digest = sums
+        .lines()
+        .find_map(|line| {
+            let (sum, file) = line.split_once(char::is_whitespace)?;
+            (file.trim_start().trim_start_matches('*') == name).then(|| sum.to_ascii_lowercase())
+        })
+        .with_context(|| format!("release has no {name}"))?;
+    anyhow::ensure!(
+        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid SHA-256 for {name}"
+    );
+    Ok(digest)
+}
+
+/// Install a .tar.zst only after verifying its bytes against a trusted manifest.
+pub async fn unpack_verified(
     client: &Client,
     base: &str,
     name: &str,
+    expected: &str,
     into: &Path,
 ) -> anyhow::Result<()> {
     if into.is_dir() {
@@ -146,22 +180,6 @@ pub async fn unpack_from(
     let parent = into.parent().context("no directory to unpack into")?;
     std::fs::create_dir_all(parent)
         .with_context(|| format!("failed to make {}", parent.display()))?;
-    let sums = client
-        .get(format!("{base}/SHA256SUMS"))
-        .send()
-        .await?
-        .error_for_status()
-        .with_context(|| format!("release at {base} has no SHA256SUMS"))?
-        .text()
-        .await?;
-    let expected = sums
-        .lines()
-        .find_map(|line| {
-            let (sum, file) = line.split_once(char::is_whitespace)?;
-            (file.trim_start().trim_start_matches('*') == name).then(|| sum.to_lowercase())
-        })
-        .with_context(|| format!("release at {base} has no {name}"))?;
-
     let mut response = client
         .get(format!("{base}/{name}"))
         .send()

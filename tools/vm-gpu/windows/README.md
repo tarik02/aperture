@@ -2,7 +2,7 @@
 
 **Opt in only for trusted workloads.** Use a private, local Windows directory with restricted ACLs. The [VM CLI](../CLI.md) executes programs from that directory, including a third-party QEMU build. The VM has network access; do not expose the port, use real profiles or share credentials and logs. No host filesystems are shared. Chromium and the runner run in Linux; the Windows browser only displays Workbench.
 
-Use Windows 11 x64 with hardware virtualization and Windows Hypervisor Platform enabled. The VM uses 4 GiB RAM. For GPU frame transport and encoding, use one NVIDIA GPU with WGL_NV_DX_interop2, D3D11.1 and NVENC API 13. Build all components from the **same checkout**. These scripts do not install or update a running kit.
+Use Windows 11 x64 with hardware virtualization and Windows Hypervisor Platform enabled. GPU texture mode defaults to 2 GiB of guest RAM and two vCPUs. For GPU frame transport and encoding, use one NVIDIA GPU with WGL_NV_DX_interop2, D3D11.1 and NVENC API 13. Build all components from the **same checkout**. These scripts do not install or update a running kit.
 
 ## Windows host on x86_64 Linux
 

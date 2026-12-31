@@ -104,26 +104,46 @@ async fn encoder(
     })
 }
 
+/// WINQ can exceed MAX_PATH if it appends a relative cache path to the host directory.
+pub(super) struct Guest {
+    pub boot: PathBuf,
+    pub session: PathBuf,
+    pub mesa: PathBuf,
+    pub runner: Option<PathBuf>,
+}
+
+impl Guest {
+    pub fn local(kit: &Path) -> Self {
+        Self {
+            boot: PathBuf::new(),
+            session: "session.sqfs".into(),
+            mesa: "mesa.sqfs".into(),
+            runner: kit
+                .join("runner.sqfs")
+                .is_file()
+                .then(|| "runner.sqfs".into()),
+        }
+    }
+}
+
 fn qemu(
     kit: &Path,
+    guest: &Guest,
     run: &Run,
     auth: &str,
     bridge: Option<&str>,
     embedded: Option<(TcpListener, &str)>,
 ) -> anyhow::Result<Child> {
+    let memory = run
+        .vm_memory
+        .unwrap_or(if run.gpu_frames { 2048 } else { 4096 });
+    let cpus = run.vm_cpus.unwrap_or(if run.gpu_frames { 2 } else { 4 });
     let mut command = if cfg!(windows) {
         let mut command = Command::new(kit.join("bin/qemu-system-x86_64.exe"));
         command
             .env("OMARCHY_SDL_HOLD_WINDOWS_MS", "86400000")
             .env("SDL_GRAB_KEYBOARD", "0")
-            .args([
-                "-L",
-                "bin/share",
-                "-machine",
-                "q35,accel=whpx",
-                "-m",
-                "4096",
-            ])
+            .args(["-L", "bin/share", "-machine", "q35,accel=whpx"])
             .args([
                 "-device",
                 "virtio-vga-gl,blob=on,hostmem=1G",
@@ -151,19 +171,14 @@ fn qemu(
             .args(["-append", "console=ttyAMA0 earlycon panic=1"]);
         if run.shared_frames {
             command
-                .args([
-                    "-machine",
-                    "virt,accel=hvf,nvdimm=on",
-                    "-m",
-                    "4096M,slots=1,maxmem=5G",
-                ])
+                .args(["-machine", "virt,accel=hvf,nvdimm=on"])
                 .arg("-object")
                 .arg(format!(
                     "memory-backend-file,id=buf,mem-path={SHARED},size=64M,share=on"
                 ))
                 .args(["-device", "nvdimm,memdev=buf,addr=0x140000000"]);
         } else {
-            command.args(["-machine", "virt,accel=hvf", "-m", "4096"]);
+            command.args(["-machine", "virt,accel=hvf"]);
         }
         command
     };
@@ -182,29 +197,45 @@ fn qemu(
             .env("APERTURE_HOST_ENCODER", "stdin")
             .env("APERTURE_ENCODER_KEY", key);
     }
-    let guest = if run.vm.is_some() { "" } else { "../guest/" };
     command
         .current_dir(kit)
         .kill_on_drop(true)
         .args(["-name", "Aperture-GPU", "-no-reboot", "-nodefaults"])
-        .args(["-cpu", "host", "-smp", "4", "-kernel"])
-        .arg(format!("{guest}kernel"))
+        .args(["-cpu", "host", "-smp"])
+        .arg(cpus.to_string())
+        .arg("-m")
+        .arg(if run.shared_frames {
+            "4096M,slots=1,maxmem=5G".to_owned()
+        } else {
+            memory.to_string()
+        })
+        .arg("-kernel")
+        .arg(guest.boot.join("kernel"))
         .arg("-initrd")
-        .arg(format!("{guest}initrd"))
+        .arg(guest.boot.join("initrd"))
         .arg("-serial")
         .arg(format!("file:guest-{PORT}.log"))
         .args(["-device", "virtio-net-pci,netdev=net0,romfile="])
         .arg("-netdev")
         .arg(format!("user,id=net0,hostfwd=tcp:127.0.0.1:{PORT}-:7900"));
-    for (id, file) in [
-        ("a", format!("{guest}session.sqfs")),
-        ("b", format!("{guest}mesa.sqfs")),
-        ("c", auth.to_owned()),
-    ] {
+    let drives = [
+        guest.session.as_path(),
+        guest.mesa.as_path(),
+        Path::new(auth),
+    ];
+    for (id, file) in drives
+        .into_iter()
+        .chain(guest.runner.as_deref())
+        .enumerate()
+    {
+        let id = format!("disk{id}");
         command
             .arg("-drive")
             .arg(format!(
-                "file={file},format=raw,if=none,id={id},readonly=on"
+                "file={},format=raw,if=none,id={id},readonly=on",
+                file.to_str()
+                    .context("invalid VM disk path")?
+                    .replace(',', ",,")
             ))
             .arg("-device")
             .arg(format!("virtio-blk-pci,drive={id}"));
@@ -214,9 +245,13 @@ fn qemu(
 
 async fn session(vm: &mut Child, token: &str, run: &Run) -> anyhow::Result<ExitCode> {
     let url = format!("http://127.0.0.1:{PORT}");
-    timeout(Duration::from_secs(60), super::ready(vm, &url, token))
-        .await
-        .with_context(|| format!("VM startup timed out; see guest-{PORT}.log"))??;
+    // QEMU may accept a forwarded connection before Linux has brought up its network.
+    timeout(
+        Duration::from_secs(60),
+        super::ready(vm, &url, token, Duration::from_millis(750)),
+    )
+    .await
+    .with_context(|| format!("VM startup timed out; see guest-{PORT}.log"))??;
     let tab = if run.demo {
         reqwest::Client::builder()
             .no_proxy()
@@ -241,7 +276,7 @@ async fn session(vm: &mut Child, token: &str, run: &Run) -> anyhow::Result<ExitC
     Ok(super::code(vm.wait().await?))
 }
 
-pub(super) async fn run(kit: &Path, run: &Run) -> anyhow::Result<ExitCode> {
+pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<ExitCode> {
     ensure!(
         cfg!(any(
             all(windows, target_arch = "x86_64"),
@@ -253,13 +288,17 @@ pub(super) async fn run(kit: &Path, run: &Run) -> anyhow::Result<ExitCode> {
         !run.shared_frames || cfg!(target_os = "macos"),
         "--shared-frames requires Apple Silicon"
     );
+    ensure!(
+        !run.shared_frames || run.vm_memory.is_none(),
+        "--shared-frames requires the default memory layout"
+    );
     let kit = std::path::absolute(kit)?;
     let interrupt = super::interrupted();
     tokio::pin!(interrupt);
     let mut vm = tokio::select! {
         biased;
         () = &mut interrupt => return Ok(ExitCode::SUCCESS),
-        result = start(&kit, run) => result?,
+        result = start(&kit, guest, run) => result?,
     };
     let result = tokio::select! {
         biased;
@@ -289,7 +328,7 @@ struct Vm {
     _shared: Option<Scratch>,
 }
 
-async fn start(kit: &Path, run: &Run) -> anyhow::Result<Vm> {
+async fn start(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<Vm> {
     let name = format!("auth-{PORT}.raw");
     let (auth, mut file) = Scratch::create(kit.join(&name), 4096)?;
     let shared = if run.shared_frames {
@@ -329,6 +368,7 @@ async fn start(kit: &Path, run: &Run) -> anyhow::Result<Vm> {
     Ok(Vm {
         child: qemu(
             kit,
+            guest,
             run,
             &name,
             bridge.as_deref(),

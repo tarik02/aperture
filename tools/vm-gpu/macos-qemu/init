@@ -16,7 +16,12 @@ mount -t squashfs -o ro /dev/vda /session
 mount -t squashfs -o ro /dev/vdb /graphics
 mount -t tmpfs tmpfs /rw
 mkdir /rw/upper /rw/work
-mount -t overlay overlay -o lowerdir=/graphics:/session,upperdir=/rw/upper,workdir=/rw/work /guest
+lower=/graphics:/session
+if [ -b /dev/vdd ]; then
+  mount -t squashfs -o ro /dev/vdd /runner
+  lower=/runner:$lower
+fi
+mount -t overlay overlay -o lowerdir=$lower,upperdir=/rw/upper,workdir=/rw/work /guest
 cd /guest
 if [ -f /new-runner ]; then
   for bin in nix/store/*-aperture-unwrapped-*/bin/aperture-runner; do

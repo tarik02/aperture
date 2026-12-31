@@ -53,6 +53,12 @@ pub struct Run {
         "runtime", "image", "gpu", "devices", "shared_proc",
     ])]
     vm: Option<PathBuf>,
+    /// Guest RAM in MiB for a Linux VM.
+    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=32768))]
+    vm_memory: Option<u32>,
+    /// Virtual CPUs for a Linux VM.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
+    vm_cpus: Option<u32>,
     /// Start the kit's hardware video encoder on the host.
     #[arg(long, requires = "vm")]
     host_encode: bool,
@@ -183,14 +189,14 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if let Some(kit) = &run.vm {
-        return vm::run(kit, &run).await;
+        return vm::run(kit, &vm::Guest::local(kit), &run).await;
     }
     if run.gpu && cfg!(any(windows, target_os = "macos")) && !run.requests_container() {
         return runtime::launch(run).await;
     }
     anyhow::ensure!(
-        !run.demo,
-        "--demo requires --vm or the Windows or Apple Silicon GPU runtime"
+        !run.demo && run.vm_memory.is_none() && run.vm_cpus.is_none(),
+        "--demo, --vm-memory and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
     );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
@@ -211,7 +217,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     let url = format!("http://{}", started.address);
 
     let ready = tokio::select! {
-        ready = ready(&mut started.child, &url, &started.token) => ready,
+        ready = ready(&mut started.child, &url, &started.token, Duration::from_secs(5)) => ready,
         () = interrupted() => return Ok(code(started.stop().await?)),
     };
     if let Err(err) = ready {
@@ -258,11 +264,16 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 }
 
 /// Waits until the session answers, for as long as it runs.
-async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
+async fn ready(
+    child: &mut Child,
+    url: &str,
+    token: &str,
+    probe_timeout: Duration,
+) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(5))
+        .timeout(probe_timeout)
         .build()?;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -284,7 +295,7 @@ async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> 
                 anyhow::bail!("the session refused its token: {status}");
             }
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(probe_timeout / 5).await;
     }
 }
 
