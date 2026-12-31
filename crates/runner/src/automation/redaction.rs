@@ -11,7 +11,7 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
@@ -131,7 +131,8 @@ struct Rules {
 
 struct Rule {
     kind: String,
-    pattern: Regex,
+    source: String,
+    pattern: OnceLock<Option<Regex>>,
     group: Option<usize>,
     entropy: Option<f64>,
     /// Lowercase; a text has one of them for the rule to look at it.
@@ -141,6 +142,20 @@ struct Rule {
     holds: Holds,
     /// Whether it finds a secret by the name it is assigned to.
     by_name: bool,
+}
+
+impl Rule {
+    fn pattern(&self) -> Option<&Regex> {
+        self.pattern
+            .get_or_init(|| {
+                RegexBuilder::new(&self.source)
+                    .size_limit(PATTERN_SIZE)
+                    .build()
+                    .inspect_err(|err| debug!("gitleaks' rule {} is left out: {err}", self.kind))
+                    .ok()
+            })
+            .as_ref()
+    }
 }
 
 type Holds = fn(&str) -> bool;
@@ -221,19 +236,10 @@ impl Rules {
                     true => regex.replacen(BEFORE_NAME, "", 1),
                     false => regex,
                 };
-                let pattern = RegexBuilder::new(&regex.replace(CODE_END, TEXT_END))
-                    .size_limit(PATTERN_SIZE)
-                    .build();
-                let pattern = match pattern {
-                    Ok(pattern) => pattern,
-                    Err(err) => {
-                        debug!("gitleaks' rule {} is left out: {err}", rule.id);
-                        return None;
-                    }
-                };
                 Some(Rule {
                     kind: rule.id,
-                    pattern,
+                    source: regex.replace(CODE_END, TEXT_END),
+                    pattern: OnceLock::new(),
                     group: rule.secret_group,
                     entropy: rule.entropy,
                     keywords: rule
@@ -275,7 +281,8 @@ impl Rules {
         for (kind, pattern, holds) in schemes {
             rules.push(Rule {
                 kind: kind.into(),
-                pattern: Regex::new(pattern).expect("a valid pattern"),
+                source: pattern.into(),
+                pattern: OnceLock::new(),
                 group: Some(1),
                 entropy: Some(3.0),
                 keywords: vec![kind.into()],
@@ -301,7 +308,11 @@ impl Rules {
             if !rule.keywords.is_empty() && !rule.keywords.iter().any(|word| lower.contains(word)) {
                 continue;
             }
-            for captures in rule.pattern.captures_iter(text) {
+            // Compiling every Unicode pattern up front costs hundreds of MiB per runner.
+            let Some(pattern) = rule.pattern() else {
+                continue;
+            };
+            for captures in pattern.captures_iter(text) {
                 let whole = captures.get(0).expect("a match");
                 let secret = secret_of(rule, &captures);
                 let (start, end) = (secret.start(), secret.end());
@@ -367,7 +378,7 @@ fn entropy(text: &str) -> f64 {
         .sum()
 }
 
-/// Compiles the rules ahead of the first call, which would wait for it otherwise.
+/// Parses the rules ahead of the first call.
 pub(super) fn warm() {
     std::thread::spawn(|| LazyLock::force(&RULES));
 }
