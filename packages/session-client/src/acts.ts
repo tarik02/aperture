@@ -60,6 +60,11 @@ export interface SessionInput {
   readonly keyDown: (key: KeyPress) => boolean;
   readonly keyUp: (key: KeyPress) => void;
   /**
+   * Holds these modifiers and lets go of the others, for a system that tells of them only
+   * with something else: before the key, the button or the wheel that they are held with.
+   */
+  readonly hold: (modifiers: Modifiers) => void;
+  /**
    * Presses a key and lets go of it, by its `KeyboardEvent.code`, with the modifiers it is
    * told: for a system that tells of no modifier by itself. Command with a letter is
    * Control, as the shortcuts of the session's browser are.
@@ -231,6 +236,7 @@ export const makeActs = (wiring: ActsWiring): Acts => {
       }
     },
     text,
+    hold: keyboard.hold,
     releaseKeys: keyboard.releaseAll,
     end: () => {
       held.clear();

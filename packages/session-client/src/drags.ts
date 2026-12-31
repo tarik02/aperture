@@ -286,6 +286,7 @@ export const inputBeside = (
     finger: free(input.finger),
     keyDown: (key) => !isHeld() && input.keyDown(key),
     keyUp: free(input.keyUp),
+    hold: free(input.hold),
     press: (code, modifiers) => {
       if (isHeld()) {
         if (code === "Escape") {

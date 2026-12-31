@@ -165,6 +165,18 @@ const layout = () => {
  */
 export const US: Readonly<Record<string, string>> = layout();
 
+/** The key of a US keyboard that writes a character, and whether it does so with Shift. */
+export const keyWriting = (
+  character: string,
+): { readonly code: string; readonly shiftKey: boolean } | undefined => {
+  for (const [code, [plain, shifted]] of Object.entries(US)) {
+    if (character === plain || character === shifted) {
+      return { code, shiftKey: character !== plain };
+    }
+  }
+  return undefined;
+};
+
 /**
  * The keys that are down in the session, as this client pressed them. A key that was not
  * pressed here is not released there.
@@ -182,6 +194,8 @@ export interface Keyboard {
    * the layout, or the AltGr's Control, and none comes to a page that is not focused.
    */
   readonly settle: (modifiers: Modifiers) => void;
+  /** Presses the modifiers that are held, where none of their keys is down, and settles the others. */
+  readonly hold: (modifiers: Modifiers) => void;
   readonly releaseAll: () => void;
 }
 
@@ -218,17 +232,27 @@ export const makeKeyboard = (send: (code: number, pressed: boolean) => boolean):
     }
   };
 
+  const settle = (modifiers: Modifiers) => {
+    for (const [flag, codes] of MODIFIER_KEYS) {
+      if (!modifiers[flag]) {
+        for (const code of codes) {
+          press(code, false);
+        }
+      }
+    }
+  };
+
   return {
     press,
     tap,
     chord,
     paste: () => chord(KEY.v),
-    settle: (modifiers) => {
+    settle,
+    hold: (modifiers) => {
+      settle(modifiers);
       for (const [flag, codes] of MODIFIER_KEYS) {
-        if (!modifiers[flag]) {
-          for (const code of codes) {
-            press(code, false);
-          }
+        if (modifiers[flag] && !codes.some((code) => held.has(code))) {
+          press(codes[0], true);
         }
       }
     },

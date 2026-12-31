@@ -121,6 +121,12 @@ export interface FitOptions {
    * the tab as any input does.
    */
   readonly whenFree?: boolean;
+  /**
+   * The page is also drawn with as many of the screen's pixels to one of its own as there
+   * are here, up to 2, and no coarser than it is on any screen. A tab has one scale for
+   * everyone; without this it keeps the one it has.
+   */
+  readonly sharp?: boolean;
 }
 
 export interface SessionService {
@@ -344,11 +350,14 @@ const pixels = (side: number) => Math.max(0, Math.round(side));
 /** The widest the shorter side of a phone's window is, in CSS pixels. */
 const PHONE_WITHIN = 600;
 /**
- * The most pixels a page shown as on a phone draws to one of its own, unless it is given
- * another scale: a phone's screen has three and more, and a picture of that many is three
+ * The most pixels a page draws to one of its own, unless it is given another scale: a phone's
+ * screen has three and more, and a picture of that many is three
  * times the video of one of two, which reads as well on a screen that small.
  */
 const SHARPEST = 2;
+
+/** The scale of a page that is drawn for a screen with so many pixels to each of its own. */
+const sharpest = (screen: number) => Math.min(Math.max(screen, 1), SHARPEST);
 
 /**
  * Whether this is a phone: a finger is what points, and the window is narrow. A tablet
@@ -375,6 +384,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
   let closed = false;
   let sounds = false;
   let fitting = false;
+  let fitsSharp = false;
   let attached: Input.Surfaces | undefined;
   let view: View | undefined;
   let menuAt = { x: 0, y: 0 };
@@ -1106,7 +1116,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       // A phone's page has the size of a phone: of this one, where this is one, each of
       // its pixels as many of the screen's as the screen has, up to what is worth sending.
       if (snapshot.phone) {
-        const scale = Math.min(Math.max(room.scale, 1), SHARPEST);
+        const scale = sharpest(room.scale);
         if (
           onlyIfChanged &&
           target.width === clientWidth &&
@@ -1128,10 +1138,16 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     const widened = Math.max(1, NARROWEST / clientWidth);
     const width = Math.round(clientWidth * widened);
     const height = Math.round(clientHeight * widened);
-    if (onlyIfChanged && target.width === width && target.height === height) {
+    const scale = fitsSharp ? sharpest(room.scale) : target.scale;
+    if (
+      onlyIfChanged &&
+      target.width === width &&
+      target.height === height &&
+      Math.abs(target.scale - scale) < 0.01
+    ) {
       return;
     }
-    send({ case: "viewport", value: { width, height } });
+    send({ case: "viewport", value: fitsSharp ? { width, height, scale } : { width, height } });
   };
 
   const fit = (unasked: boolean) => {
@@ -1596,6 +1612,7 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     setViewport: (viewport, options) =>
       Effect.sync(() => {
         fitting = viewport === "fit";
+        fitsSharp = fitting && options?.sharp === true;
         update({ fit: fitting });
         // A tab of a size of its own is sized by its holder alone: this member asks for it
         // first, as one who chose a size for it.
