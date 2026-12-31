@@ -37,7 +37,7 @@ Tools are named as the MCP server lists them. Each has the same call in the cont
 3. `snapshot` the tab; act on the refs it gives with `click`, `fill`, `type`, `press`, `select`; check with `snapshot` or `screenshot`.
 4. End with `sessions.suspend` to keep the session, or `sessions.delete` to drop it with its profile and files.
 
-To choose a browser, set `engine` on creation: `chromium` (default), `firefox` or `webkit` (WebKitGTK on Linux). With `snapshot_id`, omit `engine` to inherit the profile's browser. Use Chromium for sound, mobile emulation, CDP, DevTools or portable storage state.
+To choose a browser, set `engine` on creation: `chromium` (default), `firefox` or `webkit` (WebKitGTK on Linux). With `snapshot_id`, omit `engine` to inherit the profile's browser. Use Chromium or Firefox for Workbench DevTools. Use Chromium for sound, mobile emulation, CDP or portable storage state.
 
 A session without a snapshot is signed in nowhere. The browser tools are in the tool list from the start. Where one you expect is missing, as on a node of another version, `sessions.tools` lists what the session has and `sessions.call` calls one by name.
 

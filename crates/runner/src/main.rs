@@ -175,6 +175,7 @@ type Service = JoinHandle<std::io::Result<()>>;
 
 /// What a session runs beside its browser, and what ends with it.
 struct Session {
+    toolbox: Option<Arc<browser::Toolbox>>,
     compositor: aperture_compositor::Handle,
     egress: Arc<egress::Egress>,
     /// The browser's way out, where its names are answered, and the socket tunnels
@@ -315,7 +316,10 @@ async fn run(
     )
     .context("failed to listen for the extension")?;
 
+    let toolbox = (spec.engine == Engine::Firefox && spec.features.devtools)
+        .then(|| Arc::new(browser::Toolbox::new(spec)));
     let given = browser::Given {
+        toolbox: toolbox.as_deref(),
         display: &display,
         extension_socket: &extension_socket,
         extension: &extension_dir,
@@ -329,6 +333,7 @@ async fn run(
     let mut browser = browser::start(spec, &given)?;
     let devtools_socket = given.devtools_socket();
     let mut session = Session {
+        toolbox,
         compositor,
         egress,
         ways_out,
@@ -410,7 +415,16 @@ impl Session {
         info!(session = %spec.session_id, "session running");
         // Whoever reads the status serves the endpoint to those who reach the session.
         status.cdp = cdp.clone().filter(|_| spec.features.cdp);
-        status.devtools = cdp.clone().filter(|_| spec.features.devtools);
+        if spec.features.devtools {
+            use aperture_runner::Devtools;
+            status.devtools = match spec.engine {
+                Engine::Chromium => cdp.clone().map(Devtools::Chromium),
+                Engine::Firefox => Some(Devtools::Firefox {
+                    toolbox: live.socket.clone(),
+                }),
+                Engine::Webkit => None,
+            };
+        }
         status.phase = Phase::Running;
         write_status(&spec.runtime_dir, status)?;
         if let Some(front) = front {
@@ -452,6 +466,9 @@ impl Session {
         if let Some(cdp) = cdp {
             browser::close(&cdp, browser).await;
         } else if let Browser::Native(native) = driver {
+            if let Some(toolbox) = &self.toolbox {
+                toolbox.shutdown().await;
+            }
             timeout(Duration::from_secs(15), async {
                 native.shutdown().await?;
                 anyhow::ensure!(
@@ -632,7 +649,13 @@ impl Session {
         ));
         let icons = Arc::new(live::icons::Icons::default());
         self.icons = Some((icons.clone(), pages.clone()));
+        let inspector = if self.toolbox.is_some() {
+            live::frontend::firefox(spec)?
+        } else {
+            axum::Router::new()
+        };
         let served = live::Live {
+            toolbox: self.toolbox.clone(),
             browser: driver.cdp().cloned(),
             compositor: self.compositor.clone(),
             streams,
@@ -659,7 +682,7 @@ impl Session {
         let socket = spec.runtime_dir.join("live.sock");
         self.live = Some(tokio::spawn({
             let socket = socket.clone();
-            async move { live::serve(&socket, served, automation).await }
+            async move { live::serve(&socket, served, automation, inspector).await }
         }));
         Ok(Live {
             socket,

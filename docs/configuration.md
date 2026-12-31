@@ -207,7 +207,7 @@ None of these has a module option: set them in `services.aperture.node.environme
 | `APERTURE_UPLOAD_MOST` | `environment` | size, such as `16G`; `0` for any size | `1G` | The largest file put into a session the control plane says nothing of, which is none of those it makes: it says [`uploadMaxSize`](#settings) of each. A file is also refused, as `507`, where the disk the sessions' files are on has less free than it and 256 MiB more |
 | `--browser-arg` | | flag, repeatable | none | An argument for Chromium and Firefox. WebKitGTK uses its own host. It has no variable |
 
-The package sets the programs a session runs: `APERTURE_CHROMIUM`, `APERTURE_FIREFOX`, `APERTURE_WEBKIT`, `APERTURE_CERTUTIL`, `APERTURE_BWRAP`, `APERTURE_PASTA`, `APERTURE_FFMPEG`, `APERTURE_TAR`, `APERTURE_ZSTD`, `APERTURE_CURSOR_THEME`, `APERTURE_GST_PLUGIN_PATH`. Each can be set to another. `APERTURE_WEBKIT` points to Aperture's executable WebKitGTK helper, not a general-purpose browser.
+The package sets the programs a session runs: `APERTURE_CHROMIUM`, `APERTURE_FIREFOX`, `APERTURE_WEBKIT`, `APERTURE_CERTUTIL`, `APERTURE_BWRAP`, `APERTURE_PASTA`, `APERTURE_FFMPEG`, `APERTURE_TAR`, `APERTURE_ZSTD`, `APERTURE_CURSOR_THEME`, `APERTURE_GST_PLUGIN_PATH`. Each can be set to another. Firefox DevTools requires the packaged Firefox with its matching Toolbox frontend under `share/aperture/firefox-devtools`. The runner mounts a read-only AutoConfig in the browser sandbox. With a custom Firefox binary and no matching frontend, turn off `devtools`. `APERTURE_WEBKIT` points to Aperture's executable WebKitGTK helper, not a general-purpose browser.
 
 `aperture-runner serve`, which is what the container image runs, takes the browser and network settings above, and `APERTURE_ENGINE` (`--engine`: [browser](using.md#choosing-a-browser), `chromium` by default), `APERTURE_DATA` (required: the session's directory), `APERTURE_LISTEN`, `APERTURE_RUNTIME_DIR`, `APERTURE_TOKEN_FILE`, `APERTURE_TICKET_KEY`, `APERTURE_SESSION_ID`, `APERTURE_CORS_ORIGINS` and `APERTURE_UPLOAD_MOST`.
 
@@ -250,7 +250,7 @@ A feature is something a session offers only where it is turned on. A node's ses
 | `devtools` | The browser inspector in the workbench, independently of the raw CDP endpoint |
 | `tunnel` | Clients attach tunnels, for routing rules that say `via: local` |
 
-`sound`, `cdp` and `devtools` are only available on Chromium, even when enabled on the node. Standalone Chromium sessions enable `devtools` by default; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
+`sound` and raw `cdp` are only available on Chromium, even when enabled on the node. Standalone Chromium and Firefox sessions enable `devtools` by default; `--feature -devtools` turns it off. Other features are off unless named. The node module names all but `tunnel`; add it to `services.aperture.node.features` to let people reach services on their own machines from a session. On the command line a name with `-` before it turns a feature off again, and the last word on one counts: `--feature +sound --feature -uploads`.
 
 ## Proxy
 

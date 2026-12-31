@@ -20,13 +20,15 @@ This page is the short version. [`skills/aperture`](../skills/aperture/SKILL.md)
 
 The browser stays with the profile. To reuse a signed-in profile, save a snapshot and start from it (`aperture sessions new --snapshot <id>`). Leave out the engine: the session inherits the snapshot's. A different engine is refused, and a snapshot can only be updated from a session of the same engine. Session and snapshot records include `engine`; older records without it mean Chromium.
 
-**Firefox and WebKitGTK are experimental.** Use Chromium for sound, mobile emulation, DevTools, raw CDP or importing and exporting storage state. The experimental browsers support page automation over MCP, but network inspection, drag and drop, dialogs and file pickers may differ from Chromium or be unavailable.
+**Firefox and WebKitGTK are experimental.** Use Chromium for sound, mobile emulation, raw CDP or importing and exporting storage state. The experimental browsers support page automation over MCP, but network inspection, drag and drop, dialogs and file pickers may differ from Chromium or be unavailable.
 
 ## DevTools
 
 Click **DevTools** in the workbench's browser menu to open the inspector. While open, its menu moves to a toolbar button beside the browser menu: choose **Below**, **Right**, **Left** or **Close DevTools** there. Open state and dock position are kept per tab in this client; opening DevTools on one tab leaves other tabs and other clients unchanged. An open inspector stays connected in the background when switching tabs, preserving its console, Network log and selected panel. Closing the inspector or its browser tab disposes of it. **F12** (**Ctrl+Shift+I**, **⌘⌥I** on Mac) also toggles it. The inspector follows the selected tab, and the divider resizes it.
 
-DevTools needs Chromium, the session's `devtools` feature and `cdp:w` access. Standalone Chromium sessions enable it by default; `--feature -devtools` turns it off. The raw CDP endpoint remains a separate `cdp` feature. It is not shown to share-link guests. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
+DevTools needs Chromium or Firefox, the session's `devtools` feature and session-wide `cdp:w` access. Standalone Chromium and Firefox sessions enable it by default; `--feature -devtools` turns it off. The raw CDP endpoint remains a separate `cdp` feature. It is not shown to share-link guests. Embedders can leave it out with `features={{ devtools: false }}` or `hide="devtools"` on `<aperture-session>`.
+
+**Firefox** runs Mozilla’s Inspector, Console, Debugger and Network panels locally in the workbench, connected to the selected tab over the Firefox Remote Debugging Protocol. Up to four inspectors can be open per session. The panels themselves stay out of previews and recordings. Page changes, highlights and breakpoints affect everyone on the tab. MCP continues to use WebDriver BiDi on the same tab; pausing scripts can block automation until you resume. This is a subset of Firefox Developer Tools: source maps, browser-wide tools and settings that need privileged Firefox APIs are unavailable.
 
 ## Credentials
 

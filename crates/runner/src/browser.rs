@@ -1,5 +1,8 @@
 //! The session's browser: one engine in a sandbox of its own, from its start to its end.
 
+mod toolbox;
+pub use toolbox::Toolbox;
+
 use std::{fs, path::Path, process::Stdio, time::Duration};
 
 use anyhow::Context;
@@ -127,6 +130,7 @@ const FILES: &str = "/files";
 
 /// What is outside the sandbox that the browser is given in it.
 pub struct Given<'a> {
+    pub toolbox: Option<&'a Toolbox>,
     /// The compositor's socket. Its directory is the browser's runtime directory.
     pub display: &'a Path,
     /// Where the extension's host reports.
@@ -350,6 +354,9 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
             .context("no browser executable")?;
         if !SYSTEM_ROOTS.iter().any(|root| program.starts_with(root)) {
             command.arg("--ro-bind").arg(program).arg(program);
+        }
+        if let Some(toolbox) = given.toolbox {
+            toolbox.configure(command)?;
         }
         if spec.engine == Engine::Firefox {
             let certutil = spec
@@ -651,6 +658,7 @@ fn etc(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> anyhow
 
 fn firefox_preferences(spec: &Spec) -> String {
     let mut prefs = serde_json::json!({
+        "devtools.policy.disabled": true,
         "network.proxy.type": 1,
         "network.proxy.socks": "127.0.0.1",
         "network.proxy.socks_port": PROXY_PORT,

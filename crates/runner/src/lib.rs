@@ -18,8 +18,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub use aperture_gateway::{
-    ACCESS_HEADER, Access, Area, Cdp, DEVTOOLS_AUTHORITY, LAPSED_HEADER, Live, NAME_HEADER,
-    SUBJECT_HEADER, TAB_HEADER, UPLOAD_HEADER,
+    ACCESS_HEADER, Access, Area, Cdp, DEVTOOLS_AUTHORITY, Devtools, LAPSED_HEADER, Live,
+    NAME_HEADER, SUBJECT_HEADER, TAB_HEADER, UPLOAD_HEADER,
 };
 
 /// The version of Aperture this is, with the commit it was built from as build metadata
@@ -278,7 +278,7 @@ impl Features {
             Engine::Firefox | Engine::Webkit => Self {
                 sound: false,
                 cdp: false,
-                devtools: false,
+                devtools: engine == Engine::Firefox && self.devtools,
                 ..self
             },
         }
@@ -391,7 +391,7 @@ pub struct Status {
     pub phase: Phase,
     pub pid: u32,
     pub cdp: Option<Cdp>,
-    pub devtools: Option<Cdp>,
+    pub devtools: Option<Devtools>,
     pub live: Option<Live>,
     pub failure: Option<String>,
 }

@@ -11,6 +11,8 @@ export const heldAccess = (access: Access, effective: Effective, engine: Engine)
   const held: { -readonly [K in keyof Access]: Access[K] } = { ...access };
   if (engine !== "chromium") {
     delete held.sound;
+  }
+  if (engine === "webkit") {
     delete held.cdp;
   }
   const clipboard = effective.clipboard.value;
@@ -44,7 +46,8 @@ export const heldAccess = (access: Access, effective: Effective, engine: Engine)
 /** The features a session's engine or settings turn off, as the glossary names them. */
 const offOf = (effective: Effective, engine: Engine) =>
   new Set([
-    ...(engine === "chromium" ? [] : ["sound", "cdp", "devtools"]),
+    ...(engine === "chromium" ? [] : ["sound", "cdp"]),
+    ...(engine === "webkit" ? ["devtools"] : []),
     ...(effective.clipboard.value === "off" ? ["clipboard"] : []),
     ...(effective.uploads.value === false ? ["uploads"] : []),
     ...(effective.downloads.value === false ? ["downloads"] : []),
