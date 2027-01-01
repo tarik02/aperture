@@ -82,6 +82,20 @@ impl Pool {
         if cfg!(windows) {
             boot.push_str(" elastic");
         } else {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if kit.join("hvf-reclaim-v1").is_file() {
+                boot.push_str(concat!(
+                    " trim_idle page_reporting.page_reporting_order=5",
+                    " page_reporting.page_reporting_delay_ms=150",
+                ));
+                command.args([
+                    "-device",
+                    concat!(
+                        "virtio-balloon-pci,disable-legacy=on,",
+                        "free-page-reporting=on,x-hvf-reclaim=on",
+                    ),
+                ]);
+            }
             let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
             #[cfg(unix)]
             {

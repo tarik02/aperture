@@ -19,6 +19,9 @@ fi
 kit=$work/kit
 mkdir -p "$kit/LICENSES/aperture" "$kit/provenance/aperture"
 cp "$src/../../../LICENSE" "$kit/LICENSES/aperture/"
+if [[ -f $kit/hvf-reclaim-v1 ]]; then
+    cp "$src"/{qemu-hvf.patch,reclaim.sh,reclaim.json} "$kit/provenance/aperture/"
+fi
 cp "$src"/{bottles.json,host.py,bridge.sh,portable.sh,angle.c,capture.c,metal.m,sink.c,sink.h} "$kit/provenance/aperture/"
 cat > "$kit/provenance/aperture/SOURCES.txt" <<'END'
 Private build only. This is not a complete corresponding-source distribution.

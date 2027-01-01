@@ -11,4 +11,4 @@ else
 fi
 [[ -f m2/nix/store/wdx1npjfcx030xp7qn67xw4v92s40k18-mesa-26.2.5/lib/libvulkan_virtio.so ]]
 cp "t7/usr/lib/modules/$k/vmlinuz" kernel
-package_guest "$src" t7 m2 "$k" "${1:-}" virtio_pci virtio_blk virtio_net virtio_gpu squashfs overlay tun of_pmem nd_pmem
+package_guest "$src" t7 m2 "$k" "${1:-}" virtio_pci virtio_blk virtio_net virtio_gpu squashfs overlay tun of_pmem nd_pmem virtio_balloon

@@ -14,6 +14,20 @@ In `--vm-pool` mode one inherited loopback listener (`APERTURE_HOST_ENCODER=fd:N
 
 Each lane keeps two recent BGRA captures (previously four), with an allocation threshold of three per resolution. At 3840×2160 that is about 63 MiB of retained captures before alignment, not the total graphics footprint. Disconnect discards the older capture and flushes spare buffers; the latest remains available for a static window. VideoToolbox sessions are independent, but GL submission, GPU time and VM memory are shared. Prefer 1080p for multiple simultaneous viewers. Sharing is for one trusted owner only.
 
+### Return free pages to macOS
+
+For a **private, trusted** pool, opt in at build time on an Apple Silicon Mac with macOS 27 and full Xcode (including `xcrun tapi`):
+
+```sh
+APERTURE_BUILD_HVF_RECLAIM=1 bash tools/vm-gpu/macos-qemu/portable.sh ./host-reclaim
+```
+
+Use this host with the matching guest boot layer (including `virtio_balloon`), disks and CLI from this tree. The builder checks the additional source and tool digests in `reclaim.json` and replaces only the GPU copy of QEMU. The CLI enables page reporting only for pools whose kit contains the generated `hvf-reclaim-v1` marker. Do not copy the marker to other kits. Remove it before the next launch to disable reporting, or rebuild without the opt-in to restore stock QEMU. No global installation or runtime interposition is needed.
+
+This is not balloon inflation. Linux temporarily sets aside free blocks and reports them through virtio. QEMU detaches each eligible range from HVF, replaces the anonymous backing with fresh zero-filled memory at the same address, then restores the HVF mapping **before** acknowledging the report. After the last slot exits and control goes quiet for a second, Linux also drops clean caches. The next start may need to reread the disks. A live slot keeps its cache.
+
+The patch is specific to the pinned arm64 `virt` machine with fixed private RAM. Do not use with other machine layouts, migration, shared memory or untrusted guests. Failure to restore a detached mapping terminates the whole VM. The guest capacity and CLI target stay fixed; check QEMU physical footprint and RSS after closing a heavy session. For diagnostics `APERTURE_HVF_STATS=1` logs cumulative remapped bytes, which count reused pages repeatedly and are **not** bytes saved.
+
 ### Video quality
 
 Full on the GPU path now targets **20 Mbit/s at 3840×2160**. The average target scales with pixel count to the power of 0.75 (2.5–100 Mbit/s). This is not a hard cap. Low and Medium still use the runner's explicit budgets. Recordings can share the Full stream. For the previous higher-fidelity setting, start the CLI with `APERTURE_VT_UNBOUNDED=1`; this selects VideoToolbox Quality 0.9 instead of an average target for Full.

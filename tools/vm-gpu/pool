@@ -22,6 +22,8 @@ for i in $(seq 1 "$slots"); do
   echo 1 >"$group/memory.oom.group"
 done
 
+trim_idle=0
+trim_pending=0
 for opt in $(cat /proc/cmdline); do
   case $opt in
     zr=*)
@@ -30,6 +32,7 @@ for opt in $(cat /proc/cmdline); do
       mkswap /dev/zram0 >/dev/null
       swapon /dev/zram0
       echo 120 >/proc/sys/vm/swappiness ;;
+    trim_idle) trim_idle=1 ;;
     elastic) echo online_movable >/sys/devices/system/memory/auto_online_blocks ;;
     ra8) for f in /sys/block/vd*/queue/read_ahead_kb; do echo 8 >"$f"; done ;;
     lean=*) export MALLOC_ARENA_MAX=2 ;;
@@ -48,6 +51,7 @@ stop() {
   for _ in $(seq 1 250); do
     if grep -q '^populated 0' "$group/cgroup.events" && [ -d "/sys/class/net/$nic" ]; then
       rm -f "$state.ready"
+      trim_pending=$trim_idle
       return 0
     fi
     usleep 20000
@@ -109,6 +113,11 @@ echo 'POOL READY'
 while :; do
   if ! read -r -t 1 cmd slot epoch; then
     reap
+    if [ "$trim_pending" = 1 ]; then
+      trim_pending=0
+      set -- /pool-state/*.ready
+      if [ ! -e "$1" ]; then echo 3 >/proc/sys/vm/drop_caches || :; fi
+    fi
     continue
   fi
   case $slot in

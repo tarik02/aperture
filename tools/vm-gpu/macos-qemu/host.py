@@ -21,13 +21,17 @@ driver = opt / 'kosmickrisp/lib/libvulkan_kosmickrisp.dylib'
 dxmt = opt / 'virglrenderer/libexec/dxmt/lib/libdxmt-native.dylib'
 
 
-def install(item):
-    name, spec = item
-    archive = Path(name + '.tgz')
+def fetch(archive, spec):
     headers = ['-H', 'Authorization: Bearer QQ=='] if spec['url'].startswith('https://ghcr.io/') else []
     sp.run(['curl', '-fsSL', '--retry', '3', *headers, spec['url'], '-o', archive], check=True)
     if hashlib.sha256(archive.read_bytes()).hexdigest() != spec['sha256']:
-        raise ValueError(f'{name}: unexpected bottle digest')
+        raise ValueError(f'{archive}: unexpected digest')
+
+
+def install(item):
+    name, spec = item
+    archive = Path(name + '.tgz')
+    fetch(archive, spec)
     dest = opt / name
     dest.mkdir()
     sp.run(['tar', 'xf', archive, '-C', dest, '--strip-components', '2'], check=True)
@@ -112,6 +116,13 @@ def package():
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         list(pool.map(install, bottles.items()))
     sp.run(['bash', src / 'bridge.sh'], check=True)
+    if os.getenv('APERTURE_BUILD_HVF_RECLAIM') == '1':
+        work = Path('reclaim')
+        work.mkdir()
+        for name, spec in json.loads((src / 'reclaim.json').read_text()).items():
+            fetch(work / name, spec)
+        sp.run(['bash', src / 'reclaim.sh'], check=True)
+        (kit / 'hvf-reclaim-v1').touch()
 
     pending = [
         qemu, bridge / qemu.name, worker, dxmt, driver,
