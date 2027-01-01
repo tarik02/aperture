@@ -292,6 +292,7 @@
             ./packages
             # A member of the workspace, so the lockfile names it; its checks are not built.
             ./e2e/package.json
+            ./examples/nitro-ui/package.json
             # Another: what CI and a release run, which nothing installed has in it.
             ./tools/package.json
             # Another: the extension for a browser of someone's own, which no program has in it.
@@ -337,6 +338,7 @@
               ./tsconfig.base.json
               ./vite.config.ts
               (manifests ./apps)
+              (manifests ./examples)
               (manifests ./packages)
               (lib.fileset.intersection (lib.fileset.maybeMissing ./extensions) (manifests ./.))
               ./e2e/package.json
@@ -355,7 +357,7 @@
           inherit version src;
           pnpm = pnpmLatest;
           fetcherVersion = 4;
-          hash = "sha256-eMA50g8jO6UWx5BVWhlU5vdUzPAaAxDbKhnJKS2rz0c=";
+          hash = "sha256-NKejg0I6bw9GgKbHiJ2eBDzlaV1igNlghVQQOmJBA14=";
         };
 
         # The page that shows a session: one HTML file with everything it needs in it, which the
