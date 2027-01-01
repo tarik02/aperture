@@ -169,7 +169,13 @@ internal class ActsView(context: Context) : View(context) {
     return true
   }
 
-  override fun onKeyUp(keyCode: Int, event: KeyEvent) = KeyNames.code(keyCode) != null || super.onKeyUp(keyCode, event)
+  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+    // Key events sent by an input method can skip onKeyPreIme altogether.
+    if (pressed.remove(keyCode)) {
+      tell(event, isDown = false)
+    }
+    return KeyNames.code(keyCode) != null || super.onKeyUp(keyCode, event)
+  }
 
   private fun tell(event: KeyEvent, isDown: Boolean): Boolean {
     val code = KeyNames.code(event.keyCode) ?: return false
@@ -242,6 +248,7 @@ internal class ActsView(context: Context) : View(context) {
     super.onFocusChanged(hasFocus, direction, before)
     if (!hasFocus) {
       pressed.clear()
+      lifted.clear()
       ask(Unit) { onBlur?.callSync() }
     }
   }

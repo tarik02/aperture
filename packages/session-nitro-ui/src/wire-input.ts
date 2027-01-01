@@ -11,7 +11,7 @@ export const wireInput = (view: InputView, session: Session): (() => void) => {
   const { input } = session;
   const writing = makeWriting((text) => view.setWritten(text), input);
 
-  const keyboard = fieldKeyboard(view, session);
+  const keyboard = fieldKeyboard(view, session, writing.rest);
   view.setOnFinger((phase, finger) => {
     keyboard.finger(phase, finger);
     input.finger(phase, finger);

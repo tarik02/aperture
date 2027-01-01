@@ -8,7 +8,7 @@ const FIELD_AFTER_TAP_MS = 1500;
 const FIELD_LEFT_MS = 300;
 
 /** A field may stay focused when the person dismisses the keyboard. Another tap brings it back. */
-export const fieldKeyboard = (view: InputView, session: Session) => {
+export const fieldKeyboard = (view: InputView, session: Session, resetWriting: () => void) => {
   const down = new Set<number>();
   let began: FingerPlace | undefined;
   let tapped = Number.NEGATIVE_INFINITY;
@@ -66,6 +66,7 @@ export const fieldKeyboard = (view: InputView, session: Session) => {
       if (phase === "up") {
         began = undefined;
         tapped = performance.now();
+        resetWriting();
         if (typing) {
           // Give the page a turn to blur the field if the tap was elsewhere.
           timer = setTimeout(show, FIELD_LEFT_MS);
