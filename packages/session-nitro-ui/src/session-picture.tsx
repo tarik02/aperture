@@ -1,14 +1,7 @@
 import { pictureBox, type Session, type Size } from "@aperture-browser/session-client";
 import { type SharedViewProps, useViewSize, View } from "nitro-ui-renderer";
-import {
-  type ReactNode,
-  type Ref,
-  useEffect,
-  useEffectEvent,
-  useImperativeHandle,
-  useRef,
-} from "react";
-import { useFieldKeyboard, useSnapshotOf, useVideo } from "./hooks.ts";
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { useSnapshotOf, useVideo } from "./hooks.ts";
 import { Device } from "./native/Device.nitro.ts";
 import type { InputView } from "./native/InputView.nitro.ts";
 import { Input, Video } from "./native-views.ts";
@@ -54,7 +47,7 @@ export function SessionPicture({
   marks,
   children,
 }: SessionPictureProps) {
-  const { typing, targets, selected, connection, features } = useSnapshotOf(session);
+  const { targets, selected, connection, features } = useSnapshotOf(session);
   const track = useVideo(session);
   const measured = useViewSize();
   const stage = measured.size ?? NOWHERE;
@@ -89,11 +82,9 @@ export function SessionPicture({
   }, [session, settled]);
 
   const gives = features.input.write;
-  const lifted = useFieldKeyboard(keys, typing && gives);
-  const onLifted = useEffectEvent(lifted);
   useEffect(() => {
     const view = keys.current;
-    return view === null || !gives ? undefined : wireInput(view, session, () => onLifted());
+    return view === null || !gives ? undefined : wireInput(view, session);
   }, [session, gives]);
 
   return (

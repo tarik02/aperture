@@ -1,4 +1,5 @@
 import type { Session } from "@aperture-browser/session-client";
+import { fieldKeyboard } from "./field-keyboard.ts";
 import type { HardKey } from "./native/acts.ts";
 import type { InputView } from "./native/InputView.nitro.ts";
 import { makeWriting } from "./written.ts";
@@ -6,19 +7,14 @@ import { makeWriting } from "./written.ts";
 const pastes = ({ code, ctrlKey, metaKey }: HardKey) => code === "KeyV" && (ctrlKey || metaKey);
 
 /** Tells the session what a person does over the view, until what it gives is called. */
-export const wireInput = (
-  view: InputView,
-  session: Session,
-  onLifted: () => void,
-): (() => void) => {
+export const wireInput = (view: InputView, session: Session): (() => void) => {
   const { input } = session;
   const writing = makeWriting((text) => view.setWritten(text), input);
 
+  const keyboard = fieldKeyboard(view, session);
   view.setOnFinger((phase, finger) => {
+    keyboard.finger(phase, finger);
     input.finger(phase, finger);
-    if (phase === "up") {
-      onLifted();
-    }
   });
   view.setOnMove((x, y) => input.move({ x, y }));
   view.setOnLeave(input.leave);
@@ -50,6 +46,7 @@ export const wireInput = (
   });
 
   return () => {
+    keyboard.close();
     view.setOnFinger(undefined);
     view.setOnMove(undefined);
     view.setOnLeave(undefined);

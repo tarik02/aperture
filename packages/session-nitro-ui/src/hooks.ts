@@ -8,16 +8,7 @@ import {
   type Snapshot,
 } from "@aperture-browser/session-client";
 import { Application } from "nitro-ui-core";
-import {
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import type { InputView } from "./native/InputView.nitro.ts";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import type { Track } from "./native/Track.nitro.ts";
 import { videoOf } from "./platform.ts";
 
@@ -61,11 +52,11 @@ export function useKeptSession({
     const made = make();
     setKept(made);
     const watching = Application.addOnStateChangedListener((state) => {
-      const isPaused = made.getSnapshot().state === "paused";
-      if (state === "background" && !isPaused) {
+      const keptState = made.getSnapshot().state;
+      if (state === "background" && keptState !== "paused" && keptState !== "ended") {
         made.pause();
       }
-      if (state === "active" && isPaused) {
+      if (state === "active" && keptState === "paused") {
         made.reconnect();
       }
     });
@@ -92,39 +83,4 @@ export function useVideo(session: Session): Track | undefined {
   const [video, setVideo] = useState<Track | undefined>(undefined);
   useEffect(() => session.onVideo((stream) => setVideo(videoOf(stream))), [session]);
   return video;
-}
-
-/** A field that gets the focus that soon after a tap got it by that, and is typed into. */
-const FIELD_AFTER_TAP_MS = 1500;
-/** Between one field and the next there is none for a moment. */
-const FIELD_LEFT_MS = 300;
-
-/**
- * Brings up the keyboard as a tap gives a field of the page the focus, and has it go once the
- * page has none. Gives what is to be told of a finger that was lifted.
- */
-export function useFieldKeyboard(keys: RefObject<InputView | null>, isTyping: boolean): () => void {
-  const lifted = useRef(Number.NEGATIVE_INFINITY);
-  const isForField = useRef(false);
-
-  useEffect(() => {
-    if (isTyping) {
-      if (performance.now() - lifted.current < FIELD_AFTER_TAP_MS) {
-        isForField.current = true;
-        keys.current?.showKeyboard();
-      }
-      return undefined;
-    }
-    const leaving = setTimeout(() => {
-      if (isForField.current) {
-        isForField.current = false;
-        keys.current?.hideKeyboard();
-      }
-    }, FIELD_LEFT_MS);
-    return () => clearTimeout(leaving);
-  }, [keys, isTyping]);
-
-  return () => {
-    lifted.current = performance.now();
-  };
 }
