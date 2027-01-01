@@ -1,0 +1,85 @@
+name: GPU runtime
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vm.yml
+      - tools/vm-gpu/**
+      - crates/cli/src/run/**
+      - crates/cli/src/run.rs
+      - crates/release/**
+      - crates/runner/src/live/host.rs
+      - crates/runner/src/live/encoders.rs
+      - flake.nix
+      - flake.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+# Build and check the archives, but do not distribute the third-party binaries.
+jobs:
+  host:
+    name: GPU host (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-amd64
+            runner: ubuntu-24.04
+          - platform: darwin-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install Windows cross-build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip patch pkgconf python3-venv xz-utils zstd
+      - name: Install zstd if missing
+        if: runner.os == 'macOS'
+        run: command -v zstd || brew install zstd
+      - name: Build QEMU and encoder kit
+        run: bash tools/vm-gpu/archive.sh host "$RUNNER_TEMP/files"
+
+  guest:
+    name: GPU guest (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.1
+      - uses: cachix/cachix-action@v18.0.0
+        with:
+          name: aperture-browser
+          skipPush: true
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y kmod cpio squashfs-tools xz-utils zstd
+      - uses: actions/cache@v6.1.0
+        id: mesa
+        with:
+          path: ${{ runner.temp }}/mesa
+          key: vm-mesa-${{ matrix.arch }}-${{ hashFiles('tools/vm-gpu/mesa.sh') }}
+      - name: Package the pinned graphics runtime
+        if: steps.mesa.outputs.cache-hit != 'true'
+        run: bash tools/vm-gpu/mesa.sh "$RUNNER_TEMP/mesa"
+      - name: Build Linux guest from this checkout
+        env:
+          APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
+        run: bash tools/vm-gpu/archive.sh guest "$RUNNER_TEMP/files"

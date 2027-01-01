@@ -354,6 +354,7 @@ pub struct WindowFrame {
     pixels: Vec<u8>,
     /// The buffer the frame is in.
     shared: Option<GpuBuffer>,
+    pub(crate) host_texture: Option<u64>,
 }
 
 impl WindowFrame {
@@ -389,6 +390,7 @@ impl WindowFrame {
             scale,
             pixels: Vec::new(),
             shared: None,
+            host_texture: None,
         })
     }
 
@@ -446,15 +448,30 @@ impl WindowFrame {
             ..
         } = frame;
         let drawn = match (renderer, buffer) {
-            (Renderer::Gles(gles), Buffer::Gles(texture)) => draw(
-                &mut gles.renderer,
-                texture,
-                tracker,
-                age,
-                (window, rect),
-                scale,
-                Some(pixels),
-            )?,
+            (Renderer::Gles(gles), Buffer::Gles(texture)) => {
+                let bridge = share.then(bridge_namespace).flatten();
+                let read = bridge.is_none() || read_back;
+                if !read {
+                    pixels.clear();
+                }
+                let drawn = draw(
+                    &mut gles.renderer,
+                    texture,
+                    tracker,
+                    age,
+                    (window, rect),
+                    scale,
+                    if read {
+                        Export::Pixels(pixels)
+                    } else {
+                        Export::Host
+                    },
+                )?;
+                if let (Some(key), Drawn::Changed(_)) = (bridge, &drawn) {
+                    frame.host_texture = publish_texture(&mut gles.renderer, key)?;
+                }
+                drawn
+            }
             (Renderer::Gles(gles), Buffer::Shared(pool)) => {
                 if !read_back {
                     pixels.clear();
@@ -468,7 +485,11 @@ impl WindowFrame {
                     age,
                     (window, rect),
                     scale,
-                    read_back.then_some(pixels),
+                    if read_back {
+                        Export::Pixels(pixels)
+                    } else {
+                        Export::DmaBuf
+                    },
                 );
                 match drawn {
                     Ok(Drawn::Nothing) => {}
@@ -494,7 +515,7 @@ impl WindowFrame {
                 age,
                 (window, rect),
                 scale,
-                Some(pixels),
+                Export::Pixels(pixels),
             )?,
             _ => unreachable!("frames are made by the renderer that draws them"),
         };
@@ -505,12 +526,71 @@ impl WindowFrame {
     }
 }
 
+fn bridge_namespace() -> Option<&'static str> {
+    static KEY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        std::env::var("APERTURE_BRIDGE_KEY")
+            .ok()
+            .filter(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+    })
+    .as_deref()
+}
+
+fn publish_texture(renderer: &mut GlesRenderer, key: &str) -> Result<Option<u64>, Error> {
+    use smithay::backend::renderer::gles::ffi;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // A replacement runner in a pooled slot must never request its predecessor's textures.
+    static NEXT: std::sync::LazyLock<AtomicU64> = std::sync::LazyLock::new(|| {
+        let epoch = std::env::var("APERTURE_BRIDGE_EPOCH")
+            .ok()
+            .and_then(|v| v.parse::<u8>().ok())
+            .unwrap_or_default();
+        AtomicU64::new((u64::from(epoch) << 56) | 1)
+    });
+    let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+    let marker = format!("APV1:{key}:{generation:016x}");
+    renderer
+        .with_context(|gl| {
+            if !gl.DebugMessageInsert.is_loaded() {
+                return None;
+            }
+            // Safety: the renderer owns the current GLES context, and consumes the
+            // marker synchronously. Keep the texture namespace out of debug logs.
+            unsafe {
+                let debug = gl.IsEnabled(ffi::DEBUG_OUTPUT) != 0;
+                if debug {
+                    gl.Disable(ffi::DEBUG_OUTPUT);
+                }
+                gl.DebugMessageInsert(
+                    ffi::DEBUG_SOURCE_APPLICATION,
+                    ffi::DEBUG_TYPE_MARKER,
+                    1,
+                    ffi::DEBUG_SEVERITY_NOTIFICATION,
+                    marker.len() as i32,
+                    marker.as_ptr().cast(),
+                );
+                gl.Flush();
+                if debug {
+                    gl.Enable(ffi::DEBUG_OUTPUT);
+                }
+            }
+            Some(generation)
+        })
+        .map_err(render_error)
+}
+
 enum Drawn {
     /// The window says nothing of it changed, and nothing was drawn.
     Nothing,
     /// The frame was drawn and looks as the one before.
     Same,
     Changed(Change),
+}
+
+enum Export<'a> {
+    Pixels(&'a mut Vec<u8>),
+    DmaBuf,
+    Host,
 }
 
 /// Draws the window into `buffer` and reads what changed back into `pixels`, where there
@@ -522,7 +602,7 @@ fn draw<R, T>(
     age: usize,
     (window, rect): (&Window, Rectangle<i32, Logical>),
     scale: f64,
-    pixels: Option<&mut Vec<u8>>,
+    export: Export<'_>,
 ) -> Result<Drawn, Error>
 where
     R: smithay::backend::renderer::Renderer + ImportAll + Bind<T> + ExportMem,
@@ -554,9 +634,11 @@ where
     let Some(region) = damage.clone().reduce(|a, b| a.merge(b)) else {
         return Ok(Drawn::Same);
     };
-    let Some(pixels) = pixels else {
-        // Whoever takes the buffer reads it once it is drawn.
-        result.sync.wait().map_err(render_error)?;
+    let Export::Pixels(pixels) = export else {
+        // The bridge reads the framebuffer on the same GL command stream.
+        if matches!(export, Export::DmaBuf) {
+            result.sync.wait().map_err(render_error)?;
+        }
         return Ok(Drawn::Changed(Change {
             pixels: damage
                 .map(|damage| damage.size.w as u64 * damage.size.h as u64)
@@ -592,6 +674,20 @@ where
     };
     let stride = size.w as usize * 4;
     let row = region.size.w as usize * 4;
+    // For large VM video updates, trust the renderer's damage rather than
+    // walking every pixel to distinguish small changes such as a blinking caret.
+    let fast = region.size.w as i64 * region.size.h as i64 >= 512 * 512
+        && std::env::var_os("APERTURE_HOST_ENCODER").is_some();
+    if fast && region == whole {
+        pixels.copy_from_slice(&data[..stride * size.h as usize]);
+        return Ok(Drawn::Changed(Change {
+            pixels: size.w as u64 * size.h as u64,
+            left: 0,
+            top: 0,
+            right: size.w as usize,
+            bottom: size.h as usize,
+        }));
+    }
     for (y, source) in data
         .chunks_exact(row)
         .take(region.size.h as usize)
@@ -601,7 +697,7 @@ where
         let start = y * stride + region.loc.x as usize * 4;
         let kept = &mut pixels[start..start + row];
         // Where in the row pixels differ, from the first to after the last.
-        let (from, to) = if first {
+        let (from, to) = if first || fast {
             (0, region.size.w as usize)
         } else if kept != source {
             let mut from = None;
@@ -623,7 +719,7 @@ where
         } else {
             continue;
         };
-        if first {
+        if first || fast {
             change.pixels += region.size.w as u64;
         }
         let x = region.loc.x as usize;

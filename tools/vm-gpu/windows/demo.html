@@ -1,0 +1,138 @@
+<!doctype html> <meta charset="utf-8" /> <title>Aperture · GPU check</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #081021;
+    color: #edfaff;
+    font: 15px system-ui;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  main {
+    position: absolute;
+    inset: 6%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    pointer-events: none;
+  }
+  header {
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+  b {
+    width: 24px;
+    height: 24px;
+    border: 6px solid #65f8db;
+    border-radius: 50%;
+    margin-right: 12px;
+  }
+  aside {
+    margin-left: auto;
+    letter-spacing: 2px;
+    font: 12px monospace;
+  }
+  h1 {
+    font-size: clamp(36px, 6vw, 92px);
+    letter-spacing: -0.055em;
+    font-weight: 450;
+    margin: 6vh 0 12px;
+  }
+  #gpu {
+    max-width: 85%;
+    color: #bee2ee;
+    font: 14px monospace;
+    line-height: 1.55;
+  }
+  footer {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  button {
+    pointer-events: auto;
+    color: #0a1c29;
+    background: #c5fff1;
+    border: none;
+    font: 600 14px system-ui;
+    border-radius: 24px;
+    padding: 13px 22px;
+    cursor: pointer;
+  }
+  small {
+    font: 13px monospace;
+    color: #bee2ee;
+  }
+</style>
+<canvas></canvas>
+<main>
+  <header>
+    <b></b>Aperture
+    <aside>WEBGL 2 &nbsp; / &nbsp; LINUX GUEST</aside>
+  </header>
+  <h1>Light field</h1>
+  <div id="gpu"></div>
+  <footer><button>Shift palette</button><small>Click to verify input</small></footer>
+</main>
+<script>
+  const canvas = document.querySelector("canvas"),
+    gl = canvas.getContext("webgl2");
+  if (!gl) {
+    document.querySelector("#gpu").textContent = "WebGL 2 unavailable";
+    throw Error("WebGL");
+  }
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  document.querySelector("#gpu").textContent = gl.getParameter(
+    ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER,
+  );
+  const program = gl.createProgram();
+  function shader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, "#version 300 es\n" + src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program, s);
+  }
+  shader(
+    gl.VERTEX_SHADER,
+    `out vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`,
+  );
+  shader(
+    gl.FRAGMENT_SHADER,
+    `precision highp float;in vec2 uv;out vec4 frag;uniform float t,phase;
+void main(){vec3 c=vec3(.017,.041,.099)+.07*vec3(.12,.6,.95)*uv.x;float x=uv.x;
+for(int j=0;j<52;j++){float i=float(j)/52.;float y=.37+.15*i+.21*sin(x*5.7+i*3.+t*.4+.4)+.065*cos(10.*x+3.*i-t*.6);float d=abs(uv.y-y);vec3 col=mix(vec3(.06,.68,.55),vec3(.19,.16,.98),i);col=mix(col,col.brg,phase);c+=col*(.54*exp(-d*690.)+.028*exp(-d*68.))*(.1+.9*smoothstep(.03,.65,x));}frag=vec4(c,1.);}`,
+  );
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  const time = gl.getUniformLocation(program, "t"),
+    phase = gl.getUniformLocation(program, "phase");
+  let n = 0;
+  document.querySelector("button").onclick = (e) => {
+    gl.uniform1f(phase, ++n % 2);
+    document.querySelector("small").textContent =
+      `${e.isTrusted ? "Trusted input" : "Synthetic"} · ${n}`;
+    document.title = "Aperture · " + (e.isTrusted ? "trusted" : "synthetic") + " " + n;
+  };
+  function draw(t) {
+    if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      gl.viewport(0, 0, innerWidth, innerHeight);
+    }
+    gl.uniform1f(time, t / 1000);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+</script>

@@ -25,6 +25,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use tracing::{info, warn};
 
 use super::encoders::{Candidate, GPU_FORMAT, try_working, working};
+use super::host::{Encoded, HostEncoder};
 
 /// The form a window's video takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -85,6 +86,12 @@ impl Quality {
             Self::Medium => Some(2500),
             Self::Full => None,
         }
+    }
+
+    pub(super) fn scaled_bitrate(self, size: (u32, u32)) -> Option<u32> {
+        let pixels = f64::from(size.0) * f64::from(size.1);
+        let larger = (pixels / (1280.0 * 720.0)).clamp(0.5, 8.0).powf(0.75);
+        self.bitrate().map(|kbit| (f64::from(kbit) * larger) as u32)
     }
 
     /// Frames a second at most, unless a taker asks for another rate: fewer frames leave
@@ -421,6 +428,7 @@ fn length_of(fd: &OwnedFd) -> anyhow::Result<usize> {
 }
 
 pub(super) struct VideoEncoder {
+    host: Option<HostEncoder>,
     quality: Quality,
     fps: u32,
     /// The encoders that work, and how many of the best of them failed since.
@@ -443,6 +451,11 @@ impl VideoEncoder {
             quality,
             fps,
             candidates,
+            host: if format == Format::H264 {
+                HostEncoder::configured()
+            } else {
+                None
+            },
             failed: 0,
             pipeline: None,
             pool,
@@ -475,9 +488,16 @@ impl VideoEncoder {
 
     /// Returns the warm pipeline to the pool when this stream has no active subscribers.
     pub(super) fn park(&mut self) {
+        if let Some(host) = &mut self.host {
+            *host = HostEncoder::default();
+        }
         if let Some(pipeline) = self.pipeline.take() {
             self.pool.put(pipeline);
         }
+    }
+
+    pub(super) fn disable_host(&mut self) {
+        self.host = None;
     }
 
     /// Whether the encoder takes frames as pixels in memory rather than where the GPU drew
@@ -487,6 +507,9 @@ impl VideoEncoder {
             .candidates
             .get(self.failed)
             .is_some_and(|candidate| candidate.on_gpu());
+        if self.host.is_some() {
+            return !HostEncoder::uses_textures();
+        }
         !on_gpu || GPU_REFUSED.load(Ordering::Relaxed)
     }
 
@@ -501,12 +524,24 @@ impl VideoEncoder {
         &mut self,
         frame: &Arc<Frame>,
         keyframe: bool,
-    ) -> anyhow::Result<Option<(Vec<u8>, bool)>> {
+    ) -> anyhow::Result<Option<Encoded>> {
         // 4:2:0 has one chroma sample per two pixels each way, so a last odd row or column
         // is left out.
         let width = frame.width & !1;
         let height = frame.height & !1;
         ensure!(width > 0 && height > 0, "an empty frame");
+        if let Some(host) = &mut self.host {
+            if frame.rgba.is_empty() && !HostEncoder::uses_textures() {
+                return Ok(None);
+            }
+            match host.encode(frame, self.quality, self.fps, keyframe) {
+                Ok(data) => return Ok(data),
+                Err(err) => {
+                    warn!("host encoding failed, switching to guest: {err:#}");
+                    self.host = None;
+                }
+            }
+        }
         loop {
             let candidate = *self
                 .candidates
@@ -581,7 +616,7 @@ impl VideoEncoder {
             match encoded {
                 Ok((pipeline, data)) => {
                     self.pipeline = Some(pipeline);
-                    return Ok(Some(data));
+                    return Ok(Some(Encoded::Ready(data.0, data.1)));
                 }
                 Err(err) if on_gpu.is_some() => {
                     warn!(

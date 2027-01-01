@@ -219,7 +219,7 @@ async fn run(
             scale: spec.viewport.scale,
         },
         cursor_theme: spec.cursor_theme.clone(),
-        gpu: spec.gpu,
+        gpu: spec.gpu && std::env::var_os("APERTURE_VM_PIXMAN").is_none(),
         frame_layouts: if spec.gpu {
             live::frame_layouts()
         } else {
@@ -328,7 +328,10 @@ async fn run(
         certificate_key: &certificate_key,
         root: &root,
         shared: &shared,
-        render_node: compositor.render_node(),
+        render_node: compositor.render_node().or_else(|| {
+            (spec.gpu && std::env::var_os("APERTURE_VM_PIXMAN").is_some())
+                .then(|| std::path::Path::new("/dev/dri/renderD128"))
+        }),
     };
     let mut browser = browser::start(spec, &given)?;
     let devtools_socket = given.devtools_socket();

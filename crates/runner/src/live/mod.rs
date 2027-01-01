@@ -10,6 +10,7 @@ mod encode;
 mod encoders;
 mod fresh;
 pub mod frontend;
+mod host;
 mod http;
 pub mod icons;
 mod mcp;

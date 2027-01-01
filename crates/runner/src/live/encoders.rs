@@ -36,6 +36,11 @@ pub(super) const GPU_FORMAT: &str = "XB24";
 /// The layouts (DRM format modifiers) in which this machine's encoders take frames on the
 /// GPU; none when they take none there.
 pub fn frame_layouts() -> Vec<u64> {
+    if super::host::HostEncoder::uses_textures() {
+        // Host textures need no VA-API modifiers. Scan guest codecs alongside EGL startup.
+        tokio::task::spawn_blocking(init);
+        return Vec::new();
+    }
     if let Err(err) = init() {
         warn!("gstreamer is unavailable: {err:#}");
         return Vec::new();
@@ -213,26 +218,16 @@ const ENCODERS: &[Candidate] = &[
 ];
 
 impl Candidate {
-    /// A quality's bitrate is for a picture of [`BITRATE_FOR`] pixels. A larger one gets
-    /// more, less than in proportion: pictures do not get busier as fast as they get larger.
     pub(super) fn elements(&self, quality: Quality, size: (u32, u32)) -> String {
-        let pixels = f64::from(size.0) * f64::from(size.1);
-        let larger = (pixels / BITRATE_FOR).clamp(0.5, 8.0).powf(0.75);
-        match quality.bitrate() {
+        match quality.scaled_bitrate(size) {
             None => self.constant.to_owned(),
             Some(kbit) => self
                 .at_bitrate
-                .replace("{kbit}", &((f64::from(kbit) * larger) as u32).to_string())
-                .replace(
-                    "{bit}",
-                    &((f64::from(kbit) * larger) as u32 * 1000).to_string(),
-                ),
+                .replace("{kbit}", &kbit.to_string())
+                .replace("{bit}", &(kbit * 1000).to_string()),
         }
     }
 }
-
-/// 1280x720.
-const BITRATE_FOR: f64 = 921_600.0;
 
 const PROBE_SIZE: (u32, u32) = (640, 480);
 

@@ -1,0 +1,139 @@
+#!/bin/sh
+set -eu
+/bin/busybox --install -s /bin
+exec </dev/"$2" >/dev/"$2" 2>/dev/null
+stty -echo -onlcr icanon
+trap 'echo "POOL ERROR 0"; poweroff -f' EXIT
+slots=$1
+mount --make-rprivate /
+mkdir -m 700 /pool-state
+cg=/sys/fs/cgroup
+mount -t cgroup2 none "$cg"
+echo '+cpu +pids +memory' >"$cg/cgroup.subtree_control"
+cp -L /etc/passwd /passwd
+mv -f /passwd /etc/passwd
+for i in $(seq 1 "$slots"); do
+  echo "app$i:x:100$i:100$i:Aperture:/tmp:/bin/sh" >>/etc/passwd
+  group=$cg/app$i
+  mkdir "$group"
+  echo 1024 >"$group/pids.max"
+  echo 100 >"$group/cpu.weight"
+  echo $((2048*1024*1024)) >"$group/memory.max"
+  echo 1 >"$group/memory.oom.group"
+done
+
+trim_idle=0
+trim_pending=0
+for opt in $(cat /proc/cmdline); do
+  case $opt in
+    zr=*)
+      echo zstd >/sys/block/zram0/comp_algorithm
+      echo "${opt#zr=}M" >/sys/block/zram0/disksize
+      mkswap /dev/zram0 >/dev/null
+      swapon /dev/zram0
+      echo 120 >/proc/sys/vm/swappiness ;;
+    trim_idle) trim_idle=1 ;;
+    elastic) echo online_movable >/sys/devices/system/memory/auto_online_blocks ;;
+    ra8) for f in /sys/block/vd*/queue/read_ahead_kb; do echo 8 >"$f"; done ;;
+    lean=*) export MALLOC_ARENA_MAX=2 ;;
+  esac
+done
+
+stats() {
+  awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {avail=$2}
+       /^some / {some=substr($NF,7)} /^full / {full=substr($NF,7)}
+       END {print "POOL STAT",total,avail,some,full}' /proc/meminfo /proc/pressure/memory
+}
+
+# virtio-net devices return to the initial namespace asynchronously after exit.
+stop() {
+  echo 1 >"$group/cgroup.kill" || return 1
+  for _ in $(seq 1 250); do
+    if grep -q '^populated 0' "$group/cgroup.events" && [ -d "/sys/class/net/$nic" ]; then
+      rm -f "$state.ready"
+      trim_pending=$trim_idle
+      return 0
+    fi
+    usleep 20000
+  done
+  return 1
+}
+
+start() {
+  touch "$state.used-$epoch" || return 1
+  (
+    echo 0 >"$group/cgroup.procs" || exit 1
+    exec unshare -n /bin/sh -c '
+      until ip link show "$1" >/dev/null 2>&1; do usleep 10000; done
+      exec unshare -m -p -f -i -u --mount-proc /bin/sh /tenant "$2" "$3"
+    ' sh "$nic" "$slot" "$epoch"
+  ) </dev/null >/dev/null 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do
+    net=$(readlink "/proc/$pid/ns/net") || return 1
+    if [ "$net" != "$root_net" ]; then
+      ip link set "$nic" netns "$pid" || return 1
+      break
+    fi
+    usleep 10000
+  done
+  for _ in $(seq 1 200); do
+    kill -0 "$pid" || return 1
+    if [ -f "$state.ready" ]; then return 0; fi
+    usleep 10000
+  done
+  return 1
+}
+
+select_slot() {
+  slot=$1
+  group=$cg/app$slot
+  nic=eth$((slot-1))
+  state=/pool-state/$slot
+}
+
+# Namespace PID 1 (the runner) may also exit without a stop request.
+reap() {
+  for mark in /pool-state/*.ready; do
+    [ -f "$mark" ] || continue
+    id=${mark##*/}
+    select_slot "${id%.ready}"
+    if grep -q '^populated 0' "$group/cgroup.events"; then
+      if stop; then echo "POOL STOPPED $slot"; else echo "POOL ERROR $slot"; fi
+    fi
+  done
+}
+
+root_net=$(readlink /proc/1/ns/net)
+proof=$(dd if=/dev/vdc bs=1 skip=768 count=64 2>/dev/null | tr -cd '0-9a-fA-F')
+if [ "${#proof}" = 64 ]; then echo "POOL HELLO $proof"; fi
+unset proof
+echo 'POOL READY'
+(while :; do stats; sleep 1; done) </dev/null &
+while :; do
+  if ! read -r -t 1 cmd slot epoch; then
+    reap
+    if [ "$trim_pending" = 1 ]; then
+      trim_pending=0
+      set -- /pool-state/*.ready
+      if [ ! -e "$1" ]; then echo 3 >/proc/sys/vm/drop_caches || :; fi
+    fi
+    continue
+  fi
+  case $slot in
+    [123]) [ "$slot" -le "$slots" ] || { echo "POOL ERROR $slot"; continue; } ;;
+    *) echo 'POOL ERROR 0'; continue ;;
+  esac
+  select_slot "$slot"
+  case $cmd:$epoch in
+    start:[0-9]|start:1[0-5])
+      if [ ! -e "$state.used-$epoch" ] && [ ! -e "$state.ready" ] &&
+          grep -q '^populated 0' "$group/cgroup.events"; then
+        if start; then echo "POOL STARTED $slot"; continue; fi
+        stop || :
+      fi ;;
+    stop:)
+      if stop; then echo "POOL STOPPED $slot"; continue; fi ;;
+  esac
+  echo "POOL ERROR $slot"
+done

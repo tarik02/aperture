@@ -6,7 +6,7 @@
 //! lower quality instead (see [`adapt`](super::adapt)), which is encoded beside it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -19,6 +19,7 @@ use tokio::{
 use tracing::warn;
 
 use super::encode::{Format, PipelinePool, Quality, VideoEncoder};
+use super::host::{Encoded, Reply, Response};
 
 /// Access units kept for a taker that falls behind; one that falls further misses some and
 /// asks for a keyframe.
@@ -83,6 +84,15 @@ struct Shared {
     released: Notify,
     /// The latest packet emitted, when it is a keyframe with no delta frame after it.
     latest_keyframe: Mutex<Option<Arc<Packet>>>,
+}
+
+impl Shared {
+    fn publish(&self, packet: Packet) {
+        let packet = Arc::new(packet);
+        let mut latest = self.latest_keyframe.lock().expect("not poisoned");
+        *latest = packet.keyframe.then(|| packet.clone());
+        let _ = self.packets.send(packet);
+    }
 }
 
 /// A stream, for one taker. The channel closes when the window does.
@@ -273,7 +283,9 @@ impl Streams {
         if pixels.is_none() && encoder.wants_pixels() {
             pixels = self.pixels(key.window).await;
         }
-        let apart = (Duration::from_secs(1) / key.fps()).saturating_sub(FRAME_SLACK);
+        let interval = Duration::from_secs(1) / key.fps();
+        let apart = interval.saturating_sub(FRAME_SLACK);
+        let high_refresh = std::env::var_os("APERTURE_VM_HZ").is_some();
         // When the next frame is due.
         let mut due = Instant::now();
         let mut keyframe = true;
@@ -294,10 +306,47 @@ impl Streams {
         // watches would show the tab at that size, and at its own a moment later.
         let mut started = false;
         let sized_by = Instant::now() + SIZED_WITHIN;
-        loop {
+        let mut pending = VecDeque::<(Reply, Packet)>::new();
+        let mut closed = false;
+        while !closed || !pending.is_empty() {
+            let in_flight = pending.len();
             tokio::select! {
+                response = async {
+                    let (reply, _) = pending.front_mut().expect("checked by the guard");
+                    reply.await?
+                }, if in_flight > 0 => {
+                    let (_, mut packet) = pending.pop_front().expect("response for pending frame");
+                    match response {
+                        Ok(Response::Stale { force }) => {
+                            keyframe |= force;
+                            if pending.is_empty() {
+                                frames.mark_changed();
+                            }
+                        }
+                        Ok(Response::Frame(data, idr)) => {
+                            packet.data = data;
+                            packet.keyframe = idr;
+                            if idr {
+                                last_keyframe = Some(Instant::now());
+                            }
+                            shared.publish(packet);
+                            started = true;
+                        }
+                        Err(err) => {
+                            warn!("host encoding failed, switching to guest: {err:#}");
+                            pending.clear();
+                            encoder.disable_host();
+                            if pixels.is_none() && encoder.wants_pixels() {
+                                pixels = self.pixels(key.window).await;
+                            }
+                            keyframe = true;
+                            frames.mark_changed();
+                        }
+                    }
+                }
                 () = shared.released.notified() => {
                     if shared.packets.receiver_count() == 0 {
+                        pending.clear();
                         encoder.park();
                         keyframe = true;
                         refines = 0;
@@ -327,10 +376,16 @@ impl Streams {
                     again = true;
                     frames.mark_changed();
                 }
-                changed = frames.changed() => {
-                    // The window closed.
+                // The host accepts at most two outstanding frames on APM2 and APG2.
+                changed = async {
+                    if in_flight > 0 {
+                        tokio::time::sleep_until(due).await;
+                    }
+                    frames.changed().await
+                }, if !closed && in_flight < 2 => {
                     if changed.is_err() {
-                        break;
+                        closed = true;
+                        continue;
                     }
                     tokio::time::sleep_until(due).await;
                     let Some(frame) = frames.borrow_and_update().clone() else {
@@ -342,7 +397,9 @@ impl Streams {
                     if !started && !frame.sized && Instant::now() < sized_by {
                         continue;
                     }
-                    due = Instant::now() + apart;
+                    let earliest = Instant::now() + apart;
+                    // A faster virtual display must not consume the jitter allowance every frame.
+                    due = if high_refresh { (due + interval).max(earliest) } else { earliest };
                     let force = std::mem::take(&mut keyframe);
                     // The count starts over when the window is watched anew.
                     let changed = frame.changed.checked_sub(counted).unwrap_or(frame.changed);
@@ -374,17 +431,23 @@ impl Streams {
                     let failed = encoded.is_err();
                     match encoded {
                         Ok(None) => keyframe = force,
-                        Ok(Some((data, _))) if data.is_empty() => {}
-                        Ok(Some((data, keyframe))) => {
+                        Ok(Some(Encoded::Stale)) => {
+                            keyframe = force;
+                            frames.mark_changed();
+                        }
+                        Ok(Some(Encoded::Pending(reply))) => {
+                            let packet = Packet { data: Vec::new(), time, keyframe: false, changed, size };
+                            pending.push_back((reply, packet));
+                        }
+                        Ok(Some(Encoded::Ready(data, _))) if data.is_empty() => {}
+                        Ok(Some(Encoded::Ready(data, keyframe))) => {
+                            // A failed submission already switched to a local encoder.
+                            pending.clear();
                             if keyframe {
                                 last_keyframe = Some(Instant::now());
                             }
                             started = true;
-                            let packet = Arc::new(Packet { data, time, keyframe, changed, size });
-                            let mut latest = shared.latest_keyframe.lock().expect("not poisoned");
-                            *latest = keyframe.then(|| packet.clone());
-                            // Nobody taking it right now is fine.
-                            let _ = shared.packets.send(packet);
+                            shared.publish(Packet { data, time, keyframe, changed, size });
                         }
                         Err(err) => {
                             // Told once for a run of frames that fail the same way.

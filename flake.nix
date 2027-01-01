@@ -638,6 +638,35 @@
           ])
         ];
 
+        # The VM mounts Chromium from a separate disk, and runs no other engine.
+        wrapSession =
+          {
+            bin,
+            program,
+            vm ? false,
+          }:
+          let
+            chromium = if vm then "/bin/chromium" else lib.getExe' runtimeChromium "chromium";
+            otherEngines = lib.optionals (!vm) [
+              "--set-default"
+              "APERTURE_FIREFOX"
+              (lib.getExe' runtimeFirefox "firefox")
+              "--set-default"
+              "APERTURE_WEBKIT"
+              (lib.getExe' runtimeWebkit "webkit")
+              "--set-default"
+              "APERTURE_CERTUTIL"
+              (lib.getExe' pkgs.nssTools "certutil")
+            ];
+          in
+          ''
+            makeWrapper ${bin}/${program} $out/bin/${program} \
+              ${lib.escapeShellArgs runnerTools} \
+              --set-default APERTURE_TAR ${lib.getExe pkgs.gnutar} \
+              --set-default APERTURE_ZSTD ${lib.getExe pkgs.zstd} \
+              --set-default APERTURE_CHROMIUM ${chromium} ${lib.escapeShellArgs otherEngines}
+          '';
+
         # The programs with what they run: the browser and its sandbox, ffmpeg, pasta, the
         # encoders. Each is still named by its option or its variable where another is wanted.
         aperture =
@@ -649,14 +678,10 @@
             ''
               mkdir -p $out/bin
               for program in aperture-runner aperture-executor; do
-                makeWrapper ${apertureUnwrapped}/bin/$program $out/bin/$program \
-                  ${lib.escapeShellArgs runnerTools} \
-                  --set-default APERTURE_TAR ${lib.getExe pkgs.gnutar} \
-                  --set-default APERTURE_ZSTD ${lib.getExe pkgs.zstd} \
-                  --set-default APERTURE_CHROMIUM ${lib.getExe' runtimeChromium "chromium"} \
-                  --set-default APERTURE_FIREFOX ${lib.getExe' runtimeFirefox "firefox"} \
-                  --set-default APERTURE_WEBKIT ${lib.getExe' runtimeWebkit "webkit"} \
-                  --set-default APERTURE_CERTUTIL ${lib.getExe' pkgs.nssTools "certutil"}
+                ${wrapSession {
+                  bin = "${apertureUnwrapped}/bin";
+                  program = "$program";
+                }}
               done
               ln -s ${apertureUnwrapped}/bin/aperture $out/bin/aperture
             '';
@@ -814,6 +839,11 @@
             "/usr/lib"
           ];
 
+        sessionBase = [
+          pkgs.dockerTools.fakeNss
+          pkgs.dockerTools.caCertificates
+        ];
+
         # One session in a container: `aperture-runner serve`, with its directory at /data.
         # Its browser is sandboxed inside the container, with a /proc of its own, which a
         # container runtime does not let it mount over the one it masks: under podman it
@@ -822,11 +852,7 @@
         container = pkgs.dockerTools.streamLayeredImage {
           name = "aperture-session";
           tag = version;
-          contents = [
-            aperture
-            pkgs.dockerTools.fakeNss
-            pkgs.dockerTools.caCertificates
-          ];
+          contents = [ aperture ] ++ sessionBase;
           extraCommands = ''
             mkdir -p data tmp run
             chmod 1777 tmp
@@ -1012,6 +1038,25 @@
         packages = {
           default = aperture;
           inherit aperture container;
+          aperture-vm-session = pkgs.runCommand "aperture-vm-session" { } ''
+            mkdir -p $out/bin $out/etc
+            for package in ${lib.escapeShellArgs sessionBase}; do
+              cp -r "$package/etc/." $out/etc/
+              chmod u+w $out/etc
+            done
+            ln -s ${lib.getExe' runtimeChromium "chromium"} $out/bin/chromium
+          '';
+          aperture-vm-runner =
+            pkgs.runCommand "aperture-vm-runner-${version}" { nativeBuildInputs = [ pkgs.makeWrapper ]; }
+              ''
+                mkdir -p $out/bin $out/libexec
+                cp ${apertureUnwrapped}/bin/aperture-{runner,browser-shim,native-host} $out/libexec/
+                ${wrapSession {
+                  bin = "$out/libexec";
+                  program = "aperture-runner";
+                  vm = true;
+                }}
+              '';
           aperture-unwrapped = apertureUnwrapped;
           aperture-dependencies = programsDependencies;
           aperture-workbench = workbench;

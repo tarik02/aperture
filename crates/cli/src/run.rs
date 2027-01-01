@@ -1,5 +1,8 @@
 //! A session on this machine: on Linux the release's runner, which this downloads, and
-//! which downloads its own browser; elsewhere the session's image, in a container.
+//! which downloads its own browser; a container; or a local QEMU kit.
+
+mod runtime;
+mod vm;
 
 use std::{
     path::{Path, PathBuf},
@@ -44,7 +47,34 @@ pub struct Run {
     /// The release that runs the session, or `nightly`. This program's own by default.
     #[arg(long, value_name = "VERSION")]
     runner_version: Option<String>,
-    /// Run the session in a container where it could run here as well. Always so on
+    /// Start a disposable Linux VM from a trusted local QEMU kit (experimental).
+    #[arg(long, value_name = "DIR", conflicts_with_all = [
+        "engine", "tunnel", "routes", "features", "data", "runner_version", "container",
+        "runtime", "image", "gpu", "devices", "shared_proc",
+    ])]
+    vm: Option<PathBuf>,
+    /// Manage up to N trusted sessions in one GPU VM over private stdin/stdout pipes.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=3), requires = "no_open", conflicts_with_all = ["demo", "shared_frames"])]
+    vm_pool: Option<u8>,
+    /// Guest RAM in MiB (pool: maximum RAM, in 512 MiB increments).
+    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=32768))]
+    vm_memory: Option<u32>,
+    /// Virtual CPUs for a Linux VM.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
+    vm_cpus: Option<u32>,
+    /// Start the kit's hardware video encoder on the host.
+    #[arg(long, requires = "vm")]
+    host_encode: bool,
+    /// Share a frame buffer with the VM via a virtual NVDIMM (Apple Silicon only).
+    #[arg(long, requires = "host_encode")]
+    shared_frames: bool,
+    /// Encode rendered GPU textures without reading pixels back into the guest (experimental).
+    #[arg(long, requires = "host_encode", conflicts_with = "shared_frames")]
+    gpu_frames: bool,
+    /// Open the kit's WebGL demo inside the session.
+    #[arg(long)]
+    demo: bool,
+    /// Run the session in a container where it could run here as well. The default on
     /// macOS and Windows.
     #[arg(long)]
     container: bool,
@@ -55,9 +85,8 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
-    /// Draw the session on this machine's GPU, in a container: NVIDIA's GPUs where the
-    /// container runtime is told of them (CDI), Intel's and AMD's through `/dev/dri`
-    /// otherwise.
+    /// Use the GPU. Windows x64 and Apple Silicon download a disposable Linux VM
+    /// runtime. On Linux or with --container, use the container runtime's GPU.
     #[arg(long)]
     gpu: bool,
     /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
@@ -71,12 +100,20 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address, and open no browser at it.
+    /// Print the workbench's address (without a token for --vm) and open no browser.
     #[arg(long)]
     no_open: bool,
 }
 
 impl Run {
+    fn requests_container(&self) -> bool {
+        self.container
+            || self.runtime.is_some()
+            || self.image.is_some()
+            || !self.devices.is_empty()
+            || self.shared_proc
+    }
+
     fn session_name(&self) -> String {
         match self.engine {
             None | Some(Engine::Chromium) => "session".to_owned(),
@@ -154,6 +191,16 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
+    if let Some(kit) = &run.vm {
+        return vm::run(kit, &vm::Guest::local(kit), &run).await;
+    }
+    if run.gpu && cfg!(any(windows, target_os = "macos")) && !run.requests_container() {
+        return runtime::launch(run).await;
+    }
+    anyhow::ensure!(
+        !run.demo && run.vm_memory.is_none() && run.vm_cpus.is_none() && run.vm_pool.is_none(),
+        "--demo, --vm-memory, --vm-pool and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
+    );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
@@ -161,12 +208,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     }
     // The runner downloaded here takes no GPU: its drivers would be the machine's, built
     // against another C library than its own.
-    let in_container = run.container
-        || run.runtime.is_some()
-        || run.image.is_some()
-        || run.gpu
-        || !run.devices.is_empty()
-        || run.shared_proc;
+    let in_container = run.gpu || run.requests_container();
     let mut started = match in_container {
         #[cfg(target_os = "linux")]
         false => match local(&run, &features).await? {
@@ -178,7 +220,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     let url = format!("http://{}", started.address);
 
     let ready = tokio::select! {
-        ready = ready(&mut started.child, &url, &started.token) => ready,
+        ready = ready(&mut started.child, &url, &started.token, Duration::from_secs(5), Duration::from_secs(1)) => ready,
         () = interrupted() => return Ok(code(started.stop().await?)),
     };
     if let Err(err) = ready {
@@ -225,9 +267,17 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 }
 
 /// Waits until the session answers, for as long as it runs.
-async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
+async fn ready(
+    child: &mut Child,
+    url: &str,
+    token: &str,
+    probe_timeout: Duration,
+    retry: Duration,
+) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(probe_timeout)
         .build()?;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -249,7 +299,7 @@ async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> 
                 anyhow::bail!("the session refused its token: {status}");
             }
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(retry).await;
     }
 }
 
