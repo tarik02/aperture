@@ -158,8 +158,8 @@ suite(fresh)("a tab the session's extension leaves in another's window", (it) =>
       first = listed?.tab ?? 0;
       yield* mcp.call("navigate", { tab: first, url: PRESSED });
 
-      // The extension gives no tab a window from here on: each window it would open is
-      // named by a nonce first, and the one it keeps ready is forgotten.
+      // Queue behind any window already being prepared, or it can refill `spare`
+      // after we clear it. Further windows need a nonce.
       yield* Effect.scoped(
         Effect.gen(function* () {
           const cdp = yield* runner.cdp;
@@ -172,7 +172,10 @@ suite(fresh)("a tab the session's extension leaves in another's window", (it) =>
           expect(worker).toBeDefined();
           const attached = yield* cdp.attach(worker?.targetId ?? "");
           yield* attached.evaluate(
-            `(crypto.randomUUID = () => { throw new Error("no window, as the check has it"); }, spare = null, 1)`,
+            `serially(() => {
+              crypto.randomUUID = () => { throw new Error("no window, as the check has it"); };
+              spare = null;
+            })`,
           );
         }),
       );
