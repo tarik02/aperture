@@ -629,12 +629,12 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
       Effect.sync(() => new Rtc.RTCPeerConnection()),
       (made) =>
         Effect.sync(() => {
-          made.close();
           if (peer?.connection === made) {
             peer = undefined;
+            bring(undefined);
+            sound.track(undefined);
           }
-          bring(undefined);
-          sound.track(undefined);
+          made.close();
         }),
     ).pipe(Scope.provide(within));
     connection.addTransceiver("video", { direction: "recvonly" });
@@ -645,6 +645,9 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     let connected = false;
 
     connection.addEventListener("track", (event) => {
+      if (closed || turn !== turns || peer?.connection !== connection) {
+        return;
+      }
       if (event.track.kind === "audio") {
         sound.track(event.track);
         return;
