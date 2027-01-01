@@ -140,16 +140,14 @@ export function SessionPicture({
   }, [session, settled]);
 
   useLayoutEffect(() => {
-    // An image without a source says so in the place of it, until the first frame.
-    image.current?.setImagePixels(1, 1, new Uint8Array(4));
-  }, []);
-  useEffect(() => {
     let unwatch: (() => void) | undefined;
     const unsubscribe = session.onVideo((stream) => {
       unwatch?.();
-      unwatch = videoOf(stream)?.watch((frame) => {
-        image.current?.setImagePixels(frame.width, frame.height, frame.pixels, { format: "bgra" });
-        shown.current?.(frame);
+      // Until the first frame, and again when the stream goes away.
+      image.current?.setImagePixels(1, 1, new Uint8Array(4));
+      unwatch = videoOf(stream)?.watch(({ width, height, pixels, age }) => {
+        image.current?.setImagePixels(width, height, pixels, { format: "bgra" });
+        shown.current?.({ width, height, age });
       });
     });
     return () => {

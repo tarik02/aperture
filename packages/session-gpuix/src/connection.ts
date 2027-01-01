@@ -53,10 +53,14 @@ export class MediaStreamTrack {
    * another is being shown. Gives what ends it.
    */
   watch(show: (frame: Frame) => void): () => void {
-    const watching = this.#peer.watch(this.id, () =>
+    let watching = this.#peer.watch(this.id, () =>
       watching?.read((width, height, pixels, age) => show({ width, height, pixels, age })),
     );
-    return () => watching?.stop();
+    return () => {
+      watching?.stop();
+      // A notification may already be on its way from the feed's thread.
+      watching = null;
+    };
   }
 }
 
