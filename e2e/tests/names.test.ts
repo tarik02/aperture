@@ -254,7 +254,12 @@ const aroundTheProxy = Effect.gen(function* () {
   return yield* tab.evaluate(reachesAroundProxy, Schema.String);
 });
 
-suite(networkWith([]))("a browser with proxied TCP and no UDP, as sessions have it", (it) => {
+const isolated = Runner.layer({
+  features: ["cdp"],
+  args: [`${aroundProxy};192.0.2.2`],
+});
+
+suite(isolated)("a browser with proxied TCP and no UDP, as sessions have it", (it) => {
   it.effect("pages load", () =>
     Effect.gen(function* () {
       expect(yield* pageLoads).toBe(true);
@@ -270,6 +275,17 @@ suite(networkWith([]))("a browser with proxied TCP and no UDP, as sessions have 
   it.effect("nothing goes out over UDP", () =>
     Effect.gen(function* () {
       expect(yield* candidates).not.toContain("srflx");
+    }),
+  );
+
+  it.effect("even with the address known, there is no route around the proxy", () =>
+    Effect.gen(function* () {
+      const runner = yield* Runner.Runner;
+      const cdp = yield* runner.cdp;
+      const page = yield* cdp.attach((yield* runner.targets)[0].id);
+      expect(yield* page.evaluate("navigator.onLine")).toBe(true);
+      const result = yield* page.call("Page.navigate", { url: "https://192.0.2.2/" });
+      expect(result).toMatchObject({ errorText: "net::ERR_ADDRESS_UNREACHABLE" });
     }),
   );
 });
