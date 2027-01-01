@@ -8,6 +8,7 @@
     "android": "nitro-ui android",
     "ios": "nitro-ui ios",
     "native": "nitro-ui prepare",
+    "show-session": "sh show.sh",
     "start": "nitro-ui start",
     "typecheck": "effect-tsgo tsc --noEmit"
   },
