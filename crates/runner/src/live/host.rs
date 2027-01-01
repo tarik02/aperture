@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, ensure};
 use aperture_compositor::Frame;
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, SemaphorePermit, oneshot};
 use tracing::info;
 
 use super::encode::Quality;
@@ -84,10 +84,11 @@ fn read_frame(
     );
     let mut data = vec![0; length];
     socket.read_exact(&mut data)?;
-    let idr = data
+    let slice = data
         .windows(4)
         .find(|unit| unit[..3] == [0, 0, 1] && matches!(unit[3] & 31, 1..=5))
-        .is_some_and(|unit| unit[3] & 31 == 5);
+        .context("host H.264 frame has no slice")?;
+    let idr = slice[3] & 31 == 5;
     ensure!(!force || idr, "host encoder missed requested IDR");
     Ok((data, idr))
 }
@@ -101,6 +102,7 @@ enum Transport {
 #[derive(Default)]
 pub(super) struct HostEncoder {
     connection: Option<(TcpStream, Transport)>,
+    lane: Option<SemaphorePermit<'static>>,
     missed: u32,
     size: (u32, u32),
     frames: u64,
@@ -109,11 +111,32 @@ pub(super) struct HostEncoder {
 
 impl HostEncoder {
     pub(super) fn configured() -> Option<Self> {
-        std::env::var_os("APERTURE_HOST_ENCODER").map(|_| Self::default())
+        std::env::var_os("APERTURE_HOST_ENCODER")?;
+        let mut host = Self::default();
+        host.claim();
+        Some(host)
+    }
+
+    // Each runner has one lane. A second connection can evict the current
+    // stream or block behind it. Use guest encoding until the lane is free.
+    pub(super) fn claim(&mut self) -> bool {
+        static LANE: Semaphore = Semaphore::const_new(1);
+        if self.lane.is_none() {
+            self.lane = LANE.try_acquire().ok();
+        }
+        self.lane.is_some()
+    }
+
+    pub(super) fn wants_pixels(&self) -> bool {
+        self.lane.is_none() || !Self::uses_textures()
     }
 
     pub(super) fn uses_textures() -> bool {
-        std::env::var_os("APERTURE_BRIDGE_KEY").is_some()
+        static TEXTURES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            std::env::var_os("APERTURE_HOST_ENCODER").is_some()
+                && std::env::var_os("APERTURE_BRIDGE_KEY").is_some()
+        });
+        *TEXTURES
     }
 
     fn connect() -> anyhow::Result<(TcpStream, Transport)> {

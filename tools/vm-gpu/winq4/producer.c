@@ -155,16 +155,23 @@ static int publish(struct apv_gpu *gpu, GLuint source, unsigned width, unsigned 
     if (scissor) glDisable(GL_SCISSOR_TEST);
     if (srgb) glDisable(GL_FRAMEBUFFER_SRGB);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    // VirGL can leave GL_NONE on this FBO after a depth-only pass.
+    GLint buffer;
+    glGetIntegerv(GL_READ_BUFFER, &buffer);
+    if (buffer != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gpu->fbo);
     glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (buffer != GL_COLOR_ATTACHMENT0) glReadBuffer(buffer);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
     if (scissor) glEnable(GL_SCISSOR_TEST);
     if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
+    int copied = glGetError() == GL_NO_ERROR;
     if (!gpu->unlock(gpu->interop, 1, &gpu->object)) {
         IDXGIKeyedMutex_ReleaseSync(slot->lock, 0);
         return 0;
     }
+    if (!copied) return IDXGIKeyedMutex_ReleaseSync(slot->lock, 0) == S_OK;
     ID3D11DeviceContext_CopyResource(gpu->context, (ID3D11Resource *)slot->texture, (ID3D11Resource *)gpu->texture);
     InterlockedExchange(&ring->entries[n].instance, lane->instance);
     InterlockedExchange64(&ring->entries[n].generation, seq);

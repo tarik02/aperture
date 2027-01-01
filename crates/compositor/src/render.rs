@@ -529,6 +529,7 @@ impl WindowFrame {
 fn bridge_namespace() -> Option<&'static str> {
     static KEY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
+        std::env::var_os("APERTURE_HOST_ENCODER")?;
         std::env::var("APERTURE_BRIDGE_KEY")
             .ok()
             .filter(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))

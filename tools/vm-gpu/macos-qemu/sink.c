@@ -273,6 +273,7 @@ static Capture captures[APV_LANES][2];
 static int listener = -1;
 typedef struct {
     char encoder[64], bridge[64];
+    unsigned epoch;
     int current, next;
     pthread_cond_t connected;
 } Lane;
@@ -290,15 +291,29 @@ int apv_lane(const char *marker_key) {
 void apv_publish(unsigned lane, uint64_t generation, CVPixelBufferRef frame) {
     if (!frame)
         return;
+    unsigned epoch = generation >> 56;
     Capture *slot = &captures[lane][generation % 2];
-    CVPixelBufferRetain(frame);
+    CVPixelBufferRef previous = NULL;
     pthread_mutex_lock(&lock);
+    if (epoch < lanes[lane].epoch || generation <= slot->generation) {
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    if (epoch != lanes[lane].epoch) {
+        // A reconnect may reuse a static frame, but a new runner must not.
+        Capture *other = &captures[lane][1 - generation % 2];
+        previous = other->frame;
+        *other = (Capture){0};
+        lanes[lane].epoch = epoch;
+    }
     CVPixelBufferRef old = slot->frame;
-    *slot = (Capture){generation, frame};
+    *slot = (Capture){generation, CVPixelBufferRetain(frame)};
     pthread_cond_broadcast(&available);
     pthread_mutex_unlock(&lock);
     if (old)
         CVPixelBufferRelease(old);
+    if (previous)
+        CVPixelBufferRelease(previous);
 }
 
 static CVPixelBufferRef acquire(unsigned lane, uint64_t generation, unsigned w, unsigned h) {
@@ -309,7 +324,7 @@ static CVPixelBufferRef acquire(unsigned lane, uint64_t generation, unsigned w, 
     long ns = t.tv_usec * 1000L + 120000000L;
     struct timespec deadline = {t.tv_sec + ns / 1000000000L, ns % 1000000000L};
     pthread_mutex_lock(&lock);
-    while (!slot->frame || slot->generation < generation) {
+    while ((generation >> 56) >= lanes[lane].epoch && (!slot->frame || slot->generation < generation)) {
         if (pthread_cond_timedwait(&available, &lock, &deadline))
             break;
     }

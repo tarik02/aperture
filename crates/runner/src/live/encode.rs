@@ -496,6 +496,10 @@ impl VideoEncoder {
         }
     }
 
+    pub(super) fn has_host(&self) -> bool {
+        self.host.is_some()
+    }
+
     pub(super) fn disable_host(&mut self) {
         self.host = None;
     }
@@ -507,10 +511,10 @@ impl VideoEncoder {
             .candidates
             .get(self.failed)
             .is_some_and(|candidate| candidate.on_gpu());
-        if self.host.is_some() {
-            return !HostEncoder::uses_textures();
+        if let Some(host) = &self.host {
+            return host.wants_pixels();
         }
-        !on_gpu || GPU_REFUSED.load(Ordering::Relaxed)
+        !on_gpu || GPU_REFUSED.load(Ordering::Relaxed) || HostEncoder::uses_textures()
     }
 
     /// Encodes the frame as an Annex B access unit, and says whether it is a keyframe: it is
@@ -530,7 +534,12 @@ impl VideoEncoder {
         let width = frame.width & !1;
         let height = frame.height & !1;
         ensure!(width > 0 && height > 0, "an empty frame");
-        if let Some(host) = &mut self.host {
+        if let Some(host) = &mut self.host
+            && host.claim()
+        {
+            if let Some(pipeline) = self.pipeline.take() {
+                self.pool.put(pipeline);
+            }
             if frame.rgba.is_empty() && !HostEncoder::uses_textures() {
                 return Ok(None);
             }

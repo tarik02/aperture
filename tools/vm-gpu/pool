@@ -49,8 +49,9 @@ stats() {
 stop() {
   echo 1 >"$group/cgroup.kill" || return 1
   for _ in $(seq 1 250); do
-    if grep -q '^populated 0' "$group/cgroup.events" && [ -d "/sys/class/net/$nic" ]; then
-      rm -f "$state.ready"
+    if grep -q '^populated 0' "$group/cgroup.events" && [ -d "/sys/class/net/$nic" ] &&
+        { [ $# = 0 ] || ! kill -0 "$1" 2>/dev/null; }; then
+      rm -f "$state.ready" || return 1
       trim_pending=$trim_idle
       return 0
     fi
@@ -60,7 +61,6 @@ stop() {
 }
 
 start() {
-  touch "$state.used-$epoch" || return 1
   (
     echo 0 >"$group/cgroup.procs" || exit 1
     exec unshare -n /bin/sh -c '
@@ -77,6 +77,7 @@ start() {
     fi
     usleep 10000
   done
+  [ "$net" != "$root_net" ] || return 1
   for _ in $(seq 1 200); do
     kill -0 "$pid" || return 1
     if [ -f "$state.ready" ]; then return 0; fi
@@ -106,13 +107,14 @@ reap() {
 
 root_net=$(readlink /proc/1/ns/net)
 proof=$(dd if=/dev/vdc bs=1 skip=768 count=64 2>/dev/null | tr -cd '0-9a-fA-F')
-if [ "${#proof}" = 64 ]; then echo "POOL HELLO $proof"; fi
+[ "${#proof}" = 64 ]
+echo "POOL HELLO $proof"
 unset proof
 echo 'POOL READY'
 (while :; do stats; sleep 1; done) </dev/null &
 while :; do
+  reap
   if ! read -r -t 1 cmd slot epoch; then
-    reap
     if [ "$trim_pending" = 1 ]; then
       trim_pending=0
       set -- /pool-state/*.ready
@@ -129,8 +131,9 @@ while :; do
     start:[0-9]|start:1[0-5])
       if [ ! -e "$state.used-$epoch" ] && [ ! -e "$state.ready" ] &&
           grep -q '^populated 0' "$group/cgroup.events"; then
+        touch "$state.used-$epoch"
         if start; then echo "POOL STARTED $slot"; continue; fi
-        stop || :
+        if stop "$pid"; then echo "POOL DISCARDED $slot"; continue; fi
       fi ;;
     stop:)
       if stop; then echo "POOL STOPPED $slot"; continue; fi ;;

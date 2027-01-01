@@ -55,18 +55,23 @@ if [ -n "$pool" ]; then
   chmod 666 /dev/dri/renderD128
   export APERTURE_VM_HZ=60
 else
-  head -c 64 /dev/vdc >data/token
+  head -c 64 /dev/vdc | tr -cd '0-9a-fA-F' >data/token
+  [ "$(wc -c <data/token)" -eq 64 ]
   unset APERTURE_BRIDGE_KEY
   port=$(dd if=/dev/vdc bs=1 skip=64 count=5 2>/dev/null)
   case "$port" in
     00000) ;;
     [0-9][0-9][0-9][0-9][0-9])
-      export APERTURE_HOST_ENCODER=$port APERTURE_ENCODER_KEY=$(dd if=/dev/vdc bs=1 skip=69 count=64 2>/dev/null)
+      [ "$port" -le 65535 ]
+      APERTURE_ENCODER_KEY=$(dd if=/dev/vdc bs=1 skip=69 count=64 2>/dev/null | tr -cd '0-9a-fA-F')
+      [ "${#APERTURE_ENCODER_KEY}" = 64 ]
+      export APERTURE_HOST_ENCODER=$port APERTURE_ENCODER_KEY
       bridge=$(dd if=/dev/vdc bs=1 skip=133 count=64 2>/dev/null | tr -cd '0-9a-f')
       if [ "${#bridge}" = 64 ]; then
         export APERTURE_BRIDGE_KEY=$bridge APERTURE_VM_HZ=60
       fi
       ;;
+    *) exit 1 ;;
   esac
   if [ -z "$APERTURE_BRIDGE_KEY" ] && [ -b /dev/pmem0 ]; then
     chown 65534:65534 /dev/pmem0

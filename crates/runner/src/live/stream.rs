@@ -298,7 +298,7 @@ impl Streams {
         let mut again = false;
         // How many more times the window is encoded at this rest.
         let mut refines = 0;
-        // What the last frame encoded had counted, see `Frame::changed`.
+        // What the last frame published had counted, see `Frame::changed`.
         let mut counted = 0;
         // Until the first frame is sent: the window is watched anew, and may still have the
         // size it had before it was given another, as a tab has that is made a phone's for
@@ -306,24 +306,27 @@ impl Streams {
         // watches would show the tab at that size, and at its own a moment later.
         let mut started = false;
         let sized_by = Instant::now() + SIZED_WITHIN;
-        let mut pending = VecDeque::<(Reply, Packet)>::new();
+        let mut pending = VecDeque::<(Reply, Packet, u64)>::new();
         let mut closed = false;
         while !closed || !pending.is_empty() {
             let in_flight = pending.len();
             tokio::select! {
                 response = async {
-                    let (reply, _) = pending.front_mut().expect("checked by the guard");
+                    let (reply, ..) = pending.front_mut().expect("checked by the guard");
                     reply.await?
                 }, if in_flight > 0 => {
-                    let (_, mut packet) = pending.pop_front().expect("response for pending frame");
+                    let (_, mut packet, total) = pending.pop_front().expect("response for pending frame");
                     match response {
                         Ok(Response::Stale { force }) => {
                             keyframe |= force;
                             if pending.is_empty() {
+                                again = true;
                                 frames.mark_changed();
                             }
                         }
                         Ok(Response::Frame(data, idr)) => {
+                            packet.changed = total.checked_sub(counted).unwrap_or(total);
+                            counted = total;
                             packet.data = data;
                             packet.keyframe = idr;
                             if idr {
@@ -336,6 +339,7 @@ impl Streams {
                             warn!("host encoding failed, switching to guest: {err:#}");
                             pending.clear();
                             encoder.disable_host();
+                            again = true;
                             if pixels.is_none() && encoder.wants_pixels() {
                                 pixels = self.pixels(key.window).await;
                             }
@@ -403,7 +407,7 @@ impl Streams {
                     let force = std::mem::take(&mut keyframe);
                     // The count starts over when the window is watched anew.
                     let changed = frame.changed.checked_sub(counted).unwrap_or(frame.changed);
-                    counted = frame.changed;
+                    let total = frame.changed;
                     let fresh = !std::mem::take(&mut again) || changed > 0;
                     let time = if fresh { frame.time } else { self.compositor.elapsed() };
                     if fresh && key.quality.bitrate().is_some() {
@@ -423,6 +427,13 @@ impl Streams {
                         }
                     };
                     encoder = returned;
+                    if !encoder.has_host() {
+                        // A submission failure invalidates even the earlier in-flight
+                        // request, including while waiting for guest pixels.
+                        pending.clear();
+                    } else if !encoder.wants_pixels() {
+                        pixels = None;
+                    }
                     // The encoder may have turned to pixels, or to another encoder that
                     // takes them: the next frame comes with them.
                     if pixels.is_none() && encoder.wants_pixels() {
@@ -432,17 +443,17 @@ impl Streams {
                     match encoded {
                         Ok(None) => keyframe = force,
                         Ok(Some(Encoded::Stale)) => {
+                            again = true;
                             keyframe = force;
                             frames.mark_changed();
                         }
                         Ok(Some(Encoded::Pending(reply))) => {
                             let packet = Packet { data: Vec::new(), time, keyframe: false, changed, size };
-                            pending.push_back((reply, packet));
+                            pending.push_back((reply, packet, total));
                         }
                         Ok(Some(Encoded::Ready(data, _))) if data.is_empty() => {}
                         Ok(Some(Encoded::Ready(data, keyframe))) => {
-                            // A failed submission already switched to a local encoder.
-                            pending.clear();
+                            counted = total;
                             if keyframe {
                                 last_keyframe = Some(Instant::now());
                             }

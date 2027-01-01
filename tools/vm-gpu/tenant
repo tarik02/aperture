@@ -23,7 +23,11 @@ APERTURE_HOST_ENCODER=$(read_field $((base+64)) 5)
 APERTURE_ENCODER_KEY=$(read_field $((base+69)) 64)
 APERTURE_BRIDGE_KEY=$(read_field $((base+133)) 64)
 token=$(read_field $((1024+64*(3*epoch+slot-1))) 64)
-[ "${#APERTURE_HOST_ENCODER}" = 5 ]
+case $APERTURE_HOST_ENCODER in
+  00000) exit 1 ;;
+  [0-9][0-9][0-9][0-9][0-9]) [ "$APERTURE_HOST_ENCODER" -le 65535 ] ;;
+  *) exit 1 ;;
+esac
 [ "${#APERTURE_ENCODER_KEY}" = 64 ]
 [ "${#APERTURE_BRIDGE_KEY}" = 64 ]
 [ "${#token}" = 64 ]
