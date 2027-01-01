@@ -363,7 +363,7 @@ pub(super) async fn sized(
     let page = match size {
         Some(size) => {
             let scale = size.scale.is_finite().then_some(size.scale);
-            shown.resize(target, size.width, size.height, scale, true)
+            shown.resize(target, size.width, size.height, scale, None)
         }
         None => shown.unsize(target),
     };
