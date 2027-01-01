@@ -559,7 +559,7 @@ async fn viewport_set(
 ) -> Result<StatusCode, Refusal> {
     let target = live.target(Some(&id))?;
     live.tabs
-        .resize(&target.id, asked.width, asked.height, asked.scale, true);
+        .resize(&target.id, asked.width, asked.height, asked.scale, None);
     Ok(StatusCode::NO_CONTENT)
 }
 

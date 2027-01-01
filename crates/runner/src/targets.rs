@@ -539,20 +539,26 @@ impl Tabs {
     }
 
     /// Gives the target's page a viewport, as near to the one asked for as it can be
-    /// given; it keeps its scale when none is named. With `own` the size is the page's
-    /// own, which watching it does not change; without, it is that of whoever holds the
-    /// tab. Gives the page's viewport, or none when there is no such target.
+    /// given; it keeps its scale when none is named. Without a holder the size is the
+    /// page's own, which watching it does not change.
     pub fn resize(
         &self,
         target: &str,
         width: u32,
         height: u32,
         scale: Option<f64>,
-        own: bool,
+        holder_phone: Option<bool>,
     ) -> Option<Viewport> {
         let mut page = None;
-        self.0.change(target, |ready, now, _| {
-            ready.own = own;
+        self.0.change(target, |ready, now, otherwise| {
+            // A resize can take the lease. Apply the holder's mode before their chosen
+            // size, or the presence update that follows can replace it with a default.
+            if let Some(phone) = holder_phone
+                && ready.mode == Mode::Auto
+            {
+                ready.show(phone, now, otherwise);
+            }
+            ready.own = holder_phone.is_none();
             let scale = scale.unwrap_or(now.scale);
             let placed = ready.place(Viewport {
                 width,

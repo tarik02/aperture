@@ -13,7 +13,7 @@ import { suite } from "../src/suite.ts";
 import { type Page, ready, snapshot, Viewer } from "../src/viewer.ts";
 import * as ViewerLive from "../src/viewer.ts";
 import { until } from "../src/wait.ts";
-import { clickPicture, comes, pictureKeepsUp } from "../src/workbench.ts";
+import { clickPicture, comes, pictureBox, pictureKeepsUp } from "../src/workbench.ts";
 
 /** A site that tells each page what the page was asked for with. */
 class Echo extends Context.Service<Echo, Site.Site>()("@aperture-browser/e2e/page-mode/Echo") {}
@@ -121,6 +121,63 @@ const PNG_WIDTH_AT = 16;
 
 /** How many fingers a phone's page is told its screen takes. */
 const PHONE_TOUCHES = 5;
+
+for (const mobile of [true, false]) {
+  const device = mobile ? "phone" : "narrow desktop window";
+  suite(session)(`watching an automation tab between calls from a ${device}`, (it) => {
+    it.effect("scales the picture without taking the tab until asked", () =>
+      Effect.gen(function* () {
+        const runner = yield* Runner.Runner;
+        const viewer = yield* Viewer;
+        const site = yield* Echo;
+        const mcp = yield* Mcp.connect(runner.url, runner.token);
+        const [{ tab }] = yield* mcp
+          .call("tabs", { action: "new", url: site.url })
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Listed)));
+        const before = yield* says(tab);
+        const page = yield* viewer.open(runner.page({ tab: String(tab) }), {
+          width: 390,
+          height: 844,
+          mobile,
+        });
+        yield* ready(page, 2);
+        expect(yield* comes(page, `s.fit && s.selected === ${tab} && !watched.ownSize`)).toBe(true);
+        yield* pictureKeepsUp(page);
+        expect((yield* pictureBox(page)).width).toBeLessThan(before.width);
+
+        const width = mobile ? 780 : 360;
+        const height = mobile ? 360 : 780;
+        yield* page.cdp.call("Emulation.setDeviceMetricsOverride", {
+          width,
+          height,
+          deviceScaleFactor: 1,
+          mobile,
+          ...(mobile ? { screenOrientation: ViewerLive.held(width, height) } : {}),
+        });
+        // Give the debounced stage resize a chance to take the tab, too.
+        yield* Effect.sleep("1 second");
+        expect(yield* snapshot(page, "s.presence.held.some((h) => h.tab === s.selected)")).toBe(
+          false,
+        );
+        expect(yield* snapshot(page, "watched.mobile")).toBe(false);
+        expect((yield* says(tab)).width).toBe(before.width);
+
+        yield* page.evaluate("apertureSession.setViewport({ width: 1024, height: 768 })");
+        expect(
+          yield* comes(
+            page,
+            `!s.fit && watched.mobile === ${mobile} && watched.width === 1024 && watched.height === 768`,
+          ),
+        ).toBe(true);
+        yield* page.evaluate("apertureSession.setViewport('fit')");
+        const stage = yield* page.box("[data-aperture-stage]");
+        expect(yield* comes(page, `s.fit && watched.width === ${mobile ? stage.width : 500}`)).toBe(
+          true,
+        );
+      }),
+    );
+  });
+}
 
 suite(session)("how a tab's pages are shown, with a desktop, a phone and the automation", (it) => {
   let bob: Page;
