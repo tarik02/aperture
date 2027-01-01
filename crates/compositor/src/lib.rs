@@ -423,6 +423,11 @@ impl Handle {
             .await?
     }
 
+    /// Republish an evicted host texture unless the window already has a newer frame.
+    pub fn refresh_texture(&self, window: WindowId, generation: u64) {
+        self.submit(move |state| state.refresh_texture(window, generation));
+    }
+
     /// See [`Pixels`]. The window's next frame comes at once, with them.
     pub async fn pixels(&self, window: WindowId) -> Result<Pixels, Error> {
         self.call(move |state| state.read_back(window)).await?

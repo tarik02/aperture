@@ -638,11 +638,25 @@ impl State {
             let time = self.start.elapsed();
             let scale = self.viewport_of(&window).scale;
             let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time);
+            self.render_watched(&window, id, scale, sized, time, false);
         } else if frames.borrow().is_some() {
             frames.mark_changed();
         }
         Ok((frames, pixels))
+    }
+
+    pub fn refresh_texture(&mut self, id: WindowId, generation: u64) {
+        let Ok(window) = self.window(id) else { return };
+        let Some(watched) = self.watched.get_mut(&id) else {
+            return;
+        };
+        if watched.frame.as_ref().and_then(|frame| frame.host_texture) != Some(generation) {
+            return;
+        }
+        watched.frame = None;
+        let scale = self.viewport_of(&window).scale;
+        let sized = self.sized(&window);
+        self.render_watched(&window, id, scale, sized, self.start.elapsed(), true);
     }
 
     pub fn read_back(&mut self, id: WindowId) -> Result<Pixels, Error> {
@@ -655,7 +669,7 @@ impl State {
             let time = self.start.elapsed();
             let scale = self.viewport_of(&window).scale;
             let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time);
+            self.render_watched(&window, id, scale, sized, time, false);
         }
         Ok(pixels)
     }
@@ -667,6 +681,7 @@ impl State {
         scale: f64,
         sized: bool,
         time: Duration,
+        refresh: bool,
     ) {
         let Some(watched) = self.watched.get_mut(&id) else {
             return;
@@ -689,7 +704,7 @@ impl State {
                     let (width, height) = frame.size();
                     let whole = u64::from(width) * u64::from(height);
                     // Viewers get a flicker like any change; it only does not count.
-                    if !watched.flicker.is(change, whole, Instant::now()) {
+                    if !refresh && !watched.flicker.is(change, whole, Instant::now()) {
                         watched.changed += change.pixels;
                     }
                     watched.frames.send_replace(Some(Arc::new(Frame {
@@ -790,7 +805,7 @@ impl State {
             .collect();
         for (window, id) in &windows {
             let (scale, sized) = scales[id];
-            self.render_watched(window, *id, scale, sized, time);
+            self.render_watched(window, *id, scale, sized, time, false);
         }
 
         self.announce_windows();

@@ -307,6 +307,7 @@ impl Streams {
         let mut started = false;
         let sized_by = Instant::now() + SIZED_WITHIN;
         let mut pending = VecDeque::<(Reply, Packet, u64)>::new();
+        let mut submitted_texture = None;
         let mut closed = false;
         while !closed || !pending.is_empty() {
             let in_flight = pending.len();
@@ -319,9 +320,9 @@ impl Streams {
                     match response {
                         Ok(Response::Stale { force }) => {
                             keyframe |= force;
-                            if pending.is_empty() {
+                            if pending.is_empty() && let Some(generation) = submitted_texture {
                                 again = true;
-                                frames.mark_changed();
+                                self.compositor.refresh_texture(key.window, generation);
                             }
                         }
                         Ok(Response::Frame(data, idr)) => {
@@ -408,6 +409,7 @@ impl Streams {
                     // The count starts over when the window is watched anew.
                     let changed = frame.changed.checked_sub(counted).unwrap_or(frame.changed);
                     let total = frame.changed;
+                    submitted_texture = frame.host_texture;
                     let fresh = !std::mem::take(&mut again) || changed > 0;
                     let time = if fresh { frame.time } else { self.compositor.elapsed() };
                     if fresh && key.quality.bitrate().is_some() {
@@ -443,9 +445,11 @@ impl Streams {
                     match encoded {
                         Ok(None) => keyframe = force,
                         Ok(Some(Encoded::Stale)) => {
-                            again = true;
                             keyframe = force;
-                            frames.mark_changed();
+                            if let Some(generation) = submitted_texture {
+                                again = true;
+                                self.compositor.refresh_texture(key.window, generation);
+                            }
                         }
                         Ok(Some(Encoded::Pending(reply))) => {
                             let packet = Packet { data: Vec::new(), time, keyframe: false, changed, size };
