@@ -42,9 +42,9 @@ export const makeSessionPointer = ({ session, origin, drags }: PointerWiring): S
     }
     const place = placeOf(event);
     input.button(place, button, false);
-    // Nothing tells of a modifier that is let go of by itself.
-    input.releaseKeys();
     if (held.size === 0) {
+      // Nothing tells of a modifier that is let go of by itself.
+      input.hold(pointerModifiersOf(undefined));
       drags(false);
       // It may have ended outside of the picture, which this finds out.
       input.move(place);
@@ -95,6 +95,9 @@ export const makeSessionPointer = ({ session, origin, drags }: PointerWiring): S
         precise ? "pixels" : "lines",
         modifiers,
       );
+      if (held.size === 0) {
+        input.hold(pointerModifiersOf(undefined));
+      }
     },
   };
 };
