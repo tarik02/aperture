@@ -3,11 +3,12 @@
 //! unpacked where it is kept from then on.
 
 use std::{
-    io::Write,
+    fs,
+    io::{ErrorKind, Seek, Write},
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, bail};
+use anyhow::{Context, bail, ensure};
 use reqwest::Client;
 use sha2::{Digest, Sha256};
 use tracing::info;
@@ -46,9 +47,24 @@ pub fn client() -> reqwest::Result<Client> {
 
 /// The version `asked` stands for: `nightly` is the newest nightly's, any other is itself.
 pub async fn resolve(client: &Client, asked: &str) -> anyhow::Result<String> {
-    if asked != "nightly" {
-        return Ok(asked.trim_start_matches('v').to_owned());
-    }
+    let version = if asked == "nightly" {
+        nightly(client).await?
+    } else {
+        asked.strip_prefix('v').unwrap_or(asked).to_owned()
+    };
+    ensure!(
+        version.starts_with(|c: char| c.is_ascii_digit())
+            && version.len() <= 100
+            && !version.ends_with('.')
+            && version
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c)),
+        "invalid release version"
+    );
+    Ok(version)
+}
+
+async fn nightly(client: &Client) -> anyhow::Result<String> {
     let releases: serde_json::Value = client
         .get(format!(
             "https://api.github.com/repos/{REPOSITORY}/releases?per_page=30"
@@ -83,45 +99,27 @@ pub async fn resolve(client: &Client, asked: &str) -> anyhow::Result<String> {
     newest.context("no nightly release found")
 }
 
-/// Removes a partial download or unpack directory if the work ends early.
-struct Cleanup {
-    path: PathBuf,
-    dir: bool,
-    active: bool,
-}
+/// A private staging directory beside the final installation. Never reuse leftovers
+/// from a terminated installer, even if the OS has recycled its PID.
+struct Staging(PathBuf);
 
-impl Cleanup {
-    fn file(path: PathBuf) -> Self {
-        Self {
-            path,
-            dir: false,
-            active: true,
+impl Staging {
+    fn create(parent: &Path) -> std::io::Result<Self> {
+        let mut attempt = 0;
+        loop {
+            let path = parent.join(format!(".install-{}-{attempt}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(err) if err.kind() == ErrorKind::AlreadyExists => attempt += 1,
+                Err(err) => return Err(err),
+            }
         }
-    }
-
-    fn dir(path: PathBuf) -> Self {
-        Self {
-            path,
-            dir: true,
-            active: true,
-        }
-    }
-
-    fn disarm(&mut self) {
-        self.active = false;
     }
 }
 
-impl Drop for Cleanup {
+impl Drop for Staging {
     fn drop(&mut self) {
-        if !self.active {
-            return;
-        }
-        if self.dir {
-            let _ = std::fs::remove_dir_all(&self.path);
-        } else {
-            let _ = std::fs::remove_file(&self.path);
-        }
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -140,30 +138,36 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
 
 /// Fetch a release's manifest once for all files installed together.
 pub async fn checksums(client: &Client, base: &str) -> anyhow::Result<String> {
-    Ok(client
+    let response = client
         .get(format!("{base}/SHA256SUMS"))
         .send()
         .await?
         .error_for_status()
-        .with_context(|| format!("release at {base} has no SHA256SUMS"))?
-        .text()
-        .await?)
+        .with_context(|| format!("release at {base} has no SHA256SUMS"))?;
+    ensure!(
+        response.status().is_success(),
+        "unexpected SHA256SUMS status: {}",
+        response.status()
+    );
+    Ok(response.text().await?)
 }
 
 /// The canonical digest can also serve as a directory name in a shared cache.
 pub fn checksum(sums: &str, name: &str) -> anyhow::Result<String> {
-    let digest = sums
-        .lines()
-        .find_map(|line| {
-            let (sum, file) = line.split_once(char::is_whitespace)?;
-            (file.trim_start().trim_start_matches('*') == name).then(|| sum.to_ascii_lowercase())
-        })
+    let mut entries = sums.lines().filter_map(|line| {
+        let (sum, file) = line.split_once(char::is_whitespace)?;
+        let file = file.trim_start();
+        (file.strip_prefix('*').unwrap_or(file) == name).then_some(sum)
+    });
+    let digest = entries
+        .next()
         .with_context(|| format!("release has no {name}"))?;
-    anyhow::ensure!(
+    ensure!(entries.next().is_none(), "duplicate SHA-256 for {name}");
+    ensure!(
         digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid SHA-256 for {name}"
     );
-    Ok(digest)
+    Ok(digest.to_ascii_lowercase())
 }
 
 /// Install a .tar.zst only after verifying its bytes against a trusted manifest.
@@ -178,60 +182,53 @@ pub async fn unpack_verified(
         return Ok(());
     }
     let parent = into.parent().context("no directory to unpack into")?;
-    std::fs::create_dir_all(parent)
-        .with_context(|| format!("failed to make {}", parent.display()))?;
+    fs::create_dir_all(parent).with_context(|| format!("failed to make {}", parent.display()))?;
     let mut response = client
         .get(format!("{base}/{name}"))
         .send()
         .await?
         .error_for_status()
         .with_context(|| format!("failed to download {name}"))?;
+    ensure!(
+        response.status().is_success(),
+        "unexpected {name} status: {}",
+        response.status()
+    );
     info!(
         "downloading {name} ({} MB)",
         response.content_length().unwrap_or(0) / 1_000_000
     );
-    let download = PathBuf::from(format!(
-        "{}.{}.download",
-        into.display(),
-        std::process::id()
-    ));
-    let _download_cleanup = Cleanup::file(download.clone());
-    let mut file = std::fs::File::create(&download)
-        .with_context(|| format!("failed to write {}", download.display()))?;
+    let staging = Staging::create(parent)
+        .with_context(|| format!("failed to stage {name} in {}", parent.display()))?;
+    let mut file = fs::File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(staging.0.join("download"))?;
     let mut hasher = Sha256::new();
     while let Some(chunk) = response.chunk().await? {
         hasher.update(&chunk);
         file.write_all(&chunk)?;
     }
-    drop(file);
     let got = data_encoding::HEXLOWER.encode(&hasher.finalize());
     if got != expected {
         bail!("{name} is not what SHA256SUMS says: {got} instead of {expected}");
     }
 
-    let unpacking = PathBuf::from(format!("{}.{}.partial", into.display(), std::process::id()));
-    let mut unpacking_cleanup = Cleanup::dir(unpacking.clone());
-    let unpacked = {
-        let (download, unpacking) = (download.clone(), unpacking.clone());
-        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            let file = std::fs::File::open(&download)?;
-            let mut archive = tar::Archive::new(zstd::Decoder::new(file)?);
-            archive.set_preserve_permissions(true);
-            archive.unpack(&unpacking)?;
-            Ok(())
-        })
-        .await?
-    };
-    drop(_download_cleanup);
-    if let Err(err) = unpacked {
-        return Err(err.context(format!("failed to unpack {name}")));
-    }
-    match std::fs::rename(&unpacking, into) {
-        Ok(()) => {
-            unpacking_cleanup.disarm();
-            Ok(())
-        }
-        // Another unpacked it in the meantime.
+    // The blocking task can outlive a cancelled download. Keep its files alive
+    // until it finishes, but publish only if the caller is still waiting.
+    let staging = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        file.rewind()?;
+        let mut archive = tar::Archive::new(zstd::Decoder::new(file)?);
+        archive.set_preserve_permissions(true);
+        archive.unpack(staging.0.join("contents"))?;
+        Ok(staging)
+    })
+    .await?
+    .with_context(|| format!("failed to unpack {name}"))?;
+    match fs::rename(staging.0.join("contents"), into) {
+        Ok(()) => Ok(()),
+        // Another installer published the same object in the meantime.
         Err(_) if into.is_dir() => Ok(()),
         Err(err) => Err(err).with_context(|| format!("failed to move to {}", into.display())),
     }

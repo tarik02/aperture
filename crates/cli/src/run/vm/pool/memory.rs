@@ -70,7 +70,10 @@ impl Memory {
         }
     }
 
-    pub fn can_admit(&self) -> bool {
+    pub fn can_admit(&self, count: usize) -> bool {
+        if !self.automatic && self.target < self.floor(count) {
+            return false;
+        }
         self.sample.is_none() || self.available >= 320 || (self.automatic && self.target < self.max)
     }
 
@@ -105,7 +108,7 @@ impl Memory {
         if let Some(minimum) = self.pending {
             if total < minimum {
                 if self.changed.elapsed() >= Duration::from_secs(12) {
-                    self.disable("guest did not online RAM");
+                    self.disable("guest did not online RAM")?;
                 }
                 return Ok(());
             }
@@ -140,13 +143,10 @@ impl Memory {
         Ok(())
     }
 
-    fn disable(&mut self, reason: &str) {
+    fn disable(&mut self, reason: &str) -> std::io::Result<()> {
         tracing::warn!("disabling automatic memory changes: {reason}");
         self.automatic = false;
-        println!(
-            "{}",
-            json!({"event":"memory", "memory":self.target, "reason":"disabled"})
-        );
+        super::emit(json!({"event":"memory", "memory":self.target, "reason":"disabled"}))
     }
 
     async fn resize(
@@ -173,17 +173,14 @@ impl Memory {
             monitor.remove((self.target - self.base) / STEP).await,
             Ok(true)
         ) {
-            self.disable("unconfirmed guest eject; leaving the backing object in place");
+            self.disable("unconfirmed guest eject; leaving the backing object in place")?;
             return Ok(());
         }
         self.pressure = 0;
         self.target = next;
         self.changed = Instant::now();
         self.quiet = 0;
-        println!(
-            "{}",
-            json!({"event":"memory", "memory":next, "reason":reason})
-        );
+        super::emit(json!({"event":"memory", "memory":next, "reason":reason}))?;
         Ok(())
     }
 }

@@ -85,8 +85,8 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
-    /// Use the GPU. Windows x64 and Apple Silicon download a disposable Linux VM
-    /// runtime. On Linux or with --container, use the container runtime's GPU.
+    /// Use a container GPU, or an experimental Windows x64 / Apple Silicon VM when
+    /// APERTURE_GPU_RELEASES is set or VM options are supplied.
     #[arg(long)]
     gpu: bool,
     /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
@@ -191,14 +191,21 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
+    vm::validate(&run)?;
     if let Some(kit) = &run.vm {
         return vm::run(kit, &vm::Guest::local(kit), &run).await;
     }
-    if run.gpu && cfg!(any(windows, target_os = "macos")) && !run.requests_container() {
+    let vm_options =
+        run.demo || run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_pool.is_some();
+    if run.gpu
+        && cfg!(any(windows, target_os = "macos"))
+        && !run.requests_container()
+        && (vm_options || std::env::var_os("APERTURE_GPU_RELEASES").is_some())
+    {
         return runtime::launch(run).await;
     }
     anyhow::ensure!(
-        !run.demo && run.vm_memory.is_none() && run.vm_cpus.is_none() && run.vm_pool.is_none(),
+        !vm_options,
         "--demo, --vm-memory, --vm-pool and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
     );
     let mut features = run.features.clone();

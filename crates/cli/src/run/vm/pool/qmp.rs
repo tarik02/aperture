@@ -24,7 +24,10 @@ impl Monitor {
         let mut monitor = Self {
             input: vm.stdin.take().context("missing QMP stdin")?,
             output: BufReader::new(vm.stdout.take().context("missing QMP stdout")?).lines(),
-            serial: listener.accept().await?.0,
+            serial: tokio::select! {
+                socket = listener.accept() => socket?.0,
+                status = vm.wait() => anyhow::bail!("QEMU exited during startup: {}", status?),
+            },
             partial: Vec::new(),
             eject: None,
         };

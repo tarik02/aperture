@@ -21,6 +21,21 @@ use super::Run;
 
 mod pool;
 
+pub(super) use pool::validate;
+
+async fn interrupted() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _ = term.recv() => (),
+            () = super::interrupted() => (),
+        }
+        return;
+    }
+    super::interrupted().await;
+}
+
 const PREFERRED_PORT: u16 = if cfg!(windows) { 29768 } else { 39785 };
 
 struct Session {
@@ -345,7 +360,7 @@ async fn session(vm: &mut Child, port: u16, token: &str, run: &Run) -> anyhow::R
         1
     };
     let viewer = format!("{url}/?pixels=frames&tab={tab}");
-    println!("{viewer}");
+    writeln!(std::io::stdout().lock(), "{viewer}")?;
     if !run.no_open {
         super::open(&format!("{viewer}&token={token}"));
     }
@@ -373,7 +388,7 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
         ensure!(run.gpu_frames, "--vm-pool requires GPU texture encoding");
         return pool::run(&kit, guest, run, usize::from(count)).await;
     }
-    let interrupt = super::interrupted();
+    let interrupt = interrupted();
     tokio::pin!(interrupt);
     let mut vm = tokio::select! {
         biased;

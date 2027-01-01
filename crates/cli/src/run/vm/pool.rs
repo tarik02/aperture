@@ -3,7 +3,7 @@ mod memory;
 mod qmp;
 
 use std::{
-    io::{BufRead, IsTerminal, Seek, SeekFrom, Write},
+    io::{BufRead, IsTerminal, Read, Seek, SeekFrom, Write},
     net::{Ipv4Addr, TcpListener},
     path::Path,
     process::{ExitCode, Stdio},
@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::{
     process::Child,
     sync::mpsc,
@@ -20,6 +20,14 @@ use tokio::{
 
 use self::{memory::Memory, qmp::Monitor};
 use super::{Encoder, Guest, Run, Scratch, Session, secret};
+
+fn emit(event: Value) -> std::io::Result<()> {
+    writeln!(std::io::stdout().lock(), "{event}")
+}
+
+fn invalid(message: &str) -> std::io::Result<()> {
+    emit(json!({"event":"error", "message":message}))
+}
 
 struct Slot {
     port: u16,
@@ -37,23 +45,37 @@ struct Pool {
     _auth: Scratch,
 }
 
+pub(in crate::run) fn validate(run: &Run) -> anyhow::Result<()> {
+    let Some(count) = run.vm_pool else {
+        return Ok(());
+    };
+    ensure!(
+        !std::io::stdout().is_terminal() && !std::io::stdin().is_terminal(),
+        "--vm-pool requires private pipes; session credentials must not go to a terminal"
+    );
+    if let Some(max) = run.vm_memory {
+        Memory::new(max, count.into())?;
+    }
+    Ok(())
+}
+
 pub(super) async fn run(
     kit: &Path,
     guest: &Guest,
     run: &Run,
     count: usize,
 ) -> anyhow::Result<ExitCode> {
-    ensure!(
-        !std::io::stdout().is_terminal() && !std::io::stdin().is_terminal(),
-        "--vm-pool requires private pipes; session credentials must not go to a terminal"
-    );
-    let mut pool = timeout(
-        Duration::from_secs(30),
-        Pool::launch(kit, guest, run, count),
-    )
-    .await??;
+    let interrupt = super::interrupted();
+    tokio::pin!(interrupt);
+    let mut pool = tokio::select! {
+        biased;
+        () = &mut interrupt => return Ok(ExitCode::SUCCESS),
+        result = timeout(Duration::from_secs(30), Pool::launch(kit, guest, run, count)) => {
+            result.context("pool launcher timed out")??
+        }
+    };
     let result = tokio::select! {
-        () = super::super::interrupted() => Ok(()),
+        () = &mut interrupt => Ok(()),
         result = pool.serve() => result,
     };
     let _ = pool.vm.kill().await;
@@ -221,10 +243,15 @@ impl Pool {
         timeout(Duration::from_secs(50), self.expect(&mut monitor, "READY"))
             .await
             .context("pool guest boot timeout")??;
-        println!("{}", json!({"event":"ready"}));
+        emit(json!({"event":"ready"}))?;
         let (sender, mut input) = mpsc::channel(8);
         std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            let mut input = std::io::stdin().lock();
+            loop {
+                let mut line = String::new();
+                let Ok(1..=256) = input.by_ref().take(257).read_line(&mut line) else {
+                    break;
+                };
                 if sender.blocking_send(line).is_err() {
                     break;
                 }
@@ -235,6 +262,7 @@ impl Pool {
         loop {
             tokio::select! {
                 _ = tick.tick() => {
+                    ensure!(self.vm.try_wait()?.is_none(), "pooled VM exited");
                     for helper in &mut self.encoders {
                         ensure!(helper.child.try_wait()?.is_none(), "pool encoder exited");
                     }
@@ -260,7 +288,7 @@ impl Pool {
                     "some": self.memory.some,
                     "full": self.memory.full,
                 });
-                println!("{status}");
+                emit(status)?;
             }
             [op @ ("start" | "stop"), id] => {
                 let n = id.parse().unwrap_or(0);
@@ -272,10 +300,10 @@ impl Pool {
                     .await
                     .context("pool transition timeout")??;
                 } else {
-                    invalid("invalid slot");
+                    invalid("invalid slot")?;
                 }
             }
-            _ => invalid("expected start N, stop N, status or quit"),
+            _ => invalid("expected start N, stop N, status or quit")?,
         }
         Ok(())
     }
@@ -287,20 +315,23 @@ impl Pool {
         start: bool,
     ) -> anyhow::Result<()> {
         if self.slots[n - 1].active == start {
-            invalid("slot already in requested state");
+            invalid("slot already in requested state")?;
         } else if start {
-            if !self.memory.can_admit() {
-                invalid("insufficient guest memory; close a tab or retry once pressure subsides");
+            if !self.memory.can_admit(self.active().len() + 1) {
+                invalid("insufficient guest memory; close a tab or retry once pressure subsides")?;
                 return Ok(());
             }
             let Some(token) = self.slots[n - 1].tokens.pop() else {
-                invalid("slot exhausted; restart the pool");
+                invalid("slot exhausted; restart the pool")?;
                 return Ok(());
             };
             let round = 15 - self.slots[n - 1].tokens.len();
             self.memory.admit(monitor, self.active().len() + 1).await?;
             monitor.send(&format!("start {n} {round}")).await?;
-            self.expect(monitor, &format!("STARTED {n}")).await?;
+            if !self.expect(monitor, &format!("STARTED {n}")).await? {
+                invalid("guest discarded slot after failed startup")?;
+                return Ok(());
+            }
             let port = self.slots[n - 1].port;
             let url = format!("http://127.0.0.1:{port}");
             let probe = super::super::ready(
@@ -313,14 +344,11 @@ impl Pool {
             if !matches!(timeout(Duration::from_secs(20), probe).await, Ok(Ok(()))) {
                 monitor.send(&format!("stop {n}")).await?;
                 self.expect(monitor, &format!("STOPPED {n}")).await?;
-                invalid("runner did not become ready; discarded slot");
+                invalid("runner did not become ready; discarded slot")?;
                 return Ok(());
             }
             self.slots[n - 1].active = true;
-            println!(
-                "{}",
-                json!({"event":"started", "slot":n, "port":port, "token":token})
-            );
+            emit(json!({"event":"started", "slot":n, "port":port, "token":token}))?;
         } else {
             monitor.send(&format!("stop {n}")).await?;
             self.expect(monitor, &format!("STOPPED {n}")).await?;
@@ -328,15 +356,21 @@ impl Pool {
         Ok(())
     }
 
-    async fn expect(&mut self, monitor: &mut Monitor, expected: &str) -> anyhow::Result<()> {
-        while !self.receive(monitor, expected).await? {
+    async fn expect(&mut self, monitor: &mut Monitor, expected: &str) -> anyhow::Result<bool> {
+        loop {
+            if let Some(accepted) = self.receive(monitor, expected).await? {
+                return Ok(accepted);
+            }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
-        Ok(())
     }
 
-    async fn receive(&mut self, monitor: &mut Monitor, expected: &str) -> anyhow::Result<bool> {
-        let mut found = false;
+    async fn receive(
+        &mut self,
+        monitor: &mut Monitor,
+        expected: &str,
+    ) -> anyhow::Result<Option<bool>> {
+        let mut found = None;
         for line in monitor.read().await? {
             if let Some(proof) = self.proof.take() {
                 ensure!(
@@ -345,7 +379,9 @@ impl Pool {
                 );
                 continue;
             }
-            found |= line == expected;
+            if line == expected {
+                found = Some(true);
+            }
             match line.split_whitespace().collect::<Vec<_>>().as_slice() {
                 ["STAT", fields @ ..] => {
                     self.memory
@@ -356,17 +392,18 @@ impl Pool {
                     let n = id.parse::<usize>()?;
                     ensure!((1..=self.slots.len()).contains(&n), "invalid guest slot");
                     if std::mem::take(&mut self.slots[n - 1].active) {
-                        println!("{}", json!({"event":"stopped", "slot":n}));
+                        emit(json!({"event":"stopped", "slot":n}))?;
                     }
                 }
-                ["ERROR", ..] => anyhow::bail!("guest supervisor rejected transition"),
+                ["DISCARDED", id] if expected.strip_prefix("STARTED ") == Some(*id) => {
+                    found = Some(false)
+                }
+                ["DISCARDED" | "ERROR", ..] => {
+                    anyhow::bail!("guest supervisor rejected transition")
+                }
                 _ => {}
             }
         }
         Ok(found)
     }
-}
-
-fn invalid(message: &str) {
-    println!("{}", json!({"event":"error", "message":message}));
 }

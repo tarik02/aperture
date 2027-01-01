@@ -2,14 +2,16 @@
 
 ## Download a matched runtime
 
-On Windows x64 (WHPX, NVIDIA with NVENC API 13) or Apple Silicon (macOS 27 or later), use a CLI and release that include GPU runtime support:
+On Windows x64 (WHPX, NVIDIA with NVENC API 13) or Apple Silicon (macOS 27 or later), use a CLI and release that include GPU runtime support. [Build a private release](#build-a-private-release) and set `APERTURE_GPU_RELEASES` to the trusted base URL **before** running either command:
 
 ```sh
 aperture run --gpu
 aperture run --gpu --demo --no-open
 ```
 
-The first run downloads one release's `SHA256SUMS` and five archives. Each must match its SHA-256 before extraction. A fixed version starts offline after installation. Upgrading downloads the new manifest and only the archives whose digests are missing from the cache. `--runner-version nightly` resolves a version online. An older release without GPU assets will fail rather than start another engine or pull a container. Use `--container --gpu` to choose the older container path explicitly. On Linux, `--gpu` still uses a container.
+Without a mirror or VM-specific options, plain `--gpu` keeps the existing container behavior. On supported hosts, `--gpu` with `--demo`, `--vm-memory`, `--vm-cpus` or `--vm-pool` always requests the VM. Without a mirror these combinations look for assets on GitHub Releases.
+
+The first VM run downloads one release's `SHA256SUMS` and five archives. Each must match its SHA-256 before extraction. A fixed version starts offline after installation. Upgrading downloads the new manifest and only the archives whose digests are missing from the cache. `--runner-version nightly` resolves a version online for GitHub Releases only. Concurrent installs of the same version share an installation lock. An older release without GPU assets will fail rather than start another engine or pull a container. Use `--container --gpu` to choose the older container path explicitly. On Linux, `--gpu` still uses a container.
 
 **Distribution status:** No public VM assets are published by this workflow. The first users need a trusted private mirror (below) or a manual kit. Keep all components private until corresponding sources, licenses and notices are ready for distribution. Do not copy the temporary session files into release archives.
 
@@ -54,7 +56,7 @@ Under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on m
 
 Use a local child process with **private pipes**, not an interactive shell. Spawn `aperture run --gpu --vm-pool 3 --no-open` with matching pool-enabled assets, or use `run --vm DIR --host-encode --gpu-frames --vm-pool 3 --no-open` with a private kit. One parent owns the lifetime of the pool. Do not pipe its output to logs or expose its command stream on a network. Unlike ordinary single-session mode, **the started event contains the session bearer token**. Use it only in the intended client's authenticated connection. Keep the kit and cache private: the auth disk also contains credentials for future slots.
 
-Read one JSON object per line of stdout. Wait for `event: ready` before sending commands. Send one command per line of stdin and wait for its response before the next command:
+Read one JSON object per line of stdout. Wait for `event: ready` before sending commands. Send one short command per line of stdin and wait for its response before the next command. Keep draining stdout. Malformed UTF-8 or lines over 256 bytes (including the newline) close the input stream:
 
 | Command | Response |
 | --- | --- |
@@ -63,7 +65,7 @@ Read one JSON object per line of stdout. Wait for `event: ready` before sending 
 | `stop 1` | `stopped` after teardown, also sent if a running session exits unexpectedly |
 | `quit` or EOF | Stop the whole VM and helpers; no profile survives |
 
-Slot numbers start at 1. Capacity is 1–3; each slot supports 16 starts per VM. No token is recycled. Invalid commands return an `error` event. Controllers must handle asynchronous `memory` and `stopped` events and EOF. Restart the pool on fatal protocol errors. Use a matched runner, boot disk and GPU bridge: the high byte of every texture generation separates consecutive occupants of one slot.
+Slot numbers start at 1. Capacity is 1–3; each slot supports 16 starts per VM. No token is recycled. Invalid commands return an `error` event. A failed launch consumes its round. When teardown is confirmed the controller reports an `error` and other slots remain available; if cleanup cannot be confirmed the whole pool exits. Controllers must handle asynchronous `memory` and `stopped` events and EOF. Restart the pool on fatal protocol errors. Use a matched runner, boot disk and GPU bridge: the high byte of every texture generation separates consecutive occupants of one slot.
 
 For **one trusted owner only**. Each slot runs its own Chromium and runner under a separate UID with fresh data, temporary storage, shared memory, PID, IPC, UTS, mount and network namespaces. Each gets a virtual NIC on a separate user-mode network. This separates guest loopback and routes, not host reachability or outbound traffic policy. The kernel, GPU, system filesystem and host services remain shared. Cgroup v2 gives each slot equal CPU weight, a 1024-task limit and a 2 GiB memory ceiling; this is not a reservation. The VM also has 1 GiB of compressed zram swap capacity, not extra physical RAM.
 
@@ -110,6 +112,6 @@ Keep relative symlinks intact when moving a portable Mac kit. Older Mac kits con
 
 ## Host encoder protocol
 
-The runner connects to the host loopback listener via QEMU user networking and sends the 64-byte encoder key. Each encoder lane serves one stream at a time. It replies with four bytes: APG1 (Windows texture), APG2 (Apple texture), APV1 (raw TCP), or APM1/APM2 (shared memory). The suffix is the maximum number of outstanding requests; replies are ordered.
+The runner connects to the host loopback listener via QEMU user networking and sends the 64-byte encoder key. Each encoder lane serves one stream at a time. A competing stream uses the guest encoder and may require pixel readback until the lane is free. It replies with four bytes: APG1 (Windows texture), APG2 (Apple texture), APV1 (raw TCP), or APM1/APM2 (shared memory). The suffix is the maximum number of outstanding requests; replies are ordered.
 
 Each request starts with five big-endian u32 values: even width, even height, fps, kbps (0 for full quality), force-IDR. APG adds a big-endian u64 generation corresponding to a marked VirGL render target. APV appends packed RGBA. APM writes the pixels to the mapping before sending the header. Each reply is a big-endian u32 length and an Annex B access unit; zero denotes a missed texture. After eight consecutive misses or a transport failure the runner falls back to local encoding. This private protocol does not change the viewer protocol.

@@ -1,5 +1,11 @@
 //! The host kit and Linux guest are built separately, but always use the same release.
-use std::{fs, path::PathBuf, process::ExitCode};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
 
 use anyhow::{Context, bail, ensure};
 use sha2::{Digest, Sha256};
@@ -25,6 +31,7 @@ pub(super) async fn launch(mut run: Run) -> anyhow::Result<ExitCode> {
                 .output()
                 .await?;
             let major = std::str::from_utf8(&version.stdout)?
+                .trim()
                 .split('.')
                 .next()
                 .and_then(|v| v.parse::<u32>().ok());
@@ -53,8 +60,10 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
     let mut cache = dirs::cache_dir()
         .context("no user cache directory")?
         .join("aperture/gpu");
-    let mut client =
-        reqwest::Client::builder().user_agent(concat!("aperture/", env!("CARGO_PKG_VERSION")));
+    let mut client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(120))
+        .user_agent(concat!("aperture/", env!("CARGO_PKG_VERSION")));
     let releases = if let Some(value) = std::env::var_os("APERTURE_GPU_RELEASES") {
         let mirror = Url::parse(value.to_str().context("invalid GPU release URL")?)?;
         let local = matches!(mirror.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback());
@@ -90,29 +99,26 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
     };
     let client = client.build()?;
     let version = aperture_release::resolve(&client, asked).await?;
-    ensure!(
-        version.starts_with(|c: char| c.is_ascii_digit())
-            && version.len() <= 100
-            && !version.ends_with('.')
-            && version
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c)),
-        "invalid GPU runtime version"
-    );
     let base = format!("{releases}/v{version}");
     let root = cache.join(platform);
+    let releases = root.join("releases");
     let mut create = fs::DirBuilder::new();
     create.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut create, 0o700);
-    create.create(root.join("releases"))?;
+    create.create(&releases)?;
 
-    let index = root.join("releases").join(format!("v{version}"));
-    let cached = index.is_file();
-    let sums = if cached {
-        fs::read_to_string(&index)?
-    } else {
-        aperture_release::checksums(&client, &base).await?
+    let index = releases.join(format!("v{version}"));
+    let _lock = install_lock(&releases.join(format!(".v{version}.lock"))).await?;
+    let (sums, cached) = match fs::read_to_string(&index) {
+        Ok(sums) => (sums, true),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            let sums = aperture_release::checksums(&client, &base).await.context(
+                "cannot fetch GPU release; use a trusted APERTURE_GPU_RELEASES mirror or a local --vm kit",
+            )?;
+            (sums, false)
+        }
+        Err(err) => return Err(err).with_context(|| format!("cannot read {}", index.display())),
     };
     let linux = format!("linux-{}", aperture_release::arch()?);
     let objects = root.join("objects");
@@ -128,7 +134,23 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
     let mesa = layer("mesa", &linux)?;
     let runner = layer("runner", &linux)?;
 
-    for (name, digest) in [&host, &boot, &session, &mesa, &runner] {
+    let host_files: &[&str] = if cfg!(windows) {
+        &[
+            "bin/qemu-system-x86_64.exe",
+            "bin/libvirglrenderer-1.dll",
+            "host-encoder.exe",
+        ]
+    } else {
+        &["bridge/qemu-system-aarch64", "kosmic.json"]
+    };
+    let layers: [(_, &[&str]); 5] = [
+        (&host, host_files),
+        (&boot, &["kernel", "initrd"]),
+        (&session, &["session.sqfs"]),
+        (&mesa, &["mesa.sqfs"]),
+        (&runner, &["runner.sqfs"]),
+    ];
+    for ((name, digest), required) in layers {
         let into = objects.join(digest);
         if !into.is_dir() {
             eprintln!("Installing {name}…");
@@ -136,22 +158,48 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
                 .await
                 .with_context(|| format!("cannot install {name}"))?;
         }
+        for file in required {
+            let path = into.join(file);
+            ensure!(
+                path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0),
+                "incomplete GPU runtime: missing or empty {}; stop all sessions and clear {} before reinstalling",
+                path.display(),
+                root.display()
+            );
+        }
     }
     if !cached {
         let temp = index.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
-        fs::write(&temp, &sums)?;
-        if let Err(err) = fs::rename(&temp, &index) {
+        if let Err(err) = fs::write(&temp, &sums).and_then(|()| fs::rename(&temp, &index)) {
             let _ = fs::remove_file(temp);
-            if !index.is_file() {
-                return Err(err.into());
-            }
+            return Err(err).with_context(|| format!("cannot save {}", index.display()));
         }
     }
-    let guest = vm::Guest {
-        boot: objects.join(boot.1),
-        session: objects.join(session.1).join("session.sqfs"),
-        mesa: objects.join(mesa.1).join("mesa.sqfs"),
-        runner: Some(objects.join(runner.1).join("runner.sqfs")),
-    };
-    Ok((objects.join(host.1), guest))
+    Ok((
+        objects.join(host.1),
+        vm::Guest {
+            boot: objects.join(boot.1),
+            session: objects.join(session.1).join("session.sqfs"),
+            mesa: objects.join(mesa.1).join("mesa.sqfs"),
+            runner: Some(objects.join(runner.1).join("runner.sqfs")),
+        },
+    ))
+}
+
+/// One installer per release. Waiting must remain interruptible on Ctrl+C.
+async fn install_lock(path: &Path) -> anyhow::Result<fs::File> {
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(fs::TryLockError::WouldBlock) => {
+                tokio::time::sleep(Duration::from_millis(100)).await
+            }
+            Err(fs::TryLockError::Error(err)) => return Err(err.into()),
+        }
+    }
 }
