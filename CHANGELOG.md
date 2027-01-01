@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0-beta.25](https://github.com/tarik02/aperture/compare/v1.0.0-beta.24...v1.0.0-beta.25) (2027-01-01)
+
+
+### Bug Fixes
+
+* **runner:** report online in proxy-only Chromium and WebKit sessions ([#397](https://github.com/tarik02/aperture/issues/397)) ([e7d95db](https://github.com/tarik02/aperture/commit/e7d95db5226c9c7d98dc70fcd5a306306e4ee54f))
+* **session:** scale the picture locally when watching from a phone or narrow window ([#399](https://github.com/tarik02/aperture/issues/399)) ([3ba6781](https://github.com/tarik02/aperture/commit/3ba67812f3b03dd40634c9b6c740b882aed7bcba))
+
+
+### Performance Improvements
+
+* **runner:** save idle memory by compiling redaction rules on first use ([#391](https://github.com/tarik02/aperture/issues/391)) ([e097b2c](https://github.com/tarik02/aperture/commit/e097b2cd84ee4034852c530420a4924e3ab47d4f))
+
 ## [1.0.0-beta.24](https://github.com/tarik02/aperture/compare/v1.0.0-beta.23...v1.0.0-beta.24) (2026-12-31)
 
 
