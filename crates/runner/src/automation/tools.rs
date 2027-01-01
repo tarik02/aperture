@@ -19,6 +19,7 @@ use crate::{
     idle::{self, Ask, IdleTabs},
     live::record::{Pointer, Recordings},
     pace::{Pace, Paced},
+    pages::Pages,
     targets::{self, Mode, Target},
 };
 
@@ -27,6 +28,7 @@ pub(super) struct TabsTool {
     pub page_mode: bool,
     pub targets: tokio::sync::watch::Receiver<Vec<Target>>,
     pub shown: targets::Tabs,
+    pub pages: Pages,
     pub idle: IdleTabs,
 }
 
@@ -199,7 +201,7 @@ impl Tool for TabsTool {
                     (None, None) => None,
                     _ => bail!("pass both `width` and `height`, or neither to give the size back"),
                 };
-                sized(&self.targets, &self.shown, &target, size).await?;
+                sized(&self.targets, &self.shown, &self.pages, &target, size).await?;
                 Ok(targets(
                     tabs.into_iter()
                         .filter(|listed| listed.tab == tab)
@@ -238,13 +240,12 @@ impl Tool for TabsTool {
     }
 }
 
-/// `browse`'s `emulate`, whose `viewport` gives the tab's window the size rather than
-/// overriding the page's: an override leaves the window, which input goes to and
-/// recordings film, at the size it had.
+/// `browse`'s `emulate`, with the same viewport as `tabs` for input and recordings.
 pub(super) struct EmulateTool {
     pub inner: Arc<dyn Tool>,
     pub targets: watch::Receiver<Vec<Target>>,
     pub shown: targets::Tabs,
+    pub pages: Pages,
 }
 
 impl EmulateTool {
@@ -327,7 +328,7 @@ impl Tool for EmulateTool {
         let tabs = ctx.browser.tabs().await?;
         let named = tabs.into_iter().find(|listed| listed.tab == tab);
         let target = named.and_then(|tab| tab.chosen).context("no such tab")?;
-        let target = sized(&self.targets, &self.shown, &target, size).await?;
+        let target = sized(&self.targets, &self.shown, &self.pages, &target, size).await?;
         let given = json!({
             "width": target.width,
             "height": target.height,
@@ -355,13 +356,14 @@ impl Tool for EmulateTool {
 pub(super) async fn sized(
     targets: &watch::Receiver<Vec<Target>>,
     shown: &targets::Tabs,
+    pages: &Pages,
     target: &str,
     size: Option<Viewport>,
 ) -> anyhow::Result<Target> {
     let page = match size {
         Some(size) => {
             let scale = size.scale.is_finite().then_some(size.scale);
-            shown.resize(target, size.width, size.height, scale, true)
+            shown.resize(target, size.width, size.height, scale, None)
         }
         None => shown.unsize(target),
     };
@@ -378,15 +380,16 @@ pub(super) async fn sized(
             })
             .cloned()
     };
-    let became = timeout(
-        Duration::from_secs(5),
-        targets.wait_for(|all| has(all).is_some()),
-    )
-    .await;
-    match became {
-        Ok(Ok(all)) => has(&all).context("no such tab"),
-        _ => bail!("the tab did not take the size in time"),
-    }
+    timeout(Duration::from_secs(5), async {
+        let target = {
+            let all = targets.wait_for(|all| has(all).is_some()).await?;
+            has(&all).context("no such tab")?
+        };
+        pages.wait_for_size(&target).await?;
+        Ok(target)
+    })
+    .await
+    .context("the tab did not take the size in time")?
 }
 
 /// Recordings of a tab, as files of the session, and what their edits show.

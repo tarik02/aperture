@@ -57,6 +57,12 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
 
+    if std::env::var_os("APERTURE_ONLINE_LINK").is_some()
+        && let Err(err) = online_link()
+    {
+        eprintln!("failed to prepare Chromium's network namespace: {err}");
+        return ExitCode::FAILURE;
+    }
     if let Some(certutil) = std::env::var_os("APERTURE_CERTUTIL")
         && let Err(err) = firefox(certutil.as_ref())
     {
@@ -91,6 +97,78 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Chromium looks for an addressed link other than loopback. Missing kernel support
+/// can cost us that signal, but failure to give up the setup privileges must stop us.
+fn online_link() -> anyhow::Result<()> {
+    use rustix::thread::{
+        CapabilitySet, CapabilitySets, capabilities, remove_capability_from_bounding_set,
+        set_capabilities,
+    };
+
+    // With --dev, bwrap's final user namespace need not own its network namespace.
+    let identity = match unshare_user(libc::CLONE_NEWNET) {
+        Ok(identity) => identity,
+        Err(err) => {
+            eprintln!("keeping bwrap's loopback only; Chromium may report offline: {err}");
+            return Ok(());
+        }
+    };
+    map_user(identity, identity)?;
+    Builder::new_current_thread()
+        .enable_io()
+        .build()?
+        .block_on(setup_links())?;
+    for capability in capabilities(None)?.effective {
+        remove_capability_from_bounding_set(capability)?;
+    }
+    set_capabilities(
+        None,
+        CapabilitySets {
+            effective: CapabilitySet::empty(),
+            permitted: CapabilitySet::empty(),
+            inheritable: CapabilitySet::empty(),
+        },
+    )?;
+    Ok(())
+}
+
+async fn setup_links() -> anyhow::Result<()> {
+    use rtnetlink::LinkUnspec;
+
+    let (connection, handle, _) = rtnetlink::new_connection()?;
+    tokio::spawn(connection);
+    let loopback = LinkUnspec::new_with_index(1).up().build();
+    handle.link().set(loopback).execute().await?;
+    if let Err(err) = dummy_link(&handle).await {
+        eprintln!("Chromium may report offline: {err}");
+    }
+    Ok(())
+}
+
+async fn dummy_link(handle: &rtnetlink::Handle) -> anyhow::Result<()> {
+    use futures_util::TryStreamExt;
+    use rtnetlink::LinkDummy;
+
+    const NAME: &str = "aperture0";
+    // Below IPv6's minimum MTU: no automatic link-local address or routes.
+    let link = LinkDummy::new(NAME).mtu(1200).up().build();
+    handle.link().add(link).execute().await?;
+    let link = handle
+        .link()
+        .get()
+        .match_name(NAME)
+        .execute()
+        .try_next()
+        .await?
+        .ok_or_else(|| io::Error::other("missing dummy link"))?;
+    handle
+        .address()
+        .add(link.header.index, [192, 0, 2, 1].into(), 32)
+        .execute()
+        .await?;
+    Ok(())
 }
 
 // Do profile writes only after entering the browser sandbox, on the mounted overlay.
@@ -180,7 +258,8 @@ fn start_relays(
     };
 
     if let Ok(user) = std::env::var("APERTURE_MAP_USER") {
-        map_user(&user)?;
+        let user = user.parse().map_err(io::Error::other)?;
+        map_user(unshare_user(0)?, (user, user))?;
     }
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let listeners = Listeners {
@@ -195,15 +274,21 @@ fn start_relays(
     Ok(())
 }
 
-fn map_user(user: &str) -> io::Result<()> {
-    // Safety: the shim is still single-threaded. Only the user namespace changes.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    if unsafe { libc::unshare(libc::CLONE_NEWUSER) } != 0 {
+type Identity = (libc::uid_t, libc::gid_t);
+
+fn unshare_user(flags: libc::c_int) -> io::Result<Identity> {
+    // Safety: the shim is still single-threaded. Only user and network namespaces change.
+    let identity = unsafe { (libc::getuid(), libc::getgid()) };
+    if unsafe { libc::unshare(libc::CLONE_NEWUSER | flags) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    Ok(identity)
+}
+
+fn map_user((uid, gid): Identity, (user, group): Identity) -> io::Result<()> {
     std::fs::write("/proc/self/setgroups", "deny")?;
     std::fs::write("/proc/self/uid_map", format!("{user} {uid} 1"))?;
-    std::fs::write("/proc/self/gid_map", format!("{user} {gid} 1"))
+    std::fs::write("/proc/self/gid_map", format!("{group} {gid} 1"))
 }
 
 async fn serve(listeners: Listeners) {

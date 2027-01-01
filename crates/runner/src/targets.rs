@@ -59,8 +59,7 @@ const STRAY_FOR: Duration = Duration::from_secs(10);
 const UNKNOWN_TAB: i64 = -1;
 
 /// The narrowest the browser makes a window, in logical pixels: asked for less, it stays
-/// this wide. A page shown as on a phone that is to be narrower is drawn larger into a
-/// window this wide.
+/// this wide. A narrower page is drawn larger into a window this wide.
 pub const NARROWEST: u32 = 500;
 
 /// The viewport a tab gets when it comes to be shown as on a phone and nobody gave it one.
@@ -113,6 +112,8 @@ pub struct Target {
     /// How many logical pixels of the window one of the page takes: more than one for a
     /// page narrower than a window gets.
     pub zoom: f64,
+    /// Picture pixels per logical window pixel, which can differ from the page's scale.
+    pub window_scale: f64,
     pub mode: Mode,
     /// The page is shown as on a phone: what the mode comes to.
     pub mobile: bool,
@@ -174,20 +175,31 @@ impl Like {
         }
     }
 
-    /// The viewport a new window starts with for this tab, accounting for the narrowest
-    /// window Chromium makes on mobile.
+    pub fn needs_emulation(&self) -> bool {
+        self.mobile || self.viewport.is_some_and(|page| page.width < NARROWEST)
+    }
+
     fn window_viewport(&self) -> Option<Viewport> {
-        let asked = self.viewport.or(self.mobile.then_some(PHONE))?.bounded();
-        if self.mobile && asked.width < NARROWEST {
-            let zoom = f64::from(NARROWEST) / f64::from(asked.width);
-            Some(Viewport {
-                width: NARROWEST,
-                height: (f64::from(asked.height) * zoom).round() as u32,
-                scale: asked.scale / zoom,
-            })
-        } else {
-            Some(asked)
-        }
+        let page = self.viewport.or(self.mobile.then_some(PHONE))?.bounded();
+        Some(chromium_window(page, self.mobile))
+    }
+}
+
+fn window_zoom(page: Viewport) -> f64 {
+    (f64::from(NARROWEST) / f64::from(page.width)).max(1.0)
+}
+
+fn chromium_window(page: Viewport, mobile: bool) -> Viewport {
+    if page.width >= NARROWEST {
+        return page;
+    }
+    let zoom = window_zoom(page);
+    let scale = page.scale / zoom;
+    Viewport {
+        width: NARROWEST,
+        height: (f64::from(page.height) * zoom).round() as u32,
+        // Chromium rounds the desktop viewport through the window's device pixels.
+        scale: if mobile { scale } else { scale.ceil() },
     }
 }
 
@@ -247,6 +259,7 @@ struct Binding {
 }
 
 struct Ready {
+    chromium: bool,
     /// Chromium's id of the window.
     chromium_window: i64,
     window: WindowId,
@@ -294,23 +307,17 @@ impl Ready {
     /// The page's viewport where it is narrower than a window gets.
     fn narrow(&self) -> Option<Viewport> {
         self.asked
-            .filter(|asked| self.mobile && asked.width < NARROWEST)
+            .filter(|asked| self.chromium && asked.width < NARROWEST)
     }
 
     /// Takes a viewport for the page, and gives the one its window gets for it.
     fn place(&mut self, asked: Viewport) -> Viewport {
         let asked = asked.bounded();
         self.asked = Some(asked);
-        match self.narrow() {
-            Some(narrow) => {
-                let zoom = f64::from(NARROWEST) / f64::from(narrow.width);
-                Viewport {
-                    width: NARROWEST,
-                    height: (f64::from(narrow.height) * zoom).round() as u32,
-                    scale: narrow.scale / zoom,
-                }
-            }
-            None => asked,
+        if self.chromium {
+            chromium_window(asked, self.mobile)
+        } else {
+            asked
         }
     }
 
@@ -322,10 +329,10 @@ impl Ready {
         }
         self.mobile = mobile;
         let next = if mobile {
-            // A viewport as narrow as a phone's was asked for a phone already: the tab
-            // keeps it, and had none of a desktop's to come back to.
+            // A phone may have sized the tab before taking it. Only a size of the
+            // tab's own is then a desktop viewport to come back to.
             let asked = self.asked.filter(|asked| asked.width < NARROWEST);
-            self.desktop = asked.is_none().then_some(now);
+            self.desktop = (self.own || asked.is_none()).then_some(now);
             asked.unwrap_or(PHONE)
         } else {
             self.desktop.take().unwrap_or(otherwise)
@@ -532,20 +539,26 @@ impl Tabs {
     }
 
     /// Gives the target's page a viewport, as near to the one asked for as it can be
-    /// given; it keeps its scale when none is named. With `own` the size is the page's
-    /// own, which watching it does not change; without, it is that of whoever holds the
-    /// tab. Gives the page's viewport, or none when there is no such target.
+    /// given; it keeps its scale when none is named. Without a holder the size is the
+    /// page's own, which watching it does not change.
     pub fn resize(
         &self,
         target: &str,
         width: u32,
         height: u32,
         scale: Option<f64>,
-        own: bool,
+        holder_phone: Option<bool>,
     ) -> Option<Viewport> {
         let mut page = None;
-        self.0.change(target, |ready, now, _| {
-            ready.own = own;
+        self.0.change(target, |ready, now, otherwise| {
+            // A resize can take the lease. Apply the holder's mode before their chosen
+            // size, or the presence update that follows can replace it with a default.
+            if let Some(phone) = holder_phone
+                && ready.mode == Mode::Auto
+            {
+                ready.show(phone, now, otherwise);
+            }
+            ready.own = holder_phone.is_none();
             let scale = scale.unwrap_or(now.scale);
             let placed = ready.place(Viewport {
                 width,
@@ -556,6 +569,29 @@ impl Tabs {
             Some(placed)
         });
         page
+    }
+
+    pub async fn wait_for_window(&self, target: &Target) -> anyhow::Result<()> {
+        if target.zoom > 1.0 {
+            let page = Viewport {
+                width: target.width,
+                height: target.height,
+                scale: target.scale,
+            };
+            let placed = chromium_window(page, target.mobile).bounded();
+            self.0
+                .compositor
+                .windows()
+                .wait_for(|windows| {
+                    windows.iter().any(|window| {
+                        window.id == target.window
+                            && (window.width, window.height, window.scale)
+                                == (placed.width, placed.height, placed.scale)
+                    })
+                })
+                .await?;
+        }
+        Ok(())
     }
 
     /// Takes the target's size of its own away: it gets the one a tab starts with, a
@@ -1308,8 +1344,8 @@ impl Inner {
                     width: page.width,
                     height: page.height,
                     scale: page.scale,
-                    zoom: narrow
-                        .map_or(1.0, |narrow| f64::from(NARROWEST) / f64::from(narrow.width)),
+                    zoom: narrow.map_or(1.0, window_zoom),
+                    window_scale: window.scale,
                     mode: ready.mode,
                     mobile: ready.mobile,
                     loaded_mobile: ready.loaded_mobile,
@@ -1416,7 +1452,7 @@ impl State {
                 aside: false,
             });
         }
-        placed.extend(self.settle(&pages).1);
+        placed.extend(self.settle_pages(&pages, false).1);
         placed
     }
 
@@ -1425,6 +1461,14 @@ impl State {
     /// targets, and the viewports their windows get where they start with one of their
     /// own: the tabs of the last run that are back, and those that start as on a phone.
     fn settle(&mut self, pages: &[Page]) -> (Vec<String>, Vec<(WindowId, Viewport)>) {
+        self.settle_pages(pages, true)
+    }
+
+    fn settle_pages(
+        &mut self,
+        pages: &[Page],
+        chromium: bool,
+    ) -> (Vec<String>, Vec<(WindowId, Viewport)>) {
         let mut fresh = Vec::new();
         let mut placed = Vec::new();
         let unresolved = pages.iter().any(|page| page.window.is_none());
@@ -1503,6 +1547,7 @@ impl State {
             };
             Self::place_in(&mut self.order, tab, after);
             let mut ready = Ready {
+                chromium,
                 chromium_window: *chromium_window,
                 window: binding.window,
                 title: String::new(),

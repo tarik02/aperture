@@ -16,6 +16,7 @@ The control plane and the node are also the flake's packages (`aperture`, `apert
 
 - **Linux, `x86_64` or `aarch64`.** Those are the systems the flake builds for.
 - **Unprivileged user namespaces, and overlayfs inside them.** A session's browser runs in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox that the node's unprivileged user makes, with the profile mounted as an overlay. That takes Linux 5.11 or newer and a kernel that does not forbid user namespaces to unprivileged users.
+- **Dummy network interfaces** (`CONFIG_DUMMY`, built in or available as a module) let Chromium report `navigator.onLine` in proxy-only sessions. Without them the proxy still works, but sites may think they are offline.
 - **PostgreSQL** for the control plane. The module runs one on the same machine unless told otherwise. The control plane brings the database to its schema when it starts.
 - **Memory.** Each session runs its own browser. The VM the modules are checked on has 4 GB and 4 cores for one session.
 - **Graphics drivers are optional.** A session draws its pages with the machine's GPU where it has one and in software where it has none.

@@ -387,11 +387,15 @@ impl TabSession {
     /// The page's pixels, which a window has more of where the page is narrower than a
     /// window gets.
     fn zoom(&self) -> f64 {
+        self.scales().0
+    }
+
+    fn scales(&self) -> (f64, f64) {
         let targets = self.targets.borrow();
         let target = targets
             .iter()
             .find(|target| target.tab == self.number && target.id == self.target);
-        target.map_or(1.0, |target| target.zoom)
+        target.map_or((1.0, 1.0), |target| (target.zoom, target.window_scale))
     }
 
     /// Waits for the tab to be free for `actor`, and takes it: the automation takes a tab
@@ -463,7 +467,7 @@ impl TabSession {
         input: Input,
         count: u64,
     ) -> DriverResult<()> {
-        let zoom = self.zoom();
+        let (zoom, window_scale) = self.scales();
         let now = self.recordings.now();
         let travelled = matches!(input, Input::PointerMotion { .. });
         let settles = matches!(input, Input::PointerButton { .. } | Input::Key { .. });
@@ -487,7 +491,13 @@ impl TabSession {
                 };
                 Some((
                     "press",
-                    json!({ "x": x / zoom, "y": y / zoom, "button": button, "count": count }),
+                    json!({
+                        "x": x / zoom,
+                        "y": y / zoom,
+                        "scale": zoom * window_scale,
+                        "button": button,
+                        "count": count,
+                    }),
                 ))
             }
             Input::PointerScroll { x, y, dx, dy, .. } => Some((

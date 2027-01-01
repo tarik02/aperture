@@ -18,7 +18,7 @@
 //! |-------------|------------------------------------------|------------------------------------|
 //! | `call`      | `tool`, `ok`, `tab`                      | a tool call that acts on a page    |
 //! | `move`      | `x`, `y`                                 | the pointer came to rest here      |
-//! | `press`     | `x`, `y`, `button`, `count`              | a mouse button went down           |
+//! | `press`     | `x`, `y`, `scale`, `button`, `count`     | a mouse button went down           |
 //! | `wheel`     | `x`, `y`, `dx`, `dy`                     | the wheel turned, by pixels        |
 //! | `caption`   | `text`, `duration_ms`                    | a text to show for that long       |
 //! | `focus`     | `rect`, `zoom`, `follow`, `track`, `ended` | a zoom, for as long as it lasted |
@@ -28,7 +28,8 @@
 //! | `speed`     | `speed`, `from`, `to`                    | a stretch the edit plays faster    |
 //! | `discard`   | `from`, `to`                             | a stretch the edit leaves out      |
 //!
-//! Positions are in the target's logical pixels. A focus's `rect` is where it began;
+//! Positions are in the target's logical pixels. A press's `scale` is the number of picture
+//! pixels per logical pixel at the time of the click. A focus's `rect` is where it began;
 //! `follow` is `element` or `pointer` when it follows one, and `track` lists `{at_ms, rect}`
 //! for where what it follows moved, `at_ms` counted from the focus's start (the pointer is
 //! a rectangle without a size). A `speed` or `discard` spans the stretch it is of, from the

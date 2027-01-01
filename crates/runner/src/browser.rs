@@ -166,7 +166,7 @@ const KEPT_FROM_OUTSIDE: [&str; 2] = ["recordings", "screenshots"];
 /// what stands between a compromised renderer and the other sessions: it sees its own
 /// profile, cache and files, the sockets of the display, of the extension's host and of its
 /// egress, and the host's system trees read only. Of `/run` it gets no more than those
-/// sockets. It has no network but a loopback of its own: what it sends goes to the egress
+/// sockets. Only its own loopback carries traffic: what it sends goes to the egress
 /// socket, and its DevTools endpoint is reached through a socket in `shared` (see the
 /// browser shim).
 pub fn start(spec: &Spec, given: &Given) -> anyhow::Result<Child> {
@@ -304,6 +304,17 @@ fn sandbox(command: &mut Command, spec: &Spec, given: &Given, home: &Path) -> an
         "--dir",
         "/run",
     ]);
+    if !spec.network.reaches_out() {
+        match spec.engine {
+            Engine::Chromium => {
+                command.args(["--setenv", "APERTURE_ONLINE_LINK", "1"]);
+            }
+            Engine::Webkit => {
+                command.args(["--setenv", "GIO_USE_NETWORK_MONITOR", "base"]);
+            }
+            Engine::Firefox => {}
+        }
+    }
     for root in SYSTEM_ROOTS {
         let there = Path::new(root).exists();
         if *root == STORE

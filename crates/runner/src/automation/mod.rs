@@ -237,6 +237,7 @@ impl Automation {
                 page_mode: session.browser.cdp().is_some(),
                 targets: targets.clone(),
                 shown: shown.clone(),
+                pages: pages.clone(),
                 idle: idle.clone(),
             }),
             Arc::new(RecordingTool(recordings.clone())),
@@ -260,6 +261,7 @@ impl Automation {
                     inner: tool,
                     targets: targets.clone(),
                     shown: shown.clone(),
+                    pages: session.pages.clone(),
                 }),
                 "fill" | "eval" => Arc::new(FromFile {
                     tool,
@@ -792,12 +794,9 @@ impl Session {
     /// its page has loaded.
     async fn open(&self, url: Option<&str>, like: Option<Like>) -> anyhow::Result<TabInfo> {
         let url = url.unwrap_or("about:blank");
-        // A page asked for before the tab is shown as on a phone would be a desktop's.
-        let first = if like.is_some_and(|like| like.mobile) {
-            "about:blank"
-        } else {
-            url
-        };
+        let emulate =
+            self.browser.cdp().is_some() && like.as_ref().is_some_and(Like::needs_emulation);
+        let first = if emulate { "about:blank" } else { url };
         let id = self.pages.open_at(first, like, None).await?;
 
         // The page is a target once its window is settled: at once where it opened in one
@@ -830,6 +829,11 @@ impl Session {
             .find(|target| target.id == id)
             .cloned();
         let opened = opened.context("the new tab closed")?;
+        if emulate {
+            timeout(TAB_READY_WITHIN, self.pages.wait_for_size(&opened))
+                .await
+                .context("the new tab did not take its size in time")??;
+        }
         // What the automation opens it acts in next.
         self.shown.watch(opened.tab);
         let tab = TabId::from(opened.tab);

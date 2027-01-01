@@ -116,9 +116,9 @@ export interface SnapshotStore {
 
 export interface FitOptions {
   /**
-   * Fit only once the tab is this member's to size: it holds the tab, or nobody holds it
-   * and nobody else watches it. Without it the fitting is the member's own doing and takes
-   * the tab as any input does.
+   * Fit when this member holds the tab. A desktop with a wide stage can also fit a
+   * free tab that nobody else watches. Without this option, fitting is an explicit
+   * request and takes the tab as any input does.
    */
   readonly whenFree?: boolean;
   /**
@@ -995,26 +995,19 @@ export const make = Effect.fn("Session.make")(function* (options: ConnectOptions
     !resting &&
     (typeof document === "undefined" || document.visibilityState !== "hidden");
 
-  /**
-   * Whether `target` is this member's to size without being asked to: it holds the tab, or
-   * nobody holds it and nobody else watches it. A tab has one size for everyone, so a
-   * window that merely opens or changes its size does not take the tab from those at work
-   * in it.
-   */
+  /** Whether this member may fit the tab without being asked to. */
   const freeTarget = (target: Target | undefined) => {
-    if (target === undefined) {
-      return false;
-    }
     const presence = snapshot.presence;
-    if (presence === undefined) {
-      return true;
+    if (target === undefined || presence === undefined) {
+      return false;
     }
     const held = presence.held.find((one) => one.tab === target.tab);
     if (held !== undefined) {
       return held.holder === presence.you;
     }
-    // A tab of a size of its own is sized by whoever holds it, not by those who watch.
-    if (target.ownSize) {
+    // Between automation calls even a desktop tab can be free. A phone or narrow
+    // stage scales the picture locally until its viewer takes the tab.
+    if (target.ownSize || snapshot.phone || (stage()?.width ?? 0) <= PHONE_WITHIN) {
       return false;
     }
     return !presence.members.some(
