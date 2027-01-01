@@ -1,0 +1,9 @@
+Private build only. This is not a complete corresponding-source distribution.
+README.txt and provenance/runtime-manifest.json describe the original WINQ archive.
+Aperture replaces bin/libvirglrenderer-1.dll and adds host-encoder.exe (APG1).
+See windows/inputs.json for pinned downloads and windows_host.py for the build recipe.
+
+Upstream QEMU, firmware, VirGL and build recipes:
+https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-source.zip
+SHA256 4991ab864011b982963634101d586c7e71d8dccfc9cdf7a5c9afc326a82ec8e1
+MSYS2 dependencies: see ../msys2-packages.txt and https://repo.msys2.org/mingw/sources/

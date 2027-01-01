@@ -1,0 +1,210 @@
+#!/bin/sh
+set -eu
+/bin/busybox --install -s /bin
+exec </dev/"$2" >/dev/"$2" 2>/dev/null
+stty -echo -onlcr icanon
+trap 'echo "POOL ERROR 0"; poweroff -f' EXIT
+
+slots=$1
+cg=/sys/fs/cgroup
+trim_idle=0
+trim_pending=0
+
+setup_slots() {
+  mount --make-rprivate /
+  mkdir -m 700 /pool-state
+  mount -t cgroup2 none "$cg"
+  echo '+cpu +pids +memory' >"$cg/cgroup.subtree_control"
+
+  cp -L /etc/passwd /passwd
+  mv -f /passwd /etc/passwd
+  for i in $(seq 1 "$slots"); do
+    echo "app$i:x:100$i:100$i:Aperture:/tmp:/bin/sh" >>/etc/passwd
+    group=$cg/app$i
+    mkdir "$group"
+    echo 1024 >"$group/pids.max"
+    echo 100 >"$group/cpu.weight"
+    echo $((2048 * 1024 * 1024)) >"$group/memory.max"
+    echo 1 >"$group/memory.oom.group"
+  done
+}
+
+setup_zram() {
+  echo zstd >/sys/block/zram0/comp_algorithm
+  echo "${1}M" >/sys/block/zram0/disksize
+  mkswap /dev/zram0 >/dev/null
+  swapon /dev/zram0
+  echo 120 >/proc/sys/vm/swappiness
+}
+
+setup_memory() {
+  for opt in $(cat /proc/cmdline); do
+    case $opt in
+      zr=*) setup_zram "${opt#zr=}" ;;
+      trim_idle) trim_idle=1 ;;
+      elastic) echo online_movable >/sys/devices/system/memory/auto_online_blocks ;;
+      ra8)
+        for file in /sys/block/vd*/queue/read_ahead_kb; do
+          echo 8 >"$file"
+        done
+        ;;
+      lean=*) export MALLOC_ARENA_MAX=2 ;;
+    esac
+  done
+}
+
+trim_if_idle() {
+  [ "$trim_pending" = 1 ] || return 0
+  trim_pending=0
+  set -- /pool-state/*.ready
+  if [ ! -e "$1" ]; then
+    echo 3 >/proc/sys/vm/drop_caches || :
+  fi
+}
+
+handshake() {
+  local proof
+  proof=$(dd if=/dev/vdc bs=1 skip=768 count=64 2>/dev/null | tr -cd '0-9a-fA-F')
+  [ "${#proof}" = 64 ]
+  echo "POOL HELLO $proof"
+  echo 'POOL READY'
+}
+
+report_memory() {
+  while :; do
+    awk '
+      /^MemTotal:/     { total = $2 }
+      /^MemAvailable:/ { avail = $2 }
+      /^some /         { some = substr($NF, 7) }
+      /^full /         { full = substr($NF, 7) }
+      END { print "POOL STAT", total, avail, some, full }
+    ' /proc/meminfo /proc/pressure/memory
+    sleep 1
+  done
+}
+
+select_slot() {
+  slot=$1
+  group=$cg/app$slot
+  nic=eth$((slot - 1))
+  state=/pool-state/$slot
+}
+
+slot_empty() {
+  grep -q '^populated 0' "$group/cgroup.events"
+}
+
+# virtio-net devices return to the initial namespace asynchronously after exit.
+stop() {
+  echo 1 >"$group/cgroup.kill" || return 1
+  for _ in $(seq 1 250); do
+    if slot_empty && [ -d "/sys/class/net/$nic" ] &&
+        { [ $# = 0 ] || ! kill -0 "$1" 2>/dev/null; }; then
+      rm -f "$state.ready" || return 1
+      trim_pending=$trim_idle
+      return 0
+    fi
+    usleep 20000
+  done
+  return 1
+}
+
+stop_slot() {
+  if stop; then
+    echo "POOL STOPPED $slot"
+  else
+    echo "POOL ERROR $slot"
+  fi
+}
+
+# The runner can also exit without a stop request.
+reap() {
+  for mark in /pool-state/*.ready; do
+    [ -f "$mark" ] || continue
+    id=${mark##*/}
+    select_slot "${id%.ready}"
+    if slot_empty; then
+      stop_slot
+    fi
+  done
+}
+
+attach_network() {
+  local net
+  for _ in $(seq 1 100); do
+    net=$(readlink "/proc/$pid/ns/net") || return 1
+    if [ "$net" != "$root_net" ]; then
+      ip link set "$nic" netns "$pid" || return 1
+      return 0
+    fi
+    usleep 10000
+  done
+  return 1
+}
+
+start() {
+  (
+    echo 0 >"$group/cgroup.procs" || exit 1
+    exec unshare -n /bin/sh -c '
+      until ip link show "$1" >/dev/null 2>&1; do usleep 10000; done
+      exec unshare -m -p -f -i -u --mount-proc /bin/sh /tenant "$2" "$3"
+    ' sh "$nic" "$slot" "$epoch"
+  ) </dev/null >/dev/null 2>&1 &
+  pid=$!
+  attach_network || return 1
+  for _ in $(seq 1 200); do
+    kill -0 "$pid" || return 1
+    if [ -f "$state.ready" ]; then
+      return 0
+    fi
+    usleep 10000
+  done
+  return 1
+}
+
+start_slot() {
+  if [ -e "$state.used-$epoch" ] || [ -e "$state.ready" ] || ! slot_empty; then
+    echo "POOL ERROR $slot"
+    return
+  fi
+  touch "$state.used-$epoch"
+  if start; then
+    echo "POOL STARTED $slot"
+  elif stop "$pid"; then
+    echo "POOL DISCARDED $slot"
+  else
+    echo "POOL ERROR $slot"
+  fi
+}
+
+dispatch() {
+  case $slot in
+    [123]) ;;
+    *) echo 'POOL ERROR 0'; return ;;
+  esac
+  if [ "$slot" -gt "$slots" ]; then
+    echo "POOL ERROR $slot"
+    return
+  fi
+
+  select_slot "$slot"
+  case $cmd:$epoch in
+    start:[0-9]|start:1[0-5]) start_slot ;;
+    stop:) stop_slot ;;
+    *) echo "POOL ERROR $slot" ;;
+  esac
+}
+
+setup_slots
+setup_memory
+root_net=$(readlink /proc/1/ns/net)
+handshake
+report_memory </dev/null &
+while :; do
+  reap
+  if read -r -t 1 cmd slot epoch; then
+    dispatch
+  else
+    trim_if_idle
+  fi
+done

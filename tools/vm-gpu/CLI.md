@@ -2,7 +2,7 @@
 
 ## Download a matched runtime
 
-On Windows x64 (WHPX, NVIDIA with NVENC API 13) or Apple Silicon (macOS 27 or later), use a CLI and release that include GPU runtime support. [Build a private release](#build-a-private-release) and set `APERTURE_GPU_RELEASES` to the trusted base URL **before** running either command:
+On Windows x64 (WHPX, NVIDIA with NVENC API 13) or Apple Silicon (macOS 27 or later), use a CLI and release that include GPU runtime support. [Build a private release](README.md#build-a-private-release) and set `APERTURE_GPU_RELEASES` to the trusted base URL **before** running either command:
 
 ```sh
 aperture run --gpu
@@ -31,24 +31,7 @@ By default, you can start several sessions from the same kit or release. They sh
 
 Single-session GPU texture mode defaults to two virtual CPUs and 2048 MiB of guest RAM. For heavier sites, try `aperture run --gpu --vm-memory 4096 --vm-cpus 4`. These options also work with `--vm DIR`; the older shared-memory transport requires its fixed RAM layout. The RAM setting does not include host graphics or encoder allocations.
 
-## Build a private release
-
-From the same checkout and version on each builder, run:
-
-| Asset | Builder | Command |
-| --- | --- | --- |
-| Windows host | x86_64 Linux | `bash tools/vm-gpu/archive.sh host files` |
-| macOS host | Apple Silicon | `bash tools/vm-gpu/archive.sh host files` |
-| Windows guest | x86_64 Linux | `bash tools/vm-gpu/archive.sh guest files` |
-| macOS guest | arm64 Linux | `bash tools/vm-gpu/archive.sh guest files` |
-
-See [.github/workflows/vm.yml](../../.github/workflows/vm.yml) for build dependencies. Hosts use the [Windows](windows/README.md) or [Mac](macos-qemu/README.md) scripts and zstd. Guests use the flake's Chromium-only runner closure, a signed Mesa closure and the Debian packages pinned in `guest-packages.txt`. The snapshot file IDs locate the packages; SHA-256 verifies them. Pin updates must be checked against the guest's kernel module list and the host's supported graphics features.
-
-To cache graphics separately, run `bash tools/vm-gpu/mesa.sh /path/to/new-directory` once per guest architecture and set `APERTURE_VM_MESA_DIR` to that trusted directory for guest builds. Keep both `mesa.sqfs` and `complete-paths`. The script packages prebuilt Mesa and shared LLVM libraries without compiling either. CI keys this cache on architecture and the script, which includes the Nix pins. Without the variable the guest builder runs the script itself.
-
-Reuse an unchanged archive **byte for byte** under its new filename (`aperture-vm-<part>-<version>-<target>.tar.zst`). Repacking the same files can change metadata and therefore the digest. For a runner-only change, keep the previous host, boot, session and Mesa archives after checking that the runtime dependencies and protocols still match.
-
-Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` there with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS` and serve the `files/` directory over HTTPS. This is the same flat asset layout as GitHub Releases. Set `APERTURE_GPU_RELEASES` to the trusted base URL **without** the version directory. Use an exact version (the CLI's version by default). For local verification only, HTTP on 127.0.0.1 is accepted. A mirror is a source of executable code; checksums from the same server cannot protect against a malicious mirror. No credentials in the URL.
+## Release cache
 
 Under the user's cache directory (LocalAppData on Windows, ~/Library/Caches on macOS), `aperture/gpu/[mirror-hash/]<platform>/releases/v<VERSION>` holds the manifest. Each installed archive is in `objects/<sha256>/` below the same platform. The host object is QEMU's working directory; look there for session files and the guest log. A private mirror cannot seed the default release cache. Stop all sessions before removing the platform directory to clear the cache. Objects can belong to several releases. Do not reuse a version for a different build.
 

@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'macOS'
         run: command -v zstd || brew install zstd
       - name: Build QEMU and encoder kit
-        run: bash tools/vm-gpu/archive.sh host "$RUNNER_TEMP/files"
+        run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"
 
   guest:
     name: GPU guest (${{ matrix.arch }})
@@ -75,11 +75,11 @@ jobs:
         id: mesa
         with:
           path: ${{ runner.temp }}/mesa
-          key: vm-mesa-${{ matrix.arch }}-${{ hashFiles('tools/vm-gpu/mesa.sh') }}
+          key: vm-mesa-${{ matrix.arch }}-${{ hashFiles('tools/vm-gpu/guest/mesa.py', 'tools/vm-gpu/guest/__init__.py') }}
       - name: Package the pinned graphics runtime
         if: steps.mesa.outputs.cache-hit != 'true'
-        run: bash tools/vm-gpu/mesa.sh "$RUNNER_TEMP/mesa"
+        run: python3 tools/vm-gpu/build.py mesa "$RUNNER_TEMP/mesa"
       - name: Build Linux guest from this checkout
         env:
           APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
-        run: bash tools/vm-gpu/archive.sh guest "$RUNNER_TEMP/files"
+        run: python3 tools/vm-gpu/build.py guest --archive "$RUNNER_TEMP/files"

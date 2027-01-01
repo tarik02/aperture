@@ -6,10 +6,10 @@ Use Windows 11 x64 with hardware virtualization and Windows Hypervisor Platform 
 
 ## Windows host on x86_64 Linux
 
-For a **private build or CI check**, start at the repository root on Ubuntu 24.04 x64 with Bash, GNU coreutils, grep, sed, tar, gzip, curl, unzip, patch, pkgconf, python3-venv, xz-utils and zstd installed:
+For a **private build or CI check**, start at the repository root on Ubuntu 24.04 x64 with GNU tar, gzip, curl, unzip, patch, pkgconf, python3-venv, xz-utils and zstd installed:
 
 ```bash
-bash tools/vm-gpu/windows/portable.sh "$PWD/kit"
+python3 tools/vm-gpu/build.py host "$PWD/kit"
 ```
 
 The destination must not exist. The script verifies and unpacks WINQ-EMU alpha10, cross-builds the [APG1 bridge](../winq4/README.md) with a temporary LLVM-MinGW UCRT toolchain and isolated Python environment (CPython 3.12–3.14), replaces `bin/libvirglrenderer-1.dll` and adds `host-encoder.exe` at the root. No guest files or CLI are included. Keep the whole directory together, including `bin/share`, `LICENSES`, `README.txt` and `provenance`. The upstream manifest describes **the original ZIP**; `provenance/aperture` records the replacement hashes, bridge sources, patches, build recipes and upstream source locations.
@@ -18,11 +18,11 @@ The destination must not exist. The script verifies and unpacks WINQ-EMU alpha10
 
 ## Guest on x86_64 Linux
 
-Use a clean checkout, Nix with flakes and a fresh scratch directory on a Linux filesystem. The commands below assume Debian trixie amd64 with Bash, GNU coreutils, findutils, grep, awk, kmod, xz-utils, cpio, gzip, squashfs-tools, skopeo and umoci installed. Start at the repository root:
+Use a clean checkout, Nix with flakes and a fresh scratch directory on a Linux filesystem. The commands below assume Debian trixie amd64 with Bash, Python 3.9+, GNU coreutils, grep, kmod, xz-utils, cpio, gzip, squashfs-tools, skopeo and umoci installed. Start at the repository root:
 
 ```bash
 set -euo pipefail
-src=$PWD/tools/vm-gpu/windows
+src=$PWD/tools/vm-gpu
 work=$(mktemp -d)
 nix build .#container --out-link "$work/stream-session"
 cd "$work"
@@ -32,18 +32,18 @@ skopeo copy docker-archive:session.tar oci:image:session
 umoci unpack --rootless --image image:session bundle
 mv bundle/rootfs root
 
-nix copy --from https://cache.nixos.org --to "local?root=$PWD/stack" \
+nix copy --from https://cache.nixos.org --to "local?root=$PWD/graphics" \
   /nix/store/1q1p6fz6s8988rgymvxx5m4hsimwz4hc-mesa-26.3.3
 
 apt download busybox-static linux-image-6.12.117+deb13-amd64
-for deb in *.deb; do dpkg-deb -x "$deb" tools; done
-bash "$src/package.sh"
+for deb in *.deb; do dpkg-deb -x "$deb" packages; done
+python3 "$src/build.py" from-oci windows
 sha256sum --check guest.sha256
 ```
 
 Build the image from this checkout so the runner, compositor, Workbench, Nix wrapper and runtime libraries match. Use a Debian snapshot if the kernel package has rotated out; the packer expects one kernel and its matching xz-compressed modules.
 
-For runner-only updates, build `nix build .#aperture-unwrapped` from the repository root and pass the absolute path to `result/bin/aperture-runner` as the argument to `package.sh`. The initrd installs this binary in tmpfs at boot, leaving the wrapper intact. Only reuse a base image when it contains the exact Nix dependencies of the new binary. The original run used `ghcr.io/tarik02/aperture-session@sha256:08f104a0feb2b07f09c697ed7e8b3fa114d2ae968a1f82611c7198d5dd5014bc` (amd64 `1.0.0-beta.22`) with a replacement runner; that stock image alone cannot send GPU generations.
+For runner-only updates, build `nix build .#aperture-unwrapped` from the repository root and pass the absolute path to `result/bin/aperture-runner` with `--runner` on the `from-oci windows` command above. The initrd installs this binary in tmpfs at boot, leaving the wrapper intact. Only reuse a base image when it contains the exact Nix dependencies of the new binary. The original run used `ghcr.io/tarik02/aperture-session@sha256:08f104a0feb2b07f09c697ed7e8b3fa114d2ae968a1f82611c7198d5dd5014bc` (amd64 `1.0.0-beta.22`) with a replacement runner; that stock image alone cannot send GPU generations.
 
 The second read-only disk supplies Mesa 26.3.3 with VirGL, which the image's slim Mesa lacks. Use the signed closure above, not the build machine's graphics drivers. The guest uses `VIRGL_DEBUG=nocoherent` for pixel transfer and `switch_root` so bubblewrap can create its user namespace.
 

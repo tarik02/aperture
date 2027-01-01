@@ -4,7 +4,7 @@ For one watched window per session and up to three concurrent sessions of one tr
 
 ## Cross-build on Linux
 
-For the full [Windows host kit](../windows/README.md), `portable.sh` automates these steps. To build just the DLL and helper, use a scratch directory on x86_64 Linux with Bash, CPython 3.12–3.14, curl, GNU tar, patch, sha256sum, sed, pkgconf, zstd, xz and LLVM-MinGW UCRT on PATH. The toolchain tested on Debian trixie was `llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz` from [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215), SHA256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Put its `bin` first on PATH. From the repository root:
+For the full [Windows host kit](../windows/README.md), `python3 tools/vm-gpu/build.py host DIR` automates these steps. To build just the DLL and helper, use a scratch directory on x86_64 Linux with CPython 3.12–3.14, curl, GNU tar, gzip, patch, pkgconf, zstd and LLVM-MinGW UCRT on PATH. The toolchain tested on Debian trixie was `llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz` from [mstorsjo/llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215), SHA256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Put its `bin` first on PATH. From the repository root:
 
 ```bash
 set -euo pipefail
@@ -12,7 +12,7 @@ work=$(mktemp -d)
 python3 -m venv "$work/venv"
 . "$work/venv/bin/activate"
 python -m pip --isolated install --only-binary=:all: --require-hashes -r tools/vm-gpu/winq4/requirements.txt
-bash tools/vm-gpu/winq4/build.sh "$work/out"
+python3 tools/vm-gpu/build.py windows-bridge "$work/out"
 ```
 
 The output directory must not exist. The script downloads and checksums source archives and headers, applies the nine WINQ patches to its pinned VirGL fork, then applies `renderer.patch` and builds the DLL with Meson. `exports.def` matches this QEMU executable's imports. Venus and the renderer's own video backend are disabled. `helper.patch` modifies **copies** of the original TCP encoder in `../encode/{server,windows}.c`. Do not pre-apply it: the build uses `patch --forward` and fails if already applied. The resulting helper only speaks APG1.
