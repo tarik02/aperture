@@ -1,0 +1,20 @@
+Aperture's own session on the M6, 2027-01-02. VA-API: POC_VIDEO_ASYNC=1 and POC_VIRGL_TIMELINE=1.
+bench.mjs of aperture-vm-macos-evidence-20261231/pipe received, pool/decode.py counted.
+
+single       unique/s  frames  repeated
+va-api 1080p 1  60.05    479    0
+va-api 1080p 2  60.12    479    0
+va-api 1080p 3  59.83    477    0
+bridge 1080p 1  60.01    479    0
+bridge 1080p 2  58.41    466    0
+bridge 1080p 3  59.84    478    0
+va-api 4K 1     37.57    396   21
+va-api 4K 2     36.62    390   25
+va-api 4K 3     37.63    401   26
+bridge 4K 1     38.63    384    0
+bridge 4K 2     38.22    381    0
+bridge 4K 3     39.10    390    0
+
+pool of three at 4K, unique/s in total, two rounds a start, three starts, alternating
+va-api 37.5 39.3 47.3 45.4 46.2 40.5   (3335 frames, 285 repeated, none backwards)
+bridge 33.1 42.1 37.5 35.6 35.2 37.0   (2604 frames, 2 repeated, none backwards)

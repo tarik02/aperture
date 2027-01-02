@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""measure.py OUT.jsonl [MODE...]: every scenario three times, on the host and in the guest."""
+"""measure.py OUT.jsonl [MODE...]: every scenario three times, on the host (Linux) and in the guest.
+
+Runs beside linux/run.sh or macos/vm.sh, and starts the guest itself, once a mode."""
 import json
 import os
 import subprocess
@@ -16,9 +18,13 @@ SCENARIOS = {
     'draw+1x1080@60': ['-draw 1 -f 60', f'{ENCODE} -f 60'],
     'draw+1x4k': ['-draw 1 -f 60', f'{ENCODE} {UHD}'],
     '3x1080@60': [f'{ENCODE} -f 60'] * 3,
+    '2x4k': [f'{ENCODE} {UHD}'] * 2,
     '3x4k': [f'{ENCODE} {UHD}'] * 3,
     '6x1080': [f'{ENCODE}'] * 6,
 }
+MAC = sys.platform == 'darwin'
+SCRIPT = './vm.sh' if MAC else './run.sh'
+GUEST = '. /root/env.sh; ' if MAC else ''
 MODES = {
     'host': None,
     'sync': ({}, ''),
@@ -32,21 +38,26 @@ SECONDS = 6
 def run(mode: str, guest_env: str, programs: list[str]) -> list[dict]:
     where = 'host' if mode == 'host' else 'ssh'
     line = ' & '.join(f'{guest_env}vaapi-bench -t {SECONDS} -name {i} {p} 2>/dev/null' for i, p in enumerate(programs))
-    out = subprocess.run(['./run.sh', where, f'({line}; wait)'], capture_output=True, text=True, timeout=180).stdout
+    out = subprocess.run([SCRIPT, where, f'{GUEST if where == "ssh" else ""}({line}; wait)'], capture_output=True, text=True, timeout=180).stdout
     return [json.loads(one) for one in out.splitlines() if one.startswith('{')]
 
 
 def main() -> None:
-    chosen = sys.argv[2:] or list(MODES)
+    chosen = sys.argv[2:] or [m for m in MODES if m != 'host' or not MAC]
     with open(sys.argv[1], 'a') as out:
         for mode in chosen:
             guest_env = ''
             if MODES[mode]:
                 env, guest_env = MODES[mode]
-                subprocess.run(['./run.sh', 'stop'], capture_output=True)
+                if MAC:
+                    env = {'POC_ENV': ' '.join(f'{k}={v}' for k, v in env.items())}
+                subprocess.run([SCRIPT, 'stop'], capture_output=True)
                 time.sleep(2)
-                subprocess.run(['./run.sh', 'start'], env=os.environ | env, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run([SCRIPT, 'start'], env=os.environ | env, check=True, stdout=subprocess.DEVNULL)
+            only = os.environ.get('ONLY', '').split()
             for name, programs in SCENARIOS.items():
+                if only and name not in only:
+                    continue
                 for repeat in range(ROUNDS):
                     got = run(mode, guest_env, programs)
                     row = dict(mode=mode, scenario=name, repeat=repeat, load=os.getloadavg()[0], results=got)

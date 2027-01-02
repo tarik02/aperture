@@ -5,7 +5,7 @@
   outputs =
     { self, nixpkgs }:
     let
-      system = "x86_64-linux";
+      build = system: rec {
       pkgs = nixpkgs.legacyPackages.${system};
       gst = with pkgs.gst_all_1; [
         gstreamer
@@ -48,6 +48,13 @@
         $CC -O2 -Wall -shared -fPIC -I${pkgs.virglrenderer}/include/virgl \
           ${./video-shim.c} -o $out/lib/video-shim.so
       '';
+      guest-tools = pkgs.buildEnv {
+        name = "guest-tools";
+        paths = [ bench pkgs.libva-utils pkgs.ffmpeg-headless pkgs.strace pkgs.python3 ] ++ gst;
+      };
+      };
+      inherit (build "x86_64-linux") pkgs gst bench renderer mesa shim;
+      system = "x86_64-linux";
       guest = nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
@@ -100,6 +107,10 @@
           paths = [ bench pkgs.libva-utils pkgs.ffmpeg-headless pkgs.perf pkgs.intel-gpu-tools pkgs.python3 ];
         };
         ihd = pkgs.intel-media-driver;
+      };
+      # For the guest on a Mac, built inside it.
+      packages.aarch64-linux = {
+        inherit (build "aarch64-linux") mesa guest-tools;
       };
     };
 }
