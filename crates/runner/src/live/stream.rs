@@ -189,6 +189,11 @@ impl Streams {
         Ok(subscription)
     }
 
+    /// Whether frames of this format are encoded on the host of the VM the session runs in.
+    pub fn on_host(&self, format: Format) -> bool {
+        self.host.is_some() && format == Format::H264
+    }
+
     /// Watches the window for the encoder it goes to, as whoever watches it has it drawn at
     /// once: for the host's where there is one, else for this machine's best. None when that
     /// is yet to be found.
@@ -198,7 +203,7 @@ impl Streams {
     ) -> Result<(Frames, Option<Encoder>), aperture_compositor::Error> {
         let compositor = self.compositor.clone();
         let pool = self.pool.clone();
-        if key.format == Format::H264
+        if self.on_host(key.format)
             && let Some(host) = self.host.clone()
             && let Ok(Some(textures)) = compositor.host_textures(key.window).await
         {
