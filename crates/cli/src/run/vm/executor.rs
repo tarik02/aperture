@@ -58,16 +58,6 @@ impl Executor {
         Ok(created.session.id)
     }
 
-    pub async fn open_demo(&self, session: &str) -> anyhow::Result<()> {
-        self.post(
-            &format!("/sessions/{session}/targets"),
-            &json!({"url": "http://127.0.0.2:8081/"}),
-        )
-        .await
-        .context("failed to open the demo")?;
-        Ok(())
-    }
-
     async fn post(&self, path: &str, body: &Value) -> anyhow::Result<Vec<u8>> {
         let answer = self
             .http

@@ -82,28 +82,13 @@ python3 tools/vm-gpu/build.py host "$kit"
 
 The builder checks the SHA-256 of every archive against `bottles.json` before extraction. The [milesbuckton tap](https://github.com/milesbuckton/homebrew-qemu-virgl) publishes a mutable `latest` release only. If those files change, the build fails; review new binaries before changing pins. The builder ad-hoc signs private copies and verifies the hypervisor entitlement. It runs both QEMU binaries with `--version` only on macOS 27+, so older arm64 CI runners can package without launching QEMU.
 
-Add the Linux guest files at the kit root. For a local standalone demo, also build the matching CLI with Rust:
+Add the Linux guest files (`kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and `runner.sqfs`) at the kit root. Build the matching CLI with Rust:
 
 ```sh
 cargo build --locked --release -p aperture-cli
 install -m 700 target/release/aperture "$kit/aperture"
-install -m 700 tools/vm-gpu/macos-qemu/start-gpu.command "$kit/start-gpu.command"
 ```
 
 **Redistribution:** this private build retains the bottles' notices and receipts in `opt/`, and Aperture's license and adapter sources in `LICENSES/` and `provenance/`. It is not a complete source distribution. Before publishing, audit third-party notices and provide corresponding sources and build scripts for QEMU (GPLv2), other copyleft dependencies and the Linux guest.
 
-### Linux guest
-
-Build the session's image on an arm64 Linux machine from the same checkout, and unpack it into `root/` of an empty scratch directory as in the [Linux packaging steps](../windows/README.md#guest-on-x86_64-linux). Then, in that directory:
-
-1. Extract Debian arm64 `busybox-static` (trixie) and `linux-base-7.3.8+deb13-arm64`, `linux-binary-7.3.8+deb13-arm64`, `linux-modules-7.3.8+deb13-arm64` (trixie-backports) with `dpkg-deb -x FILE.deb packages`. The host packaging tools are Python 3.9+ with `lzma`, `kmod`, GNU `cpio`, `gzip`, `squashfs-tools` and GNU coreutils. This step works on x86_64. The pinned QEMU advertises `blob-alignment=on`: Venus needs Linux 7.2+ and Mesa 26.2.4+ to align guest allocations to the Mac's 16 KiB pages.
-2. Fetch the signed guest graphics closure with `nix copy --from https://cache.nixos.org --to "local?root=$PWD/graphics" /nix/store/wdx1npjfcx030xp7qn67xw4v92s40k18-mesa-26.2.5`. If using another machine, transfer `graphics/nix/store` preserving symlinks. The packer includes only paths missing from `root/nix/store`.
-3. Run:
-
-   ```sh
-   python3 /path/to/tools/vm-gpu/build.py from-oci macos
-   ```
-
-   Copy `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and `guest.sha256` to the kit. No host filesystems are shared.
-
-Run `./start-gpu.command` in the kit. Add `--no-open` for automation. While somebody watches a session, standard error says `APG3 VideoToolbox H.264`. The client chooses the viewport and frame rate.
+Run `./aperture run --vm .` in the kit. Add `--no-open` for automation. While somebody watches a session, standard error says `APG3 VideoToolbox H.264`. The client chooses the viewport and frame rate.

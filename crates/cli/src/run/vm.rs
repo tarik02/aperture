@@ -154,13 +154,7 @@ impl Vm {
             };
         }
         let id = self.executor.create_session().await?;
-        let tab = if run.demo {
-            self.executor.open_demo(&id).await?;
-            2
-        } else {
-            1
-        };
-        let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab={tab}&token={token}");
+        let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab=1&token={token}");
         print(&workbench)?;
         if !run.no_open {
             super::open(&workbench);

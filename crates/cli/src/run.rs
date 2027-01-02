@@ -55,7 +55,7 @@ pub struct Run {
     vm: Option<PathBuf>,
     /// Serve the VM's executor instead of one session: prints its address and token as one
     /// line of JSON, and runs until its input closes. Takes a pipe, not a terminal.
-    #[arg(long, conflicts_with_all = ["demo", "no_open"])]
+    #[arg(long, conflicts_with = "no_open")]
     vm_serve: bool,
     /// The VM's memory in MiB. 2048 by default, and 3072 with `--vm-serve`.
     #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=16384))]
@@ -63,9 +63,6 @@ pub struct Run {
     /// The VM's virtual processors.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
     vm_cpus: Option<u32>,
-    /// Open the kit's WebGL demo inside the session.
-    #[arg(long)]
-    demo: bool,
     /// Run the session in a container where it could run here as well. The default on
     /// macOS and Windows.
     #[arg(long)]
@@ -187,7 +184,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if let Some(kit) = &run.vm {
         return vm::run(kit, &vm::Guest::local(kit), &run).await;
     }
-    let vm_options = run.demo || run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_serve;
+    let vm_options = run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_serve;
     if run.gpu
         && cfg!(any(windows, target_os = "macos"))
         && !run.requests_container()
@@ -197,7 +194,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     }
     anyhow::ensure!(
         !vm_options,
-        "--demo, --vm-memory, --vm-cpus and --vm-serve require --vm or the Windows or Apple Silicon GPU runtime"
+        "--vm-memory, --vm-cpus and --vm-serve require --vm or the Windows or Apple Silicon GPU runtime"
     );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
