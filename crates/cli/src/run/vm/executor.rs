@@ -1,16 +1,26 @@
-//! The VM's executor, by its Connect API in JSON (`proto/aperture/executor/v1`).
+//! Minimal Connect JSON client for the VM's executor (`proto/aperture/executor/v1`).
 
 use std::time::Duration;
 
 use anyhow::{Context, bail};
 use aperture_vm::Secret;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 pub struct Executor {
     pub url: String,
     pub token: Secret,
     http: reqwest::Client,
+}
+
+#[derive(Serialize)]
+struct CreateSessionRequest {
+    limits: SessionLimits,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionLimits {
+    memory_bytes: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +46,7 @@ impl Executor {
     }
 
     pub async fn healthy(&self) -> bool {
-        // QEMU may take a connection before the guest has a network, and leave it open.
+        // QEMU's user-mode port forward accepts TCP before the guest binds 7900.
         self.http
             .get(format!("{}/health", self.url))
             .timeout(Duration::from_millis(750))
@@ -45,12 +55,14 @@ impl Executor {
             .is_ok_and(|answer| answer.status().is_success())
     }
 
-    /// Starts a session that may use all of the VM, and says its ID.
+    /// Starts a single session allowed to use all VM memory and returns its ID.
     pub async fn create_session(&self) -> anyhow::Result<String> {
         let created = self
             .post(
                 "/aperture.executor.v1.ExecutorService/CreateSession",
-                &json!({"limits": {"memoryBytes": "0"}}),
+                &CreateSessionRequest {
+                    limits: SessionLimits { memory_bytes: "0" },
+                },
             )
             .await
             .context("failed to create a session")?;
@@ -58,7 +70,7 @@ impl Executor {
         Ok(created.session.id)
     }
 
-    async fn post(&self, path: &str, body: &Value) -> anyhow::Result<Vec<u8>> {
+    async fn post<T: Serialize>(&self, path: &str, body: &T) -> anyhow::Result<Vec<u8>> {
         let answer = self
             .http
             .post(format!("{}{path}", self.url))

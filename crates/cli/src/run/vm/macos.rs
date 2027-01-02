@@ -26,6 +26,7 @@ pub struct Host {
 
 impl Host {
     pub async fn start(_kit: &Path) -> anyhow::Result<Self> {
+        crate::run::runtime::check_macos_version().await?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         Ok(Self {
