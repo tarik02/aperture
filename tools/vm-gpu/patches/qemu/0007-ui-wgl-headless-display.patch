@@ -160,10 +160,10 @@ index 39829a2..1a4e612 100644
    dbus_ss = ss.source_set()
 diff --git a/ui/wgl-headless.c b/ui/wgl-headless.c
 new file mode 100644
-index 0000000..d957a22
+index 0000000..6735123
 --- /dev/null
 +++ b/ui/wgl-headless.c
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,320 @@
 +/*
 + * Headless WGL display backend for Windows.
 + *
@@ -177,6 +177,7 @@ index 0000000..d957a22
 +#include "qemu/osdep.h"
 +#include "qemu/error-report.h"
 +#include "qemu/module.h"
++#include "system/system.h"
 +#include "ui/console.h"
 +
 +#include <windows.h>
