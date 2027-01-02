@@ -25,6 +25,7 @@ DXMT = OPT / 'virglrenderer/libexec/dxmt/lib/libdxmt-native.dylib'
 BRIDGE = Path('bridge')
 GPU_QEMU = BRIDGE / QEMU.name
 GPU_RENDERER = BRIDGE / 'renderer.dylib'
+SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'metal.m', 'rings.c', 'server.c']
 
 
 def install_bottle(item: tuple[str, dict[str, str]]) -> None:
@@ -40,13 +41,11 @@ def install_bottle(item: tuple[str, dict[str, str]]) -> None:
 
 def build_bridge(reclaim: bool) -> None:
     BRIDGE.mkdir()
-    run('xcrun', 'clang', '-O3', '-Wall', '-fobjc-arc', '-c', SRC / 'metal.m',
-        '-o', 'metal.o', cwd=BRIDGE)
     run(
-        'xcrun', 'clang', '-O3', '-Wall', '-DGL_GLEXT_PROTOTYPES', '-dynamiclib',
-        '-I../opt/libepoxy-angle/include', '-I../opt/libangle/include',
-        SRC / 'angle.c', SRC / 'capture.c', SRC / 'sink.c',
-        '-L../opt/libangle/lib', '-lEGL', '-lGLESv2', 'metal.o',
+        'xcrun', 'clang', '-O3', '-Wall', '-fobjc-arc', '-DGL_GLEXT_PROTOTYPES', '-dynamiclib',
+        '-I', ROOT, '-I../opt/libepoxy-angle/include', '-I../opt/libangle/include',
+        *(SRC / source for source in SOURCES),
+        '-L../opt/libangle/lib', '-lEGL', '-lGLESv2',
         '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'CoreVideo',
         '-framework', 'CoreMedia', '-framework', 'CoreFoundation', '-framework', 'VideoToolbox',
         f'-Wl,-reexport_library,../{EPOXY}', '-Wl,-headerpad_max_install_names',
@@ -176,10 +175,10 @@ def package_sources(reclaim: bool) -> None:
 
     copy_files(KIT / 'LICENSES/aperture', ROOT.parents[1] / 'LICENSE')
     provenance = KIT / 'provenance/aperture'
-    sources = ['bottles.json', 'host.py', 'angle.c', 'capture.c', 'metal.m', 'sink.c', 'sink.h']
+    sources = ['bottles.json', 'host.py', *SOURCES, 'encoder.h', 'rings.h', 'server.h']
     if reclaim:
         sources.extend(['qemu-hvf.patch', 'reclaim.py', 'reclaim.json'])
-    copy_files(provenance, ROOT / 'build_support.py', *(SRC / name for name in sources))
+    copy_files(provenance, ROOT / 'build_support.py', ROOT / 'protocol.h', *(SRC / name for name in sources))
     (provenance / 'SOURCES.txt').write_text(
         'Private build only. This is not a complete corresponding-source distribution.\n'
         'See opt/*/{INSTALL_RECEIPT.json,sbom.spdx.json} for upstream versions and sources,\n'

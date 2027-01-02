@@ -1,6 +1,8 @@
 #import <Metal/Metal.h>
 #include <pthread.h>
 #include <CoreVideo/CoreVideo.h>
+#include "encoder.h"
+
 static id<MTLDevice> gpu;
 static id<MTLCommandQueue> queue;
 static id<MTLComputePipelineState> pipeline;
