@@ -30,7 +30,7 @@ TCP on the host's loopback. Integers are big-endian.
 1. The client sends the encoder key, 64 bytes. A wrong one closes the connection.
 2. The server answers `APG3`.
 3. Each request is 36 bytes: u32 width, height, frames a second, kbit/s, and whether the frame is to be a keyframe; u64 source and generation. Width and height are even, from 2 to 4096; a texture with an odd last row or column loses it. Zero kbit/s is the best quality.
-4. Each answer, in the order of the requests, is a u32 length and as many bytes of H.264 in Annex B, constrained baseline, BT.709. Keyframes carry their parameter sets. Length zero means that the texture was gone and nothing was encoded.
+4. Each answer, in the order of the requests, is a u32 length and as many bytes of H.264 in Annex B, constrained baseline, BT.709. Keyframes carry their parameter sets, which say that no frame is reordered: without that, Chrome's hardware decoder shows each one six frames late. Length zero means that the texture was gone and nothing was encoded.
 
 A connection is an encoder, and may have two requests waiting. Several connections may read one source at different qualities, and none evicts another. When the hardware has no encoder to spare, the connection closes after the handshake without an answer. A change of size, rate or bitrate starts the encoder anew, with a keyframe.
 

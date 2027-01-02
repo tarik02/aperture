@@ -61,6 +61,8 @@ static void configure(NV_ENC_CONFIG *config, const Settings *settings) {
         .colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709,
         .transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709,
         .colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709,
+        // A decoder that is not told that no frame is reordered keeps several back: Chrome's six.
+        .bitstreamRestrictionFlag = 1,
     };
 }
 

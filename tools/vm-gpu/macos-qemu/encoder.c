@@ -169,6 +169,12 @@ static bool to_annex_b(Encoder *encoder, CMSampleBufferRef sample, const unsigne
         CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 1, &pps, &pps_length, NULL, NULL) ||
         header != sizeof START)
         return false;
+    uint8_t told[HEADER_MOST];
+    size_t told_length = header_without_reordering(sps, sps_length, told);
+    if (told_length) {
+        sps = told;
+        sps_length = told_length;
+    }
     size_t size = CMBlockBufferGetDataLength(block);
     size_t sets = 2 * sizeof START + sps_length + pps_length;
     if (!size || size + sets > LARGEST_FRAME || !reserve(encoder, sets + size))
