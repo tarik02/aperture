@@ -170,9 +170,12 @@ static void close_nvenc(Encoder *encoder) {
 
 static const EncoderKind NVENC = {encode, close_nvenc};
 
+static INIT_ONCE nvenc_load_once = INIT_ONCE_STATIC_INIT;
+
+void nvenc_preload(void) { InitOnceExecuteOnce(&nvenc_load_once, load, NULL, NULL); }
+
 Encoder *nvenc_open(const Gpu *gpu, const Settings *settings, ID3D11Texture2D *input) {
-    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
-    InitOnceExecuteOnce(&once, load, NULL, NULL);
+    nvenc_preload();
     Nvenc *nvenc = loaded ? calloc(1, sizeof *nvenc) : NULL;
     if (!nvenc)
         return NULL;

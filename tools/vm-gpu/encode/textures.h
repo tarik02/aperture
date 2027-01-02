@@ -17,8 +17,9 @@ typedef struct {
 
 typedef enum { TEXTURE_THERE, TEXTURE_MISSED, TEXTURE_UNAVAILABLE } Presence;
 
-// Once, before QEMU starts.
-bool textures_start(const char key[KEY]);
+// Once, before QEMU starts (create = true), or on restart to attach to existing shared memory.
+bool textures_start(const char key[KEY], bool create);
+bool textures_bridge_ready(void);
 
 // Waits a moment for a texture that is not there yet.
 Presence textures_wait(Texture texture);

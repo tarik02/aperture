@@ -2,6 +2,7 @@
 // VirGL's render thread, with the context that drew current.
 #include "producer.h"
 #include "bridge.h"
+#include "virglrenderer.h"
 #include <GL/wglext.h>
 
 // A source that published nothing for this long gives way to a new one.
@@ -312,7 +313,30 @@ void apv_marker(const void *owner, const char *message, size_t length, GLuint fr
 }
 
 void apv_forget(const void *owner) {
+    if (!gpu.bridge.shared)
+        return;
+    if (!owner) {
+        for (unsigned n = 0; n < RINGS; ++n)
+            forget(n);
+        if (gpu.interop) {
+            gpu.close(gpu.interop);
+            gpu.interop = NULL;
+        }
+        if (gpu.context) {
+            ID3D11DeviceContext_Release(gpu.context);
+            gpu.context = NULL;
+        }
+        if (gpu.device) {
+            ID3D11Device_Release(gpu.device);
+            gpu.device = NULL;
+        }
+        return;
+    }
     for (unsigned n = 0; n < RINGS; ++n)
         if (gpu.targets[n].owner == owner)
             forget(n);
+}
+
+__attribute__((constructor)) static void register_apv_bridge(void) {
+    virgl_renderer_set_apv_callbacks(apv_marker, apv_forget);
 }
