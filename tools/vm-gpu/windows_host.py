@@ -152,6 +152,12 @@ def make_pc_relocatable(sysroot: Path) -> None:
         pc.write_text(text)
 
 
+def build_win_iconv(src: Path, sysroot: Path, env: dict[str, str]) -> None:
+    run('x86_64-w64-mingw32-clang', '-O2', '-c', 'win_iconv.c', '-o', 'win_iconv.o', cwd=src, env=env)
+    run('x86_64-w64-mingw32-ar', 'rcs', sysroot / 'lib/libiconv.a', 'win_iconv.o', cwd=src, env=env)
+    copy_files(sysroot / 'include', src / 'iconv.h')
+
+
 def build_zlib(src: Path, sysroot: Path, env: dict[str, str]) -> None:
     objs: list[str] = []
     for name in ZLIB_SOURCES:
@@ -363,10 +369,14 @@ def build_base(base_dir: Path, toolchain_dir: Path) -> None:
             fetch_cached(pin['url'], pin['sha256'], target, dl_cache)
             copy_files(lic / 'khronos', target)
 
-        # 2. zlib (static)
+        # 2. zlib + win-iconv (static)
         zlib_src = extract(get_dep('zlib.tar.xz'), work / 'zlib')
         build_zlib(zlib_src, sysroot, env)
         copy_license_files(lic / 'zlib', zlib_src, 'LICENSE')
+
+        iconv_src = extract(get_dep('win-iconv.tar.gz'), work / 'win-iconv')
+        build_win_iconv(iconv_src, sysroot, env)
+        copy_license_files(lic / 'win-iconv', iconv_src, 'readme.txt')
 
         # 3. proxy-libintl (static)
         intl_src = extract(get_source('proxy-libintl'), work / 'proxy-libintl')

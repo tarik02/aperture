@@ -19,6 +19,12 @@
       "license": "MIT",
       "url": "https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz",
       "sha256": "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b"
+    },
+    "win-iconv.tar.gz": {
+      "version": "0.0.11",
+      "license": "Public-Domain",
+      "url": "https://github.com/win-iconv/win-iconv/archive/refs/tags/v0.0.11.tar.gz",
+      "sha256": "d42528544c8eb29d5711288efd8bd8838ac512f8942e37871203237597b5cb6d"
     }
   },
   "headers": {
