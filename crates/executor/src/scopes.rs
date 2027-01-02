@@ -10,27 +10,15 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
 };
 
 use tokio::process::Command;
 use tracing::warn;
 
-use crate::limits::Limits;
+use crate::{groups::Usage, limits::Limits};
 
 const CGROUPS: &str = "/sys/fs/cgroup";
 const SLICE: &str = "aperture-sessions.slice";
-
-/// What a session uses.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Usage {
-    pub memory: u64,
-    pub memory_peak: u64,
-    pub cpu: Duration,
-    pub tasks: u64,
-    /// Processes of the session the kernel killed because the session was out of memory.
-    pub oom_kills: u64,
-}
 
 pub struct Scopes {
     systemd_run: PathBuf,
@@ -125,28 +113,7 @@ impl Scopes {
         if group.file_name()? != Self::unit(id).as_str() {
             return None;
         }
-        let number = |file: &str| -> Option<u64> {
-            fs::read_to_string(group.join(file))
-                .ok()?
-                .trim()
-                .parse()
-                .ok()
-        };
-        // A line `<key> <number>` of a file of them.
-        let keyed = |file: &str, key: &str| -> Option<u64> {
-            let content = fs::read_to_string(group.join(file)).ok()?;
-            content.lines().find_map(|line| {
-                let (name, value) = line.split_once(' ')?;
-                (name == key).then(|| value.trim().parse().ok())?
-            })
-        };
-        Some(Usage {
-            memory: number("memory.current")?,
-            memory_peak: number("memory.peak").unwrap_or_default(),
-            cpu: Duration::from_micros(keyed("cpu.stat", "usage_usec").unwrap_or_default()),
-            tasks: number("pids.current").unwrap_or_default(),
-            oom_kills: keyed("memory.events", "oom_kill").unwrap_or_default(),
-        })
+        Usage::of(&group)
     }
 
     /// The sessions that have a scope, whatever runs in it.

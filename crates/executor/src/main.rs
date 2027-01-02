@@ -2,6 +2,8 @@
 #![allow(refining_impl_trait_internal, refining_impl_trait_reachable)]
 
 mod asked;
+mod cgroups;
+mod groups;
 mod limits;
 mod metrics;
 mod previews;
@@ -14,7 +16,12 @@ mod proto {
     connectrpc::include_generated!();
 }
 
-use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::Context;
 use aperture_gateway::{Listen, Origin, auth::Keys};
@@ -28,6 +35,8 @@ use clap::Parser;
 use tracing::{info, warn};
 
 use crate::{
+    cgroups::Cgroups,
+    groups::Groups,
     limits::Limits,
     registration::Registration,
     scopes::Scopes,
@@ -94,6 +103,10 @@ struct Arguments {
     /// The token requests carry. Generated into the data directory by default.
     #[arg(long, env = "APERTURE_TOKEN_FILE")]
     token_file: Option<PathBuf>,
+    /// What a local VM's launcher tells its guest, a file or a disk: the token, in place of
+    /// a token file's, and the encoder of the VM's host.
+    #[arg(long, env = "APERTURE_VM_CONFIG", conflicts_with_all = ["token_file", "ticket_key"])]
+    vm_config: Option<PathBuf>,
     /// The public key tickets are signed with: Ed25519, as PEM. A ticket lets one person
     /// into one session; none are taken without a key.
     #[arg(long, env = "APERTURE_TICKET_KEY")]
@@ -107,6 +120,16 @@ struct Arguments {
     /// executor runs under: its user's, or the system's for root.
     #[arg(long, env = "APERTURE_SESSION_SCOPES")]
     session_scopes: bool,
+    /// Run each session in a control group of its own, as with `--session-scopes`, where
+    /// there is no systemd: below this directory of a cgroup v2, which is delegated to
+    /// the executor's user and which the executor is started in.
+    #[arg(
+        long,
+        env = "APERTURE_SESSION_CGROUPS",
+        value_name = "DIR",
+        conflicts_with = "session_scopes"
+    )]
+    session_cgroups: Option<PathBuf>,
     #[arg(long, env = "APERTURE_SYSTEMD_RUN", default_value = "systemd-run")]
     systemd_run: PathBuf,
     #[arg(long, env = "APERTURE_SYSTEMCTL", default_value = "systemctl")]
@@ -120,7 +143,8 @@ struct Arguments {
     #[arg(long, env = "APERTURE_SESSION_SWAP", value_parser = limits::size)]
     session_swap: Option<u64>,
     /// The processors' worth of time a session may use, such as `2` or `1.5`, unless it
-    /// has a limit of its own. Takes `--session-scopes`, as the other limits do.
+    /// has a limit of its own. Takes `--session-scopes` or `--session-cgroups`, as the other
+    /// limits do.
     #[arg(long, env = "APERTURE_SESSION_CPUS")]
     session_cpus: Option<f64>,
     /// The processes and threads a session may have, unless it has a limit of its own.
@@ -214,16 +238,31 @@ async fn main() -> anyhow::Result<()> {
     };
     let store = Store::open(&data_dir)
         .with_context(|| format!("failed to open the store {}", data_dir.display()))?;
-    let keys = Keys::read(
-        &arguments
-            .token_file
-            .unwrap_or_else(|| data_dir.join("token")),
-        arguments.ticket_key.as_deref(),
-        Box::new(|session| Some(sessions::path(session))),
-    )?;
+    let place = Box::new(|session: &str| Some(sessions::path(session)));
+    let (keys, host_video) = match &arguments.vm_config {
+        Some(path) => {
+            let config = vm_config(path)
+                .with_context(|| format!("failed to read the VM's {}", path.display()))?;
+            let keys = Keys {
+                token: Arc::from(config.token.expose()),
+                tickets: None,
+                place,
+                names: false,
+            };
+            (keys, config.host_video)
+        }
+        None => {
+            let token_file = arguments
+                .token_file
+                .unwrap_or_else(|| data_dir.join("token"));
+            let keys = Keys::read(&token_file, arguments.ticket_key.as_deref(), place)?;
+            (keys, None)
+        }
+    };
     let setup = arguments
         .options
-        .setup(aperture_runner::Features::default(), None)?;
+        .setup(aperture_runner::Features::default(), None)?
+        .with_host_video(host_video);
     let limits = Limits {
         memory: arguments.session_memory,
         swap: arguments.session_swap,
@@ -239,7 +278,7 @@ async fn main() -> anyhow::Result<()> {
     }
     .over(Limits::default());
     limits.check().map_err(anyhow::Error::msg)?;
-    let scopes = if arguments.session_scopes {
+    let groups = if arguments.session_scopes {
         let scopes = Scopes::new(
             options::executable(&arguments.systemd_run)?,
             options::executable(&arguments.systemctl)?,
@@ -247,11 +286,15 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("sessions cannot run as scopes")?;
         info!("sessions run as scopes of their own");
-        Some(scopes)
+        Some(Groups::Scopes(scopes))
+    } else if let Some(delegated) = &arguments.session_cgroups {
+        let cgroups = Cgroups::new(delegated).context("sessions cannot run in control groups")?;
+        info!(below = %delegated.display(), "sessions run in control groups of their own");
+        Some(Groups::Cgroups(cgroups))
     } else {
         anyhow::ensure!(
             !limits.on_resources(),
-            "limits on what sessions use take --session-scopes"
+            "limits on what sessions use take --session-scopes or --session-cgroups"
         );
         None
     };
@@ -318,7 +361,7 @@ async fn main() -> anyhow::Result<()> {
             limits,
             recordings_check: arguments.recordings_check,
             idle_check: arguments.idle_check,
-            scopes,
+            groups,
         },
     ));
     // Before anyone is told of the sessions: what the sweep stops is not told as running.
@@ -411,6 +454,12 @@ async fn main() -> anyhow::Result<()> {
         })
         .await?;
     Ok(())
+}
+
+fn vm_config(path: &Path) -> anyhow::Result<aperture_vm::Config> {
+    let config = aperture_vm::Config::from_disk(fs::File::open(path)?)?;
+    anyhow::ensure!(!config.token.expose().is_empty(), "it has no token");
+    Ok(config)
 }
 
 fn xdg(variable: &str, fallback: &str) -> anyhow::Result<PathBuf> {

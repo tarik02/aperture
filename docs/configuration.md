@@ -174,19 +174,20 @@ Register the client at the provider with the redirect address `<publicUrl>/api/a
 
 ### Limits
 
-Resource limits need `APERTURE_SESSION_SCOPES`, which runs each session as a systemd scope of its own, `aperture-session-<id>.scope` in `aperture-sessions.slice`. The executor refuses to start with a resource limit and no scopes. The scopes are those of the systemd manager the executor runs under.
+Resource limits need a control group for each session. `APERTURE_SESSION_SCOPES` has systemd make them: each session is a scope of its own, `aperture-session-<id>.scope` in `aperture-sessions.slice`, of the systemd manager the executor runs under. On a machine without systemd, `APERTURE_SESSION_CGROUPS` names a cgroup v2 directory the executor makes them below. Start the executor in that group, and give its user the directory and its `cgroup.procs` and `cgroup.subtree_control`. The executor refuses to start with a resource limit and neither of the two.
 
 | Variable | Type | Default | |
 |---|---|---|---|
 | `APERTURE_SESSION_SCOPES` | flag | off | Run each session as a systemd scope |
+| `APERTURE_SESSION_CGROUPS` | directory | none | Run each session in a control group below this one, without systemd |
 | `APERTURE_SESSION_MEMORY` | size, such as `4G` | none | The memory a session may use. One that needs more loses a process, most likely a tab |
 | `APERTURE_SESSION_SWAP` | size | none | The swap a session with a memory limit may use on top of it |
 | `APERTURE_SESSION_CPUS` | number, such as `2` or `1.5` | none | The processors' worth of time a session may use |
 | `APERTURE_SESSION_TASKS` | integer | none | The processes and threads a session may have |
-| `APERTURE_RECORDINGS_CHECK` | time, such as `10m` | `10m` | How often the sessions at rest are looked at for recordings and screenshots kept longer than [`recordingRetention`](#settings) says, which are removed. This one needs no scopes |
+| `APERTURE_RECORDINGS_CHECK` | time, such as `10m` | `10m` | How often the sessions at rest are looked at for recordings and screenshots kept longer than [`recordingRetention`](#settings) says, which are removed. This one needs no control groups |
 | `APERTURE_TAB_CLOSE_AFTER` | time, such as `15m` | `15m` | How long a tab a session's automation opens may sit unused before it closes by itself, unless the automation asks for another time; `0s` for never. A session the control plane's [setting](#settings) `tabAutoCloseAfter` says otherwise of has that instead |
 | `APERTURE_TAB_CLOSE_MOST` | time | none | The longest a session's automation may ask a tab to sit unused. A session the setting `tabAutoCloseMax` says otherwise of has that instead |
-| `APERTURE_SUSPEND_IDLE_AFTER` | time, such as `30m` | none | How long nobody may use a session before it is suspended. It is resumed when someone reaches it again. This one needs no scopes. A session the control plane's [setting](#settings) `suspendIdleAfter` says otherwise of has that instead |
+| `APERTURE_SUSPEND_IDLE_AFTER` | time, such as `30m` | none | How long nobody may use a session before it is suspended. It is resumed when someone reaches it again. This one needs no control groups. A session the control plane's [setting](#settings) `suspendIdleAfter` says otherwise of has that instead |
 
 None of these has a module option: set them in `services.aperture.node.environment`.
 

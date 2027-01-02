@@ -123,6 +123,7 @@ dependencies = [
  "url",
  "uuid",
  "webbrowser",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -145,6 +146,7 @@ dependencies = [
  "aperture-gateway",
  "aperture-runner",
  "aperture-store",
+ "aperture-vm",
  "axum",
  "buffa",
  "buffa-types",
