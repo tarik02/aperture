@@ -56,7 +56,7 @@ The second read-only disk supplies Mesa 26.3.3 with VirGL, which the image's sli
    ```
 
    Copy `target\x86_64-pc-windows-msvc\release\aperture.exe` into the private directory, along with `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and `guest.sha256` from the Linux scratch directory.
-2. **Manual assembly only:** Download [WINQ-EMU alpha10 portable](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-portable.zip) from `omacom/try-omarchy-windows` v1.0.0. Check `Get-FileHash -Algorithm SHA256` against `c8207fc496b50cfeebd8eaa242d09672fe4e0436f7a5af9f619443eb1d5710cc` **before** extracting. Keep the archive's README, licenses, provenance, DLLs and firmware together. The kit should now contain `bin/qemu-system-x86_64.exe` and `bin/share`. The CLI uses SDL with OpenGL, whose window the bridge keeps hidden; this build crashed with EGL headless.
+2. **Manual assembly only:** Download [WINQ-EMU alpha10 portable](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-portable.zip) from `omacom/try-omarchy-windows` v1.0.0. Check `Get-FileHash -Algorithm SHA256` against `c8207fc496b50cfeebd8eaa242d09672fe4e0436f7a5af9f619443eb1d5710cc` **before** extracting. Keep the archive's README, licenses, provenance, DLLs and firmware together. The kit should now contain `bin/qemu-system-x86_64.exe` and `bin/share`. The CLI uses SDL with OpenGL; this build crashed with EGL headless.
 3. **Manual assembly only:** For host encoding, [build and install the matching VirGL library and encoder](../winq4/README.md) together.
 4. In the kit directory run:
 

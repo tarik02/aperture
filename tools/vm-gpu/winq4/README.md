@@ -5,7 +5,6 @@
 - `renderer.patch` hands the guest's markers to the bridge.
 - `producer.c` is the bridge. It copies the marked framebuffer into D3D11 textures that the [encoder](../encode/README.md) opens by name.
 - `bridge.h` is the memory the two processes share: which textures each source has now.
-- `window.c` keeps QEMU's window off the screen.
 - `exports.def` matches what this QEMU imports.
 
 ## Textures
@@ -17,10 +16,6 @@ Each of up to 16 sources has a texture shared with GL and two copies for the enc
 A source that published nothing for 30 seconds gives way when a new one comes. A session's textures go with its VirGL context.
 
 The encoder makes the shared memory and has to start before QEMU. Both files have to come from one build.
-
-## No window
-
-QEMU draws through WGL, for which SDL makes it a window. The library hooks the thread that makes it, and takes the order to show itself out of every change of the window's place. Nothing of it depends on time. QEMU also keeps its processor share and timers, which Windows 11 cuts for a process whose windows are hidden.
 
 ## Build on Linux
 
