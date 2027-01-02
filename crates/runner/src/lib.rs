@@ -109,6 +109,9 @@ pub struct Spec {
     /// its pages. On the CPU without.
     #[serde(default)]
     pub gpu: bool,
+    /// The encoder of the machine whose VM the session runs in.
+    #[serde(default)]
+    pub host_video: Option<aperture_vm::HostVideo>,
     /// Local addresses and networks the browser may reach; the rest of what is local to
     /// the node is refused it.
     pub egress_allow: Vec<String>,

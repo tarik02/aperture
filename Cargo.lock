@@ -101,6 +101,7 @@ dependencies = [
  "anyhow",
  "aperture-release",
  "aperture-tunnel",
+ "aperture-vm",
  "base64 0.23.1",
  "clap",
  "data-encoding",
@@ -213,6 +214,7 @@ dependencies = [
  "aperture-gateway",
  "aperture-release",
  "aperture-tunnel",
+ "aperture-vm",
  "async-trait",
  "axum",
  "base64 0.23.1",
@@ -294,6 +296,15 @@ dependencies = [
  "tokio-util",
  "tokio-yamux",
  "tracing",
+]
+
+[[package]]
+name = "aperture-vm"
+version = "1.0.0-beta.24"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

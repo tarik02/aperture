@@ -129,6 +129,7 @@ pub struct Setup {
     rtc_advertised_ips: Vec<IpAddr>,
     cursor_theme: Option<PathBuf>,
     gpu: bool,
+    host_video: Option<aperture_vm::HostVideo>,
     egress_allow: Vec<String>,
     network: Network,
     browser_args: Vec<String>,
@@ -220,6 +221,7 @@ impl Options {
             rtc_advertised_ips: self.rtc_advertised_ips,
             cursor_theme: self.cursor_theme,
             gpu: !self.no_gpu,
+            host_video: None,
             egress_allow: self.egress_allow,
             browser_args: self.browser_args,
             upload_most: Some(self.upload_most).filter(|&most| most > 0),
@@ -235,6 +237,11 @@ impl Options {
 }
 
 impl Setup {
+    pub fn with_host_video(mut self, host_video: Option<aperture_vm::HostVideo>) -> Self {
+        self.host_video = host_video;
+        self
+    }
+
     pub fn engines(&self) -> impl Iterator<Item = Engine> {
         Engine::value_variants()
             .iter()
@@ -291,6 +298,7 @@ impl Setup {
             rtc_advertised_ips: self.rtc_advertised_ips.clone(),
             cursor_theme: self.cursor_theme.clone(),
             gpu: self.gpu,
+            host_video: self.host_video.clone(),
             egress_allow: self.egress_allow.clone(),
             proxy: proxy::Config::default(),
             network: self.network,
