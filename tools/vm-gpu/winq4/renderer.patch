@@ -1,3 +1,43 @@
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -290,6 +290,10 @@
+ libvirglrenderer = library(
+    'virglrenderer',
+    virglrenderer_sources,
++   'producer.c',
++   'window.c',
++   vs_module_defs : 'exports.def',
++   link_args : ['-lbcrypt', '-ldxguid', '-ld3d11', '-ldxgi', '-lopengl32', '-luser32'],
+    include_directories: [inc_gallium, inc_configuration],
+    dependencies : [virgl_depends, libvirgl_dep, drm_uapi_dep],
+    version : binary_age.to_string() + '.'
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -61,6 +61,7 @@
+ #include "virgl_fence.h"
+ #include "virgl_resource.h"
+ #include "virgl_util.h"
++#include "producer.h"
+
+ struct global_state {
+    bool client_initialized;
+@@ -575,7 +576,7 @@
+       break;
+    case VIRTGPU_DRM_CAPSET_VENUS:
+       *max_ver = 0;
+-      *max_size = vkr_get_capset(NULL, state.flags);
++      *max_size = 0;
+       break;
+    case VIRTGPU_DRM_CAPSET_DRM:
+       *max_ver = 0;
+@@ -820,6 +821,7 @@
+     * that's intentional -- the runtime owns the elevated rate for as long
+     * as virglrenderer is loaded, which is the entire QEMU session. */
+    timeBeginPeriod(1);
++   apv_keep_window_hidden();
+ #endif
+
+    /* VIRGL_RENDERER_THREAD_SYNC is a hint and can be silently ignored */
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
 @@ -61,6 +61,7 @@
@@ -29,26 +69,3 @@
      VREND_DEBUG(dbg_khr, ctx, "MARKER: '%.*s'\n", length, message);
 
  #ifdef ENABLE_TRACING
---- a/src/meson.build
-+++ b/src/meson.build
-@@ -290,6 +290,9 @@
- libvirglrenderer = library(
-    'virglrenderer',
-    virglrenderer_sources,
-+   'producer.c',
-+   vs_module_defs : 'exports.def',
-+   link_args : ['-lbcrypt', '-ldxguid', '-ld3d11', '-ldxgi', '-lopengl32'],
-    include_directories: [inc_gallium, inc_configuration],
-    dependencies : [virgl_depends, libvirgl_dep, drm_uapi_dep],
-    version : binary_age.to_string() + '.'
---- a/src/virglrenderer.c
-+++ b/src/virglrenderer.c
-@@ -575,7 +575,7 @@
-       break;
-    case VIRTGPU_DRM_CAPSET_VENUS:
-       *max_ver = 0;
--      *max_size = vkr_get_capset(NULL, state.flags);
-+      *max_size = 0;
-       break;
-    case VIRTGPU_DRM_CAPSET_DRM:
-       *max_ver = 0;

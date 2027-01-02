@@ -27,7 +27,7 @@ The launcher passes QEMU, in its environment:
 | `APERTURE_HOST_ENCODER=fd:N` | The inherited loopback socket to listen on |
 | `APERTURE_PARENT=fd:N` | The read end of a pipe whose other end only the launcher has. QEMU ends when it closes, however the launcher ended |
 
-A kept surface is 32 MiB at 3840×2160. Two are kept for each source, and up to two more are in use while several encoders read it. A source that nobody has read or drawn for 30 seconds is let go once a connection ends. An M6 gave 29 VideoToolbox sessions of 1280×720 at once; GPU time and the render thread run out long before. Prefer 1080p for several viewers.
+A kept surface is 32 MiB at 3840×2160. Two are kept for each source, and up to two more are in use while several encoders read it. A source that nobody has read or drawn for 30 seconds is let go once a connection ends. An M6 gave about 30 VideoToolbox sessions of 1280×720 at once; GPU time and the render thread run out long before. Prefer 1080p for several viewers.
 
 ## No window
 

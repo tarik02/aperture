@@ -9,3 +9,6 @@ void apv_marker(const void *owner, const char *message, size_t length, GLuint fr
 
 // For a sub-context that is about to end, and still current.
 void apv_forget(const void *owner);
+
+// Has QEMU take its held window for shown. Called on the thread that made it.
+void apv_keep_window_hidden(void);
