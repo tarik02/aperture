@@ -66,6 +66,8 @@ static void configure(NV_ENC_CONFIG *config, const Settings *settings) {
         h264->repeatSPSPPS = 1;
         h264->entropyCodingMode = NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC;
         h264->h264VUIParameters = BT709;
+        // A decoder that is not told that no frame is reordered keeps several back: Chrome's six.
+        h264->h264VUIParameters.bitstreamRestrictionFlag = 1;
     } else {
         NV_ENC_CONFIG_HEVC *hevc = &config->encodeCodecConfig.hevcConfig;
         config->profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;

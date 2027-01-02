@@ -184,6 +184,12 @@ static size_t parameter_sets(const Kind *kind, CMFormatDescriptionRef format, un
         int header;
         if (kind->parameter_set(format, i, &set, &length, &count, &header) || header != sizeof START)
             return 0;
+        uint8_t told[HEADER_MOST];
+        size_t told_length = header_without_reordering(set, length, told);
+        if (told_length) {
+            set = told;
+            length = told_length;
+        }
         if (into) {
             memcpy(into + size, START, sizeof START);
             memcpy(into + size + sizeof START, set, length);
