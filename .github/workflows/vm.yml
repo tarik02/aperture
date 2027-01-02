@@ -23,7 +23,8 @@ concurrency:
   group: vm-${{ github.ref }}
   cancel-in-progress: true
 
-# Build and check the archives, but do not distribute the third-party binaries.
+# Build and check the archives. Only the layers of what Aperture publishes anyway are handed
+# out: the kernel, BusyBox and QEMU need their sources beside them.
 jobs:
   host:
     name: GPU host (${{ matrix.platform }})
@@ -85,3 +86,12 @@ jobs:
         env:
           APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
         run: python3 tools/vm-gpu/build.py guest --archive "$RUNNER_TEMP/files"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vm-layers-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/files/v*/aperture-vm-runner-*.tar.zst
+            ${{ runner.temp }}/files/v*/aperture-vm-session-*.tar.zst
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
