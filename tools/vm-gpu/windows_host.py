@@ -45,18 +45,24 @@ def load_pins() -> tuple[dict, dict]:
     return sources, inputs
 
 
-def fetch_cached(url: str, sha256: str, dest: Path, cache: Path | None = None) -> Path:
+def fetch_cached(
+    url: str, sha256: str, dest: Path, cache: Path | None = None, *, alt_sha256: str | None = None,
+) -> Path:
+    allowed = {sha256, *([alt_sha256] if alt_sha256 else [])}
     if cache is not None:
         cached = cache / f'{sha256}-{dest.name}'
-        if cached.is_file() and checksum(cached) == sha256:
+        if cached.is_file() and checksum(cached) in allowed:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(cached, dest)
             return dest
-        fetch(url, sha256, dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    run('curl', '-fsSL', '--retry', '3', '-o', dest, url)
+    got = checksum(dest)
+    if got not in allowed:
+        raise ValueError(f'{dest.name}: SHA-256 mismatch (got {got})')
+    if cache is not None:
         cache.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(dest, cached)
-        return dest
-    fetch(url, sha256, dest)
+        shutil.copy2(dest, cache / f'{sha256}-{dest.name}')
     return dest
 
 
@@ -331,12 +337,20 @@ def build_base(base_dir: Path, toolchain_dir: Path) -> None:
         env = build_env(llvm, venv, sysroot)
         cross = write_cross_file(work / 'cross.ini', sysroot)
 
+        # gitlab.freedesktop.org serves .tar.gz and .tar.bz2 from a shared CDN key.
+        GITLAB_ALT = {
+            'libslirp': '32e0e5d31dc7ff32356a7e60e482d30423662c2bfc54483bddba503db7bc132d',
+        }
+
         def get_source(name: str) -> Path:
             pin = sources[name]
             ext = '.tar.xz' if pin['url'].endswith('.tar.xz') else (
                 '.tar.bz2' if pin['url'].endswith('.tar.bz2') else '.tar.gz'
             )
-            return fetch_cached(pin['url'], pin['sha256'], work / f'{name}{ext}', dl_cache)
+            return fetch_cached(
+                pin['url'], pin['sha256'], work / f'{name}{ext}', dl_cache,
+                alt_sha256=GITLAB_ALT.get(name),
+            )
 
         def get_dep(name: str) -> Path:
             pin = inputs['deps'][name]

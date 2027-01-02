@@ -238,7 +238,10 @@ impl Encoder {
         let bound: u16 = line.trim_end().parse().context("it said no port")?;
         ensure!(bound != 0 && line.ends_with('\n'), "it said no port");
         if let Some(expected) = port {
-            ensure!(bound == expected, "helper bound port {bound}, expected {expected}");
+            ensure!(
+                bound == expected,
+                "helper bound port {bound}, expected {expected}"
+            );
         }
         Ok(Self {
             helper,
