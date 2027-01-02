@@ -228,26 +228,10 @@ static bool is_loopback(int fd) {
            address.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
 }
 
-static void *watch_parent(void *argument) {
-    int fd = (int)(intptr_t)argument;
-    char byte;
-    ssize_t count;
-    while ((count = read(fd, &byte, 1)) > 0 || (count < 0 && errno == EINTR)) {
-    }
-    _exit(0);
-}
-
 const char *server_texture_key(void) { return texture_key; }
 
 void server_start(void) {
-    const char *parent = getenv("APERTURE_PARENT"), *address = getenv("APERTURE_HOST_ENCODER");
-    if (parent) {
-        int fd = inherited(parent);
-        if (fd < 0 || !start_thread(watch_parent, (void *)(intptr_t)fd)) {
-            fprintf(stderr, "APERTURE_PARENT is not a descriptor\n");
-            _exit(1);
-        }
-    }
+    const char *address = getenv("APERTURE_HOST_ENCODER");
     if (!address)
         return;
     const char *key = getenv("APERTURE_TEXTURE_KEY");
