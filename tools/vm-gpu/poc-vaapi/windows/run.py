@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 SSH = r'C:\Windows\System32\OpenSSH\ssh.exe'
+CHECK = Path(__file__).with_name('check.py')
 QUIET = 0x08000000  # CREATE_NO_WINDOW
 UHD = '-w 3840 -h 2160'
 ENCODE = {'vaapi': '-e vah264enc', 'bridge': '-bridge 1'}
@@ -28,6 +29,9 @@ SCENARIOS = {
     'proof': ['{e} -n 240 -k 30 -b 20000 -change 120,5000 -o /tmp/{p}.h264'],
     'proof4k': ['{e} ' + UHD + ' -n 240 -k 60 -o /tmp/{p}.h264'],
 }
+# Three encoders at 4K at once, killed at work. The bench goes by the name of its wrapped program, cut off after 15.
+KILLED = ("for i in $(seq 20); do for n in 1 2 3; do vaapi-bench -t 20 -w 3840 -h 2160 -e vah264enc >/dev/null 2>&1 & done; "
+          "sleep 1.$((RANDOM % 900 + 100)); pkill -9 -x .vaapi-bench-wr && echo -n .; wait; done 2>/dev/null")
 ENV = {'sync': {}, 'async': {'POC_VIDEO_ASYNC': '1'}, 'timelines': {'POC_VIDEO_ASYNC': '1'}}
 
 kit, out, mode, rounds = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3], int(sys.argv[4])
@@ -60,10 +64,10 @@ def until_ssh(port, vm):
     raise SystemExit('the guest did not come up')
 
 
-def guest(port, line, seconds=60):
+def guest(port, line, seconds=60, stdin=b''):
     return sp.run([SSH, '-q', '-i', str(kit / 'key'), '-p', str(port), '-o', 'StrictHostKeyChecking=no',
                    '-o', 'UserKnownHostsFile=NUL', '-o', 'BatchMode=yes', 'root@127.0.0.1', line],
-                  stdin=sp.DEVNULL, capture_output=True, timeout=seconds, creationflags=QUIET)
+                  input=stdin, capture_output=True, timeout=seconds, creationflags=QUIET)
 
 
 def main():
@@ -98,6 +102,10 @@ def main():
         with open(out, 'a') as file:
             for turn in range(rounds):
                 for name in chosen:
+                    if name == 'killed':
+                        done = guest(ssh_port, f'{before} {KILLED}', 120)
+                        say('killed', done.stdout.decode().strip(), 'QEMU', vm.poll() or 'goes on')
+                        continue
                     for path in ('vaapi', 'bridge') if turn % 2 else ('bridge', 'vaapi'):
                         programs = [p.format(e=ENCODE[path], p=f'{name}-{path}') for p in SCENARIOS[name]]
                         line = ' & '.join(f'vaapi-bench -t 6 -name {i} {p}' if '-n ' not in p else f'vaapi-bench -name {i} {p}'
@@ -114,11 +122,15 @@ def main():
                             say('FAILED', re.sub(r'[0-9a-f]{64}', '…', done.stderr.decode(errors='replace'))[-1500:])
                             if vm.poll() is not None:
                                 return False
-                        for p in programs:
-                            if '-o ' in p and results:
-                                target = p.split('-o ')[1].split()[0]
-                                picture = guest(ssh_port, f'cat {target}; rm {target}')
-                                out.with_name(f'{mode}-{Path(target).name}').write_bytes(picture.stdout)
+                        for p, result in zip(programs, results):
+                            if '-o ' not in p:
+                                continue
+                            say('  ', {k: v for k, v in result.items() if k.startswith(('mbit', 'keys', 'missed'))})
+                            size = result['size'].replace('x', ' ')
+                            target = p.split('-o ')[1].split()[0]
+                            seen = guest(ssh_port, f'{before} python3 - {target} {size}; rm {target}', 90, CHECK.read_bytes())
+                            say('  ', seen.stdout.decode().strip() or seen.stderr.decode()[-500:])
+                            good &= seen.returncode == 0
                         if name == 'draw':
                             break  # nothing is encoded: one path is enough
         return good

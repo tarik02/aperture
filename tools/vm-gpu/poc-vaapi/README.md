@@ -1,6 +1,6 @@
 # Proof of concept: VA-API over VirGL in place of the texture bridge
 
-Aperture's unmodified runner, in a Linux guest without the private bridge, finds `vah264enc` by itself and gives it the compositor's DMA-BUF (`input=Gpu { layout: 0 }`). The host encodes the texture with VideoToolbox or Intel's VA-API. **It works only with patches on both sides**; no stock combination got a picture through. Measured on 2027-01-02, on Linux and macOS.
+Aperture's unmodified runner, in a Linux guest without the private bridge, finds `vah264enc` by itself and gives it the compositor's DMA-BUF (`input=Gpu { layout: 0 }`). The host encodes the texture with VideoToolbox or Intel's VA-API. **It works only with patches on both sides**; no stock combination got a picture through. Measured on 2027-01-02 on Linux, macOS and Windows.
 
 ## What had to be patched
 
@@ -42,6 +42,16 @@ VideoToolbox alone, without a VM, gives 101 at 4K. The last column is of the fin
 | 3 × 4K | 148 | 51 | 46 | 46 |
 | Draws only, beside 1 × 4K: p95 | 1.6 ms | 29 ms | 14 ms | 4.9 ms |
 
+| Windows, RTX 5070 Ti | Synchronous | The bridge beside it | Asynchronous, own timelines | The bridge beside it |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 1080p | 185 | 290 | 256 | 274 |
+| 1 × 4K | 75 | 95 | 95 | 114 |
+| 3 × 4K | 152 | 357 | **367** | **395** |
+| Draws only, beside 1 × 4K: p95 | 8.8 ms | 3.0 ms | 5.8 ms | 2.1 ms |
+| One picture holds VirGL's thread | 5 to 9 ms | 0.3 ms | 0.24 ms | 0.26 ms |
+
+The bridge here is the one of `feat/gpu-vm-next` at 64510e74, in the same VM and in turns with VA-API, from the same program with one picture on its way at a time; Aperture allows the bridge two. The owner's Unity took 1 to 3 cores meanwhile, so compare only the columns that stand side by side. The synchronous figures are from before each encoder had a D3D11 device of its own. On one common device three asynchronous encoders held VirGL's thread for 3.6 ms a picture, since NVENC keeps the device's lock while it works. At the same quantizer VA-API's stream has 92 Mbit/s and the bridge's 114; why is open, and the quality was not compared.
+
 nimbus had other work (load 4 to 37), so differences of 20 % mean nothing there. Three 4K streams stay far behind the host although VirGL's thread is at 15 % of a core: probably the iGPU's 3D engine, which converts and copies in the guest's way, where the host uses a fixed unit. Not proven.
 
 **One picture holds VirGL's thread** for 10 to 15 ms on Intel and 5 to 11 ms on the M6 when synchronous, and for about 0.5 and 1 ms when not. That thread is QEMU's main loop.
@@ -63,7 +73,7 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 ## Open before it is more than this
 
 - **Linux still has the unsafe asynchronous path.** It keeps pointers to the guest's memory while it encodes, so a guest that frees the buffer meanwhile makes the host write into freed memory. On macOS and Windows the encoder writes into memory of its own, and VirGL's thread copies it over after it has looked the guest's buffer up again (`vrend_video_async.h`). On Linux QEMU another thread retires the fences, which this does not cover.
-  Tested on the M6 with `macos/killed.sh`: 120 encoders at 4K were killed at work, 83 of them with pictures on their way, and in 4 cases the buffer was gone when its picture was there. QEMU went on, and the stream after that was right in all 360 pictures. The Mac's figures above are from before this change and have to be measured again: the day it was made the Mac was too busy.
+  Tested on the M6 with `macos/killed.sh`: 120 encoders at 4K were killed at work, 83 of them with pictures on their way, and in 4 cases the buffer was gone when its picture was there. QEMU went on, and the stream after that was right in all 360 pictures. On Windows `run.py … killed` did the same with 60 encoders, twice. The Mac's figures above are from before this change and have to be measured again: the day it was made the Mac was too busy.
 - H.264 constrained baseline alone. Other profiles get wrong headers on Intel.
 - VideoToolbox has no constant quantizer; the average bitrate of Aperture's bridge stands in.
 - The colour matrix is marked as BT.709 whatever the guest converted with. Small windows were not checked.
@@ -80,7 +90,7 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 3. `./vm.sh start`, unpack `linux/` into `/root/src` of the guest and `macos/env.sh` into `/root`, and there `nix build path:.#mesa path:.#guest-tools -o /root/result`.
 4. `./measure.py out.jsonl`, or for Aperture's own session `./runner.sh prepare KIT`, `./vm.sh stop`, and `POC_ENV=POC_VIDEO_ASYNC=1 TIMELINE=1 ./runner.sh start`.
 
-**Windows**, where nothing of it has run yet. The guest's planes go through `WGL_NV_DX_interop2` into D3D11 textures, two draws join them to NV12, and NVENC encodes that. The same library has the texture bridge of `feat/gpu-vm-next`, so that both take turns in one VM.
+**Windows:** the guest's planes go through `WGL_NV_DX_interop2` into D3D11 textures, two draws join them to NV12, and NVENC encodes that. The same library has the texture bridge of `feat/gpu-vm-next`, so that both take turns in one VM.
 
 1. `windows/build.sh NEXT OUT` on Linux, with a checkout of that branch. Put the library into `bin/` of the Windows kit and `host-encoder.exe` beside it.
 2. `windows/guest-disk.sh KEY.pub linux/` on Linux, and `initrd.py squashfs` with the amd64 packages. Put `root.sqfs`, `initrd`, `kernel` and `key` into the kit.

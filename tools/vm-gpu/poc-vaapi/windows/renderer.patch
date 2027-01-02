@@ -98,10 +98,10 @@ index 2e11d79..54616a9 100644
  
 diff --git a/src/vrend/virgl_video_nvenc.c b/src/vrend/virgl_video_nvenc.c
 new file mode 100644
-index 0000000..46c0296
+index 0000000..9141940
 --- /dev/null
 +++ b/src/vrend/virgl_video_nvenc.c
-@@ -0,0 +1,711 @@
+@@ -0,0 +1,788 @@
 +/* NVENC for virgl_video.h: H.264 from the guest's planes without their pixels passing through
 + * the CPU. vrend_video.c copies each plane into a texture that GL shares with D3D11; two draws
 + * join them to the NV12 that NVENC reads. A proof of concept: constrained baseline, no decoding. */
@@ -136,6 +136,10 @@ index 0000000..46c0296
 +/* A picture on its way: from VirGL's thread to the encoder's, and back to the pool. */
 +struct slot {
 +    ID3D11Texture2D *nv12;
++    /* Passes the texture from VirGL's device (0) to the encoder's (1) and back. */
++    IDXGIKeyedMutex *ours, *encoders;
++    HANDLE shared;
++    ID3D11Texture2D *input; /* the same, on the encoder's device */
 +    ID3D11RenderTargetView *views[2];
 +    NV_ENC_REGISTERED_PTR registered;
 +    struct settings settings;
@@ -159,7 +163,9 @@ index 0000000..46c0296
 +    GLuint names[2];
 +    bool locked;
 +
-+    /* Of the encoder's thread while it runs. */
++    /* Of the encoder's thread while it runs. NVENC holds the lock of its device while it works, so each
++     * encoder has one of its own: on a common one VirGL's thread and the encoders wait for each other. */
++    ID3D11Device *device;
 +    void *session;
 +    NV_ENC_OUTPUT_PTR output;
 +    NV_ENC_CONFIG config;
@@ -178,6 +184,7 @@ index 0000000..46c0296
 +
 +static struct {
 +    struct virgl_video_callbacks *callbacks;
++    LUID adapter;
 +    ID3D11Device *device;
 +    ID3D11DeviceContext *context;
 +    ID3D11VertexShader *triangle;
@@ -231,36 +238,32 @@ index 0000000..46c0296
 +    return create && create(&gpu.api) == NV_ENC_SUCCESS;
 +}
 +
-+/* The adapter that GL draws on, which need not be the first nor the one with the display. */
-+static bool make_device(void)
++/* On the adapter that GL draws on, which need not be the first nor the one with the display. */
++static bool make_device(ID3D11Device **device, ID3D11DeviceContext **context)
 +{
-+    PFNGLGETUNSIGNEDBYTEVEXTPROC get = (PFNGLGETUNSIGNEDBYTEVEXTPROC)(void *)wglGetProcAddress("glGetUnsignedBytevEXT");
 +    IDXGIFactory1 *factory;
 +    IDXGIAdapter1 *adapter;
-+    LUID wanted;
 +
-+    if (!get || !epoxy_has_gl_extension("GL_EXT_memory_object_win32"))
-+        return failed("looking for the adapter of GL", 0);
-+    get(GL_DEVICE_LUID_EXT, (GLubyte *)&wanted);
 +    TRY(CreateDXGIFactory1(&IID_IDXGIFactory1, (void **)&factory));
-+    for (UINT i = 0; !gpu.device && IDXGIFactory1_EnumAdapters1(factory, i, &adapter) == S_OK; i++) {
++    for (UINT i = 0; !*device && IDXGIFactory1_EnumAdapters1(factory, i, &adapter) == S_OK; i++) {
 +        DXGI_ADAPTER_DESC1 description;
 +        if (SUCCEEDED(IDXGIAdapter1_GetDesc1(adapter, &description)) &&
-+            !memcmp(&description.AdapterLuid, &wanted, sizeof(wanted)) &&
-+            SUCCEEDED(D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0,
-+                                        D3D11_SDK_VERSION, &gpu.device, NULL, &gpu.context)))
-+            fprintf(stderr, "virgl NVENC: on %ls\n", description.Description);
++            !memcmp(&description.AdapterLuid, &gpu.adapter, sizeof(gpu.adapter)))
++            D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0,
++                              D3D11_SDK_VERSION, device, NULL, context);
 +        IDXGIAdapter1_Release(adapter);
 +    }
 +    IDXGIFactory1_Release(factory);
-+    if (!gpu.device)
-+        return failed("making a device on the adapter of GL", 0);
++    return *device || failed("making a device on the adapter of GL", 0);
++}
 +
-+    /* NVENC uses the same device on threads of its own. */
-+    ID3D11Multithread *threads;
-+    TRY(ID3D11DeviceContext_QueryInterface(gpu.context, &IID_ID3D11Multithread, (void **)&threads));
-+    ID3D11Multithread_SetMultithreadProtected(threads, TRUE);
-+    ID3D11Multithread_Release(threads);
++static bool find_adapter(void)
++{
++    PFNGLGETUNSIGNEDBYTEVEXTPROC get = (PFNGLGETUNSIGNEDBYTEVEXTPROC)(void *)wglGetProcAddress("glGetUnsignedBytevEXT");
++
++    if (!get || !epoxy_has_gl_extension("GL_EXT_memory_object_win32"))
++        return failed("looking for the adapter of GL", 0);
++    get(GL_DEVICE_LUID_EXT, (GLubyte *)&gpu.adapter);
 +    return true;
 +}
 +
@@ -299,7 +302,7 @@ index 0000000..46c0296
 +        failed("looking for WGL_NV_DX_interop2", GetLastError());
 +        return -1;
 +    }
-+    if (!load_nvenc() || !make_device() || !make_shaders())
++    if (!load_nvenc() || !find_adapter() || !make_device(&gpu.device, &gpu.context) || !make_shaders())
 +        return -1;
 +    gpu.interop = gpu.open(gpu.device);
 +    if (!gpu.interop) {
@@ -357,6 +360,10 @@ index 0000000..46c0296
 +        for (int i = 0; i < 2; i++)
 +            if (slot->views[i])
 +                ID3D11RenderTargetView_Release(slot->views[i]);
++        if (slot->shared)
++            CloseHandle(slot->shared);
++        if (slot->ours)
++            IDXGIKeyedMutex_Release(slot->ours);
 +        if (slot->nv12)
 +            ID3D11Texture2D_Release(slot->nv12);
 +        *slot = (struct slot){0};
@@ -384,10 +391,17 @@ index 0000000..46c0296
 +    wanted.Width = w;
 +    wanted.Height = h;
 +    wanted.Format = DXGI_FORMAT_NV12;
-+    wanted.BindFlags = D3D11_BIND_RENDER_TARGET;
++    wanted.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 +    for (int n = 0; n < VIRGL_VIDEO_SLOTS; n++) {
 +        struct slot *slot = &codec->slots[n];
++        IDXGIResource1 *resource;
 +        TRY(ID3D11Device_CreateTexture2D(gpu.device, &wanted, NULL, &slot->nv12));
++        TRY(ID3D11Texture2D_QueryInterface(slot->nv12, &IID_IDXGIKeyedMutex, (void **)&slot->ours));
++        TRY(ID3D11Texture2D_QueryInterface(slot->nv12, &IID_IDXGIResource1, (void **)&resource));
++        HRESULT status = IDXGIResource1_CreateSharedHandle(
++            resource, NULL, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, NULL, &slot->shared);
++        IDXGIResource1_Release(resource);
++        TRY(status);
 +        for (int i = 0; i < 2; i++) {
 +            D3D11_RENDER_TARGET_VIEW_DESC view = {.Format = formats[i], .ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D};
 +            TRY(ID3D11Device_CreateRenderTargetView(gpu.device, (ID3D11Resource *)slot->nv12, &view, &slot->views[i]));
@@ -418,7 +432,7 @@ index 0000000..46c0296
 +    NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS open = {
 +        .version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER,
 +        .apiVersion = NVENCAPI_VERSION,
-+        .device = gpu.device,
++        .device = codec->device,
 +        .deviceType = NV_ENC_DEVICE_TYPE_DIRECTX,
 +    };
 +    NV_ENC_PRESET_CONFIG preset = {.version = NV_ENC_PRESET_CONFIG_VER, .presetCfg.version = NV_ENC_CONFIG_VER};
@@ -462,8 +476,8 @@ index 0000000..46c0296
 +    TRY_NV(gpu.api.nvEncCreateBitstreamBuffer(codec->session, &output));
 +    codec->output = output.bitstreamBuffer;
 +    codec->running = *settings;
-+    fprintf(stderr, "virgl NVENC: H.264 %ux%u %u fps %u kbps\n", settings->width, settings->height, settings->fps,
-+            settings->kbps);
++    fprintf(stderr, "virgl NVENC: H.264 %ux%u %u fps %u kbps, QP %u %u\n", settings->width, settings->height,
++            settings->fps, settings->kbps, settings->qp_i, settings->qp_p);
 +    return true;
 +}
 +
@@ -494,12 +508,43 @@ index 0000000..46c0296
 +        .reInitEncodeParams = codec->parameters,
 +    };
 +    TRY_NV(gpu.api.nvEncReconfigureEncoder(codec->session, &change));
-+    fprintf(stderr, "virgl NVENC: %u kbps, %u fps from picture %llu on\n", settings->kbps, settings->fps,
-+            (unsigned long long)codec->index);
++    fprintf(stderr, "virgl NVENC: %u kbps, QP %u %u, %u fps from picture %llu on\n", settings->kbps, settings->qp_i,
++            settings->qp_p, settings->fps, (unsigned long long)codec->index);
 +    codec->running = *settings;
 +    return true;
 +}
 +
++static bool open_input(struct virgl_video_codec *codec, struct slot *slot)
++{
++    ID3D11Device1 *device;
++
++    if (slot->input)
++        return true;
++    TRY(ID3D11Device_QueryInterface(codec->device, &IID_ID3D11Device1, (void **)&device));
++    HRESULT status = ID3D11Device1_OpenSharedResource1(device, slot->shared, &IID_ID3D11Texture2D, (void **)&slot->input);
++    ID3D11Device1_Release(device);
++    TRY(status);
++    TRY(ID3D11Texture2D_QueryInterface(slot->input, &IID_IDXGIKeyedMutex, (void **)&slot->encoders));
++    return true;
++}
++
++static void close_device(struct virgl_video_codec *codec)
++{
++    for (int n = 0; n < VIRGL_VIDEO_SLOTS; n++) {
++        struct slot *slot = &codec->slots[n];
++        if (slot->encoders)
++            IDXGIKeyedMutex_Release(slot->encoders);
++        if (slot->input)
++            ID3D11Texture2D_Release(slot->input);
++        slot->encoders = NULL;
++        slot->input = NULL;
++    }
++    if (codec->device)
++        ID3D11Device_Release(codec->device);
++    codec->device = NULL;
++}
++
++/* With the slot's texture held. */
 +static bool encode(struct virgl_video_codec *codec, struct slot *slot)
 +{
 +    void *session;
@@ -515,7 +560,7 @@ index 0000000..46c0296
 +            .width = slot->settings.width,
 +            .height = slot->settings.height,
 +            .resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX,
-+            .resourceToRegister = slot->nv12,
++            .resourceToRegister = slot->input,
 +            .bufferFormat = NV_ENC_BUFFER_FORMAT_NV12,
 +            .bufferUsage = NV_ENC_INPUT_IMAGE,
 +        };
@@ -545,6 +590,25 @@ index 0000000..46c0296
 +    return status == NV_ENC_SUCCESS || failed("encoding", status);
 +}
 +
++static bool take_and_encode(struct virgl_video_codec *codec, struct slot *slot)
++{
++    if (!codec->device) {
++        ID3D11DeviceContext *context = NULL;
++        if (!make_device(&codec->device, &context))
++            return false;
++        ID3D11DeviceContext_Release(context);
++    }
++    if (!open_input(codec, slot))
++        return false;
++    /* VirGL's thread has let go of it before the picture was announced, the GPU may not have yet. */
++    HRESULT status = IDXGIKeyedMutex_AcquireSync(slot->encoders, 1, 1000);
++    if (status != S_OK)
++        return failed("taking the picture", status);
++    bool good = encode(codec, slot);
++    status = IDXGIKeyedMutex_ReleaseSync(slot->encoders, 0);
++    return status == S_OK ? good : failed("giving the texture back", status);
++}
++
 +static unsigned __stdcall encoder_thread(void *arg)
 +{
 +    struct virgl_video_codec *codec = arg;
@@ -558,7 +622,7 @@ index 0000000..46c0296
 +        struct slot *slot = &codec->slots[codec->taken++ % VIRGL_VIDEO_SLOTS];
 +        codec->waiting--;
 +        LeaveCriticalSection(&codec->lock);
-+        bool good = encode(codec, slot);
++        bool good = take_and_encode(codec, slot);
 +        /* An encoder that failed once starts anew, with a keyframe. */
 +        if (!good)
 +            close_session(codec);
@@ -569,6 +633,7 @@ index 0000000..46c0296
 +    }
 +    LeaveCriticalSection(&codec->lock);
 +    close_session(codec);
++    close_device(codec);
 +    return 0;
 +}
 +
@@ -678,12 +743,16 @@ index 0000000..46c0296
 +                                                                 : failed("wglDXUnlockObjectsNV", GetLastError());
 +}
 +
-+static void join_planes(struct virgl_video_codec *codec, struct slot *slot)
++static bool join_planes(struct virgl_video_codec *codec, struct slot *slot)
 +{
 +    ID3D11DeviceContext *context = gpu.context;
 +    ID3D11ShaderResourceView *no_source = NULL;
 +    ID3D11RenderTargetView *no_target = NULL;
 +
++    /* Nobody has it: the encoder gave it back before the slot was free. */
++    HRESULT status = IDXGIKeyedMutex_AcquireSync(slot->ours, 0, 0);
++    if (status != S_OK)
++        return failed("taking a texture to draw into", status);
 +    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +    ID3D11DeviceContext_VSSetShader(context, gpu.triangle, NULL, 0);
 +    for (int i = 0; i < 2; i++) {
@@ -696,7 +765,9 @@ index 0000000..46c0296
 +    }
 +    ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &no_source);
 +    ID3D11DeviceContext_OMSetRenderTargets(context, 1, &no_target, NULL);
++    TRY(IDXGIKeyedMutex_ReleaseSync(slot->ours, 1));
 +    ID3D11DeviceContext_Flush(context);
++    return true;
 +}
 +
 +int virgl_video_encode_bitstream(struct virgl_video_codec *codec, struct virgl_video_buffer *source,
@@ -761,7 +832,13 @@ index 0000000..46c0296
 +    slot->busy = true;
 +    LeaveCriticalSection(&codec->lock);
 +
-+    join_planes(codec, slot);
++    if (!join_planes(codec, slot)) {
++        EnterCriticalSection(&codec->lock);
++        slot->busy = false;
++        codec->next--;
++        LeaveCriticalSection(&codec->lock);
++        return -1;
++    }
 +    slot->settings = codec->settings;
 +    slot->idr = codec->idr;
 +    slot->take = take;
