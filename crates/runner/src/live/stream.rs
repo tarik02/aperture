@@ -89,13 +89,10 @@ struct Shared {
     latest_keyframe: Mutex<Option<Arc<Packet>>>,
 }
 
-/// A frame the encoder has.
 struct Submitted {
     time: Duration,
     size: (u32, u32),
-    /// It was asked to be a keyframe.
     keyframe: bool,
-    /// See `Frame::changed`.
     changed: u64,
 }
 
@@ -234,7 +231,7 @@ impl Streams {
         Ok(subscription)
     }
 
-    /// Whether frames of this format are encoded on the host of the VM the session runs in.
+    /// Whether `format` is encoded on the VM host.
     pub fn on_host(&self, format: Format) -> bool {
         self.host.is_some() && format == Format::H264
     }
@@ -417,7 +414,7 @@ async fn encode_loop<E: FrameSink>(
                 let left = {
                     let mut latest = shared.latest_keyframe.lock().expect("not poisoned");
                     let left = shared.packets.receiver_count() == 0;
-                    // It is older than the frame that is dropped here.
+                    // Invalidate the cached keyframe when dropping newer in-flight frames.
                     if left && !pending.is_empty() {
                         *latest = None;
                     }
@@ -449,7 +446,7 @@ async fn encode_loop<E: FrameSink>(
                 again = true;
                 frames.mark_changed();
             }
-            // Not before a frame is due: one that waits for that takes no more of them.
+            // Wait until at least `due` so low-fps streams do not consume refine turns early.
             () = tokio::time::sleep_until(due.max(Instant::now() + REFINE_AFTER)), if refines > 0 => {
                 refines -= 1;
                 again = true;

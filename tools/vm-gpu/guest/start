@@ -1,5 +1,6 @@
 #!/bin/sh
-# The guest's first process: starts one executor as nobody, and stops the VM with it.
+# Guest PID 1: sets up networking, cgroups, and graphics, runs aperture-executor as nobody,
+# and powers off the VM when the executor exits.
 export PATH=/bin
 /bin/busybox --install -s /bin
 trap 'echo "guest stopped"; poweroff -f' EXIT
@@ -68,7 +69,7 @@ start_executor() {
   executor=$!
 }
 
-# What the page cache holds goes back to the host once the last session is gone.
+# Drop the page cache after the last session exits so free pages return to the host.
 trim_when_idle() {
   if grep -qs '^populated 1' "$delegated/sessions/cgroup.events"; then
     trim_in=2

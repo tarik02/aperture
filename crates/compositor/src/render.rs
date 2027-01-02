@@ -49,7 +49,6 @@ pub struct Gles {
     /// Makes the buffers frames are drawn into for others to take on the GPU, in the
     /// layouts those others take; none when there is no such layout.
     shared: Option<(GbmAllocator<File>, Vec<Modifier>)>,
-    /// What marks a texture as ours to the VM's host; none where there is no such host.
     texture_key: Option<Secret>,
 }
 
@@ -103,7 +102,6 @@ impl Renderer {
         Ok((Self::Pixman(renderer), None))
     }
 
-    /// Whether frames can be published as textures on the VM's host.
     pub fn publishes(&self) -> bool {
         matches!(self, Self::Gles(gles) if gles.texture_key.is_some())
     }
@@ -362,31 +360,21 @@ impl Pool {
     }
 }
 
-/// Who a frame is drawn for, other than those it is drawn for in any case.
 #[derive(Clone, Copy)]
 pub struct Takers<'a> {
-    /// It stays on the GPU for others to take, where the renderer can do that.
     pub shared: bool,
-    /// It is read back into memory. It always is where it goes nowhere else.
     pub pixels: bool,
-    /// The VM's host takes it, where the renderer [publishes](Renderer::publishes) frames.
     pub host: Option<&'a Source>,
 }
 
-/// A persistent offscreen image of one window, redrawn incrementally. It is read back
-/// into memory after every change when that is asked for, and where nobody takes it on
-/// the GPU.
+/// Persistent offscreen image of a window, redrawn incrementally.
 pub struct WindowFrame {
     buffer: Buffer,
     tracker: OutputDamageTracker,
     size: Size<i32, Physical>,
-    /// Pixels per logical one.
     scale: f64,
-    /// The frame as tightly packed premultiplied RGBA; empty when it is not read back.
     pixels: Vec<u8>,
-    /// The buffer the frame is in.
     shared: Option<GpuBuffer>,
-    /// What the frame was published as.
     texture: Option<HostTexture>,
 }
 
@@ -441,7 +429,6 @@ impl WindowFrame {
         self.shared.clone()
     }
 
-    /// The frame on the VM's host, where it was published.
     pub fn texture(&self) -> Option<HostTexture> {
         self.texture
     }
@@ -560,8 +547,7 @@ impl WindowFrame {
     }
 }
 
-/// Has the host take the frame that was just drawn, whose framebuffer is still bound: its
-/// graphics bridge finds the marker among the commands of the GPU.
+/// Emits the APV2 GL debug marker with the drawn framebuffer bound so the host bridge captures it.
 fn publish(
     renderer: &mut GlesRenderer,
     key: &Secret,
@@ -572,9 +558,9 @@ fn publish(
     let marker = format!("APV2:{}:{source:016x}:{generation:016x}", key.expose());
     renderer
         .with_context(|gl| {
-            // Safety: the context is current, and the marker is read before the call returns.
+            // Safety: the GLES context is current and `marker` stays alive for the call.
             unsafe {
-                // With debug output on, the driver would hand the key to whoever logs it.
+                // Disable GL debug output so the driver never logs the texture key.
                 let debug = gl.IsEnabled(ffi::DEBUG_OUTPUT) != 0;
                 gl.Disable(ffi::DEBUG_OUTPUT);
                 gl.DebugMessageInsert(
@@ -595,25 +581,18 @@ fn publish(
     Ok(texture)
 }
 
-/// Where a frame goes once it is drawn.
 enum Export<'a> {
-    /// Into memory, where what changed is counted from.
     Pixels(&'a mut Vec<u8>),
-    /// To whoever takes the buffer it is in.
     Buffer,
-    /// To the VM's host, which takes it in the order of the GPU's commands.
     Host,
 }
 
 enum Drawn {
-    /// The window says nothing of it changed, and nothing was drawn.
     Nothing,
-    /// The frame was drawn and looks as the one before.
     Same,
     Changed(Change),
 }
 
-/// Draws the window into `buffer`, for it to go where `export` says.
 fn draw<R, T>(
     renderer: &mut R,
     buffer: &mut T,
