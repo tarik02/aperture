@@ -4,7 +4,7 @@
 #include <dlfcn.h>
 #include <string.h>
 #include <epoxy/gl.h>
-extern void apv_start(void);
+#include "server.h"
 extern void apv_marker(GLenum, GLenum, GLuint, GLenum, GLsizei, const GLchar *);
 __typeof__(epoxy_glDebugMessageInsertKHR) epoxy_glDebugMessageInsertKHR = apv_marker;
 static bool (*has)(const char *);
@@ -40,7 +40,7 @@ __attribute__((constructor)) static void init(void) {
     BIND(glTexImage3DMultisample, glTexStorage3DMultisample);
     BIND(glGetMultisamplefv, glGetMultisamplefv);
     BIND(glSampleMaski, glSampleMaski);
-    apv_start();
+    server_start();
 }
 
 // VirGL checks the desktop names before using multisample storage on GLES.

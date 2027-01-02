@@ -4,6 +4,7 @@
 //! an MCP server.
 
 mod adapt;
+mod backend;
 mod client;
 pub mod edit;
 mod encode;

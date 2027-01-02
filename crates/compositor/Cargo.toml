@@ -6,9 +6,11 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+aperture-vm.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true }
 tracing.workspace = true
+uuid.workspace = true
 xcursor = "0.3"
 
 [dependencies.smithay]
