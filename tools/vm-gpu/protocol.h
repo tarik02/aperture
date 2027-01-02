@@ -10,7 +10,7 @@
 enum {
     KEY = 64,
     MARKER = 103,
-    REQUEST = 36,
+    REQUEST = 40,
     OUTSTANDING = 2,
     LONGEST_SIDE = 4096,
     LARGEST_FRAME = 16 << 20,
@@ -22,7 +22,13 @@ typedef struct {
     uint64_t source, generation;
 } Texture;
 
+typedef enum {
+    H264 = 1,
+    H265 = 2,
+} Codec;
+
 typedef struct {
+    Codec codec;
     uint32_t width, height, fps;
     uint32_t kbps;  // 0 is the best quality
 } Settings;
@@ -75,24 +81,51 @@ static inline uint64_t read_u64(const unsigned char bytes[8]) {
     return (uint64_t)read_u32(bytes) << 32 | read_u32(bytes + 4);
 }
 
+static inline bool valid_codec(uint32_t codec) { return codec == H264 || codec == H265; }
+
+static inline const char *codec_name(Codec codec) { return codec == H265 ? "H.265" : "H.264"; }
+
+static inline int unit_type(Codec codec, unsigned char header) {
+    return codec == H265 ? header >> 1 & 63 : header & 31;
+}
+
+// Whether a unit that begins with this byte is a part of a picture that decoding can start at.
+static inline bool is_keyframe_unit(Codec codec, unsigned char header) {
+    int type = unit_type(codec, header);
+    return codec == H265 ? type >= 16 && type <= 21 : type == 5;
+}
+
+// Whether it is the first of the parameter sets: the VPS of H.265, the SPS of H.264.
+static inline bool is_first_set_unit(Codec codec, unsigned char header) {
+    return unit_type(codec, header) == (codec == H265 ? 32 : 7);
+}
+
 static inline bool valid_side(uint32_t side) {
     return side >= 2 && side <= LONGEST_SIDE && side % 2 == 0;
 }
 
 static inline bool read_request(const unsigned char bytes[REQUEST], Request *request) {
     *request = (Request){
-        .settings = {read_u32(bytes), read_u32(bytes + 4), read_u32(bytes + 8), read_u32(bytes + 12)},
-        .keyframe = read_u32(bytes + 16) != 0,
-        .texture = {read_u64(bytes + 20), read_u64(bytes + 28)},
+        .settings =
+            {
+                .codec = (Codec)read_u32(bytes),
+                .width = read_u32(bytes + 4),
+                .height = read_u32(bytes + 8),
+                .fps = read_u32(bytes + 12),
+                .kbps = read_u32(bytes + 16),
+            },
+        .keyframe = read_u32(bytes + 20) != 0,
+        .texture = {read_u64(bytes + 24), read_u64(bytes + 32)},
     };
     const Settings *settings = &request->settings;
-    return valid_side(settings->width) && valid_side(settings->height) && settings->fps &&
-           settings->fps <= 240 && settings->kbps <= 100000 && request->texture.source &&
+    return valid_codec(settings->codec) && valid_side(settings->width) && valid_side(settings->height) &&
+           settings->fps && settings->fps <= 240 && settings->kbps <= 100000 && request->texture.source &&
            request->texture.generation;
 }
 
 static inline bool same_settings(const Settings *a, const Settings *b) {
-    return a->width == b->width && a->height == b->height && a->fps == b->fps && a->kbps == b->kbps;
+    return a->codec == b->codec && a->width == b->width && a->height == b->height && a->fps == b->fps &&
+           a->kbps == b->kbps;
 }
 
 // For an encoder that takes the best quality as a bitrate only: left without a bound, one

@@ -23,6 +23,17 @@ static const GUID GROUP_LENGTH = {STATIC_CODECAPI_AVEncMPVGOPSize};
 static const GUID B_FRAMES = {STATIC_CODECAPI_AVEncMPVDefaultBPictureCount};
 static const GUID FORCE_KEYFRAME = {STATIC_CODECAPI_AVEncVideoForceKeyFrame};
 
+// What Media Foundation calls a codec, and the profiles to ask for, best first.
+typedef struct {
+    const GUID *format;
+    UINT32 profiles[2];
+} Kind;
+
+static const Kind KINDS[] = {
+    [H264] = {&MFVideoFormat_H264, {eAVEncH264VProfile_ConstrainedBase, eAVEncH264VProfile_Base}},
+    [H265] = {&MFVideoFormat_HEVC, {eAVEncH265VProfile_Main_420_8}},
+};
+
 enum {
     // The encoder may still hold the picture before the one it is given.
     PICTURES = 3,
@@ -57,7 +68,7 @@ typedef struct {
 } MediaFoundation;
 
 static bool failed(const char *what, HRESULT status) {
-    fprintf(stderr, "APG3 Media Foundation %s failed: %lx\n", what, (unsigned long)status);
+    fprintf(stderr, "APG4 Media Foundation %s failed: %lx\n", what, (unsigned long)status);
     return false;
 }
 
@@ -79,7 +90,7 @@ static bool activate(MediaFoundation *mf, LUID adapter) {
     IMFAttributes *attributes;
     TRY(MFCreateAttributes(&attributes, 1));
     IMFAttributes_SetBlob(attributes, &ENUM_ADAPTER, (const UINT8 *)&adapter, sizeof adapter);
-    MFT_REGISTER_TYPE_INFO output = {MFMediaType_Video, MFVideoFormat_H264};
+    MFT_REGISTER_TYPE_INFO output = {MFMediaType_Video, *KINDS[mf->settings.codec].format};
     IMFActivate **found = NULL;
     UINT32 count = 0;
     HRESULT status = MFTEnum2(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
@@ -162,14 +173,14 @@ static IMFMediaType *make_type(const Settings *settings, const GUID *format) {
 }
 
 static bool set_output(MediaFoundation *mf) {
-    static const UINT32 PROFILES[] = {eAVEncH264VProfile_ConstrainedBase, eAVEncH264VProfile_Base};
-    IMFMediaType *type = make_type(&mf->settings, &MFVideoFormat_H264);
+    const Kind *kind = &KINDS[mf->settings.codec];
+    IMFMediaType *type = make_type(&mf->settings, kind->format);
     if (!type)
         return false;
     IMFMediaType_SetUINT32(type, &MF_MT_AVG_BITRATE, kbps(&mf->settings) * 1000);
     HRESULT status = E_FAIL;
-    for (unsigned i = 0; FAILED(status) && i < ARRAYSIZE(PROFILES); ++i) {
-        IMFMediaType_SetUINT32(type, &MF_MT_MPEG2_PROFILE, PROFILES[i]);
+    for (unsigned i = 0; FAILED(status) && i < ARRAYSIZE(kind->profiles) && kind->profiles[i]; ++i) {
+        IMFMediaType_SetUINT32(type, &MF_MT_MPEG2_PROFILE, kind->profiles[i]);
         status = IMFTransform_SetOutputType(mf->transform, 0, type, 0);
     }
     IMFMediaType_Release(type);
@@ -326,9 +337,10 @@ static bool reserve(MediaFoundation *mf, uint32_t size) {
     return true;
 }
 
-static bool has_unit(const unsigned char *data, uint32_t length, int kind) {
+static bool has_unit(Codec codec, const unsigned char *data, uint32_t length,
+                     bool (*is_wanted)(Codec codec, unsigned char header)) {
     for (uint32_t i = 0; i + 3 < length; ++i)
-        if (!data[i] && !data[i + 1] && data[i + 2] == 1 && (data[i + 3] & 31) == kind)
+        if (!data[i] && !data[i + 1] && data[i + 2] == 1 && is_wanted(codec, data[i + 3]))
             return true;
     return false;
 }
@@ -346,13 +358,14 @@ static uint32_t parameter_sets(MediaFoundation *mf, unsigned char *sets, uint32_
 }
 
 static bool pack(MediaFoundation *mf, IMFMediaBuffer *buffer, Packet *packet) {
-    enum { SPS = 7, IDR = 5 };
+    Codec codec = mf->settings.codec;
     unsigned char sets[1024];
     BYTE *data;
     DWORD length;
     TRY(IMFMediaBuffer_Lock(buffer, &data, NULL, &length));
-    bool keyframe = has_unit(data, length, IDR);
-    uint32_t before = keyframe && !has_unit(data, length, SPS) ? parameter_sets(mf, sets, sizeof sets) : 0;
+    bool keyframe = has_unit(codec, data, length, is_keyframe_unit);
+    bool lacks_sets = keyframe && !has_unit(codec, data, length, is_first_set_unit);
+    uint32_t before = lacks_sets ? parameter_sets(mf, sets, sizeof sets) : 0;
     bool ok = length && length <= LARGEST_FRAME - sizeof sets && reserve(mf, before + length);
     if (ok) {
         memcpy(mf->packet, sets, before);
@@ -425,7 +438,7 @@ Encoder *media_foundation_open(const Gpu *gpu, const Settings *settings, ID3D11T
         close_media_foundation(&mf->encoder);
         return NULL;
     }
-    fprintf(stderr, "APG3 Media Foundation H.264 %ux%u %u fps %u kbps\n", settings->width, settings->height,
-            settings->fps, settings->kbps);
+    fprintf(stderr, "APG4 Media Foundation %s %ux%u %u fps %u kbps\n", codec_name(settings->codec),
+            settings->width, settings->height, settings->fps, settings->kbps);
     return &mf->encoder;
 }

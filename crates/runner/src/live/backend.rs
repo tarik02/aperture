@@ -12,7 +12,7 @@ use tracing::warn;
 
 use super::{
     encode::{PipelinePool, VideoEncoder},
-    host::{self, HostEncoder},
+    host::{self, Codec, HostEncoder},
     stream::Key,
 };
 
@@ -52,18 +52,19 @@ pub(super) struct Encoder {
 impl Encoder {
     pub(super) fn on_host(
         host: HostVideo,
+        codec: Codec,
         compositor: Handle,
         key: Key,
         pool: Arc<PipelinePool>,
         textures: HostTextures,
     ) -> Self {
-        let encoder = HostEncoder::new(host.clone(), compositor.clone(), key, textures);
+        let encoder = HostEncoder::new(host.clone(), codec, compositor.clone(), key, textures);
         Self {
             compositor,
             key,
             pool,
             backend: Backend::Host(encoder),
-            retry: Some(Retry::new(host)),
+            retry: Some(Retry::new(host, codec)),
         }
     }
 
@@ -148,6 +149,7 @@ impl Encoder {
         retry.began = Instant::now();
         self.backend = Backend::Host(HostEncoder::new(
             retry.host.clone(),
+            retry.codec,
             self.compositor.clone(),
             self.key,
             textures,
@@ -166,6 +168,7 @@ pub(super) async fn find(key: Key, pool: Arc<PipelinePool>) -> anyhow::Result<Vi
 /// When to try the host's encoder again.
 struct Retry {
     host: HostVideo,
+    codec: Codec,
     /// When it was last tried.
     began: Instant,
     pause: Duration,
@@ -173,10 +176,11 @@ struct Retry {
 }
 
 impl Retry {
-    fn new(host: HostVideo) -> Self {
+    fn new(host: HostVideo, codec: Codec) -> Self {
         let now = Instant::now();
         Self {
             host,
+            codec,
             began: now,
             pause: Duration::ZERO,
             due: now,

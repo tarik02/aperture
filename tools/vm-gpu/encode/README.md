@@ -7,7 +7,7 @@ The guest draws its windows on the host's GPU, so the host can encode them witho
 | Bridge | [winq4/producer.c](../winq4/producer.c), in the VirGL library | [macos-qemu/capture.c](../macos-qemu/capture.c), between VirGL and ANGLE |
 | Textures | D3D11, shared with the encoder's process | IOSurface |
 | Encoder | `host-encoder.exe`, from this directory | [macos-qemu/server.c](../macos-qemu/server.c), a part of QEMU |
-| H.264 | NVENC, else Media Foundation | VideoToolbox |
+| H.264 and H.265 | NVENC, else Media Foundation | VideoToolbox |
 
 One encoder process or library serves the whole VM, whatever number of sessions runs in it.
 
@@ -23,16 +23,16 @@ A source is a window for as long as somebody has it encoded on the host: a rando
 
 The bridge keeps the last two textures of each source, for 16 sources. Sources share nothing, so windows neither evict each other's frames nor care about each other's size. One more source takes the place of the one unused for longest.
 
-## Asking for a frame: APG3
+## Asking for a frame: APG4
 
 TCP on the host's loopback. Integers are big-endian.
 
 1. The client sends the encoder key, 64 bytes. A wrong one closes the connection.
-2. The server answers `APG3`.
-3. Each request is 36 bytes: u32 width, height, frames a second, kbit/s, and whether the frame is to be a keyframe; u64 source and generation. Width and height are even, from 2 to 4096; a texture with an odd last row or column loses it. Zero kbit/s is the best quality.
-4. Each answer, in the order of the requests, is a u32 length and as many bytes of H.264 in Annex B, constrained baseline, BT.709. Keyframes carry their parameter sets, which say that no frame is reordered: without that, Chrome's hardware decoder shows each one six frames late. Length zero means that the texture was gone and nothing was encoded.
+2. The server answers `APG4`.
+3. Each request is 40 bytes: u32 codec, 1 for H.264 and 2 for H.265, width, height, frames a second, kbit/s, and whether the frame is to be a keyframe; u64 source and generation. Width and height are even, from 2 to 4096; a texture with an odd last row or column loses it. Zero kbit/s is the best quality.
+4. Each answer, in the order of the requests, is a u32 length and as many bytes in Annex B, BT.709: H.264 constrained baseline, or H.265 Main. Keyframes carry their parameter sets, which say that no frame is reordered: without that, Chrome's hardware decoder shows each one of H.264 several frames late. Length zero means that the texture was gone and nothing was encoded.
 
-A connection is an encoder, and may have two requests waiting. Several connections may read one source at different qualities, and none evicts another. When the hardware has no encoder to spare, the connection closes after the handshake without an answer. A change of size, rate or bitrate starts the encoder anew, with a keyframe.
+A connection is an encoder, and may have two requests waiting. Several connections may read one source at different qualities, and none evicts another. When the hardware has no encoder to spare, the connection closes after the handshake without an answer. A change of codec, size, rate or bitrate starts the encoder anew, with a keyframe.
 
 A request may arrive before its texture, which comes by the GPU's queue: the server waits up to 250 ms for it. A keyframe asked for stays owed until one is sent, also when the texture that was to become it is gone.
 

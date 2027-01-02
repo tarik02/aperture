@@ -1,6 +1,6 @@
 Private build only. This is not a complete corresponding-source distribution.
 README.txt and provenance/runtime-manifest.json describe the original WINQ archive.
-Aperture replaces bin/libvirglrenderer-1.dll and adds host-encoder.exe (APG3).
+Aperture replaces bin/libvirglrenderer-1.dll and adds host-encoder.exe (APG4).
 See windows/inputs.json for pinned downloads and windows_host.py for the build recipe.
 
 Upstream QEMU, firmware, VirGL and build recipes:

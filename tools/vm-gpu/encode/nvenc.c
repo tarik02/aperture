@@ -20,7 +20,7 @@ static bool loaded;
     do {                                                                     \
         NVENCSTATUS status_ = (call);                                        \
         if (status_ != NV_ENC_SUCCESS) {                                     \
-            fprintf(stderr, "APG3 NVENC " #call " failed: %d\n", status_);   \
+            fprintf(stderr, "APG4 NVENC " #call " failed: %d\n", status_);   \
             return false;                                                    \
         }                                                                    \
     } while (0)
@@ -35,8 +35,17 @@ static BOOL CALLBACK load(PINIT_ONCE once, void *argument, void **context) {
     return TRUE;
 }
 
+// H.265 has the same type under another name.
+static const NV_ENC_CONFIG_H264_VUI_PARAMETERS BT709 = {
+    .videoSignalTypePresentFlag = 1,
+    .videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED,
+    .colourDescriptionPresentFlag = 1,
+    .colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709,
+    .transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709,
+    .colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709,
+};
+
 static void configure(NV_ENC_CONFIG *config, const Settings *settings) {
-    config->profileGUID = NV_ENC_H264_PROFILE_BASELINE_GUID;
     config->gopLength = NVENC_INFINITE_GOPLENGTH;
     config->frameIntervalP = 1;
     NV_ENC_RC_PARAMS *rate = &config->rcParams;
@@ -50,20 +59,22 @@ static void configure(NV_ENC_CONFIG *config, const Settings *settings) {
         rate->rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
         rate->constQP = (NV_ENC_QP){.qpIntra = 22, .qpInterP = 24, .qpInterB = 24};
     }
-    NV_ENC_CONFIG_H264 *h264 = &config->encodeCodecConfig.h264Config;
-    h264->idrPeriod = config->gopLength;
-    h264->repeatSPSPPS = 1;
-    h264->entropyCodingMode = NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC;
-    h264->h264VUIParameters = (NV_ENC_CONFIG_H264_VUI_PARAMETERS){
-        .videoSignalTypePresentFlag = 1,
-        .videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED,
-        .colourDescriptionPresentFlag = 1,
-        .colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709,
-        .transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709,
-        .colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709,
+    if (settings->codec == H264) {
+        NV_ENC_CONFIG_H264 *h264 = &config->encodeCodecConfig.h264Config;
+        config->profileGUID = NV_ENC_H264_PROFILE_BASELINE_GUID;
+        h264->idrPeriod = config->gopLength;
+        h264->repeatSPSPPS = 1;
+        h264->entropyCodingMode = NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC;
+        h264->h264VUIParameters = BT709;
         // A decoder that is not told that no frame is reordered keeps several back: Chrome's six.
-        .bitstreamRestrictionFlag = 1,
-    };
+        h264->h264VUIParameters.bitstreamRestrictionFlag = 1;
+    } else {
+        NV_ENC_CONFIG_HEVC *hevc = &config->encodeCodecConfig.hevcConfig;
+        config->profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;
+        hevc->idrPeriod = config->gopLength;
+        hevc->repeatSPSPPS = 1;
+        hevc->hevcVUIParameters = BT709;
+    }
 }
 
 static bool start(Nvenc *nvenc, const Gpu *gpu, const Settings *settings, ID3D11Texture2D *input) {
@@ -80,7 +91,7 @@ static bool start(Nvenc *nvenc, const Gpu *gpu, const Settings *settings, ID3D11
     };
     NV_ENC_INITIALIZE_PARAMS parameters = {
         .version = NV_ENC_INITIALIZE_PARAMS_VER,
-        .encodeGUID = NV_ENC_CODEC_H264_GUID,
+        .encodeGUID = settings->codec == H265 ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID,
         .presetGUID = NV_ENC_PRESET_P1_GUID,
         .tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
         .enablePTD = 1,
@@ -185,7 +196,7 @@ Encoder *nvenc_open(const Gpu *gpu, const Settings *settings, ID3D11Texture2D *i
         close_nvenc(&nvenc->encoder);
         return NULL;
     }
-    fprintf(stderr, "APG3 NVENC H.264 %ux%u %u fps %u kbps\n", settings->width, settings->height,
-            settings->fps, settings->kbps);
+    fprintf(stderr, "APG4 NVENC %s %ux%u %u fps %u kbps\n", codec_name(settings->codec), settings->width,
+            settings->height, settings->fps, settings->kbps);
     return &nvenc->encoder;
 }
