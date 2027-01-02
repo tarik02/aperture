@@ -201,17 +201,11 @@ suite(Layer.empty)("local VM", (it) => {
 
         yield* cli.signal("SIGINT");
         expect(
-          yield* happens(
-            cli.isRunning.pipe(Effect.map((running) => !running)),
-            "15 seconds",
-          ),
+          yield* happens(cli.isRunning.pipe(Effect.map((running) => !running)), "15 seconds"),
         ).toBe(true);
         for (const pid of qemus) {
           expect(
-            yield* happens(
-              processAlive(pid).pipe(Effect.map((alive) => !alive)),
-              "10 seconds",
-            ),
+            yield* happens(processAlive(pid).pipe(Effect.map((alive) => !alive)), "10 seconds"),
           ).toBe(true);
         }
         expect(yield* runDirs(cache)).toEqual([]);
@@ -329,7 +323,7 @@ suite(Layer.empty)("local VM", (it) => {
 
         yield* client.sessions.delete(sessionB.id);
         yield* client.sessions.delete(sessionA.id);
-        expect(yield* client.sessions.list()).toEqual([]);
+        expect(yield* client.sessions.list).toEqual([]);
 
         const qemus = yield* until(
           "QEMU child process",
@@ -341,17 +335,11 @@ suite(Layer.empty)("local VM", (it) => {
 
         yield* cli.signal("SIGKILL");
         expect(
-          yield* happens(
-            cli.isRunning.pipe(Effect.map((running) => !running)),
-            "10 seconds",
-          ),
+          yield* happens(cli.isRunning.pipe(Effect.map((running) => !running)), "10 seconds"),
         ).toBe(true);
         for (const pid of qemus) {
           expect(
-            yield* happens(
-              processAlive(pid).pipe(Effect.map((alive) => !alive)),
-              "10 seconds",
-            ),
+            yield* happens(processAlive(pid).pipe(Effect.map((alive) => !alive)), "10 seconds"),
           ).toBe(true);
         }
         expect(yield* runDirs(cache)).toEqual(beforeKill);
@@ -364,10 +352,7 @@ suite(Layer.empty)("local VM", (it) => {
 
         yield* next.signal("SIGINT");
         expect(
-          yield* happens(
-            next.isRunning.pipe(Effect.map((running) => !running)),
-            "15 seconds",
-          ),
+          yield* happens(next.isRunning.pipe(Effect.map((running) => !running)), "15 seconds"),
         ).toBe(true);
         expect(yield* runDirs(cache)).toEqual([]);
       }).pipe(Effect.scoped),

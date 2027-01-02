@@ -552,9 +552,8 @@ mod tests {
     }
 
     struct GatedSink {
-        hold_changed: u64,
+        hold_changed: Option<u64>,
         submitted: Arc<Notify>,
-        release: Arc<Notify>,
         parked: Arc<Notify>,
         queue: VecDeque<(u64, bool)>,
     }
@@ -566,15 +565,15 @@ mod tests {
 
         async fn submit(&mut self, frame: Arc<Frame>, keyframe: bool) {
             self.queue.push_back((frame.changed, keyframe));
-            if frame.changed == self.hold_changed {
+            if self.hold_changed == Some(frame.changed) {
                 self.submitted.notify_one();
             }
         }
 
         async fn next(&mut self) -> anyhow::Result<Outcome> {
             let &(changed, keyframe) = self.queue.front().expect("pending frame");
-            if changed == self.hold_changed {
-                self.release.notified().await;
+            if self.hold_changed.take_if(|held| *held == changed).is_some() {
+                std::future::pending::<()>().await;
             }
             self.queue.pop_front();
             Ok(Outcome::Encoded {
@@ -606,12 +605,10 @@ mod tests {
         assert!(created);
 
         let submitted = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
         let parked = Arc::new(Notify::new());
         let sink = GatedSink {
-            hold_changed: 2,
+            hold_changed: Some(2),
             submitted: submitted.clone(),
-            release: release.clone(),
             parked: parked.clone(),
             queue: VecDeque::new(),
         };
@@ -643,7 +640,6 @@ mod tests {
         let mut returning = registry
             .join(key, || Duration::from_secs(2))
             .expect("stream stays alive until idle check");
-        release.notify_waiters();
 
         let packet2 = timeout(Duration::from_secs(2), returning.recv())
             .await
