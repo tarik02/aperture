@@ -1,6 +1,6 @@
 # Sessions in a local GPU VM
 
-Experimental. `aperture run --gpu` starts one Linux VM with one [executor](../../CONTEXT.md) in it. The host's GPU draws its sessions and, where it can, encodes their video. Windows x64 needs WHPX, and an NVIDIA GPU with NVENC API 13 to encode on the host. Apple Silicon needs macOS 27 or later.
+Experimental. `aperture run --gpu` starts one Linux VM with one [executor](../../CONTEXT.md) in it. The host's GPU draws its sessions and, where it can, encodes their video. Windows x64 needs WHPX, and encodes on the host with NVENC or with Media Foundation. Apple Silicon needs macOS 27 or later.
 
 ```sh
 aperture run --gpu          # one session, opened in your browser
@@ -12,7 +12,7 @@ No public release has the VM's files yet. [Build a private release](README.md#bu
 | Option | |
 | --- | --- |
 | `--vm DIR` | Use the kit in this directory. It runs programs from there: use only one you trust |
-| `--vm-memory MIB` | The VM's memory. 2048, and 4096 with `--vm-serve` |
+| `--vm-memory MIB` | The VM's memory. 2048, and 3072 with `--vm-serve` |
 | `--vm-cpus N` | The VM's processors. 2, and 4 with `--vm-serve` on Windows |
 | `--vm-serve` | Serve the executor instead of one session |
 | `--demo` | Open the demo |
@@ -38,7 +38,7 @@ Sessions share the VM's kernel, GPU, user and network, so they are for one trust
 
 Everything in the VM is temporary: nothing of a session outlives it. Ctrl+C stops QEMU and the encoder. They also end when the program is killed.
 
-Each run has a private directory below `aperture/gpu/runs` in the user's cache directory, with the VM's credentials and `guest.log`. It is removed when the run ends; one that was killed leaves it behind. When a VM fails, the error has the end of the guest's log.
+Each run has a private directory below `aperture/gpu/runs` in the user's cache directory, with the VM's credentials and `guest.log`. It is removed when the run ends, or by the next run if the program was killed. When a VM fails, the error has the end of the guest's log.
 
 The executor is served on the host's loopback alone: port 29768 on Windows and 39785 on a Mac, or a free one if that is taken. The VM has network access. No host directory is shared with it.
 

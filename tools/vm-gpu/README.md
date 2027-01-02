@@ -12,7 +12,7 @@ aperture run      → guest/init → guest/start → one executor → a runner p
 | To change… | Start here |
 | --- | --- |
 | What gets downloaded and launched | [Runtime installer](../../crates/cli/src/run/runtime.rs) · [VM launcher](../../crates/cli/src/run/vm.rs) |
-| Windows graphics and NVENC | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
+| Windows graphics and encoders | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
 | Apple graphics and VideoToolbox | [Host build](macos-qemu/host.py) · [Optional HVF build](macos-qemu/reclaim.py) |
 | Linux kernel, drivers or disk contents | [Boot](guest/boot.py) · [Mesa](guest/mesa.py) · [Session and runner](guest/image.py) |
 | What runs at boot | [Init](guest/init) · [Start](guest/start) |
