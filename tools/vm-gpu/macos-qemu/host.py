@@ -195,6 +195,17 @@ def build_angle(sources: dict, work: Path, dest: Path) -> None:
 def fetch_and_extract(
     name: str, spec: dict, tarballs: Path, into: Path, archive_dir: Path | None
 ) -> Path:
+    dest = into / name
+    if 'git' in spec:
+        git_checkout(dest, spec['git'], spec['commit'])
+        if archive_dir is not None:
+            archive_dir.mkdir(parents=True, exist_ok=True)
+            ver = spec.get('version', spec['commit'][:12])
+            run(
+                'git', '-C', dest, 'archive', '--format=tar.gz',
+                f'--prefix={name}-{ver}/', '-o', archive_dir / f'{name}-{ver}.tar.gz', 'HEAD',
+            )
+        return dest
     filename = spec['url'].rsplit('/', 1)[-1]
     archive = tarballs / filename
     if not archive.exists():
@@ -202,7 +213,6 @@ def fetch_and_extract(
     if archive_dir is not None:
         archive_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(archive, archive_dir / filename)
-    dest = into / name
     dest.mkdir(parents=True)
     run('tar', 'xf', archive, '-C', dest, '--strip-components', '1')
     return dest
@@ -314,7 +324,7 @@ def build_qemu_stack(
     meson_build(
         dtc, prefix, env,
         '-Dtools=false', '-Dyaml=disabled', '-Dvalgrind=disabled',
-        '-Dpython=disabled', '-Dtests=false',
+        '-Dpython=disabled', '-Dtests=false', '-Dstatic-build=true',
         static=True,
     )
 
