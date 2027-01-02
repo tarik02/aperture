@@ -70,7 +70,7 @@ jobs:
         id: angle-cache
         with:
           path: ${{ runner.temp }}/angle
-          key: vm-host-angle-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/macos-qemu/host.py') }}
+          key: vm-host-angle-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/macos-qemu/angle.py') }}
       - name: Build ANGLE from pinned commits
         if: steps.angle-cache.outputs.cache-hit != 'true'
         run: |
@@ -87,7 +87,7 @@ jobs:
           path: |
             ${{ runner.temp }}/qemu
             ${{ runner.temp }}/sources
-          key: vm-host-qemu-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/patches/qemu/001*.patch', 'tools/vm-gpu/patches/virglrenderer/*.patch', 'tools/vm-gpu/patches/libslirp/*.patch', 'tools/vm-gpu/macos-qemu/host.py') }}
+          key: vm-host-qemu-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/patches/qemu/001*.patch', 'tools/vm-gpu/patches/virglrenderer/*.patch', 'tools/vm-gpu/patches/libslirp/*.patch', 'tools/vm-gpu/macos-qemu/qemu.py') }}
       - name: Build QEMU, virglrenderer, and dependencies from pinned sources
         if: steps.qemu-cache.outputs.cache-hit != 'true'
         env:
