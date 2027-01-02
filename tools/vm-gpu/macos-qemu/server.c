@@ -65,12 +65,16 @@ static bool answer_encoded(Connection *connection) {
     if (read(connection->wake[0], &byte, 1) != 1)
         return false;
     Asked *asked = &connection->asked[connection->answers++ % OUTSTANDING];
-    const unsigned char *data;
+    const unsigned char *data = NULL;
     uint32_t length;
     bool keyframe;
     if (!encoder_take(connection->encoder, &data, &length, &keyframe))
         return false;
     connection->owes_keyframe |= asked->keyframe && !keyframe;
+    if (!length) {
+        ++connection->missed;
+        return send_frame(connection->client, NULL, 0);
+    }
     connection->encoding_ns += clock_gettime_nsec_np(CLOCK_MONOTONIC) - asked->began;
     ++connection->frames;
     return send_frame(connection->client, data, length);

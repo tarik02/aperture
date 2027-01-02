@@ -12,7 +12,8 @@ void encoder_close(Encoder *encoder);
 
 bool encoder_submit(Encoder *encoder, CVPixelBufferRef surface, bool keyframe);
 
-// The oldest frame as Annex B, until the next is taken. False when it was not encoded.
+// The oldest frame as Annex B, until the next is taken; of no length when the encoder dropped
+// it. False when the encoder failed.
 bool encoder_take(Encoder *encoder, const unsigned char **data, uint32_t *length, bool *keyframe);
 
 // Writes a sequence parameter set that says that no frame is reordered. 0 when it is not one that
