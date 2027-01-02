@@ -267,6 +267,7 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 /// Waits until the session answers, for as long as it runs.
 async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?;
     loop {
