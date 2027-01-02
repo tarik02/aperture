@@ -646,14 +646,8 @@ impl State {
         let window = self.window(id)?;
         let watched = self.watched.entry(id).or_insert_with(Watched::new);
         let pixels = Pixels(watched.pixels.clone());
-        // Drawn anew, so the next frame is whole and comes without the window changing.
-        watched.frame = None;
-        if watched.frames.receiver_count() > 0 {
-            let time = self.start.elapsed();
-            let scale = self.viewport_of(&window).scale;
-            let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time, true);
-        }
+        // The next frame is whole then, and comes without the window changing.
+        self.draw_again(&window, id);
         Ok(pixels)
     }
 
