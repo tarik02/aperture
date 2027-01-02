@@ -267,7 +267,17 @@
           pkgs.gst_all_1.gstreamer
           pkgs.gst_all_1.gst-plugins-base
           pkgs.gst_all_1.gst-plugins-good # matroskamux
-          pkgs.gst_all_1.gst-plugins-bad # h264parse, nvcodec, va, openh264
+          # h264parse, nvcodec, va, openh264. Until GStreamer 1.28.10 NVENC's H.264 does not say
+          # that no frame is reordered, and browsers' hardware decoders then hold several back.
+          (pkgs.gst_all_1.gst-plugins-bad.overrideAttrs (old: {
+            patches = old.patches ++ [
+              (pkgs.fetchpatch {
+                url = "https://github.com/GStreamer/gstreamer/commit/089dd516f3cb54935bd4cf2d0893a24d71474a06.patch";
+                relative = "subprojects/gst-plugins-bad";
+                hash = "sha256-TEP1lvgX7HLgPUNK2TvXciLJjpuSAGk8Ngl9kIzu3FI=";
+              })
+            ];
+          }))
           pkgs.gst_all_1.gst-plugins-ugly # x264enc
         ];
 
