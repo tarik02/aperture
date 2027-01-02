@@ -112,8 +112,9 @@ def patch_regex(path: Path, *pairs: tuple[str, str]) -> None:
 def build_angle(sources: dict, work: Path, dest: Path) -> None:
     gn_dir = work / 'gn'
     git_checkout(gn_dir, sources['gn']['url'], sources['gn']['commit'])
-    run(sys.executable, 'build/gen.py', '--no-last-commit-position', cwd=gn_dir)
-    run('ninja', '-j', JOBS, '-C', 'out', 'gn', cwd=gn_dir)
+    gn_env = {'CC': 'clang', 'CXX': 'clang++', 'LD': 'clang++', 'AR': 'ar'}
+    run(sys.executable, 'build/gen.py', '--no-last-commit-position', '--allow-warnings', cwd=gn_dir, env=gn_env)
+    run('ninja', '-j', JOBS, '-C', 'out', 'gn', cwd=gn_dir, env=gn_env)
     gn_bin = gn_dir / 'out/gn'
 
     src = work / 'angle'

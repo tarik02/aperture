@@ -48,7 +48,12 @@ impl Host {
             .env("APERTURE_TEXTURE_KEY", self.video.texture_key.expose())
             .env("APERTURE_ENCODER_KEY", self.video.encoder_key.expose())
             .args(["-L", "share/qemu"])
-            .args(["-machine", "virt,accel=hvf", "-display", "egl-headless,gl=es"])
+            .args([
+                "-machine",
+                "virt,accel=hvf",
+                "-display",
+                "egl-headless,gl=es",
+            ])
             .args(["-device", "virtio-gpu-gl-pci"])
             .args([
                 "-device",
