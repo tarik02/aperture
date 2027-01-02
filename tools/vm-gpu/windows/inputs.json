@@ -1,36 +1,42 @@
 {
-  "host": {
+  "toolchain": {
     "llvm.tar.xz": {
+      "version": "20261215",
+      "license": "Apache-2.0 WITH LLVM-exception",
       "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
       "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be"
-    },
-    "portable.zip": {
-      "url": "https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-portable.zip",
-      "sha256": "c8207fc496b50cfeebd8eaa242d09672fe4e0436f7a5af9f619443eb1d5710cc"
     }
   },
-  "bridge": {
-    "winq.tgz": {
-      "url": "https://codeload.github.com/omacom/try-omarchy-windows/tar.gz/refs/tags/v1.0.0",
-      "sha256": "a6c75dad0f9e972829692554ee68f564bb685c45148f04e3faac220d0de544d9"
+  "deps": {
+    "zlib.tar.xz": {
+      "version": "1.3.1",
+      "license": "Zlib",
+      "url": "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz",
+      "sha256": "38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32"
     },
-    "renderer.tgz": {
-      "url": "https://codeload.github.com/cmspam/winq-emu-virglrenderer/tar.gz/e80354b8f5a0dedc62374b905a181874682659cc",
-      "sha256": "7699ca0fc605b3cb37ca3678ac15208ddfa67f53d4483921505411bb672e80f2"
-    },
-    "epoxy.zst": {
-      "url": "https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-libepoxy-1.5.10-7-any.pkg.tar.zst",
-      "sha256": "c6c6994e8ec49071f06cc1fae475406bdf17603d4687ad0bcac2e11078cfd7c8"
-    },
-    "ucrt64/include/EGL/eglplatform.h": {
-      "url": "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/api/EGL/eglplatform.h",
+    "libffi.tar.gz": {
+      "version": "3.4.8",
+      "license": "MIT",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz",
+      "sha256": "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b"
+    }
+  },
+  "headers": {
+    "EGL/eglplatform.h": {
+      "commit": "aa39a34729e6d20b0b982e279c351976a5c91075",
+      "license": "Apache-2.0",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/aa39a34729e6d20b0b982e279c351976a5c91075/api/EGL/eglplatform.h",
       "sha256": "25b5391655effcf363a38fa00c3154f356a3eab3d35dc067847875513cf1e441"
     },
-    "ucrt64/include/KHR/khrplatform.h": {
-      "url": "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/api/KHR/khrplatform.h",
+    "KHR/khrplatform.h": {
+      "commit": "aa39a34729e6d20b0b982e279c351976a5c91075",
+      "license": "MIT",
+      "url": "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/aa39a34729e6d20b0b982e279c351976a5c91075/api/KHR/khrplatform.h",
       "sha256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83"
     },
-    "encode/nvEncodeAPI.h": {
+    "nvEncodeAPI.h": {
+      "version": "n13.0.19.0",
+      "license": "MIT",
       "url": "https://raw.githubusercontent.com/FFmpeg/nv-codec-headers/n13.0.19.0/include/ffnvcodec/nvEncodeAPI.h",
       "sha256": "4fe4094541ef0f8a13249d97a8692dc5f835a6e9dd42eeadb3e2f7321d54dc7e"
     }

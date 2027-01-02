@@ -1,7 +1,5 @@
 name: GPU host
 
-# Apart from the guest's, for changes of the VM's own files alone: the Mac's kit is made of a
-# release of somebody else's, which fails the build when it changes.
 on:
   workflow_dispatch:
   pull_request:
@@ -16,29 +14,81 @@ concurrency:
   group: vm-host-${{ github.ref }}
   cancel-in-progress: true
 
-# Build and check the archives, which are not handed out: QEMU needs its sources beside it.
 jobs:
-  host:
-    name: GPU host (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-amd64
-            runner: ubuntu-24.04
-          - platform: darwin-arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+  windows:
+    name: GPU host (windows-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install Windows cross-build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y unzip patch pkgconf python3-venv xz-utils zstd
+          sudo apt-get install -y patch pkgconf python3-venv python3-packaging xz-utils zstd bzip2 make gcc
+      - name: Test APG3 protocol and server framing
+        run: |
+          gcc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -Itools/vm-gpu -Itools/vm-gpu/encode \
+            tools/vm-gpu/encode/test_apg3.c -lm -lpthread -o "$RUNNER_TEMP/test_apg3"
+          "$RUNNER_TEMP/test_apg3"
+      - uses: actions/cache@v6.1.0
+        id: toolchain
+        with:
+          path: ${{ runner.temp }}/win-toolchain
+          key: vm-win-toolchain-v1-${{ hashFiles('tools/vm-gpu/windows/inputs.json', 'tools/vm-gpu/winq4/requirements.txt') }}
+      - uses: actions/cache@v6.1.0
+        id: base
+        with:
+          path: ${{ runner.temp }}/win-base
+          key: vm-win-base-v1-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/windows/inputs.json', 'tools/vm-gpu/patches/qemu/**', 'tools/vm-gpu/patches/libslirp/**', 'tools/vm-gpu/patches/virglrenderer/**', 'tools/vm-gpu/winq4/requirements.txt', 'tools/vm-gpu/winq4/exports.def', 'tools/vm-gpu/windows_host.py') }}
+      - name: Build Windows QEMU and encoder kit
+        env:
+          JOBS: 4
+          APERTURE_WIN_TOOLCHAIN_DIR: ${{ runner.temp }}/win-toolchain
+          APERTURE_WIN_BASE_DIR: ${{ runner.temp }}/win-base
+          APERTURE_WIN_SOURCES_OUT: ${{ runner.temp }}/files/corresponding-source.tar.zst
+        run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"
+      - name: Report kit size
+        run: ls -lh "$RUNNER_TEMP"/files/v*/* "$RUNNER_TEMP/files/corresponding-source.tar.zst"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vm-host-windows-amd64
+          path: |
+            ${{ runner.temp }}/files/v*/aperture-vm-host-*-windows-amd64.tar.zst
+            ${{ runner.temp }}/files/v*/SHA256SUMS
+            ${{ runner.temp }}/files/corresponding-source.tar.zst
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  windows-smoke:
+    name: GPU host smoke (windows-amd64)
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          name: vm-host-windows-amd64
+          path: ${{ runner.temp }}/artifact
+      - name: Extract and verify Windows host kit
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem "$env:RUNNER_TEMP\artifact" -Recurse -Filter "aperture-vm-host-*-windows-amd64.tar.zst" | Select-Object -First 1
+          if (-not $archive) { throw "Host archive not found" }
+          $kit = "$env:RUNNER_TEMP\kit"
+          New-Item -ItemType Directory -Force -Path $kit | Out-Null
+          tar --zstd -xf $archive.FullName -C $kit
+          python tools/vm-gpu/windows/check_kit.py $kit
+
+  darwin:
+    name: GPU host (darwin-arm64)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
       - name: Install zstd if missing
-        if: runner.os == 'macOS'
         run: command -v zstd || brew install zstd
       - name: Build QEMU and encoder kit
         run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"

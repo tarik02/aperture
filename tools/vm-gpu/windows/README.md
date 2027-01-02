@@ -1,36 +1,21 @@
-# Windows x64 GPU kit (WHPX, no WSL)
+# Windows x64 VM host kit
 
-**Opt in only for trusted workloads.** Use a private, local Windows directory with restricted ACLs. The [VM CLI](../CLI.md) executes programs from that directory, including a third-party QEMU build. The VM has network access; do not expose the port, use real profiles or share credentials and logs. No host filesystems are shared. Chromium and the runner run in Linux; the Windows browser only displays Workbench.
+Cross-built on Linux (`ubuntu-24.04`) with pinned `llvm-mingw` UCRT from upstream release tarballs — zero MSYS2 runtime packages and zero third-party QEMU zips.
 
-Use Windows 11 x64 with hardware virtualization and Windows Hypervisor Platform enabled. Video is encoded on the host by the GPU that OpenGL runs on, when its driver has WGL_NV_DX_interop2 and a hardware H.264 encoder: [NVENC or any that Media Foundation knows](../encode/README.md). Elsewhere the guest encodes it. Build all components from the **same checkout**. These scripts do not install or update a running kit.
+## What is built
 
-## Windows host on x86_64 Linux
+- **Shared pins (`tools/vm-gpu/sources.json`):** QEMU 11.2.0, virglrenderer 1.3.0, libslirp 4.9.10, libepoxy, pixman, pcre2, glib, proxy-libintl.
+- **Windows-only pins (`tools/vm-gpu/windows/inputs.json`):** `llvm-mingw` toolchain, zlib 1.3.1, libffi 3.4.8, Khronos `EGL/eglplatform.h` + `KHR/khrplatform.h` (fixed commit), and FFmpeg `nvEncodeAPI.h`.
+- **Patches (`tools/vm-gpu/patches/`):**
+  - `libslirp/0001-increase-listen-backlog.patch`: backlog 128 on hostfwd TCP listeners (shared with macOS).
+  - `virglrenderer/0001-apv2-marker-hook.patch`: `virgl_renderer_set_apv_callbacks` hook for `APV2:` framebuffer markers and context teardown (shared with macOS).
+  - `virglrenderer/0002-win32-intel-buffer-uploads.patch` and `0003-win32-amd-ssbo-glsl430.patch`: Intel/AMD Windows GL driver workarounds.
+  - `qemu/0001`–`0006`: WHPX free-page reclaim, Win32 socket handle mask fix, `FD_SETSIZE=4096` for slirp, UTF-8 runtime paths, WHPX 5 ms exit-loop cap + in-hypervisor unknown-MSR ignore, and 1 ms VirGL fence poll.
+  - `qemu/0007-ui-wgl-headless-display.patch`: `-display wgl-headless` (hidden never-shown WGL window, no SDL2, no `SwapBuffers`, Win11 1 ms timer opt-out via `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`, and VirGL cleanup before WGL context teardown).
+- **Bridge and encoder (`tools/vm-gpu/winq4/`, `tools/vm-gpu/encode/`):**
+  - `winq4/producer.c` links into `libvirglrenderer-1.dll`, registers `apv_marker`/`apv_forget`, and copies marked VirGL framebuffers into keyed-mutex D3D11 shared textures via `WGL_NV_DX_interop2`.
+  - `encode/` builds `host-encoder.exe` (APG3 TCP server: NVENC with Media Foundation fallback, `--port N` reattach for CLI restart recovery).
 
-For a **private build or CI check**, start at the repository root on Ubuntu 24.04 x64 with GNU tar, gzip, curl, unzip, patch, pkgconf, python3-venv, xz-utils and zstd installed:
+## Caching and verification
 
-```bash
-python3 tools/vm-gpu/build.py host "$PWD/kit"
-```
-
-The destination must not exist. The script verifies and unpacks WINQ-EMU alpha10, cross-builds the [graphics bridge](../winq4/README.md) and the [encoder](../encode/README.md) with a temporary LLVM-MinGW UCRT toolchain and isolated Python environment (CPython 3.12–3.14), replaces `bin/libvirglrenderer-1.dll` and adds `host-encoder.exe` at the root. No guest files or CLI are included. Keep the whole directory together, including `bin/share`, `LICENSES`, `README.txt` and `provenance`. The upstream manifest describes **the original ZIP**; `provenance/aperture` records the replacement hashes, bridge sources, patches, build recipes and upstream source locations.
-
-**Do not publish this kit as-is.** QEMU is GPLv2. Preserve notices and arrange equivalent access to the complete corresponding sources alongside any binary download. The [WINQ source ZIP](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-source.zip) contains QEMU, firmware sources, VirGL and build recipes, but not the [MSYS2 DLL sources](https://repo.msys2.org/mingw/sources/). Check versions in `provenance/msys2-packages.txt`, include the required source packages and audit the guest separately. Links and hashes alone are not a source distribution.
-
-## Assemble and start
-
-1. Copy the prepared host directory to Windows, or start with an empty private directory for manual assembly. On Windows, build the CLI from the repository root with stable Rust, the x64 MSVC build tools and Windows SDK:
-
-   ```powershell
-   cargo build --locked --release --package aperture-cli --target x86_64-pc-windows-msvc
-   ```
-
-   Copy `target\x86_64-pc-windows-msvc\release\aperture.exe` into the private directory, along with the built guest layers (`kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and `runner.sqfs`).
-2. **Manual assembly only:** Download [WINQ-EMU alpha10 portable](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-portable.zip) from `omacom/try-omarchy-windows` v1.0.0. Check `Get-FileHash -Algorithm SHA256` against `c8207fc496b50cfeebd8eaa242d09672fe4e0436f7a5af9f619443eb1d5710cc` **before** extracting. Keep the archive's README, licenses, provenance, DLLs and firmware together. The kit should now contain `bin/qemu-system-x86_64.exe` and `bin/share`. The CLI uses SDL with OpenGL, whose window [stays hidden](../winq4/README.md#no-window); this build crashed with EGL headless.
-3. **Manual assembly only:** For host encoding, [build and install the matching VirGL library and encoder](../winq4/README.md) together.
-4. In the kit directory run:
-
-   ```powershell
-   .\aperture.exe run --vm .
-   ```
-
-   For guest-only encoding, keep the original WINQ runtime. Stop with Ctrl+C; see [CLI usage and cleanup](../CLI.md).
+`.github/workflows/vm-host.yml` caches the QEMU base (`APERTURE_WIN_BASE_DIR`) separately from the bridge and encoder so changes to `winq4/` or `encode/` skip rebuilding QEMU. CI runs the APG3 protocol/malformed-input unit tests (`encode/test_apg3.c`, ASan+UBSan) and a Windows runner smoke check (`windows/check_kit.py`: `--version`, `-accel help`, `-display help`, and PE import verification).
