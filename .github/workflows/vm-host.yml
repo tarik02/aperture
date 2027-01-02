@@ -51,12 +51,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Install build tools
         run: |
-          for tool in meson ninja pkgconf zstd; do
+          for tool in ninja pkgconf zstd; do
             command -v "$tool" >/dev/null || MISSING="$MISSING $tool"
           done
           if [ -n "${MISSING:-}" ]; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install $MISSING
           fi
+          python3 -m venv "$RUNNER_TEMP/pyvenv"
+          "$RUNNER_TEMP/pyvenv/bin/pip" install -q meson pyyaml
+          echo "$RUNNER_TEMP/pyvenv/bin" >> "$GITHUB_PATH"
       - name: Record toolchain key
         id: toolchain
         run: |
