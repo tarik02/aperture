@@ -7,9 +7,19 @@ mod host;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "vm/macos.rs"]
 mod host;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "vm/linux.rs"]
+mod host;
 #[cfg(not(any(
     all(windows, target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64"),
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
 )))]
 #[path = "vm/unsupported.rs"]
 mod host;
@@ -53,6 +63,17 @@ pub(super) struct Guest {
 
 impl Guest {
     pub fn local(kit: &Path) -> Self {
+        if kit.join("boot/kernel").is_file() {
+            return Self {
+                boot: PathBuf::from("boot"),
+                session: PathBuf::from("session/session.sqfs"),
+                mesa: PathBuf::from("mesa/mesa.sqfs"),
+                runner: kit
+                    .join("runner/runner.sqfs")
+                    .is_file()
+                    .then(|| PathBuf::from("runner/runner.sqfs")),
+            };
+        }
         Self {
             boot: PathBuf::new(),
             session: "session.sqfs".into(),

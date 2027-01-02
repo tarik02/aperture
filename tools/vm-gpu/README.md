@@ -11,7 +11,7 @@ aperture run      → guest/init → guest/start → one executor → a runner p
 
 | To change… | Start here |
 | --- | --- |
-| What gets downloaded and launched | [Runtime installer](../../crates/cli/src/run/runtime.rs) · [VM launcher](../../crates/cli/src/run/vm.rs) |
+| What gets downloaded and launched | [Runtime installer](../../crates/cli/src/run/runtime.rs) · [VM launcher](../../crates/cli/src/run/vm.rs) · [Linux CI host](../../crates/cli/src/run/vm/linux.rs) |
 | Windows graphics and encoders | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
 | Apple graphics and VideoToolbox | [Host build](macos-qemu/host.py) · [Optional HVF build](macos-qemu/reclaim.py) |
 | Linux kernel, drivers or disk contents | [Boot](guest/boot.py) · [Mesa](guest/mesa.py) · [Session and runner](guest/image.py) |
@@ -42,3 +42,7 @@ Reuse an unchanged archive **byte for byte** under its new filename (`aperture-v
 Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` there with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS` and serve the `files/` directory over HTTPS. This is the same flat asset layout as GitHub Releases. Set `APERTURE_VM_RELEASES` to the trusted base URL **without** the version directory. Use an exact version (the CLI's version by default). For local verification only, HTTP on 127.0.0.1 is accepted. A mirror is a source of executable code; checksums from the same server cannot protect against a malicious mirror. No credentials in the URL.
 
 Keep kits private. The CI workflow checks the archives but does not publish binaries. Redistribution requires the corresponding sources and notices.
+
+## Linux CI host
+
+`crates/cli/src/run/vm/linux.rs` provides a minimal KVM host backend so CI can boot and test the Linux guest image through `aperture run --vm --vm-files` (with `egl-headless` if a render node and QEMU GL display are available, or `-display none` otherwise). It is intended for CI and local guest testing; on Linux, use `aperture run` or `aperture run --gpu` directly.

@@ -1,55 +1,108 @@
-//! What encodes a stream: an encoder of the machine the session runs on, which for a session
-//! in a VM is the guest, or the one of the VM's host. The host's is better where there is
-//! one; while it fails, the guest's own goes on with the stream.
+//! Stream encoding backend: uses the VM host encoder when available, falling back to a local
+//! encoder and retrying the host with exponential backoff.
 
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
-use aperture_compositor::{Frame, Handle, HostTextures, Pixels};
+use aperture_compositor::{Frame, Handle, HostTexture, HostTextures, Pixels, WindowId};
 use aperture_vm::HostVideo;
 use tokio::{task::JoinHandle, time::Instant};
 use tracing::warn;
 
 use super::{
     encode::{PipelinePool, VideoEncoder},
-    host::{self, HostEncoder},
+    host::{self, HostEncoder, HostOutcome, Timing},
     stream::Key,
 };
 
-/// How long after the host's encoder failed it is tried again. Each time in a row that it
-/// fails doubles that.
 const RETRY_FIRST: Duration = Duration::from_secs(5);
 const RETRY_LONGEST: Duration = Duration::from_secs(300);
 
-/// What came of a frame.
 pub(super) enum Outcome {
-    Encoded {
-        /// An access unit, as the format has them.
-        data: Vec<u8>,
-        keyframe: bool,
-    },
-    /// The frame could not be had where the encoder takes it. It comes again, for it to take
-    /// there.
+    Encoded { data: Vec<u8>, keyframe: bool },
     Missed,
     Failed(anyhow::Error),
 }
 
-enum Backend {
-    Local(LocalEncoder),
-    Host(HostEncoder),
+pub(super) trait FrameSink: Send {
+    fn capacity(&self) -> usize;
+    fn submit(&mut self, frame: Arc<Frame>, keyframe: bool) -> impl Future<Output = ()> + Send;
+    fn next(&mut self) -> impl Future<Output = anyhow::Result<Outcome>> + Send;
+    fn park(&mut self) -> impl Future<Output = ()> + Send;
+    fn replace(
+        &mut self,
+        failure: anyhow::Error,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    fn retry(&mut self) -> impl Future<Output = bool> + Send;
 }
 
-/// The encoder of one stream.
-pub(super) struct Encoder {
+pub(super) trait LocalBackend: Send {
+    fn submit(&mut self, frame: Arc<Frame>, keyframe: bool);
+    fn next(&mut self) -> impl Future<Output = anyhow::Result<Outcome>> + Send;
+    fn park(&mut self) -> impl Future<Output = ()> + Send;
+}
+
+pub(super) trait HostSupport: Send {
+    type Local: LocalBackend;
+    type Textures: Send;
+
+    fn republish(&self, window: WindowId, lost: HostTexture);
+    fn host_textures(
+        &self,
+        window: WindowId,
+    ) -> impl Future<Output = Option<Self::Textures>> + Send;
+    fn start_local(&self, key: Key) -> impl Future<Output = anyhow::Result<Self::Local>> + Send;
+}
+
+pub(super) struct CompositorSupport {
     compositor: Handle,
-    key: Key,
     pool: Arc<PipelinePool>,
-    backend: Backend,
-    /// None where there is no host to encode this.
+}
+
+impl HostSupport for CompositorSupport {
+    type Local = LocalEncoder;
+    type Textures = HostTextures;
+
+    fn republish(&self, window: WindowId, lost: HostTexture) {
+        self.compositor.republish(window, lost);
+    }
+
+    async fn host_textures(&self, window: WindowId) -> Option<HostTextures> {
+        self.compositor.host_textures(window).await.ok().flatten()
+    }
+
+    async fn start_local(&self, key: Key) -> anyhow::Result<LocalEncoder> {
+        let encoder = find(key, self.pool.clone()).await?;
+        let pixels = if encoder.wants_pixels() {
+            take_pixels(&self.compositor, key.window).await
+        } else {
+            None
+        };
+        Ok(LocalEncoder::new(
+            self.compositor.clone(),
+            key,
+            encoder,
+            pixels,
+        ))
+    }
+}
+
+enum Backend<S: HostSupport> {
+    Local(S::Local),
+    Host {
+        encoder: HostEncoder,
+        _textures: S::Textures,
+    },
+}
+
+pub(super) struct Encoder<S: HostSupport = CompositorSupport> {
+    support: S,
+    key: Key,
+    backend: Backend<S>,
     retry: Option<Retry>,
 }
 
-impl Encoder {
+impl Encoder<CompositorSupport> {
     pub(super) fn on_host(
         host: HostVideo,
         compositor: Handle,
@@ -57,14 +110,15 @@ impl Encoder {
         pool: Arc<PipelinePool>,
         textures: HostTextures,
     ) -> Self {
-        let encoder = HostEncoder::new(host.clone(), compositor.clone(), key, textures);
-        Self {
-            compositor,
+        Self::with_host(
+            CompositorSupport { compositor, pool },
+            host,
             key,
-            pool,
-            backend: Backend::Host(encoder),
-            retry: Some(Retry::new(host)),
-        }
+            textures,
+            Timing::PRODUCTION,
+            RETRY_FIRST,
+            RETRY_LONGEST,
+        )
     }
 
     pub(super) fn local(
@@ -74,51 +128,75 @@ impl Encoder {
         encoder: VideoEncoder,
         pixels: Option<Pixels>,
     ) -> Self {
-        let encoder = LocalEncoder::new(compositor.clone(), key, encoder, pixels);
+        let local = LocalEncoder::new(compositor.clone(), key, encoder, pixels);
         Self {
-            compositor,
+            support: CompositorSupport { compositor, pool },
             key,
-            pool,
-            backend: Backend::Local(encoder),
+            backend: Backend::Local(local),
             retry: None,
         }
     }
+}
 
-    /// How many frames it takes before the first of them comes out.
-    pub(super) fn capacity(&self) -> usize {
+impl<S: HostSupport> Encoder<S> {
+    pub(super) fn with_host(
+        support: S,
+        host: HostVideo,
+        key: Key,
+        textures: S::Textures,
+        timing: Timing,
+        retry_first: Duration,
+        retry_longest: Duration,
+    ) -> Self {
+        let encoder = HostEncoder::new(host.clone(), key, timing);
+        Self {
+            support,
+            key,
+            backend: Backend::Host {
+                encoder,
+                _textures: textures,
+            },
+            retry: Some(Retry::new(host, timing, retry_first, retry_longest)),
+        }
+    }
+}
+
+impl<S: HostSupport> FrameSink for Encoder<S> {
+    fn capacity(&self) -> usize {
         match &self.backend {
             Backend::Local(_) => 1,
-            Backend::Host(_) => host::OUTSTANDING,
+            Backend::Host { .. } => host::OUTSTANDING,
         }
     }
 
-    pub(super) async fn submit(&mut self, frame: Arc<Frame>, keyframe: bool) {
+    async fn submit(&mut self, frame: Arc<Frame>, keyframe: bool) {
         match &mut self.backend {
             Backend::Local(encoder) => encoder.submit(frame, keyframe),
-            Backend::Host(encoder) => encoder.submit(&frame, keyframe).await,
+            Backend::Host { encoder, .. } => encoder.submit(&frame, keyframe).await,
         }
     }
 
-    /// What came of the oldest frame that was submitted, or why nothing comes of any: see
-    /// [`Self::replace`]. Nothing is lost when this is dropped while it waits.
-    pub(super) async fn next(&mut self) -> anyhow::Result<Outcome> {
+    async fn next(&mut self) -> anyhow::Result<Outcome> {
         match &mut self.backend {
             Backend::Local(encoder) => encoder.next().await,
-            Backend::Host(encoder) => encoder.next().await,
+            Backend::Host { encoder, .. } => match encoder.next().await? {
+                HostOutcome::Encoded { data, keyframe } => Ok(Outcome::Encoded { data, keyframe }),
+                HostOutcome::Missed(texture) => {
+                    self.support.republish(self.key.window, texture);
+                    Ok(Outcome::Missed)
+                }
+            },
         }
     }
 
-    /// Forgets the frames submitted, and lets go of what encoded them until the next one.
-    pub(super) async fn park(&mut self) {
+    async fn park(&mut self) {
         match &mut self.backend {
             Backend::Local(encoder) => encoder.park().await,
-            Backend::Host(encoder) => encoder.park(),
+            Backend::Host { encoder, .. } => encoder.park(),
         }
     }
 
-    /// Goes on with an encoder of this machine after the host's ended with `failure`. An end
-    /// of this machine's own is one for good.
-    pub(super) async fn replace(&mut self, failure: anyhow::Error) -> anyhow::Result<()> {
+    async fn replace(&mut self, failure: anyhow::Error) -> anyhow::Result<()> {
         if let Backend::Local(_) = self.backend {
             return Err(failure);
         }
@@ -126,57 +204,55 @@ impl Encoder {
         if let Some(retry) = &mut self.retry {
             retry.failed();
         }
-        let encoder = find(self.key, self.pool.clone()).await?;
-        let encoder = LocalEncoder::new(self.compositor.clone(), self.key, encoder, None);
-        self.backend = Backend::Local(encoder);
+        let local = self.support.start_local(self.key).await?;
+        self.backend = Backend::Local(local);
         Ok(())
     }
 
-    /// Goes back to the host's encoder when it is time to try that again, and tells whether
-    /// it did: the window's next frame is the first that the host can take.
-    pub(super) async fn retry(&mut self) -> bool {
+    async fn retry(&mut self) -> bool {
         let Some(retry) = &mut self.retry else {
             return false;
         };
-        if matches!(self.backend, Backend::Host(_)) || Instant::now() < retry.due {
+        if matches!(self.backend, Backend::Host { .. }) || Instant::now() < retry.due {
             return false;
         }
-        let Ok(Some(textures)) = self.compositor.host_textures(self.key.window).await else {
+        let Some(textures) = self.support.host_textures(self.key.window).await else {
             retry.failed();
             return false;
         };
         retry.began = Instant::now();
-        self.backend = Backend::Host(HostEncoder::new(
-            retry.host.clone(),
-            self.compositor.clone(),
-            self.key,
-            textures,
-        ));
+        self.backend = Backend::Host {
+            encoder: HostEncoder::new(retry.host.clone(), self.key, retry.timing),
+            _textures: textures,
+        };
         true
     }
 }
 
-/// Finds an encoder of this machine, which takes a moment the first time.
 pub(super) async fn find(key: Key, pool: Arc<PipelinePool>) -> anyhow::Result<VideoEncoder> {
     tokio::task::spawn_blocking(move || VideoEncoder::new(key.format, key.quality, key.fps(), pool))
         .await
         .context("the encoder was not made")?
 }
 
-/// When to try the host's encoder again.
 struct Retry {
     host: HostVideo,
-    /// When it was last tried.
+    timing: Timing,
+    first: Duration,
+    longest: Duration,
     began: Instant,
     pause: Duration,
     due: Instant,
 }
 
 impl Retry {
-    fn new(host: HostVideo) -> Self {
+    fn new(host: HostVideo, timing: Timing, first: Duration, longest: Duration) -> Self {
         let now = Instant::now();
         Self {
             host,
+            timing,
+            first,
+            longest,
             began: now,
             pause: Duration::ZERO,
             due: now,
@@ -184,26 +260,23 @@ impl Retry {
     }
 
     fn failed(&mut self) {
-        // One that worked for long is not one that keeps failing.
-        if self.began.elapsed() >= RETRY_LONGEST {
+        // Reset backoff after a healthy run so a later transient outage recovers quickly.
+        if self.began.elapsed() >= self.longest {
             self.pause = Duration::ZERO;
         }
-        self.pause = (self.pause * 2).clamp(RETRY_FIRST, RETRY_LONGEST);
+        self.pause = (self.pause * 2).clamp(self.first, self.longest);
         self.due = Instant::now() + self.pause;
     }
 }
 
 type Encoded = anyhow::Result<Option<(Vec<u8>, bool)>>;
 
-/// An encoder of this machine, which works on a thread of its own.
-struct LocalEncoder {
+pub(super) struct LocalEncoder {
     compositor: Handle,
     key: Key,
-    /// Here while it has no frame.
     encoder: Option<VideoEncoder>,
     working: Option<JoinHandle<(VideoEncoder, Encoded)>>,
     encoded: Option<Encoded>,
-    /// Held while the encoder takes pixels rather than frames on the GPU.
     pixels: Option<Pixels>,
 }
 
@@ -218,7 +291,9 @@ impl LocalEncoder {
             pixels,
         }
     }
+}
 
+impl LocalBackend for LocalEncoder {
     fn submit(&mut self, frame: Arc<Frame>, keyframe: bool) {
         let Some(mut encoder) = self.encoder.take() else {
             return;
@@ -231,20 +306,19 @@ impl LocalEncoder {
 
     async fn next(&mut self) -> anyhow::Result<Outcome> {
         if let Some(working) = &mut self.working {
-            let (encoder, encoded) = working.await.context("it did not end well")?;
+            let (encoder, encoded) = working.await.context("encoder thread panicked")?;
             self.working = None;
             self.encoder = Some(encoder);
             self.encoded = Some(encoded);
         }
-        // It may have turned to pixels, or to another encoder that takes them: the next frame
-        // comes with them.
+        // The encoder may switch from GPU to software pixels mid-stream.
         if self.pixels.is_none()
             && self
                 .encoder
                 .as_ref()
                 .is_some_and(VideoEncoder::wants_pixels)
         {
-            self.pixels = self.take_pixels().await;
+            self.pixels = take_pixels(&self.compositor, self.key.window).await;
         }
         match self.encoded.take() {
             Some(Ok(Some((data, keyframe)))) if !data.is_empty() => {
@@ -254,19 +328,6 @@ impl LocalEncoder {
             Some(Err(err)) => Ok(Outcome::Failed(err)),
             None => bail!("no frame was submitted"),
         }
-    }
-
-    /// The window's pixels in memory; none, and a word of why, where the compositor does not
-    /// give them.
-    async fn take_pixels(&self) -> Option<Pixels> {
-        let window = self.key.window;
-        self.compositor
-            .pixels(window)
-            .await
-            .inspect_err(|err| {
-                warn!(?window, "an encoder gets no pixels of its window: {err}");
-            })
-            .ok()
     }
 
     async fn park(&mut self) {
@@ -280,4 +341,14 @@ impl LocalEncoder {
             encoder.park();
         }
     }
+}
+
+async fn take_pixels(compositor: &Handle, window: WindowId) -> Option<Pixels> {
+    compositor
+        .pixels(window)
+        .await
+        .inspect_err(|err| {
+            warn!(?window, "an encoder gets no pixels of its window: {err}");
+        })
+        .ok()
 }

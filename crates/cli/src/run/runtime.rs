@@ -366,3 +366,271 @@ pub(super) async fn install_from(
         },
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    struct Mirror {
+        url: String,
+        hits: Arc<Mutex<HashMap<String, usize>>>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    impl Mirror {
+        async fn start(files: HashMap<String, Vec<u8>>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let hits = Arc::new(Mutex::new(HashMap::<String, usize>::new()));
+            let hits_bg = hits.clone();
+            let files = Arc::new(files);
+            let task = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    let files = files.clone();
+                    let hits = hits_bg.clone();
+                    tokio::spawn(async move {
+                        let (reader, mut writer) = stream.split();
+                        let mut lines = BufReader::new(reader);
+                        let mut request_line = String::new();
+                        if lines.read_line(&mut request_line).await.is_err() {
+                            return;
+                        }
+                        let mut header = String::new();
+                        while lines.read_line(&mut header).await.unwrap_or(0) > 0 {
+                            if header == "\r\n" || header == "\n" {
+                                break;
+                            }
+                            header.clear();
+                        }
+                        let path = request_line
+                            .split_whitespace()
+                            .nth(1)
+                            .unwrap_or("/")
+                            .to_owned();
+                        *hits.lock().expect("lock").entry(path.clone()).or_default() += 1;
+                        match files.get(&path) {
+                            Some(body) => {
+                                let head = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                    body.len()
+                                );
+                                let _ = writer.write_all(head.as_bytes()).await;
+                                let _ = writer.write_all(body).await;
+                            }
+                            None => {
+                                let _ = writer
+                                    .write_all(
+                                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                    )
+                                    .await;
+                            }
+                        }
+                    });
+                }
+            });
+            Self {
+                url: format!("http://{addr}"),
+                hits,
+                task,
+            }
+        }
+
+        fn hit_count(&self, path: &str) -> usize {
+            self.hits
+                .lock()
+                .expect("lock")
+                .get(path)
+                .copied()
+                .unwrap_or(0)
+        }
+
+        fn stop(self) {
+            self.task.abort();
+        }
+    }
+
+    fn tar_zst(entries: &[(&str, &[u8])]) -> (Vec<u8>, String) {
+        let mut tar_bytes = Vec::new();
+        {
+            let mut builder = tar::Builder::new(&mut tar_bytes);
+            for (name, content) in entries {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(content.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder
+                    .append_data(&mut header, *name, *content)
+                    .expect("append tar entry");
+            }
+            builder.finish().expect("finish tar");
+        }
+        let compressed = zstd::stream::encode_all(&tar_bytes[..], 1).expect("zstd");
+        let digest = data_encoding::HEXLOWER.encode(&Sha256::digest(&compressed));
+        (compressed, digest)
+    }
+
+    fn release_files(
+        version: &str,
+        runner_body: &[u8],
+        corrupt_runner: bool,
+    ) -> HashMap<String, Vec<u8>> {
+        let layers = [
+            (
+                format!("aperture-vm-host-{version}-windows-amd64.tar.zst"),
+                tar_zst(&[
+                    ("bin/qemu-system-x86_64.exe", b"qemu"),
+                    ("bin/libvirglrenderer-1.dll", b"virgl"),
+                    ("host-encoder.exe", b"encoder"),
+                ]),
+            ),
+            (
+                format!("aperture-vm-boot-{version}-linux-amd64.tar.zst"),
+                tar_zst(&[("kernel", b"vmlinuz"), ("initrd", b"cpio")]),
+            ),
+            (
+                format!("aperture-vm-session-{version}-linux-amd64.tar.zst"),
+                tar_zst(&[("session.sqfs", b"session")]),
+            ),
+            (
+                format!("aperture-vm-mesa-{version}-linux-amd64.tar.zst"),
+                tar_zst(&[("mesa.sqfs", b"mesa")]),
+            ),
+            (
+                format!("aperture-vm-runner-{version}-linux-amd64.tar.zst"),
+                tar_zst(&[("runner.sqfs", runner_body)]),
+            ),
+        ];
+
+        let mut sums = String::new();
+        let mut files = HashMap::new();
+        for (name, (mut bytes, digest)) in layers {
+            sums.push_str(&format!("{digest}  {name}\n"));
+            if corrupt_runner && name.contains("-runner-") {
+                bytes[0] ^= 0xff;
+            }
+            files.insert(format!("/v{version}/{name}"), bytes);
+        }
+        files.insert(format!("/v{version}/SHA256SUMS"), sums.into_bytes());
+        files
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("ap-runtime-test-{}", uuid::Uuid::new_v4().simple()));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn mirror_install_offline_reuse_changed_layer_and_reject_corrupt() {
+        #[expect(deprecated, reason = "same provider main() installs")]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let cache = TempDir::new();
+
+        // 1. Fresh install from a local HTTP mirror.
+        let mirror = Mirror::start(release_files("1.0.0", b"runner-v1", false)).await;
+        let source = ReleaseSource::parse_mirror(&mirror.url).expect("parse mirror");
+        let first = install_from(&source, Platform::WindowsAmd64, &cache.0, "1.0.0")
+            .await
+            .expect("fresh install");
+        assert_eq!(
+            fs::read(first.guest.runner.as_ref().expect("runner")).expect("read runner"),
+            b"runner-v1"
+        );
+        assert_eq!(mirror.hit_count("/v1.0.0/SHA256SUMS"), 1);
+        assert_eq!(
+            mirror.hit_count("/v1.0.0/aperture-vm-host-1.0.0-windows-amd64.tar.zst"),
+            1
+        );
+        assert_eq!(
+            mirror.hit_count("/v1.0.0/aperture-vm-runner-1.0.0-linux-amd64.tar.zst"),
+            1
+        );
+
+        // 2. Offline second start succeeds with the mirror stopped.
+        mirror.stop();
+        let offline = install_from(&source, Platform::WindowsAmd64, &cache.0, "1.0.0")
+            .await
+            .expect("offline cached install");
+        assert_eq!(offline.kit, first.kit);
+        assert_eq!(offline.guest.runner, first.guest.runner);
+
+        // 3. Upgrade where only the runner layer changed fetches only SHA256SUMS and runner.
+        let mut all_versions = release_files("1.0.0", b"runner-v1", false);
+        all_versions.extend(release_files("1.0.1", b"runner-v2", false));
+        all_versions.extend(release_files("1.0.2", b"runner-v3", true));
+        let shared_mirror = Mirror::start(all_versions).await;
+        let shared_source = ReleaseSource::parse_mirror(&shared_mirror.url).expect("parse mirror");
+
+        let base_install = install_from(&shared_source, Platform::WindowsAmd64, &cache.0, "1.0.0")
+            .await
+            .expect("seed v1.0.0");
+        let upgraded = install_from(&shared_source, Platform::WindowsAmd64, &cache.0, "1.0.1")
+            .await
+            .expect("upgrade v1.0.1");
+        assert_eq!(upgraded.kit, base_install.kit);
+        assert_eq!(upgraded.guest.boot, base_install.guest.boot);
+        assert_eq!(upgraded.guest.session, base_install.guest.session);
+        assert_eq!(upgraded.guest.mesa, base_install.guest.mesa);
+        assert_ne!(upgraded.guest.runner, base_install.guest.runner);
+        assert_eq!(
+            fs::read(upgraded.guest.runner.as_ref().expect("runner")).expect("read runner v2"),
+            b"runner-v2"
+        );
+        assert_eq!(shared_mirror.hit_count("/v1.0.1/SHA256SUMS"), 1);
+        assert_eq!(
+            shared_mirror.hit_count("/v1.0.1/aperture-vm-host-1.0.1-windows-amd64.tar.zst"),
+            0
+        );
+        assert_eq!(
+            shared_mirror.hit_count("/v1.0.1/aperture-vm-boot-1.0.1-linux-amd64.tar.zst"),
+            0
+        );
+        assert_eq!(
+            shared_mirror.hit_count("/v1.0.1/aperture-vm-session-1.0.1-linux-amd64.tar.zst"),
+            0
+        );
+        assert_eq!(
+            shared_mirror.hit_count("/v1.0.1/aperture-vm-mesa-1.0.1-linux-amd64.tar.zst"),
+            0
+        );
+        assert_eq!(
+            shared_mirror.hit_count("/v1.0.1/aperture-vm-runner-1.0.1-linux-amd64.tar.zst"),
+            1
+        );
+
+        // 4. A damaged archive is refused and leaves no release index cached.
+        let err = install_from(&shared_source, Platform::WindowsAmd64, &cache.0, "1.0.2")
+            .await
+            .err()
+            .expect("corrupt archive must fail");
+        assert!(
+            format!("{err:#}").contains("SHA256SUMS"),
+            "unexpected error: {err:#}"
+        );
+        let root = shared_source.cache_root(&cache.0, Platform::WindowsAmd64);
+        assert!(!root.join("releases/v1.0.2").exists());
+
+        shared_mirror.stop();
+    }
+}

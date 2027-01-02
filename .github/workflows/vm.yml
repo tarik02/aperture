@@ -13,6 +13,7 @@ on:
       - crates/release/**
       - crates/runner/**
       - crates/vm/**
+      - e2e/tests/vm.test.ts
       - flake.nix
       - flake.lock
 
@@ -61,6 +62,38 @@ jobs:
         env:
           APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
         run: python3 tools/vm-gpu/build.py guest --archive "$RUNNER_TEMP/files"
+      - uses: pnpm/action-setup@v6.1.1
+        if: matrix.arch == 'amd64'
+        with:
+          version: 11.29.1
+      - uses: actions/setup-node@v7.2.0
+        if: matrix.arch == 'amd64'
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Test guest VM end to end with KVM
+        if: matrix.arch == 'amd64'
+        run: |
+          start=$(date +%s)
+          sudo apt-get install -y qemu-system-x86
+          sudo chmod a+rw /dev/kvm
+          vm_files="$RUNNER_TEMP/vm-files"
+          mkdir -p "$vm_files"
+          for archive in "$RUNNER_TEMP"/files/v*/aperture-vm-*.tar.zst; do
+            tar --zstd -xf "$archive" -C "$vm_files"
+          done
+          cli=$(nix build .#aperture-unwrapped --no-link --print-out-paths)
+          pnpm install --frozen-lockfile --filter "@aperture-browser/e2e..."
+          APERTURE_BIN="$cli/bin" APERTURE_VM_FILES="$vm_files" pnpm test:e2e tests/vm.test.ts
+          echo "VM e2e finished in $(($(date +%s) - start))s"
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure() && matrix.arch == 'amd64'
+        with:
+          name: vm-e2e-failures
+          path: test-failures/
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: vm-layers-${{ matrix.arch }}
