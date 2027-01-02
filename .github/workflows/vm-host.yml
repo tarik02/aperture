@@ -1,6 +1,6 @@
 name: GPU host
 
-# Apart from the guest's, for changes of the host's own files alone: the Mac's kit is made of a
+# Apart from the guest's, for changes of the VM's own files alone: the Mac's kit is made of a
 # release of somebody else's, which fails the build when it changes.
 on:
   workflow_dispatch:

@@ -202,7 +202,7 @@ impl Vm {
         let log = fs::read(self.files.path("guest.log")).unwrap_or_default();
         if log.is_empty() {
             return err.context(
-                "the VM did not start. QEMU says why above. If it got no memory, close other \
+                "the VM did not start. QEMU may say why above. If it got no memory, close other \
                  programs or ask for less with --vm-memory",
             );
         }
@@ -274,7 +274,11 @@ impl RunDir {
             }
             let in_use = File::open(path.join(IN_USE))
                 .is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)));
-            if !in_use && let Err(err) = fs::remove_dir_all(&path) {
+            if !in_use
+                && let Err(err) = fs::remove_dir_all(&path)
+                // A run that ends just now removes its own.
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
                 warn!(path = %path.display(), "a run that was killed left this: {err}");
             }
         }
