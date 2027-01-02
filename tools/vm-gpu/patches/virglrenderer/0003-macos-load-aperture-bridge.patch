@@ -1,0 +1,49 @@
+Origin: Aperture
+License: MIT
+Subject: virglrenderer: load Aperture macOS bridge on init when enabled
+
+On macOS, load @loader_path/libaperture-bridge.dylib and call
+apv_bridge_init() from virgl_renderer_init() when APERTURE_TEXTURE_KEY is
+set, keeping the bridge separately compiled from QEMU and virglrenderer.
+
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -33,6 +33,9 @@
+ #include <unistd.h>
+ #ifndef _WIN32
+ #include <sys/mman.h>
++#ifdef __APPLE__
++#include <dlfcn.h>
++#endif
+ #else
+ #include "mman_win32.h"
+ #endif
+@@ -961,6 +964,28 @@
+       state.fence_initialized = true;
+    }
+ 
++#ifdef __APPLE__
++   if (getenv("APERTURE_TEXTURE_KEY")) {
++      static bool bridge_loaded;
++      if (!bridge_loaded) {
++         void *bridge = dlopen("@loader_path/libaperture-bridge.dylib", RTLD_LOCAL | RTLD_NOW);
++         if (!bridge) {
++            virgl_error("failed to load Aperture bridge: %s", dlerror());
++            ret = -ENOENT;
++            goto fail;
++         }
++         void (*init_fn)(void) = (void (*)(void))dlsym(bridge, "apv_bridge_init");
++         if (!init_fn) {
++            virgl_error("Aperture bridge missing apv_bridge_init");
++            ret = -ENOENT;
++            goto fail;
++         }
++         init_fn();
++         bridge_loaded = true;
++      }
++   }
++#endif
++
+    return 0;
+ 
+ fail:

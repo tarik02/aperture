@@ -1,3 +1,4 @@
+#include "encoder.h"
 #include "rings.h"
 #include "server.h"
 #include <EGL/egl.h>
@@ -5,6 +6,7 @@
 #include <EGL/eglext_angle.h>
 #include <GLES3/gl31.h>
 #include <GLES2/gl2ext.h>
+#include <virgl/virglrenderer.h>
 
 // What GL kept from VirGL's own commands. Bounded, as a lost context may answer without end.
 static void forget_errors(void) {
@@ -78,25 +80,24 @@ static int copy(EGLDisplay d, CVPixelBufferRef pixels, GLuint source, int width,
     return ok;
 }
 
-void apv_marker(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
-                const GLchar *message) {
-    size_t size = length < 0 ? strlen(message) : (size_t)length;
-    if (!is_marker(message, size)) {
-        glDebugMessageInsertKHR(source, type, id, severity, length, message);
-        return;
-    }
+static void apv_marker(const void *owner, const char *message, size_t length, uint32_t framebuffer,
+                       unsigned width, unsigned height) {
+    (void)owner;
     const char *key = server_texture_key();
     Texture texture;
-    if (!key || !read_marker(message, size, key, &texture))
+    if (!key || !read_marker(message, length, key, &texture))
         return;
-    GLint viewport[4], framebuffer;
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
-    int width = viewport[2] & ~1, height = viewport[3] & ~1;
-    if (!framebuffer || width < 2 || height < 2 || width > LONGEST_SIDE || height > LONGEST_SIDE)
+    int w = (int)(width & ~1u), h = (int)(height & ~1u);
+    if (!framebuffer || w < 2 || h < 2 || w > LONGEST_SIDE || h > LONGEST_SIDE)
         return;
-    CVPixelBufferRef surface = rings_reserve(texture.source, width, height);
-    bool copied = surface && copy(eglGetCurrentDisplay(), surface, framebuffer, width, height);
+    CVPixelBufferRef surface = rings_reserve(texture.source, w, h);
+    bool copied = surface && copy(eglGetCurrentDisplay(), surface, framebuffer, w, h);
     rings_publish(texture, copied ? surface : NULL);
     CVPixelBufferRelease(surface);
+}
+
+void apv_bridge_init(void) {
+    apv_keep_awake();
+    virgl_renderer_set_apv_callbacks(apv_marker, NULL);
+    server_start();
 }

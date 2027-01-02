@@ -1,0 +1,114 @@
+{
+  "qemu": {
+    "version": "11.2.0",
+    "license": "GPL-2.0-only",
+    "url": "https://download.qemu.org/qemu-11.2.0.tar.xz",
+    "sha256": "baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5"
+  },
+  "virglrenderer": {
+    "version": "1.3.0",
+    "license": "MIT",
+    "git": "https://gitlab.freedesktop.org/virgl/virglrenderer.git",
+    "commit": "ca50e008863837e094747a69974dde3ae148aeaa"
+  },
+  "libslirp": {
+    "version": "4.9.10",
+    "license": "BSD-3-Clause",
+    "git": "https://gitlab.freedesktop.org/slirp/libslirp.git",
+    "commit": "c9b428d7ab4ca06a3bc93b92d24b20b9b56d5fc6"
+  },
+  "libepoxy": {
+    "version": "1.5.10+d1f952c4",
+    "license": "MIT",
+    "git": "https://github.com/anholt/libepoxy.git",
+    "commit": "d1f952c4565c389d82fd1657153e84e050f35b27"
+  },
+  "pixman": {
+    "version": "0.46.4",
+    "license": "MIT",
+    "url": "https://www.cairographics.org/releases/pixman-0.46.4.tar.gz",
+    "sha256": "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c"
+  },
+  "pcre2": {
+    "version": "10.50",
+    "license": "BSD-3-Clause",
+    "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.tar.bz2",
+    "sha256": "7fab184d17d8f24f52deb4eb3782af7484541913cbc75295c5d292b1cf9e1a1d"
+  },
+  "glib": {
+    "version": "2.84.4",
+    "license": "LGPL-2.1-or-later",
+    "url": "https://download.gnome.org/sources/glib/2.84/glib-2.84.4.tar.xz",
+    "sha256": "8a9ea10943c36fc117e253f80c91e477b673525ae45762942858aef57631bb90"
+  },
+  "proxy-libintl": {
+    "version": "0.4+33934de0",
+    "license": "LGPL-2.0-or-later",
+    "git": "https://github.com/frida/proxy-libintl.git",
+    "commit": "33934de09af6a6627eb44e310a8079df009abdbb"
+  },
+  "dtc": {
+    "version": "1.7.2",
+    "license": "GPL-2.0-or-later OR BSD-2-Clause",
+    "url": "https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz",
+    "sha256": "92d8ca769805ae1f176204230438fe52808f4e1c7944053c9eec0e649b237539"
+  },
+  "gn": {
+    "commit": "03c15cfc6da5480fb7c14c412fb8c169cc26019d",
+    "license": "BSD-3-Clause",
+    "url": "https://gn.googlesource.com/gn.git"
+  },
+  "angle": {
+    "license": "BSD-3-Clause",
+    "repos": {
+      ".": {
+        "url": "https://chromium.googlesource.com/angle/angle.git",
+        "commit": "7d49907d0d5622aa2ee7a133a960ca4737ad25bd"
+      },
+      "build": {
+        "url": "https://chromium.googlesource.com/chromium/src/build.git",
+        "commit": "b217c07d16e42d57ff1a78b3ad7f4d4ca7fb6c3c"
+      },
+      "testing": {
+        "url": "https://chromium.googlesource.com/chromium/src/testing.git",
+        "commit": "f197272c35ba25e193f882f06f9bd0d045315b9a"
+      },
+      "third_party/zlib": {
+        "url": "https://chromium.googlesource.com/chromium/src/third_party/zlib.git",
+        "commit": "2ca6c6d74020a2b02b80741c68843ff121490186"
+      },
+      "third_party/zstd/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/facebook/zstd.git",
+        "commit": "10da6ba6de05e29169261fa4b68eb99239f770dd"
+      },
+      "third_party/vulkan-headers/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers.git",
+        "commit": "27673755cc88467e5d201001df7152475275a97f"
+      },
+      "third_party/spirv-headers/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers.git",
+        "commit": "ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e"
+      },
+      "third_party/spirv-tools/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools.git",
+        "commit": "233e5476792e94b8db96db8e6680e3d543537e91"
+      },
+      "third_party/astc-encoder/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/ARM-software/astc-encoder.git",
+        "commit": "2319d9c4d4af53a7fc7c52985e264ce6e8a02a9b"
+      },
+      "third_party/rapidjson/src": {
+        "url": "https://chromium.googlesource.com/external/github.com/Tencent/rapidjson.git",
+        "commit": "297637bc0a0f00dc504dbc1a47ebdaa577f8ae19"
+      },
+      "third_party/jsoncpp": {
+        "url": "https://chromium.googlesource.com/chromium/src/third_party/jsoncpp.git",
+        "commit": "f62d44704b4da6014aa231cfc116e7fd29617d2a"
+      },
+      "third_party/jsoncpp/source": {
+        "url": "https://github.com/open-source-parsers/jsoncpp.git",
+        "commit": "42e892d96e47b1f6e29844cc705e148ec4856448"
+      }
+    }
+  }
+}

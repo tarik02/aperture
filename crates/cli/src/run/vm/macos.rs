@@ -43,28 +43,24 @@ impl Host {
     }
 
     pub fn machine(&self, kit: &Path) -> Command {
-        let mut command = Command::new(kit.join("bridge/qemu-system-aarch64"));
+        let mut command = Command::new(kit.join("bin/qemu-system-aarch64"));
         command
-            .env("DYLD_LIBRARY_PATH", kit.join("opt/vulkan-loader/lib"))
-            .env("VK_DRIVER_FILES", kit.join("kosmic.json"))
-            .env("VK_ICD_FILENAMES", kit.join("kosmic.json"))
             .env("APERTURE_TEXTURE_KEY", self.video.texture_key.expose())
             .env("APERTURE_ENCODER_KEY", self.video.encoder_key.expose())
-            .args(["-L", "opt/qemu-virgl/share/qemu"])
-            .args(["-machine", "virt,accel=hvf", "-display", "cocoa,gl=es"])
+            .args(["-L", "share/qemu"])
+            .args([
+                "-machine",
+                "virt,accel=hvf",
+                "-display",
+                "egl-headless,gl=es",
+            ])
+            .args(["-device", "virtio-gpu-gl-pci"])
             .args([
                 "-device",
-                "virtio-gpu-gl-pci,venus=on,blob=on,hostmem=1G,blob-alignment=on",
+                "virtio-balloon-pci,disable-legacy=on,free-page-reporting=on,x-hvf-reclaim=on",
             ])
             // Also when this process is killed.
             .args(["-run-with", "exit-with-parent=on"]);
-        // Only a QEMU with our patch gives the pages back.
-        if kit.join("hvf-reclaim-v1").is_file() {
-            command.args([
-                "-device",
-                "virtio-balloon-pci,disable-legacy=on,free-page-reporting=on,x-hvf-reclaim=on",
-            ]);
-        }
         command
     }
 

@@ -79,3 +79,11 @@ int apv_convert(CVPixelBufferRef in, CVPixelBufferRef dst) {
         return cmd.status != MTLCommandBufferStatusCompleted;
     }
 }
+
+void apv_keep_awake(void) {
+    @autoreleasepool {
+        (void)CFBridgingRetain([NSProcessInfo.processInfo
+            beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
+                              reason:@"runs a virtual machine"]);
+    }
+}

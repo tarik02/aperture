@@ -1,6 +1,7 @@
 // VideoToolbox does not say that it reorders no frames, and a decoder that is not told may keep
 // several back: Chrome's keeps six. So the last part of its sequence parameter set is written anew.
-#include "encoder.h"
+#include "header.h"
+#include <stdbool.h>
 
 typedef struct {
     uint8_t bytes[HEADER_MOST];

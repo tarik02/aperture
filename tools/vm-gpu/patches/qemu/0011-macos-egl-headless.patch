@@ -1,0 +1,114 @@
+Origin: Adapted from milesbuckton/qemu commit e9c0824d080e719b1f44ae13057b154ffed3ddd5 and Aperture
+License: GPL-2.0-or-later
+Subject: ui/egl-helpers: support macOS ANGLE and GLES 3 context for egl-headless
+
+Allow egl-headless to initialize ANGLE EGL on macOS without Cocoa, use
+GL_RGBA texture format on GLES, and create a GLES 3 context (with GLES 2
+fallback) so ui/shader.c (#version 300 es) compiles under ANGLE.
+
+--- a/ui/egl-helpers.c
++++ b/ui/egl-helpers.c
+@@ -132,8 +132,9 @@
+ 
+     glGenTextures(1, &texture);
+     glBindTexture(GL_TEXTURE_2D, texture);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height,
+-                 0, GL_BGRA, GL_UNSIGNED_BYTE, 0);
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
++                 epoxy_is_desktop_gl() ? GL_BGRA : GL_RGBA,
++                 GL_UNSIGNED_BYTE, 0);
+ 
+     egl_fb_setup_for_tex(fb, width, height, texture, true);
+ }
+@@ -491,7 +492,7 @@
+ 
+ /* ---------------------------------------------------------------------- */
+ 
+-#if defined(CONFIG_X11) || defined(CONFIG_GBM) || defined(WIN32)
++#if defined(CONFIG_X11) || defined(CONFIG_GBM) || defined(WIN32) || defined(__APPLE__)
+ 
+ /*
+  * Taken from glamor_egl.h from the Xorg xserver, which is MIT licensed
+@@ -529,7 +530,7 @@
+     /* In practise any EGL 1.5 implementation would support the EXT extension */
+     if (epoxy_has_egl_extension(NULL, "EGL_EXT_platform_base")) {
+         if (platform != 0) {
+-            dpy = eglGetPlatformDisplayEXT(platform, native, NULL);
++            dpy = eglGetPlatformDisplayEXT(platform, (void *)(uintptr_t)native, NULL);
+         }
+     }
+ 
+@@ -622,6 +623,20 @@
+ #endif
+ 
+ 
++#ifdef __APPLE__
++static int qemu_egl_init_dpy_macos(EGLNativeDisplayType dpy, DisplayGLMode mode)
++{
++    if (mode == DISPLAY_GL_MODE_CORE) {
++        error_report("egl: ANGLE on macOS supports only gl=es");
++        return -1;
++    }
++    if (mode == DISPLAY_GL_MODE_ON) {
++        mode = DISPLAY_GL_MODE_ES;
++    }
++    return qemu_egl_init_dpy(dpy, 0, mode);
++}
++#endif
++
+ #ifdef WIN32
+ int qemu_egl_init_dpy_win32(EGLNativeDisplayType dpy, DisplayGLMode mode)
+ {
+@@ -676,6 +691,10 @@
+         EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+         EGL_NONE
+     };
++    static const EGLint ctx_att_gles3[] = {
++        EGL_CONTEXT_CLIENT_VERSION, 3,
++        EGL_NONE
++    };
+     static const EGLint ctx_att_gles[] = {
+         EGL_CONTEXT_CLIENT_VERSION, 2,
+         EGL_NONE
+@@ -684,8 +703,17 @@
+     EGLContext ectx;
+     EGLBoolean b;
+ 
+-    ectx = eglCreateContext(qemu_egl_display, qemu_egl_config, EGL_NO_CONTEXT,
+-                            gles ? ctx_att_gles : ctx_att_core);
++    if (gles) {
++        ectx = eglCreateContext(qemu_egl_display, qemu_egl_config, EGL_NO_CONTEXT,
++                                ctx_att_gles3);
++        if (ectx == EGL_NO_CONTEXT) {
++            ectx = eglCreateContext(qemu_egl_display, qemu_egl_config, EGL_NO_CONTEXT,
++                                    ctx_att_gles);
++        }
++    } else {
++        ectx = eglCreateContext(qemu_egl_display, qemu_egl_config, EGL_NO_CONTEXT,
++                                ctx_att_core);
++    }
+     if (ectx == EGL_NO_CONTEXT) {
+         error_report("egl: eglCreateContext failed");
+         return NULL;
+@@ -709,7 +737,20 @@
+         return false;
+     }
+ 
+-#ifdef WIN32
++#ifdef __APPLE__
++    if (rendernode) {
++        warn_report("egl: rendernode is not supported on macOS, ignoring");
++    }
++    if (qemu_egl_init_dpy_macos(EGL_DEFAULT_DISPLAY, mode) < 0) {
++        error_setg(errp, "egl: macOS/ANGLE init failed");
++        return false;
++    }
++    qemu_egl_rn_ctx = qemu_egl_init_ctx();
++    if (!qemu_egl_rn_ctx) {
++        error_setg(errp, "egl: egl_init_ctx failed");
++        return false;
++    }
++#elif defined(WIN32)
+     if (qemu_egl_init_dpy_win32(EGL_DEFAULT_DISPLAY, mode) < 0) {
+         error_setg(errp, "egl: init failed");
+         return false;

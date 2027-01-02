@@ -1,3 +1,11 @@
+Origin: Aperture
+License: GPL-2.0-or-later
+Subject: hw/virtio/virtio-balloon: reclaim reported free pages on Apple HVF
+
+Always compile x-hvf-reclaim on macOS, detaching reported free guest pages
+from HVF and remapping fresh anonymous memory before acknowledging the
+virtio-balloon free-page report.
+
 --- a/include/hw/virtio/virtio-balloon.h
 +++ b/include/hw/virtio/virtio-balloon.h
 @@ -66,6 +66,7 @@
@@ -14,19 +22,19 @@
  #include "hw/virtio/virtio-bus.h"
  #include "hw/virtio/virtio-access.h"
  #include "qemu/aio-wait.h"
-+#ifdef APERTURE_HVF_RECLAIM
++#ifdef __APPLE__
 +#include "qemu/main-loop.h"
 +#include "system/hvf.h"
 +#include <Hypervisor/Hypervisor.h>
 +#endif
-
+ 
  #define BALLOON_PAGE_SIZE  (1 << VIRTIO_BALLOON_PFN_SHIFT)
-
+ 
 @@ -314,6 +319,65 @@
      balloon_stats_change_timer(s, 0);
  }
-
-+#ifdef APERTURE_HVF_RECLAIM
+ 
++#ifdef __APPLE__
 +/* Private Apple arm64 virt kit: one fixed anonymous main RAM mapping. */
 +static void hvf_reclaim_report(RAMBlock *rb, ram_addr_t off, void *addr,
 +                               size_t len)
@@ -91,8 +99,8 @@
 @@ -365,6 +429,12 @@
                  continue;
              }
-
-+#ifdef APERTURE_HVF_RECLAIM
+ 
++#ifdef __APPLE__
 +            if (dev->hvf_reclaim) {
 +                hvf_reclaim_report(rb, ram_offset, addr, size);
 +                continue;
@@ -100,12 +108,12 @@
 +#endif
              ram_block_discard_range(rb, ram_offset, size);
          }
-
+ 
 @@ -848,6 +918,15 @@
      VirtIOBalloon *s = VIRTIO_BALLOON(dev);
      int ret;
-
-+#ifdef APERTURE_HVF_RECLAIM
+ 
++#ifdef __APPLE__
 +    if (s->hvf_reclaim &&
 +        (!hvf_enabled() || s->iothread || current_machine->ram_slots ||
 +         current_machine->ram_size != current_machine->maxram_size ||
@@ -115,13 +123,13 @@
 +    }
 +#endif
      virtio_init(vdev, VIRTIO_ID_BALLOON, virtio_balloon_config_size(s));
-
+ 
      ret = qemu_add_balloon_handler(virtio_balloon_to_target,
 @@ -1033,6 +1112,9 @@
  };
-
+ 
  static const Property virtio_balloon_properties[] = {
-+#ifdef APERTURE_HVF_RECLAIM
++#ifdef __APPLE__
 +    DEFINE_PROP_BOOL("x-hvf-reclaim", VirtIOBalloon, hvf_reclaim, false),
 +#endif
      DEFINE_PROP_BIT("deflate-on-oom", VirtIOBalloon, host_features,

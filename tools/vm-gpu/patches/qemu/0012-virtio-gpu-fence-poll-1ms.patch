@@ -1,0 +1,15 @@
+Origin: milesbuckton/qemu commit e9c0824d080e719b1f44ae13057b154ffed3ddd5 (ported from UTM)
+License: GPL-2.0-or-later
+Subject: hw/display/virtio-gpu-virgl: poll fences every 1 ms instead of 10 ms
+
+--- a/hw/display/virtio-gpu-virgl.c
++++ b/hw/display/virtio-gpu-virgl.c
+@@ -1421,7 +1421,7 @@
+     virgl_renderer_poll();
+     virtio_gpu_process_cmdq(g);
+     if (!QTAILQ_EMPTY(&g->cmdq) || !QTAILQ_EMPTY(&g->fenceq)) {
+-        timer_mod(gl->fence_poll, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 10);
++        timer_mod(gl->fence_poll, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1);
+     }
+ }
+ 
