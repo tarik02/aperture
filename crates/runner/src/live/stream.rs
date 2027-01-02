@@ -20,8 +20,8 @@ use tokio::{
 use tracing::warn;
 
 use super::{
+    backend::{self, Encoder, Outcome},
     encode::{Format, PipelinePool, Quality, VideoEncoder},
-    encoder::{self, Encoder, Outcome},
 };
 
 /// Access units kept for a taker that falls behind; one that falls further misses some and
@@ -274,7 +274,7 @@ impl Streams {
     ) {
         let found = match encoder {
             Some(encoder) => Ok(encoder),
-            None => encoder::find(key, self.pool.clone()).await.map(|found| {
+            None => backend::find(key, self.pool.clone()).await.map(|found| {
                 Encoder::local(self.compositor.clone(), key, self.pool.clone(), found, None)
             }),
         };
@@ -289,7 +289,7 @@ impl Streams {
         let apart = (Duration::from_secs(1) / key.fps()).saturating_sub(FRAME_SLACK);
         // When the next frame is due.
         let mut due = Instant::now();
-        // A keyframe is owed, and so is one that was asked of the encoder and did not come.
+        // A keyframe is owed, and stays so until one came of a frame that was to be one.
         let mut keyframe = true;
         // The frame before this one was not encoded.
         let mut failing = false;

@@ -19,7 +19,7 @@ use tokio::{
 };
 use tracing::info;
 
-use super::{encoder::Outcome, stream::Key};
+use super::{backend::Outcome, stream::Key};
 
 /// The requests that may wait for their answers at once.
 pub(super) const OUTSTANDING: usize = 2;
