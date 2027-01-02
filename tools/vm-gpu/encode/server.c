@@ -1,8 +1,8 @@
 // The encoder of one VM. Its key comes on the standard input, whose end is this program's;
 // its port goes to the standard output. With `--port N`, reattaches to an existing bridge
 // and binds port N so the CLI can restart a dead or hung helper without restarting the VM.
-#include "apg3_session.h"
 #include "encoder.h"
+#include "apg3_session.h"
 #include <fcntl.h>
 #include <io.h>
 #include <mfapi.h>
