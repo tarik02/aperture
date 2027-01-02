@@ -7,6 +7,7 @@ mod adapt;
 mod client;
 pub mod edit;
 mod encode;
+mod encoder;
 mod encoders;
 mod fresh;
 pub mod frontend;

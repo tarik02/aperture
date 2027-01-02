@@ -11,15 +11,18 @@ use std::{
     time::Duration,
 };
 
-use aperture_compositor::{Frames, Handle, Pixels, WindowId};
+use aperture_compositor::{Frames, Handle, WindowId};
+use aperture_vm::HostVideo;
 use tokio::{
     sync::{Notify, broadcast},
     time::Instant,
 };
 use tracing::warn;
 
-use super::encode::{Format, PipelinePool, Quality, VideoEncoder};
-use super::host::{Encoded, Reply, Response};
+use super::{
+    encode::{Format, PipelinePool, Quality, VideoEncoder},
+    encoder::{self, Encoder, Outcome},
+};
 
 /// Access units kept for a taker that falls behind; one that falls further misses some and
 /// asks for a keyframe.
@@ -86,13 +89,14 @@ struct Shared {
     latest_keyframe: Mutex<Option<Arc<Packet>>>,
 }
 
-impl Shared {
-    fn publish(&self, packet: Packet) {
-        let packet = Arc::new(packet);
-        let mut latest = self.latest_keyframe.lock().expect("not poisoned");
-        *latest = packet.keyframe.then(|| packet.clone());
-        let _ = self.packets.send(packet);
-    }
+/// A frame the encoder has.
+struct Submitted {
+    time: Duration,
+    size: (u32, u32),
+    /// It was asked to be a keyframe.
+    keyframe: bool,
+    /// See `Frame::changed`.
+    changed: u64,
 }
 
 /// A stream, for one taker. The channel closes when the window does.
@@ -136,14 +140,17 @@ impl Drop for Subscription {
 
 pub struct Streams {
     compositor: Handle,
+    /// The encoder of the machine whose VM this is.
+    host: Option<HostVideo>,
     streams: Mutex<HashMap<Key, Arc<Shared>>>,
     pool: Arc<PipelinePool>,
 }
 
 impl Streams {
-    pub fn new(compositor: Handle) -> Arc<Self> {
+    pub fn new(compositor: Handle, host: Option<HostVideo>) -> Arc<Self> {
         Arc::new(Self {
             compositor,
+            host,
             streams: Mutex::default(),
             pool: Arc::new(PipelinePool::default()),
         })
@@ -158,12 +165,7 @@ impl Streams {
         if let Some(subscription) = self.join(key) {
             return Ok(subscription);
         }
-        // Resolve the encoder first when already probed so we know whether pixels are needed
-        // in a single compositor watch call (which renders immediately).
-        let encoder = VideoEncoder::try_new(key.format, key.quality, key.fps(), self.pool.clone())
-            .and_then(Result::ok);
-        let wants_pixels = encoder.as_ref().is_some_and(VideoEncoder::wants_pixels);
-        let (frames, pixels) = self.compositor.watch(key.window, wants_pixels).await?;
+        let (frames, encoder) = self.watch(key).await?;
         let mut streams = self.streams.lock().expect("not poisoned");
         // Someone else may have started it meanwhile.
         if let Some(shared) = streams.get(&key) {
@@ -183,8 +185,33 @@ impl Streams {
             initial: None,
             shared: shared.clone(),
         };
-        tokio::spawn(self.clone().encode(key, frames, pixels, encoder, shared));
+        tokio::spawn(self.clone().encode(key, frames, encoder, shared));
         Ok(subscription)
+    }
+
+    /// Watches the window for the encoder it goes to, as whoever watches it has it drawn at
+    /// once: for the host's where there is one, else for this machine's best. None when that
+    /// is yet to be found.
+    async fn watch(
+        &self,
+        key: Key,
+    ) -> Result<(Frames, Option<Encoder>), aperture_compositor::Error> {
+        let compositor = self.compositor.clone();
+        let pool = self.pool.clone();
+        if key.format == Format::H264
+            && let Some(host) = self.host.clone()
+            && let Ok(Some(textures)) = compositor.host_textures(key.window).await
+        {
+            let frames = compositor.frames(key.window).await?;
+            let encoder = Encoder::on_host(host, compositor, key, pool, textures);
+            return Ok((frames, Some(encoder)));
+        }
+        let encoder = VideoEncoder::try_new(key.format, key.quality, key.fps(), pool.clone())
+            .and_then(Result::ok);
+        let wants_pixels = encoder.as_ref().is_some_and(VideoEncoder::wants_pixels);
+        let (frames, pixels) = compositor.watch(key.window, wants_pixels).await?;
+        let encoder = encoder.map(|encoder| Encoder::local(compositor, key, pool, encoder, pixels));
+        Ok((frames, encoder))
     }
 
     fn join(&self, key: Key) -> Option<Subscription> {
@@ -238,56 +265,31 @@ impl Streams {
     /// Encodes the window's frames, each as it replaces the last and no more of them than
     /// the quality has a second. Frames that come meanwhile are skipped, down to the
     /// latest.
-    /// The window's pixels in memory, for an encoder that takes them; none, and a word of
-    /// why, where the compositor does not give them.
-    async fn pixels(&self, window: WindowId) -> Option<Pixels> {
-        match self.compositor.pixels(window).await {
-            Ok(pixels) => Some(pixels),
-            Err(err) => {
-                warn!(?window, "an encoder gets no pixels of its window: {err}");
-                None
-            }
-        }
-    }
-
     async fn encode(
         self: Arc<Self>,
         key: Key,
         mut frames: Frames,
-        mut pixels: Option<Pixels>,
-        encoder: Option<VideoEncoder>,
+        encoder: Option<Encoder>,
         shared: Arc<Shared>,
     ) {
-        let mut encoder = match encoder {
-            Some(encoder) => encoder,
-            None => {
-                let pool = self.pool.clone();
-                let made = tokio::task::spawn_blocking(move || {
-                    VideoEncoder::new(key.format, key.quality, key.fps(), pool)
-                });
-                match made.await {
-                    Ok(Ok(encoder)) => encoder,
-                    failed => {
-                        match failed {
-                            Ok(Err(err)) => warn!("no video: {err:#}"),
-                            Err(err) => warn!("no video: the encoder was not made: {err}"),
-                            Ok(Ok(_)) => unreachable!("taken above"),
-                        }
-                        self.streams.lock().expect("not poisoned").remove(&key);
-                        return;
-                    }
-                }
+        let found = match encoder {
+            Some(encoder) => Ok(encoder),
+            None => encoder::find(key, self.pool.clone()).await.map(|found| {
+                Encoder::local(self.compositor.clone(), key, self.pool.clone(), found, None)
+            }),
+        };
+        let mut encoder = match found {
+            Ok(encoder) => encoder,
+            Err(err) => {
+                warn!("no video: {err:#}");
+                self.streams.lock().expect("not poisoned").remove(&key);
+                return;
             }
         };
-        // Held while the encoder takes pixels rather than frames on the GPU.
-        if pixels.is_none() && encoder.wants_pixels() {
-            pixels = self.pixels(key.window).await;
-        }
-        let interval = Duration::from_secs(1) / key.fps();
-        let apart = interval.saturating_sub(FRAME_SLACK);
-        let high_refresh = std::env::var_os("APERTURE_VM_HZ").is_some();
+        let apart = (Duration::from_secs(1) / key.fps()).saturating_sub(FRAME_SLACK);
         // When the next frame is due.
         let mut due = Instant::now();
+        // A keyframe is owed, and so is one that was asked of the encoder and did not come.
         let mut keyframe = true;
         // The frame before this one was not encoded.
         let mut failing = false;
@@ -298,61 +300,77 @@ impl Streams {
         let mut again = false;
         // How many more times the window is encoded at this rest.
         let mut refines = 0;
-        // What the last frame published had counted, see `Frame::changed`.
+        // What the last frame sent had counted, and the last one submitted, see
+        // `Frame::changed`.
         let mut counted = 0;
+        let mut seen = 0;
         // Until the first frame is sent: the window is watched anew, and may still have the
         // size it had before it was given another, as a tab has that is made a phone's for
         // whoever watches it from one. Its picture at that size is not sent first: whoever
         // watches would show the tab at that size, and at its own a moment later.
         let mut started = false;
         let sized_by = Instant::now() + SIZED_WITHIN;
-        let mut pending = VecDeque::<(Reply, Packet, u64)>::new();
-        let mut submitted_texture = None;
+        let mut pending = VecDeque::<Submitted>::new();
         let mut closed = false;
         while !closed || !pending.is_empty() {
-            let in_flight = pending.len();
             tokio::select! {
-                response = async {
-                    let (reply, ..) = pending.front_mut().expect("checked by the guard");
-                    reply.await?
-                }, if in_flight > 0 => {
-                    let (_, mut packet, total) = pending.pop_front().expect("response for pending frame");
-                    match response {
-                        Ok(Response::Stale { force }) => {
-                            keyframe |= force;
-                            if pending.is_empty() && let Some(generation) = submitted_texture {
-                                again = true;
-                                self.compositor.refresh_texture(key.window, generation);
+                outcome = encoder.next(), if !pending.is_empty() => {
+                    let outcome = match outcome {
+                        Ok(outcome) => outcome,
+                        Err(err) => {
+                            if let Err(err) = encoder.replace(err).await {
+                                warn!("the video ends: its encoder did: {err:#}");
+                                break;
                             }
+                            pending.clear();
+                            keyframe = true;
+                            again = true;
+                            frames.mark_changed();
+                            continue;
                         }
-                        Ok(Response::Frame(data, idr)) => {
-                            packet.changed = total.checked_sub(counted).unwrap_or(total);
-                            counted = total;
-                            packet.data = data;
-                            packet.keyframe = idr;
-                            if idr {
+                    };
+                    let frame = pending.pop_front().expect("checked by the guard");
+                    match outcome {
+                        Outcome::Encoded { data, keyframe: came } => {
+                            failing = false;
+                            started = true;
+                            keyframe |= frame.keyframe && !came;
+                            if came {
                                 last_keyframe = Some(Instant::now());
                             }
-                            shared.publish(packet);
-                            started = true;
+                            // The count starts over when the window is watched anew.
+                            let changed = frame.changed.checked_sub(counted).unwrap_or(frame.changed);
+                            counted = frame.changed;
+                            let packet = Arc::new(Packet {
+                                data,
+                                time: frame.time,
+                                keyframe: came,
+                                changed,
+                                size: frame.size,
+                            });
+                            let mut latest = shared.latest_keyframe.lock().expect("not poisoned");
+                            *latest = came.then(|| packet.clone());
+                            // Nobody taking it right now is fine.
+                            let _ = shared.packets.send(packet);
                         }
-                        Err(err) => {
-                            warn!("host encoding failed, switching to guest: {err:#}");
-                            pending.clear();
-                            encoder.disable_host();
+                        Outcome::Missed => {
+                            keyframe |= frame.keyframe;
                             again = true;
-                            if pixels.is_none() && encoder.wants_pixels() {
-                                pixels = self.pixels(key.window).await;
+                        }
+                        Outcome::Failed(err) => {
+                            // Told once for a run of frames that fail the same way.
+                            if !failing {
+                                warn!(window = ?key.window, "failed to encode a frame: {err:#}");
                             }
+                            failing = true;
                             keyframe = true;
-                            frames.mark_changed();
                         }
                     }
                 }
                 () = shared.released.notified() => {
                     if shared.packets.receiver_count() == 0 {
+                        encoder.park().await;
                         pending.clear();
-                        encoder.park();
                         keyframe = true;
                         refines = 0;
                     }
@@ -381,18 +399,15 @@ impl Streams {
                     again = true;
                     frames.mark_changed();
                 }
-                // The host accepts at most two outstanding frames on APM2 and APG2.
                 changed = async {
-                    if in_flight > 0 {
-                        tokio::time::sleep_until(due).await;
-                    }
+                    tokio::time::sleep_until(due).await;
                     frames.changed().await
-                }, if !closed && in_flight < 2 => {
+                }, if !closed && pending.len() < encoder.capacity() => {
+                    // The window closed.
                     if changed.is_err() {
                         closed = true;
                         continue;
                     }
-                    tokio::time::sleep_until(due).await;
                     let Some(frame) = frames.borrow_and_update().clone() else {
                         continue;
                     };
@@ -402,77 +417,26 @@ impl Streams {
                     if !started && !frame.sized && Instant::now() < sized_by {
                         continue;
                     }
-                    let earliest = Instant::now() + apart;
-                    // A faster virtual display must not consume the jitter allowance every frame.
-                    due = if high_refresh { (due + interval).max(earliest) } else { earliest };
-                    let force = std::mem::take(&mut keyframe);
-                    // The count starts over when the window is watched anew.
-                    let changed = frame.changed.checked_sub(counted).unwrap_or(frame.changed);
-                    let total = frame.changed;
-                    submitted_texture = frame.host_texture;
-                    let fresh = !std::mem::take(&mut again) || changed > 0;
-                    let time = if fresh { frame.time } else { self.compositor.elapsed() };
+                    if encoder.retry().await {
+                        keyframe = true;
+                        frames.mark_changed();
+                        continue;
+                    }
+                    due = Instant::now() + apart;
+                    let fresh = !std::mem::take(&mut again) || frame.changed != seen;
+                    seen = frame.changed;
                     if fresh && key.quality.bitrate().is_some() {
                         refines = REFINES;
                     }
-                    // As the encoder takes it: without a last odd row or column.
-                    let size = (frame.width & !1, frame.height & !1);
-                    let task = tokio::task::spawn_blocking(move || {
-                        let encoded = encoder.encode(&frame, force);
-                        (encoder, encoded)
-                    });
-                    let (returned, encoded) = match task.await {
-                        Ok(done) => done,
-                        Err(err) => {
-                            warn!("the video ends: its encoder did: {err}");
-                            break;
-                        }
+                    let submitted = Submitted {
+                        time: if fresh { frame.time } else { self.compositor.elapsed() },
+                        // As the encoder takes it: without a last odd row or column.
+                        size: (frame.width & !1, frame.height & !1),
+                        keyframe: std::mem::take(&mut keyframe),
+                        changed: frame.changed,
                     };
-                    encoder = returned;
-                    if !encoder.has_host() {
-                        // A submission failure invalidates even the earlier in-flight
-                        // request, including while waiting for guest pixels.
-                        pending.clear();
-                    } else if !encoder.wants_pixels() {
-                        pixels = None;
-                    }
-                    // The encoder may have turned to pixels, or to another encoder that
-                    // takes them: the next frame comes with them.
-                    if pixels.is_none() && encoder.wants_pixels() {
-                        pixels = self.pixels(key.window).await;
-                    }
-                    let failed = encoded.is_err();
-                    match encoded {
-                        Ok(None) => keyframe = force,
-                        Ok(Some(Encoded::Stale)) => {
-                            keyframe = force;
-                            if let Some(generation) = submitted_texture {
-                                again = true;
-                                self.compositor.refresh_texture(key.window, generation);
-                            }
-                        }
-                        Ok(Some(Encoded::Pending(reply))) => {
-                            let packet = Packet { data: Vec::new(), time, keyframe: false, changed, size };
-                            pending.push_back((reply, packet, total));
-                        }
-                        Ok(Some(Encoded::Ready(data, _))) if data.is_empty() => {}
-                        Ok(Some(Encoded::Ready(data, keyframe))) => {
-                            counted = total;
-                            if keyframe {
-                                last_keyframe = Some(Instant::now());
-                            }
-                            started = true;
-                            shared.publish(Packet { data, time, keyframe, changed, size });
-                        }
-                        Err(err) => {
-                            // Told once for a run of frames that fail the same way.
-                            if !failing {
-                                warn!(window = ?key.window, "failed to encode a frame: {err:#}");
-                            }
-                            keyframe = true;
-                        }
-                    }
-                    failing = failed;
+                    encoder.submit(frame, submitted.keyframe).await;
+                    pending.push_back(submitted);
                 }
                 // A window that does not come to its size draws nothing more by itself: its
                 // picture is sent as it is.

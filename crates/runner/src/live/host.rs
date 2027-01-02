@@ -1,294 +1,241 @@
-//! Optional H.264 offload to the VM's local launcher. APM2 and APG2 permit two in-flight requests per stream.
-use std::{
-    fs::File,
-    io::{Read, Seek, Write},
-    net::{Ipv4Addr, SocketAddr, TcpStream},
-    time::{Duration, Instant},
-};
+//! H.264 from the encoder of the machine whose VM the session runs in. The guest draws its
+//! windows on that machine's GPU, so the encoder there is only told which texture to take:
+//! no pixels pass through the guest. The protocol, APG3, is in `tools/vm-gpu/README.md`.
+
+use std::{collections::VecDeque, time::Duration};
 
 use anyhow::{Context, ensure};
-use aperture_compositor::Frame;
-use tokio::sync::{Semaphore, SemaphorePermit, oneshot};
+use aperture_compositor::{Frame, Handle, HostTexture, HostTextures};
+use aperture_vm::HostVideo;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{
+        TcpStream,
+        tcp::{OwnedReadHalf, OwnedWriteHalf},
+    },
+    sync::mpsc,
+    task::JoinSet,
+    time::{Instant, timeout, timeout_at},
+};
 use tracing::info;
 
-use super::encode::Quality;
+use super::{encoder::Outcome, stream::Key};
 
-const TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_FRAME: usize = 16 << 20;
+/// The requests that may wait for their answers at once.
+pub(super) const OUTSTANDING: usize = 2;
+const CONNECT_WITHIN: Duration = Duration::from_secs(1);
+const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+const LARGEST_FRAME: usize = 16 << 20;
+/// A texture can be gone before the encoder gets to it. This many in a row are not coming.
+const MISSED_AT_MOST: usize = 8;
 
-pub(super) enum Response {
-    Frame(Vec<u8>, bool),
-    Stale { force: bool },
-}
-
-pub(super) type Reply = oneshot::Receiver<anyhow::Result<Response>>;
-
-pub(super) enum Encoded {
-    Ready(Vec<u8>, bool),
-    Pending(Reply),
-    Stale,
-}
-
-const SLOT: u64 = 32 << 20;
-
-type ReadRequest = (bool, oneshot::Sender<anyhow::Result<Response>>);
-type Reader = std::sync::mpsc::SyncSender<ReadRequest>;
-
-// A reader independent of the submitter: the last frame of an idle window
-// arrives without the next submission. All reads are in submission order.
-fn read_replies(mut socket: TcpStream, texture: bool) -> Reader {
-    let (tx, rx) = std::sync::mpsc::sync_channel::<ReadRequest>(2);
-    tokio::task::spawn_blocking(move || {
-        let mut missed = 0;
-        let mut need_idr = false;
-        for (force, reply) in rx {
-            let response = read_length(&mut socket).and_then(|length| {
-                if texture && length == 0 {
-                    missed += 1;
-                    ensure!(missed < 8, "host missed eight textures in succession");
-                    need_idr |= force;
-                    return Ok(Response::Stale { force: need_idr });
-                }
-                missed = 0;
-                let (data, idr) = read_frame(&mut socket, length, force)?;
-                // A delta may already be in flight when the preceding IDR went stale.
-                if need_idr && !idr {
-                    return Ok(Response::Stale { force: true });
-                }
-                need_idr = false;
-                Ok(Response::Frame(data, idr))
-            });
-            let failed = response.is_err();
-            if reply.send(response).is_err() || failed {
-                break;
-            }
-        }
-    });
-    tx
-}
-
-fn read_length(socket: &mut TcpStream) -> anyhow::Result<usize> {
-    let mut length = [0; 4];
-    socket.read_exact(&mut length)?;
-    Ok(u32::from_be_bytes(length) as usize)
-}
-
-fn read_frame(
-    socket: &mut TcpStream,
-    length: usize,
-    force: bool,
-) -> anyhow::Result<(Vec<u8>, bool)> {
-    ensure!(
-        (5..=MAX_FRAME).contains(&length),
-        "bad host H.264 frame size"
-    );
-    let mut data = vec![0; length];
-    socket.read_exact(&mut data)?;
-    let slice = data
-        .windows(4)
-        .find(|unit| unit[..3] == [0, 0, 1] && matches!(unit[3] & 31, 1..=5))
-        .context("host H.264 frame has no slice")?;
-    let idr = slice[3] & 31 == 5;
-    ensure!(!force || idr, "host encoder missed requested IDR");
-    Ok((data, idr))
-}
-
-enum Transport {
-    Tcp,
-    Shared(File, Option<Reader>),
-    Texture(Option<Reader>),
-}
-
-#[derive(Default)]
 pub(super) struct HostEncoder {
-    connection: Option<(TcpStream, Transport)>,
-    lane: Option<SemaphorePermit<'static>>,
-    missed: u32,
+    host: HostVideo,
+    compositor: Handle,
+    key: Key,
+    _textures: HostTextures,
+    connection: Option<Connection>,
+    /// Why a request could not be made, for [`Self::next`] to tell.
+    failure: Option<anyhow::Error>,
+    missed: usize,
     size: (u32, u32),
-    frames: u64,
-    elapsed: Duration,
 }
 
 impl HostEncoder {
-    pub(super) fn configured() -> Option<Self> {
-        std::env::var_os("APERTURE_HOST_ENCODER")?;
-        let mut host = Self::default();
-        host.claim();
-        Some(host)
-    }
-
-    // Each runner has one lane. A second connection can evict the current
-    // stream or block behind it. Use guest encoding until the lane is free.
-    pub(super) fn claim(&mut self) -> bool {
-        static LANE: Semaphore = Semaphore::const_new(1);
-        if self.lane.is_none() {
-            self.lane = LANE.try_acquire().ok();
+    pub(super) fn new(
+        host: HostVideo,
+        compositor: Handle,
+        key: Key,
+        textures: HostTextures,
+    ) -> Self {
+        Self {
+            host,
+            compositor,
+            key,
+            _textures: textures,
+            connection: None,
+            failure: None,
+            missed: 0,
+            size: (0, 0),
         }
-        self.lane.is_some()
     }
 
-    pub(super) fn wants_pixels(&self) -> bool {
-        self.lane.is_none() || !Self::uses_textures()
+    pub(super) async fn submit(&mut self, frame: &Frame, keyframe: bool) {
+        self.failure = self.request(frame, keyframe).await.err();
     }
 
-    pub(super) fn uses_textures() -> bool {
-        static TEXTURES: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-            std::env::var_os("APERTURE_HOST_ENCODER").is_some()
-                && std::env::var_os("APERTURE_BRIDGE_KEY").is_some()
-        });
-        *TEXTURES
-    }
-
-    fn connect() -> anyhow::Result<(TcpStream, Transport)> {
-        let port = std::env::var("APERTURE_HOST_ENCODER")?.parse()?;
-        let address = SocketAddr::from((Ipv4Addr::new(10, 0, 2, 2), port));
-        let mut socket = TcpStream::connect_timeout(&address, Duration::from_secs(1))?;
-        socket.set_nodelay(true)?;
-        socket.set_read_timeout(Some(TIMEOUT))?;
-        socket.set_write_timeout(Some(TIMEOUT))?;
-        let key = std::env::var("APERTURE_ENCODER_KEY")?;
-        ensure!(key.len() == 64, "invalid host encoder key");
-        socket.write_all(key.as_bytes())?;
-        let mut handshake = [0; 4];
-        socket.read_exact(&mut handshake)?;
-        let transport = match &handshake {
-            b"APG1" if Self::uses_textures() => Transport::Texture(None),
-            b"APG2" if Self::uses_textures() => {
-                Transport::Texture(Some(read_replies(socket.try_clone()?, true)))
-            }
-            b"APV1" if !Self::uses_textures() => Transport::Tcp,
-            b"APM1" | b"APM2" if !Self::uses_textures() => {
-                let replies = if &handshake == b"APM2" {
-                    ensure!(
-                        std::env::var("APERTURE_ENCODER_APM2").as_deref() == Ok("1"),
-                        "pipelined frames not enabled"
-                    );
-                    Some(read_replies(socket.try_clone()?, false))
-                } else {
-                    None
-                };
-                let device = std::env::var("APERTURE_FRAME_DEVICE")?;
-                Transport::Shared(File::options().write(true).open(device)?, replies)
-            }
-            _ => anyhow::bail!("host encoder refused connection"),
-        };
-        Ok((socket, transport))
-    }
-
-    pub(super) fn encode(
-        &mut self,
-        frame: &Frame,
-        quality: Quality,
-        fps: u32,
-        force: bool,
-    ) -> anyhow::Result<Option<Encoded>> {
-        let start = Instant::now();
+    async fn request(&mut self, frame: &Frame, keyframe: bool) -> anyhow::Result<()> {
+        let texture = frame.texture.context("the window is not published")?;
         let size = (frame.width & !1, frame.height & !1);
-        let (width, height) = size;
-        let force = force || self.size != size;
-        if self.connection.is_none() {
-            self.connection = Some(Self::connect()?);
-        }
-        let (socket, transport) = self
-            .connection
-            .as_mut()
-            .context("missing encoder connection")?;
-        let mut header = [0; 20];
-        let kbps = quality.scaled_bitrate(size).unwrap_or(0);
-        for (field, value) in header.as_chunks_mut::<4>().0.iter_mut().zip([
-            width,
-            height,
-            fps,
-            kbps,
-            u32::from(force),
-        ]) {
-            field.copy_from_slice(&value.to_be_bytes());
-        }
-        if let Transport::Texture(_) = transport {
-            let generation = frame.host_texture.context("no GPU texture for host")?;
-            let mut request = [0; 28];
-            request[..20].copy_from_slice(&header);
-            request[20..].copy_from_slice(&generation.to_be_bytes());
-            socket.write_all(&request)?;
-        } else {
-            let stride = frame.width as usize * 4;
-            let pixels = &frame.rgba[..height as usize * stride];
-            let write_pixels = |target: &mut dyn Write| -> std::io::Result<()> {
-                if width == frame.width {
-                    target.write_all(pixels)?;
-                } else {
-                    for row in pixels.chunks_exact(stride) {
-                        target.write_all(&row[..width as usize * 4])?;
-                    }
-                }
-                Ok(())
-            };
-            if let Transport::Shared(file, replies) = transport {
-                ensure!(
-                    u64::from(width) * u64::from(height) * 4
-                        <= if replies.is_some() { SLOT } else { 2 * SLOT },
-                    "frame too large for shared memory"
-                );
-                file.seek(std::io::SeekFrom::Start(if replies.is_some() {
-                    (self.frames % 2) * SLOT
-                } else {
-                    0
-                }))?;
-                write_pixels(file)?;
-                file.sync_data()?;
-                socket.write_all(&header)?;
-            } else {
-                socket.write_all(&header)?;
-                write_pixels(socket)?;
+        let connection = match &mut self.connection {
+            Some(connection) => connection,
+            None => {
+                let connection = timeout(CONNECT_WITHIN, Connection::open(&self.host))
+                    .await
+                    .context("the host's encoder does not answer")?
+                    .context("failed to connect to the host's encoder")?;
+                self.connection.insert(connection)
             }
-        }
-        let reader = match &*transport {
-            Transport::Shared(_, reader) | Transport::Texture(reader) => reader.as_ref(),
-            Transport::Tcp => None,
         };
-        let texture = matches!(&*transport, Transport::Texture(_));
-        let encoded = if let Some(reader) = reader {
-            let (tx, rx) = oneshot::channel();
-            reader
-                .send((force, tx))
-                .map_err(|_| anyhow::anyhow!("host encoder reader stopped"))?;
-            Encoded::Pending(rx)
-        } else {
-            let length = read_length(socket)?;
-            if length == 0 && texture {
-                self.missed += 1;
-                ensure!(self.missed < 8, "host missed eight textures in succession");
-                return Ok(Some(Encoded::Stale));
-            }
-            self.missed = 0;
-            let (data, idr) = read_frame(socket, length, force)?;
-            Encoded::Ready(data, idr)
+        let request = Request {
+            size,
+            fps: self.key.fps(),
+            kbps: self.key.quality.bitrate_at(size).unwrap_or(0),
+            keyframe,
+            texture,
         };
+        connection.send(request).await?;
         if self.size != size {
-            info!(
-                width,
-                height,
-                fps,
-                kbps,
-                mapped = matches!(&*transport, Transport::Shared(..)),
-                texture,
-                slots = if reader.is_some() { 2 } else { 1 },
-                "encoding H.264 on host"
-            );
             self.size = size;
+            info!(?size, quality = ?self.key.quality, "encoding on the host");
         }
-        self.frames += 1;
-        if reader.is_some() {
-            return Ok(Some(encoded));
-        }
-        self.elapsed += start.elapsed();
-        if self.frames.is_multiple_of(60) {
-            info!(
-                frames = self.frames,
-                mean_us = self.elapsed.as_micros() as u64 / self.frames,
-                "host encode round trip"
-            );
-        }
-        Ok(Some(encoded))
+        Ok(())
     }
+
+    /// What came of the oldest request. Nothing is lost when this is dropped while it waits.
+    pub(super) async fn next(&mut self) -> anyhow::Result<Outcome> {
+        if let Some(failure) = self.failure.take() {
+            return Err(failure);
+        }
+        let connection = self.connection.as_mut().context("nothing was asked for")?;
+        let (texture, data) = connection.answer().await?;
+        if data.is_empty() {
+            self.missed += 1;
+            ensure!(self.missed < MISSED_AT_MOST, "the host gets no textures");
+            self.compositor.republish(self.key.window, texture);
+            return Ok(Outcome::Missed);
+        }
+        self.missed = 0;
+        let keyframe = is_keyframe(&data)?;
+        Ok(Outcome::Encoded { data, keyframe })
+    }
+
+    /// Lets go of the host's encoder until the next frame.
+    pub(super) fn park(&mut self) {
+        self.connection = None;
+        self.failure = None;
+    }
+}
+
+struct Request {
+    size: (u32, u32),
+    fps: u32,
+    /// None bounds the best quality: zero.
+    kbps: u32,
+    keyframe: bool,
+    texture: HostTexture,
+}
+
+impl Request {
+    const LENGTH: usize = 36;
+
+    fn to_bytes(&self) -> [u8; Self::LENGTH] {
+        let mut bytes = [0; Self::LENGTH];
+        let (numbers, texture) = bytes.split_at_mut(20);
+        let (width, height) = self.size;
+        let keyframe = u32::from(self.keyframe);
+        for (field, number) in numbers
+            .as_chunks_mut()
+            .0
+            .iter_mut()
+            .zip([width, height, self.fps, self.kbps, keyframe])
+        {
+            *field = number.to_be_bytes();
+        }
+        for (field, number) in texture
+            .as_chunks_mut()
+            .0
+            .iter_mut()
+            .zip([self.texture.source, self.texture.generation])
+        {
+            *field = number.to_be_bytes();
+        }
+        bytes
+    }
+}
+
+/// An encoder of its own on the host.
+struct Connection {
+    requests: OwnedWriteHalf,
+    answers: mpsc::Receiver<anyhow::Result<Vec<u8>>>,
+    /// The requests that wait, each with when its answer has to be here.
+    asked: VecDeque<(HostTexture, Instant)>,
+    _reader: JoinSet<()>,
+}
+
+impl Connection {
+    async fn open(host: &HostVideo) -> anyhow::Result<Self> {
+        let mut socket = TcpStream::connect(host.address).await?;
+        socket.set_nodelay(true)?;
+        socket
+            .write_all(host.encoder_key.expose().as_bytes())
+            .await?;
+        let mut protocol = [0; 4];
+        socket.read_exact(&mut protocol).await?;
+        ensure!(&protocol == b"APG3", "it speaks another protocol");
+        let (read, requests) = socket.into_split();
+        let (sender, answers) = mpsc::channel(OUTSTANDING);
+        let mut reader = JoinSet::new();
+        reader.spawn(read_answers(read, sender));
+        Ok(Self {
+            requests,
+            answers,
+            asked: VecDeque::new(),
+            _reader: reader,
+        })
+    }
+
+    async fn send(&mut self, request: Request) -> anyhow::Result<()> {
+        timeout(ANSWER_WITHIN, self.requests.write_all(&request.to_bytes()))
+            .await
+            .context("the host's encoder takes no more requests")?
+            .context("the host's encoder is gone")?;
+        let due = Instant::now() + ANSWER_WITHIN;
+        self.asked.push_back((request.texture, due));
+        Ok(())
+    }
+
+    async fn answer(&mut self) -> anyhow::Result<(HostTexture, Vec<u8>)> {
+        let &(texture, due) = self.asked.front().context("nothing was asked for")?;
+        let answer = timeout_at(due, self.answers.recv())
+            .await
+            .context("the host's encoder does not answer")?
+            .context("the host's encoder is gone")??;
+        self.asked.pop_front();
+        Ok((texture, answer))
+    }
+}
+
+/// Reads on its own, as reading an answer cannot be left off halfway.
+async fn read_answers(mut socket: OwnedReadHalf, answers: mpsc::Sender<anyhow::Result<Vec<u8>>>) {
+    loop {
+        let answer = read_answer(&mut socket).await;
+        let last = answer.is_err();
+        if answers.send(answer).await.is_err() || last {
+            return;
+        }
+    }
+}
+
+async fn read_answer(socket: &mut OwnedReadHalf) -> anyhow::Result<Vec<u8>> {
+    let gone = "the host's encoder is gone";
+    let length = socket.read_u32().await.context(gone)? as usize;
+    ensure!(length <= LARGEST_FRAME, "a frame of {length} bytes");
+    let mut data = vec![0; length];
+    socket.read_exact(&mut data).await.context(gone)?;
+    Ok(data)
+}
+
+/// Whether the first slice of an Annex B access unit is one that decoding can start at.
+fn is_keyframe(data: &[u8]) -> anyhow::Result<bool> {
+    data.windows(4)
+        .find_map(|unit| match unit {
+            [0, 0, 1, header] => match header & 31 {
+                5 => Some(true),
+                1..=4 => Some(false),
+                _ => None,
+            },
+            _ => None,
+        })
+        .context("the host's frame has no picture")
 }

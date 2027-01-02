@@ -3,7 +3,7 @@ use std::{
     io::Read,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -62,12 +62,12 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::{
-    Config, Cursor, CursorFrame, CursorSprite, Error, Frame, Frames, Pixels, PositionedCursor,
-    Viewport, WindowId, WindowInfo,
+    Config, Cursor, CursorFrame, CursorSprite, Error, Frame, Frames, HostTexture, HostTextures,
+    Pixels, PositionedCursor, Source, Viewport, WindowId, WindowInfo,
     cursor::Theme,
     data::{self, Form, Forms},
     keymap::KeyTable,
-    render::{Change, Renderer, WindowFrame},
+    render::{Change, Renderer, Takers, WindowFrame},
     text::TextInput,
 };
 
@@ -80,18 +80,8 @@ const KEY_REPEATS_AFTER_MS: i32 = 600;
 const KEY_REPEATS_A_SECOND: i32 = 25;
 
 /// Windows are told to draw, and drawn, this often.
-static REFRESH: std::sync::LazyLock<i32> = std::sync::LazyLock::new(|| {
-    std::env::var("APERTURE_VM_HZ")
-        .ok()
-        .and_then(|s| s.parse::<i32>().ok())
-        .filter(|hz| (60..=240).contains(hz))
-        .unwrap_or(60)
-        * 1000
-});
-
-fn frame_interval() -> Duration {
-    Duration::from_nanos(1_000_000_000_000 / *REFRESH as u64)
-}
+const REFRESH: i32 = 60_000;
+const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000_000 / REFRESH as u64);
 
 /// The slowest a small area changes over and over for it to be a flicker rather than
 /// something moving.
@@ -140,6 +130,8 @@ struct Watched {
     frames: watch::Sender<Option<Arc<Frame>>>,
     /// Held by those who need the frames in memory, see [`Pixels`].
     pixels: Arc<()>,
+    /// Held by those who have the frames encoded on the VM's host, see [`HostTextures`].
+    source: Weak<Source>,
 }
 
 impl Watched {
@@ -150,6 +142,7 @@ impl Watched {
             flicker: Flicker::default(),
             frames: watch::Sender::new(None),
             pixels: Arc::new(()),
+            source: Weak::new(),
         }
     }
 }
@@ -331,12 +324,16 @@ impl State {
         handle
             .insert_source(Timer::immediate(), |deadline, (), state| {
                 state.tick();
-                TimeoutAction::ToInstant((deadline + frame_interval()).max(Instant::now()))
+                TimeoutAction::ToInstant((deadline + FRAME_INTERVAL).max(Instant::now()))
             })
             .map_err(|err| anyhow::anyhow!("failed to insert the frame timer: {err}"))?;
 
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
-        let (renderer, gpu) = Renderer::new(config.gpu, &config.frame_layouts)?;
+        let (renderer, gpu) = Renderer::new(
+            config.gpu,
+            &config.frame_layouts,
+            config.texture_key.clone(),
+        )?;
         let mut dmabuf_state = DmabufState::new();
         let mut render_node = None;
         if let Some(gpu) = gpu {
@@ -488,7 +485,7 @@ impl State {
     fn apply_output_mode(&mut self) {
         let mode = Mode {
             size: (self.viewport.width as i32, self.viewport.height as i32).into(),
-            refresh: *REFRESH,
+            refresh: REFRESH,
         };
         let previous = self.output.current_mode();
         self.output.change_current_state(
@@ -638,25 +635,11 @@ impl State {
             let time = self.start.elapsed();
             let scale = self.viewport_of(&window).scale;
             let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time, false);
+            self.render_watched(&window, id, scale, sized, time, true);
         } else if frames.borrow().is_some() {
             frames.mark_changed();
         }
         Ok((frames, pixels))
-    }
-
-    pub fn refresh_texture(&mut self, id: WindowId, generation: u64) {
-        let Ok(window) = self.window(id) else { return };
-        let Some(watched) = self.watched.get_mut(&id) else {
-            return;
-        };
-        if watched.frame.as_ref().and_then(|frame| frame.host_texture) != Some(generation) {
-            return;
-        }
-        watched.frame = None;
-        let scale = self.viewport_of(&window).scale;
-        let sized = self.sized(&window);
-        self.render_watched(&window, id, scale, sized, self.start.elapsed(), true);
     }
 
     pub fn read_back(&mut self, id: WindowId) -> Result<Pixels, Error> {
@@ -669,9 +652,48 @@ impl State {
             let time = self.start.elapsed();
             let scale = self.viewport_of(&window).scale;
             let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time, false);
+            self.render_watched(&window, id, scale, sized, time, true);
         }
         Ok(pixels)
+    }
+
+    pub fn publish(&mut self, id: WindowId) -> Result<Option<HostTextures>, Error> {
+        if !self.renderer.publishes() {
+            return Ok(None);
+        }
+        let window = self.window(id)?;
+        let watched = self.watched.entry(id).or_insert_with(Watched::new);
+        if let Some(source) = watched.source.upgrade() {
+            return Ok(Some(HostTextures(source)));
+        }
+        let source = Arc::new(Source::new());
+        watched.source = Arc::downgrade(&source);
+        self.draw_again(&window, id);
+        Ok(Some(HostTextures(source)))
+    }
+
+    pub fn republish(&mut self, id: WindowId, lost: HostTexture) {
+        let latest = self
+            .watched
+            .get(&id)
+            .and_then(|watched| watched.frame.as_ref()?.texture());
+        if latest == Some(lost)
+            && let Ok(window) = self.window(id)
+        {
+            self.draw_again(&window, id);
+        }
+    }
+
+    /// Draws a window its watchers have as it is, for it to go elsewhere too. What changed
+    /// is not counted: most of the time nothing did.
+    fn draw_again(&mut self, window: &Window, id: WindowId) {
+        let time = self.start.elapsed();
+        let scale = self.viewport_of(window).scale;
+        let sized = self.sized(window);
+        if let Some(watched) = self.watched.get_mut(&id) {
+            watched.frame = None;
+        }
+        self.render_watched(window, id, scale, sized, time, false);
     }
 
     fn render_watched(
@@ -681,7 +703,7 @@ impl State {
         scale: f64,
         sized: bool,
         time: Duration,
-        refresh: bool,
+        counted: bool,
     ) {
         let Some(watched) = self.watched.get_mut(&id) else {
             return;
@@ -689,13 +711,18 @@ impl State {
         if watched.frames.receiver_count() == 0 {
             return;
         }
+        let source = watched.source.upgrade();
+        let takers = Takers {
+            shared: true,
+            pixels: Arc::strong_count(&watched.pixels) > 1,
+            host: source.as_deref(),
+        };
         let rendered = WindowFrame::render(
             &mut watched.frame,
             &mut self.renderer,
             window,
             scale,
-            true,
-            Arc::strong_count(&watched.pixels) > 1,
+            takers,
         );
         match rendered {
             Ok(None) => {}
@@ -704,7 +731,7 @@ impl State {
                     let (width, height) = frame.size();
                     let whole = u64::from(width) * u64::from(height);
                     // Viewers get a flicker like any change; it only does not count.
-                    if !refresh && !watched.flicker.is(change, whole, Instant::now()) {
+                    if counted && !watched.flicker.is(change, whole, Instant::now()) {
                         watched.changed += change.pixels;
                     }
                     watched.frames.send_replace(Some(Arc::new(Frame {
@@ -714,7 +741,7 @@ impl State {
                         sized,
                         rgba: frame.pixels().to_vec(),
                         buffer: frame.shared(),
-                        host_texture: frame.host_texture,
+                        texture: frame.texture(),
                         time,
                         changed: watched.changed,
                     })));
@@ -728,7 +755,12 @@ impl State {
         let window = self.window(id)?;
         let mut frame = None;
         let scale = self.viewport_of(&window).scale;
-        WindowFrame::render(&mut frame, &mut self.renderer, &window, scale, false, true)?;
+        let takers = Takers {
+            shared: false,
+            pixels: true,
+            host: None,
+        };
+        WindowFrame::render(&mut frame, &mut self.renderer, &window, scale, takers)?;
         let frame = frame.ok_or(Error::NoContent(id))?;
         let (width, height) = frame.size();
         Ok(Frame {
@@ -738,7 +770,7 @@ impl State {
             sized: self.sized(&window),
             rgba: frame.pixels().to_vec(),
             buffer: None,
-            host_texture: None,
+            texture: None,
             time: self.start.elapsed(),
             changed: 0,
         })
@@ -760,7 +792,7 @@ impl State {
         let now = self.clock.now();
         for (window, _) in &windows {
             let output = &self.output;
-            window.send_frame(output, time, Some(frame_interval()), |_, _| {
+            window.send_frame(output, time, Some(FRAME_INTERVAL), |_, _| {
                 Some(output.clone())
             });
             let mut feedback = OutputPresentationFeedback::new(output);
@@ -771,7 +803,7 @@ impl State {
             );
             feedback.presented(
                 now,
-                Refresh::Fixed(frame_interval()),
+                Refresh::Fixed(FRAME_INTERVAL),
                 self.presented,
                 wp_presentation_feedback::Kind::Vsync,
             );
@@ -795,17 +827,13 @@ impl State {
             self.cursor_frames
                 .send_if_modified(|previous| previous.pointer.take().is_some());
         }
-        // Let the browser begin its next frame while we composite this one.
-        if *REFRESH > 60_000 {
-            let _ = self.display_handle.flush_clients();
-        }
         let scales: HashMap<WindowId, (f64, bool)> = windows
             .iter()
             .map(|(window, id)| (*id, (self.viewport_of(window).scale, self.sized(window))))
             .collect();
         for (window, id) in &windows {
             let (scale, sized) = scales[id];
-            self.render_watched(window, *id, scale, sized, time, false);
+            self.render_watched(window, *id, scale, sized, time, true);
         }
 
         self.announce_windows();

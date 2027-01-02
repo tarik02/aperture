@@ -36,11 +36,6 @@ pub(super) const GPU_FORMAT: &str = "XB24";
 /// The layouts (DRM format modifiers) in which this machine's encoders take frames on the
 /// GPU; none when they take none there.
 pub fn frame_layouts() -> Vec<u64> {
-    if super::host::HostEncoder::uses_textures() {
-        // Host textures need no VA-API modifiers. Scan guest codecs alongside EGL startup.
-        tokio::task::spawn_blocking(init);
-        return Vec::new();
-    }
     if let Err(err) = init() {
         warn!("gstreamer is unavailable: {err:#}");
         return Vec::new();
@@ -219,7 +214,7 @@ const ENCODERS: &[Candidate] = &[
 
 impl Candidate {
     pub(super) fn elements(&self, quality: Quality, size: (u32, u32)) -> String {
-        match quality.scaled_bitrate(size) {
+        match quality.bitrate_at(size) {
             None => self.constant.to_owned(),
             Some(kbit) => self
                 .at_bitrate

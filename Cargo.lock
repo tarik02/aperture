@@ -130,10 +130,12 @@ name = "aperture-compositor"
 version = "1.0.0-beta.24"
 dependencies = [
  "anyhow",
+ "aperture-vm",
  "smithay",
  "thiserror 2.0.27",
  "tokio",
  "tracing",
+ "uuid",
  "xcursor",
 ]
 
