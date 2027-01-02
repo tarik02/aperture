@@ -2,24 +2,26 @@
 
 use std::{
     io,
-    net::SocketAddrV4,
+    net::{Ipv4Addr, SocketAddrV4},
     os::windows::{
         ffi::OsStrExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
     ptr,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, ensure};
-use aperture_vm::HostVideo;
+use aperture_vm::{HostVideo, Secret};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpStream,
     process::{Child, ChildStdin, Command},
     time::timeout,
 };
+use tracing::warn;
 use windows_sys::{
     Win32::{
         Foundation::LocalFree,
@@ -40,11 +42,17 @@ use windows_sys::{
 };
 
 pub const PREFERRED_PORT: u16 = 29768;
-pub const KERNEL: &str = "console=ttyS0 numa=off";
+pub const KERNEL: &str = "console=ttyS0";
 pub const CPUS_SERVING: u32 = 4;
+
+const HEALTH_INTERVAL: Duration = Duration::from_secs(3);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+const MAX_RESTARTS_IN_WINDOW: usize = 5;
 
 pub struct Host {
     job: Job,
+    helper_path: Option<PathBuf>,
     encoder: Option<Encoder>,
 }
 
@@ -60,15 +68,25 @@ impl Host {
         let job = Job::new().context("failed to make a job for the VM")?;
         // It comes with the bridge. The guest encodes where a kit has neither.
         let helper = kit.join("host-encoder.exe");
-        let encoder = if helper.is_file() {
-            let started = timeout(Duration::from_secs(15), Encoder::start(&helper, &job))
-                .await
-                .context("the host encoder did not start in time")?;
-            Some(started.context("failed to start the host encoder")?)
+        let (helper_path, encoder) = if helper.is_file() {
+            let started = timeout(
+                Duration::from_secs(15),
+                Encoder::start(&helper, &job, None, super::secret(), super::secret()),
+            )
+            .await
+            .context("the host encoder did not start in time")?;
+            (
+                Some(helper),
+                Some(started.context("failed to start the host encoder")?),
+            )
         } else {
-            None
+            (None, None)
         };
-        Ok(Self { job, encoder })
+        Ok(Self {
+            job,
+            helper_path,
+            encoder,
+        })
     }
 
     pub fn video(&self) -> Option<&HostVideo> {
@@ -78,10 +96,8 @@ impl Host {
     pub fn machine(&self, kit: &Path) -> Command {
         let mut command = Command::new(kit.join("bin/qemu-system-x86_64.exe"));
         command
-            .env("OMARCHY_SDL_HOLD_WINDOWS_MS", "86400000")
-            .env("SDL_GRAB_KEYBOARD", "0")
             .args(["-L", "bin/share", "-bios", "qboot.rom"])
-            .args(["-machine", "q35,accel=whpx", "-display", "sdl,gl=on"])
+            .args(["-machine", "q35,accel=whpx", "-display", "wgl-headless"])
             .args(["-device", "virtio-vga-gl,blob=on,hostmem=1G"])
             .args([
                 "-device",
@@ -97,13 +113,80 @@ impl Host {
         self.job.spawn(command)
     }
 
+    /// Supervises the encoder helper, restarting it on the same port and keys if it exits or
+    /// stops responding. Only returns if restarting fails repeatedly.
     pub async fn encoder_ended(&mut self) -> ExitStatus {
-        if let Some(encoder) = &mut self.encoder
-            && let Ok(status) = encoder.helper.wait().await
-        {
-            return status;
+        let Some(helper_path) = self.helper_path.clone() else {
+            return std::future::pending().await;
+        };
+        let mut restarts: Vec<Instant> = Vec::new();
+        loop {
+            let Some(encoder) = &mut self.encoder else {
+                return std::future::pending().await;
+            };
+            let port = encoder.video.address.port();
+            let status = loop {
+                tokio::select! {
+                    result = encoder.helper.wait() => match result {
+                        Ok(status) => break status,
+                        Err(_) => return std::future::pending().await,
+                    },
+                    () = tokio::time::sleep(HEALTH_INTERVAL) => {
+                        if probe_helper(port).await {
+                            continue;
+                        }
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        if probe_helper(port).await {
+                            continue;
+                        }
+                        warn!("the host encoder stopped responding on port {port}; restarting");
+                        let _ = encoder.helper.kill().await;
+                        match encoder.helper.wait().await {
+                            Ok(status) => break status,
+                            Err(_) => return std::future::pending().await,
+                        }
+                    }
+                }
+            };
+
+            let video = encoder.video.clone();
+            self.encoder = None;
+            loop {
+                let now = Instant::now();
+                restarts.retain(|t| now.duration_since(*t) < RESTART_WINDOW);
+                if restarts.len() >= MAX_RESTARTS_IN_WINDOW {
+                    return status;
+                }
+                restarts.push(now);
+                let shift = (restarts.len() - 1).min(3) as u32;
+                let delay = Duration::from_millis(200 << shift);
+                warn!(
+                    "the host encoder ended ({status}); restarting on port {port} in {} ms",
+                    delay.as_millis()
+                );
+                tokio::time::sleep(delay).await;
+                let attempt = timeout(
+                    Duration::from_secs(15),
+                    Encoder::start(
+                        &helper_path,
+                        &self.job,
+                        Some(port),
+                        video.encoder_key.clone(),
+                        video.texture_key.clone(),
+                    ),
+                )
+                .await;
+                match attempt {
+                    Ok(Ok(restarted)) => {
+                        warn!("the host encoder restarted on port {port}");
+                        self.encoder = Some(restarted);
+                        break;
+                    }
+                    Ok(Err(err)) => warn!("failed to restart the host encoder: {err}"),
+                    Err(_) => warn!("restarted host encoder did not become ready in time"),
+                }
+            }
         }
-        std::future::pending().await
     }
 
     pub async fn stop(&mut self) {
@@ -113,10 +196,34 @@ impl Host {
     }
 }
 
+async fn probe_helper(port: u16) -> bool {
+    let check = async {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+        // A wrong 64-byte key makes a healthy helper close immediately without touching the GPU.
+        stream.write_all(&[0u8; 64]).await?;
+        let mut buf = [0u8; 1];
+        match stream.read(&mut buf).await {
+            Ok(0) => Ok::<bool, io::Error>(true),
+            Err(err) if err.kind() == io::ErrorKind::ConnectionReset => Ok(true),
+            Ok(_) => Ok(false),
+            Err(err) => Err(err),
+        }
+    };
+    matches!(timeout(PROBE_TIMEOUT, check).await, Ok(Ok(true)))
+}
+
 impl Encoder {
-    async fn start(helper: &Path, job: &Job) -> anyhow::Result<Self> {
-        let (encoder_key, texture_key) = (super::secret(), super::secret());
+    async fn start(
+        helper: &Path,
+        job: &Job,
+        port: Option<u16>,
+        encoder_key: Secret,
+        texture_key: Secret,
+    ) -> anyhow::Result<Self> {
         let mut command = Command::new(helper);
+        if let Some(port) = port {
+            command.args(["--port", &port.to_string()]);
+        }
         command
             .env("APERTURE_TEXTURE_KEY", texture_key.expose())
             .stdin(Stdio::piped())
@@ -128,13 +235,16 @@ impl Encoder {
         let output = helper.stdout.take().context("it has no output")?;
         let mut line = String::new();
         BufReader::new(output.take(8)).read_line(&mut line).await?;
-        let port = line.trim_end().parse().context("it said no port")?;
-        ensure!(port != 0 && line.ends_with('\n'), "it said no port");
+        let bound: u16 = line.trim_end().parse().context("it said no port")?;
+        ensure!(bound != 0 && line.ends_with('\n'), "it said no port");
+        if let Some(expected) = port {
+            ensure!(bound == expected, "helper bound port {bound}, expected {expected}");
+        }
         Ok(Self {
             helper,
             _input: input,
             video: HostVideo {
-                address: SocketAddrV4::new(super::GATEWAY, port),
+                address: SocketAddrV4::new(super::GATEWAY, bound),
                 encoder_key,
                 texture_key,
             },
@@ -181,22 +291,9 @@ impl Job {
     }
 }
 
-/// This QEMU pins every region of 256 MiB or more, and then all of it is resident from the
-/// start. Smaller ones come and go with their use. Only NUMA nodes divide the memory, which
-/// the guest is told to ignore.
-pub fn memory(mib: u32) -> Vec<String> {
-    const REGION: u32 = 192;
-    let mut options = Vec::new();
-    for (node, start) in (0..mib).step_by(REGION as usize).enumerate() {
-        let size = REGION.min(mib - start);
-        options.extend([
-            "-object".to_owned(),
-            format!("memory-backend-ram,id=ram{node},size={size}M"),
-            "-numa".to_owned(),
-            format!("node,memdev=ram{node}"),
-        ]);
-    }
-    options
+/// Upstream QEMU does not pin guest RAM on WHPX, so plain `-m` needs no extra regions.
+pub fn memory(_mib: u32) -> Vec<String> {
+    Vec::new()
 }
 
 /// Gives the directory and all in it to its owner alone, whatever the one it is in allows.
