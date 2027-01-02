@@ -160,10 +160,10 @@ impl Vm {
         } else {
             1
         };
-        let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab={tab}");
+        let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab={tab}&token={token}");
         print(&workbench)?;
         if !run.no_open {
-            super::open(&format!("{workbench}&token={token}"));
+            super::open(&workbench);
         }
         self.ended().await
     }

@@ -16,7 +16,7 @@ No public release has the VM's files yet. [Build a private release](README.md#bu
 | `--vm-cpus N` | The VM's processors. 2, and 4 with `--vm-serve` on Windows |
 | `--vm-serve` | Serve the executor instead of one session |
 | `--demo` | Open the demo |
-| `--no-open` | Print the workbench's address, without its token, and open no browser |
+| `--no-open` | Only print the workbench's address, and open no browser. The address holds the session's token |
 
 The browser is always Chromium, and its profile is temporary. Container, tunnel, engine and profile options do not go with a VM.
 

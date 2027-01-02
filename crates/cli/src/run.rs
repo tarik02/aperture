@@ -92,7 +92,7 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address (without a token for a VM) and open no browser.
+    /// Print the workbench's address, with its token, and open no browser.
     #[arg(long)]
     no_open: bool,
 }
