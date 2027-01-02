@@ -7,6 +7,21 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+// What VideoToolbox calls a codec.
+typedef struct {
+    CMVideoCodecType type;
+    const CFStringRef *profile;
+    OSStatus (*parameter_set)(CMFormatDescriptionRef format, size_t index, const uint8_t **set,
+                              size_t *length, size_t *count, int *header);
+} Kind;
+
+static const Kind KINDS[] = {
+    [H264] = {kCMVideoCodecType_H264, &kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel,
+              CMVideoFormatDescriptionGetH264ParameterSetAtIndex},
+    [H265] = {kCMVideoCodecType_HEVC, &kVTProfileLevel_HEVC_Main_AutoLevel,
+              CMVideoFormatDescriptionGetHEVCParameterSetAtIndex},
+};
+
 typedef struct {
     dispatch_semaphore_t ready;
     int wake;
@@ -14,6 +29,7 @@ typedef struct {
 } Frame;
 
 struct Encoder {
+    Codec codec;
     VTCompressionSessionRef session;
     uint32_t fps;
     int64_t index;
@@ -59,7 +75,7 @@ static VTCompressionSessionRef create(const Settings *settings) {
     CFDictionaryRef hardware =
         setting(kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder, kCFBooleanTrue);
     VTCompressionSessionRef session = NULL;
-    VTCompressionSessionCreate(NULL, settings->width, settings->height, kCMVideoCodecType_H264, hardware,
+    VTCompressionSessionCreate(NULL, settings->width, settings->height, KINDS[settings->codec].type, hardware,
                                attributes, NULL, encoded, NULL, &session);
     CFRelease(hardware);
     CFRelease(attributes);
@@ -72,10 +88,11 @@ static bool configure(VTCompressionSessionRef session, const Settings *settings)
     if (!kbps && !getenv("APERTURE_VT_UNBOUNDED"))
         kbps = best_kbps(settings);
     set(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue);
+    // Only H.265 knows this one.
+    set(session, kVTCompressionPropertyKey_AllowOpenGOP, kCFBooleanFalse);
     return set(session, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue) &&
            set(session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse) &&
-           set(session, kVTCompressionPropertyKey_ProfileLevel,
-               kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel) &&
+           set(session, kVTCompressionPropertyKey_ProfileLevel, *KINDS[settings->codec].profile) &&
            set(session, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2) &&
            set_number(session, kVTCompressionPropertyKey_MaxKeyFrameInterval, INT32_MAX) &&
            set_number(session, kVTCompressionPropertyKey_ExpectedFrameRate, settings->fps) &&
@@ -88,17 +105,18 @@ Encoder *encoder_open(const Settings *settings, int wake) {
     Encoder *encoder = calloc(1, sizeof *encoder);
     if (!encoder)
         return NULL;
+    encoder->codec = settings->codec;
     encoder->fps = settings->fps;
     for (int i = 0; i < OUTSTANDING; ++i)
         encoder->frames[i] = (Frame){.ready = dispatch_semaphore_create(0), .wake = wake};
     encoder->session = create(settings);
     if (!encoder->session || !configure(encoder->session, settings)) {
-        fprintf(stderr, "APG3 VideoToolbox gives no session\n");
+        fprintf(stderr, "APG4 VideoToolbox gives no session\n");
         encoder_close(encoder);
         return NULL;
     }
-    fprintf(stderr, "APG3 VideoToolbox H.264 %ux%u %u fps %u kbps\n", settings->width, settings->height,
-            settings->fps, settings->kbps);
+    fprintf(stderr, "APG4 VideoToolbox %s %ux%u %u fps %u kbps\n", codec_name(settings->codec),
+            settings->width, settings->height, settings->fps, settings->kbps);
     return encoder;
 }
 
@@ -156,22 +174,36 @@ static bool reserve(Encoder *encoder, size_t size) {
 
 static const unsigned char START[4] = {0, 0, 0, 1};
 
+// How long the parameter sets are in Annex B, which also go to `into` if it is given. Zero when they
+// cannot be had.
+static size_t parameter_sets(const Kind *kind, CMFormatDescriptionRef format, unsigned char *into) {
+    size_t count = 1, size = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *set;
+        size_t length;
+        int header;
+        if (kind->parameter_set(format, i, &set, &length, &count, &header) || header != sizeof START)
+            return 0;
+        if (into) {
+            memcpy(into + size, START, sizeof START);
+            memcpy(into + size + sizeof START, set, length);
+        }
+        size += sizeof START + length;
+    }
+    return size;
+}
+
 // Lengths before the units become start codes, and a keyframe gets its parameter sets.
 static bool to_annex_b(Encoder *encoder, CMSampleBufferRef sample, const unsigned char **data,
                        uint32_t *length, bool *keyframe) {
     CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sample);
     CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(sample);
-    const uint8_t *sps, *pps;
-    size_t sps_length, pps_length;
-    int header;
-    if (!block || !format ||
-        CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 0, &sps, &sps_length, NULL, &header) ||
-        CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, 1, &pps, &pps_length, NULL, NULL) ||
-        header != sizeof START)
+    if (!block || !format)
         return false;
+    const Kind *kind = &KINDS[encoder->codec];
     size_t size = CMBlockBufferGetDataLength(block);
-    size_t sets = 2 * sizeof START + sps_length + pps_length;
-    if (!size || size + sets > LARGEST_FRAME || !reserve(encoder, sets + size))
+    size_t sets = parameter_sets(kind, format, NULL);
+    if (!size || !sets || size + sets > LARGEST_FRAME || !reserve(encoder, sets + size))
         return false;
     unsigned char *units = encoder->packet + sets;
     if (CMBlockBufferCopyDataBytes(block, 0, size, units))
@@ -185,17 +217,11 @@ static bool to_annex_b(Encoder *encoder, CMSampleBufferRef sample, const unsigne
             return false;
         memcpy(units + at, START, sizeof START);
         at += sizeof START;
-        *keyframe |= (units[at] & 31) == 5;
+        *keyframe |= is_keyframe_unit(encoder->codec, units[at]);
         at += unit;
     }
-    if (*keyframe) {
-        unsigned char *into = encoder->packet;
-        memcpy(into, START, sizeof START);
-        memcpy(into + sizeof START, sps, sps_length);
-        into += sizeof START + sps_length;
-        memcpy(into, START, sizeof START);
-        memcpy(into + sizeof START, pps, pps_length);
-    }
+    if (*keyframe)
+        parameter_sets(kind, format, encoder->packet);
     *data = *keyframe ? encoder->packet : units;
     *length = (uint32_t)(size + (*keyframe ? sets : 0));
     return true;

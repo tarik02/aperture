@@ -168,7 +168,7 @@ static bool greet(int client) {
            !setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) &&
            !setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout) &&
            recv(client, key, KEY, MSG_WAITALL) == KEY && same_key(key, encoder_key) &&
-           send_all(client, "APG3", 4);
+           send_all(client, "APG4", 4);
 }
 
 static void *connected(void *argument) {
@@ -179,7 +179,7 @@ static void *connected(void *argument) {
         rings_leave(connection.source);
         close(connection.wake[0]);
         close(connection.wake[1]);
-        fprintf(stderr, "APG3 closed: %u frames, %u missed, %.2f ms each\n", connection.frames,
+        fprintf(stderr, "APG4 closed: %u frames, %u missed, %.2f ms each\n", connection.frames,
                 connection.missed, connection.frames ? connection.encoding_ns / 1e6 / connection.frames : 0);
     }
     close(connection.client);
@@ -204,7 +204,7 @@ static void *accept_all(void *unused) {
         } else if (errno == EMFILE || errno == ENFILE) {
             usleep(100000);
         } else if (errno != EINTR && errno != ECONNABORTED) {
-            fprintf(stderr, "APG3 accepts no more: %s\n", strerror(errno));
+            fprintf(stderr, "APG4 accepts no more: %s\n", strerror(errno));
             return unused;
         }
     }
@@ -239,9 +239,9 @@ void server_start(void) {
     listener = inherited(address);
     if (!valid_key(key) || !valid_key(encoder_key) || listener < 0 || !is_loopback(listener) ||
         fcntl(listener, F_SETFL, 0) || listen(listener, 16) || !start_thread(accept_all, NULL)) {
-        fprintf(stderr, "APG3 is not served: bad keys or listener\n");
+        fprintf(stderr, "APG4 is not served: bad keys or listener\n");
         return;
     }
     texture_key = key;
-    fprintf(stderr, "APG3 listens on loopback\n");
+    fprintf(stderr, "APG4 listens on loopback\n");
 }

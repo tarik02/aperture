@@ -42,4 +42,4 @@ python3 tools/vm-gpu/build.py windows-bridge "$work/out"
 
 Downloads are checked against [inputs.json](../windows/inputs.json). Venus and VirGL's own video backend are left out. Put `libvirglrenderer-1.dll` into the kit's `bin` and `host-encoder.exe` beside it in the kit's root, and keep `virglrenderer-COPYING` with the kit's notices.
 
-With a session open, the standard error of the two says `APV2 textures on <adapter>` and `APG3 NVENC H.264` or `APG3 Media Foundation H.264`. The rate an encoder is set to is no measurement: count the frames that arrive.
+With a session open, the standard error of the two says `APV2 textures on <adapter>` and `APG4 NVENC H.264` or `APG4 Media Foundation H.264`, or the same with `H.265`. The rate an encoder is set to is no measurement: count the frames that arrive.

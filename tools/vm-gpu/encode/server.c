@@ -131,7 +131,7 @@ static bool greet(SOCKET client) {
     BOOL on = TRUE;
     return !setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&on, sizeof on) &&
            set_timeout(client, SO_SNDTIMEO, 5000) && set_timeout(client, SO_RCVTIMEO, 5000) &&
-           receive_all(client, key, KEY) && same_key(key, encoder_key) && send_all(client, "APG3", 4) &&
+           receive_all(client, key, KEY) && same_key(key, encoder_key) && send_all(client, "APG4", 4) &&
            // A window at rest asks for nothing until it changes.
            set_timeout(client, SO_RCVTIMEO, 0);
 }
@@ -147,7 +147,7 @@ static unsigned __stdcall connected(void *argument) {
         LARGE_INTEGER second;
         QueryPerformanceFrequency(&second);
         double ms = connection.ticks * 1000. / second.QuadPart;
-        fprintf(stderr, "APG3 closed: %u frames, %u missed, %.2f ms each\n", connection.frames,
+        fprintf(stderr, "APG4 closed: %u frames, %u missed, %.2f ms each\n", connection.frames,
                 connection.missed, connection.frames ? ms / connection.frames : 0);
     }
     closesocket(connection.client);

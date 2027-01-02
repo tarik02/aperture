@@ -12,7 +12,7 @@ Chromium and Aperture run in the Linux VM. Chromium uses ANGLE GLES and Wayland 
 | `capture.c` | Blits a framebuffer the guest marked into an IOSurface, and waits for the GPU to finish it. |
 | `rings.c` | Keeps the last two surfaces of each source, for up to 16 sources. |
 | `metal.m`, `encoder.c` | Convert BGRA to BT.709 NV12 in Metal and compress it with hardware VideoToolbox. |
-| `server.c` | Serves APG3, with a thread and a VideoToolbox session for each connection. |
+| `server.c` | Serves APG4, with a thread and a VideoToolbox session for each connection. |
 | `window.m` | Keeps QEMU's window off the screen. |
 | `listen.c` | Lets more than one connection wait on a port that QEMU forwards. |
 
@@ -105,4 +105,4 @@ Build the session's image on an arm64 Linux machine from the same checkout, and 
 
    Copy `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and `guest.sha256` to the kit. No host filesystems are shared.
 
-Run `./start-gpu.command` in the kit. Add `--no-open` for automation. With a session open, the guest's log says `encoding on the host`, and standard error `APG3 VideoToolbox H.264`. The client chooses the viewport and frame rate.
+Run `./start-gpu.command` in the kit. Add `--no-open` for automation. With a session open, the guest's log says `encoding on the host`, and standard error `APG4 VideoToolbox H.264` or `H.265`. The client chooses the viewport and frame rate.
