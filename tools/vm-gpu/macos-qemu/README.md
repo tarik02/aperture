@@ -106,4 +106,4 @@ Build the session's image on an arm64 Linux machine from the same checkout, and 
 
    Copy `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and `guest.sha256` to the kit. No host filesystems are shared.
 
-Run `./start-gpu.command` in the kit. Add `--no-open` for automation. With a session open, the guest's log says `encoding on the host`, and standard error `APG4 VideoToolbox H.264` or `H.265`. The client chooses the viewport and frame rate.
+Run `./start-gpu.command` in the kit. Add `--no-open` for automation. While somebody watches a session, standard error says `APG4 VideoToolbox H.264` or `H.265`. The client chooses the viewport and frame rate.

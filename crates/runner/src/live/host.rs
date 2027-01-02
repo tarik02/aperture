@@ -110,7 +110,10 @@ impl HostEncoder {
     }
 
     pub(super) async fn submit(&mut self, frame: &Frame, keyframe: bool) {
-        self.failure = self.request(frame, keyframe).await.err();
+        // Once one failed, another would only hide why.
+        if self.failure.is_none() {
+            self.failure = self.request(frame, keyframe).await.err();
+        }
     }
 
     async fn request(&mut self, frame: &Frame, keyframe: bool) -> anyhow::Result<()> {

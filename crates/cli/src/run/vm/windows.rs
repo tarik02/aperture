@@ -1,4 +1,4 @@
-//! QEMU on the Windows Hypervisor Platform, and a helper that encodes with NVENC.
+//! QEMU on the Windows Hypervisor Platform, and a helper that encodes with NVENC or Media Foundation.
 
 use std::{
     io,

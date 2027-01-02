@@ -12,7 +12,7 @@ aperture run      → guest/init → guest/start → one executor → a runner p
 | To change… | Start here |
 | --- | --- |
 | What gets downloaded and launched | [Runtime installer](../../crates/cli/src/run/runtime.rs) · [VM launcher](../../crates/cli/src/run/vm.rs) |
-| Windows graphics and NVENC | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
+| Windows graphics and encoders | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
 | Apple graphics and VideoToolbox | [Host build](macos-qemu/host.py) · [Optional HVF build](macos-qemu/reclaim.py) |
 | Linux kernel, drivers or disk contents | [Boot](guest/boot.py) · [Mesa](guest/mesa.py) · [Session and runner](guest/image.py) |
 | What runs at boot | [Init](guest/init) · [Start](guest/start) |
@@ -33,7 +33,7 @@ python3 tools/vm-gpu/build.py host --archive files
 python3 tools/vm-gpu/build.py guest --archive files
 ```
 
-Use the applicable command on each builder. Omit `--archive` to produce an unpacked kit or guest layers in a new directory. See the [CI workflow](../../.github/workflows/vm.yml) for dependencies and the [Windows](windows/README.md) and [Mac](macos-qemu/README.md) guides for manual assembly from an OCI image.
+Use the applicable command on each builder. Omit `--archive` to produce an unpacked kit or guest layers in a new directory. See the CI workflows for the [host](../../.github/workflows/vm-host.yml) and the [guest](../../.github/workflows/vm.yml) for dependencies and the [Windows](windows/README.md) and [Mac](macos-qemu/README.md) guides for manual assembly from an OCI image.
 
 The guest build combines the Chromium-only Nix closure, Mesa and the verified Debian [boot packages](guest/packages.txt). For repeated builds, run `python3 tools/vm-gpu/build.py mesa DIR` once per architecture and set `APERTURE_VM_MESA_DIR` to that trusted directory. Keep both `mesa.sqfs` and `complete-paths`. CI caches them by architecture and graphics recipe.
 

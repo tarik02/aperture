@@ -63,12 +63,19 @@ static bool load_interop(void) {
 #undef LOAD
 }
 
+// What GL kept from VirGL's own commands. Bounded, as a lost context may answer without end.
+static void forget_errors(void) {
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
+    }
+}
+
 // The adapter that GL draws on, which need not be the first nor the one with the display.
 static bool gl_adapter(LUID *adapter) {
     PFNGLGETUNSIGNEDBYTEVEXTPROC get =
         (PFNGLGETUNSIGNEDBYTEVEXTPROC)wglGetProcAddress("glGetUnsignedBytevEXT");
     if (!get || !epoxy_has_gl_extension("GL_EXT_memory_object_win32"))
         return false;
+    forget_errors();
     get(GL_DEVICE_LUID_EXT, (GLubyte *)adapter);
     return glGetError() == GL_NO_ERROR;
 }
@@ -218,6 +225,7 @@ static bool resize(unsigned n, unsigned width, unsigned height) {
 }
 
 static bool blit(GLuint from, GLuint to, unsigned width, unsigned height) {
+    forget_errors();
     GLint read, draw, buffer;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);

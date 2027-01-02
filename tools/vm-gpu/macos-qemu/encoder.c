@@ -26,6 +26,7 @@ typedef struct {
     dispatch_semaphore_t ready;
     int wake;
     CMSampleBufferRef sample;
+    bool dropped;
 } Frame;
 
 struct Encoder {
@@ -44,7 +45,8 @@ static void encoded(void *context, void *source, OSStatus status, VTEncodeInfoFl
     (void)context;
     Frame *frame = source;
     int wake = frame->wake;
-    if (!status && !(flags & kVTEncodeInfo_FrameDropped) && sample)
+    frame->dropped = !status && (flags & kVTEncodeInfo_FrameDropped);
+    if (!status && !frame->dropped && sample)
         frame->sample = (CMSampleBufferRef)CFRetain(sample);
     dispatch_semaphore_signal(frame->ready);
     while (write(wake, "!", 1) < 0 && errno == EINTR) {
@@ -238,8 +240,10 @@ bool encoder_take(Encoder *encoder, const unsigned char **data, uint32_t *length
     dispatch_semaphore_wait(frame->ready, DISPATCH_TIME_FOREVER);
     CMSampleBufferRef sample = frame->sample;
     frame->sample = NULL;
+    *length = 0;
+    *keyframe = false;
     if (!sample)
-        return false;
+        return frame->dropped;
     bool ok = to_annex_b(encoder, sample, data, length, keyframe);
     CFRelease(sample);
     return ok;

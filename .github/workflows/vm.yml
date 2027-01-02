@@ -1,4 +1,4 @@
-name: GPU runtime
+name: GPU guest
 
 on:
   workflow_dispatch:
@@ -24,33 +24,8 @@ concurrency:
   cancel-in-progress: true
 
 # Build and check the archives. Only the layers of what Aperture publishes anyway are handed
-# out: the kernel, BusyBox and QEMU need their sources beside them.
+# out: the kernel and BusyBox need their sources beside them.
 jobs:
-  host:
-    name: GPU host (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-amd64
-            runner: ubuntu-24.04
-          - platform: darwin-arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Install Windows cross-build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip patch pkgconf python3-venv xz-utils zstd
-      - name: Install zstd if missing
-        if: runner.os == 'macOS'
-        run: command -v zstd || brew install zstd
-      - name: Build QEMU and encoder kit
-        run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"
-
   guest:
     name: GPU guest (${{ matrix.arch }})
     strategy:

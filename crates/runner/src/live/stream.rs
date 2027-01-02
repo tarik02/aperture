@@ -374,7 +374,16 @@ impl Streams {
                     }
                 }
                 () = shared.released.notified() => {
-                    if shared.packets.receiver_count() == 0 {
+                    let left = {
+                        let mut latest = shared.latest_keyframe.lock().expect("not poisoned");
+                        let left = shared.packets.receiver_count() == 0;
+                        // It is older than the frame that is dropped here.
+                        if left && !pending.is_empty() {
+                            *latest = None;
+                        }
+                        left
+                    };
+                    if left {
                         encoder.park().await;
                         pending.clear();
                         keyframe = true;
@@ -400,7 +409,8 @@ impl Streams {
                     again = true;
                     frames.mark_changed();
                 }
-                () = tokio::time::sleep(REFINE_AFTER), if refines > 0 => {
+                // Not before a frame is due: one that waits for that takes no more of them.
+                () = tokio::time::sleep_until(due.max(Instant::now() + REFINE_AFTER)), if refines > 0 => {
                     refines -= 1;
                     again = true;
                     frames.mark_changed();
