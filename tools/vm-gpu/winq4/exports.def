@@ -1,6 +1,4 @@
 EXPORTS
-IID_IDXGIKeyedMutex
-IID_IDXGIResource1
 virgl_renderer_cleanup
 virgl_renderer_context_create
 virgl_renderer_context_create_fence
@@ -26,6 +24,7 @@ virgl_renderer_resource_get_map_info
 virgl_renderer_resource_map
 virgl_renderer_resource_unmap
 virgl_renderer_resource_unref
+virgl_renderer_set_apv_callbacks
 virgl_renderer_submit_cmd
 virgl_renderer_transfer_read_iov
 virgl_renderer_transfer_write_iov

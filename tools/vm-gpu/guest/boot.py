@@ -77,6 +77,6 @@ def build(arch: str, packages: Path, dest: Path) -> None:
         run('install', '-m755', packages / 'usr/bin/busybox', root / 'bin/busybox')
         (root / 'bin/sh').symlink_to('busybox')
         run('install', '-m755', GUEST / 'init', root / 'init')
-        run('install', '-m644', GUEST / 'start', GUEST / 'demo.html', root)
+        run('install', '-m644', GUEST / 'start', root)
         install_modules(packages, kernel.name, root / 'mods')
         pack_initrd(root, dest / 'initrd')

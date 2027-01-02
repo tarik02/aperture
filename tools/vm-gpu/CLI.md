@@ -4,7 +4,6 @@ Experimental. `aperture run --gpu` starts one Linux VM with one [executor](../..
 
 ```sh
 aperture run --gpu          # one session, opened in your browser
-aperture run --gpu --demo   # with a WebGL demo in a second tab
 ```
 
 No public release has the VM's files yet. [Build a private release](README.md#build-a-private-release) and set `APERTURE_GPU_RELEASES` to its trusted base URL first, or name a local kit with `--vm DIR`. Without either, plain `--gpu` uses a container, as `--container --gpu` always does.
@@ -15,7 +14,6 @@ No public release has the VM's files yet. [Build a private release](README.md#bu
 | `--vm-memory MIB` | The VM's memory. 2048, and 3072 with `--vm-serve` |
 | `--vm-cpus N` | The VM's processors. 2, and 4 with `--vm-serve` on Windows |
 | `--vm-serve` | Serve the executor instead of one session |
-| `--demo` | Open the demo |
 | `--no-open` | Only print the workbench's address, and open no browser. The address holds the session's token |
 
 The browser is always Chromium, and its profile is temporary. Container, tunnel, engine and profile options do not go with a VM.

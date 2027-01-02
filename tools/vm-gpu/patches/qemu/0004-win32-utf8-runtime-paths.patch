@@ -1,0 +1,80 @@
+Origin: omacom/try-omarchy-windows v1.0.0 (0009-use-utf8-for-windows-runtime-paths.patch)
+License: GPL-2.0-or-later
+Subject: win32: enable UTF-8 process code page for runtime paths
+
+diff --git a/meson.build b/meson.build
+index d310b93..c1a331c 100644
+--- a/meson.build
++++ b/meson.build
+@@ -857,7 +857,7 @@ if host_os == 'windows'
+ 
+   win = import('windows')
+   version_res = win.compile_resources('version.rc',
+-                                      depend_files: files('pc-bios/qemu-nsis.ico'),
++                                      depend_files: files('pc-bios/qemu-nsis.ico', 'qemu.manifest'),
+                                       include_directories: include_directories('.'))
+   host_dsosuf = '.dll'
+ elif host_os == 'darwin'
+diff --git a/qemu.manifest b/qemu.manifest
+new file mode 100644
+index 0000000..c5b6b9d
+--- /dev/null
++++ b/qemu.manifest
+@@ -0,0 +1,23 @@
++<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
++<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
++<security>
++<requestedPrivileges>
++<requestedExecutionLevel level="asInvoker"/>
++</requestedPrivileges>
++</security>
++</trustInfo>
++<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
++<application>
++<supportedOS Id="{e2011457-1546-43c5-a5fe-008deee3d3f0}"/>
++<supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
++<supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
++<supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
++<supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
++</application>
++</compatibility>
++<application xmlns="urn:schemas-microsoft-com:asm.v3">
++  <windowsSettings>
++    <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
++  </windowsSettings>
++</application>
++</assembly>
+diff --git a/util/cutils.c b/util/cutils.c
+index 2996baa..810c15e 100644
+--- a/util/cutils.c
++++ b/util/cutils.c
+@@ -25,6 +25,7 @@
+ #include "qemu/osdep.h"
+ #include "qemu/host-utils.h"
+ #include <math.h>
++#include <locale.h>
+ 
+ #ifdef __FreeBSD__
+ #include <sys/sysctl.h>
+@@ -1043,6 +1044,11 @@ void qemu_init_exec_dir(const char *argv0)
+     char buf[MAX_PATH];
+     DWORD len;
+ 
++    if (!setlocale(LC_CTYPE, ".UTF8")) {
++        fprintf(stderr, "QEMU requires UTF-8 support in the Windows UCRT\n");
++        exit(EXIT_FAILURE);
++    }
++
+     if (exec_dir) {
+         return;
+     }
+diff --git a/version.rc b/version.rc
+index 0daadbf..09d9dcc 100644
+--- a/version.rc
++++ b/version.rc
+@@ -28,3 +28,5 @@ FILESUBTYPE VFT2_UNKNOWN
+ }
+ 
+ IDI_ICON1 ICON "pc-bios/qemu-nsis.ico"
++
++1 24 "qemu.manifest"

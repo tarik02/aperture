@@ -54,13 +54,9 @@ setup_graphics() {
   done
 }
 
-start_demo() {
-  su -s /bin/sh nobody -c 'httpd -h /demo -p 127.0.0.2:8081'
-}
-
 start_executor() {
   export HOME=/tmp APERTURE_DATA_DIR=/data APERTURE_RUNTIME_DIR=/tmp/run
-  export APERTURE_EGRESS_ALLOW=127.0.0.2 APERTURE_LISTEN=10.0.2.15:7900
+  export APERTURE_LISTEN=10.0.2.15:7900
   export APERTURE_FEATURES=uploads,downloads,recordings,mcp,cdp,devtools,clipboard
   export APERTURE_SESSION_CGROUPS=$delegated
   export APERTURE_SESSION_MEMORY=2G APERTURE_SESSION_SWAP=1G APERTURE_SESSION_TASKS=1024
@@ -88,7 +84,6 @@ setup_memory
 setup_cgroups
 setup_devices
 setup_graphics
-start_demo
 start_executor
 trim_in=0
 while sleep 1 && kill -0 "$executor" 2>/dev/null; do

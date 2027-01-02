@@ -3,7 +3,11 @@
 
 static Bridge bridge;
 
-bool textures_start(const char key[KEY]) { return open_bridge(&bridge, key, true); }
+bool textures_start(const char key[KEY], bool create) { return open_bridge(&bridge, key, create); }
+
+bool textures_bridge_ready(void) {
+    return bridge.shared && load32(&bridge.shared->state) == BRIDGE_READY;
+}
 
 static Ring *find(uint64_t source) {
     for (unsigned n = 0; n < RINGS; ++n)

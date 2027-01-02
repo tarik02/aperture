@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -52,30 +51,3 @@ def verify(arch: str, disk: Path) -> None:
     driver = DRIVERS[arch].relative_to('/') / 'lib'
     required = 'dri/virtio_gpu_dri.so' if arch == 'amd64' else 'libvulkan_virtio.so'
     run('unsquashfs', '-cat', disk, driver / required, stdout=subprocess.DEVNULL)
-
-
-def from_oci(arch: str, graphics: Path, session: Path, dest: Path) -> None:
-    driver, = (graphics / 'nix/store').glob('*-mesa-26.*')
-    required = 'virtio_gpu_dri.so' if arch == 'amd64' else 'libvulkan_virtio.so'
-    if not list((driver / 'lib').rglob(required)):
-        raise ValueError(f'Missing guest Mesa driver: {required}')
-    with tempfile.TemporaryDirectory() as work:
-        disk = Path(work) / 'mesa'
-        for path in (graphics / 'nix/store').iterdir():
-            if not re.match(r'[a-z0-9]{32}-', path.name) or path.suffix == '.lock':
-                continue
-            if (session / 'nix/store' / path.name).exists():
-                continue
-            copy_store(disk / 'nix/store', path)
-        mesa = disk / 'nix/store' / driver.name
-        for folder, pattern, keep in [
-            ('lib', 'libvulkan_*.so', 'libvulkan_virtio.so'),
-            ('share/vulkan/icd.d', '*.json', 'virtio_icd.*'),
-        ]:
-            directory = mesa / folder
-            if directory.is_dir():
-                directory.chmod(0o755)
-                for file in directory.glob(pattern):
-                    if not file.match(keep):
-                        file.unlink()
-        squash(disk, dest / 'mesa.sqfs')

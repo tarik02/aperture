@@ -1,0 +1,31 @@
+Origin: omacom/try-omarchy-windows v1.0.0 (virglrenderer 0008), simplified for virglrenderer 1.3.0
+License: MIT
+Subject: vrend: compile storage-buffer shaders as GLSL 4.30 on Windows
+
+diff --git a/src/vrend/vrend_shader.c b/src/vrend/vrend_shader.c
+index 6a26fdf..08e62b2 100644
+--- a/src/vrend/vrend_shader.c
++++ b/src/vrend/vrend_shader.c
+@@ -5552,7 +5552,8 @@ iter_instruction(struct tgsi_iterate_context *iter,
+             uint32_t bit_pos = varying_bit_from_semantic_and_index(ctx->inputs[i].name, ctx->inputs[i].sid);
+             uint32_t slot = bit_pos / 32;
+             uint32_t bit = 1u << (bit_pos & 0x1f);
+-            if (ctx->key->force_invariant_inputs[slot] & bit)
++            if ((ctx->key->force_invariant_inputs[slot] & bit) &&
++                ctx->glsl_ver_required < 430)
+                ctx->inputs[i].invariant = 1;
+             else
+                ctx->inputs[i].invariant = 0;
+@@ -8172,6 +8173,12 @@ bool vrend_convert_shader(const struct vrend_context *rctx,
+    if (ctx.info.indirect_files & (1 << TGSI_FILE_SAMPLER))
+       ctx.shader_req_bits |= SHADER_REQ_GPU_SHADER5;
+ 
++#ifdef _WIN32
++   if (!cfg->use_gles && cfg->use_core_profile &&
++       cfg->glsl_version >= 430 && ctx.info.file_count[TGSI_FILE_BUFFER])
++      ctx.glsl_ver_required = require_glsl_ver(&ctx, 430);
++#endif
++
+    if (!allocate_strbuffers(&ctx.glsl_strbufs))
+       goto fail;
+ 
