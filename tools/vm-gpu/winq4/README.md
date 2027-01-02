@@ -6,6 +6,7 @@
 - `producer.c` is the bridge. It copies the marked framebuffer into D3D11 textures that the [encoder](../encode/README.md) opens by name.
 - `bridge.h` is the memory the two processes share: which textures each source has now.
 - `window.c` keeps QEMU's window hidden.
+- `listen.c` lets more than one connection wait on a port that QEMU forwards.
 - `exports.def` matches what this QEMU imports.
 
 ## Textures

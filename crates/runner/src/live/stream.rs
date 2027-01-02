@@ -190,6 +190,11 @@ impl Streams {
         Ok(subscription)
     }
 
+    /// Whether frames of this format are encoded on the host of the VM the session runs in.
+    pub fn on_host(&self, format: Format) -> bool {
+        self.host.is_some() && Codec::of(format).is_some()
+    }
+
     /// Watches the window for the encoder it goes to, as whoever watches it has it drawn at
     /// once: for the host's where there is one, else for this machine's best. None when that
     /// is yet to be found.

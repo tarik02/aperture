@@ -612,6 +612,9 @@ impl Client {
                 .collect()
         });
         self.formats = made.await.map_err(axum::Error::new)?;
+        // A client that names several leaves the choice to the session.
+        let streams = &self.live.streams;
+        self.formats.sort_by_key(|format| !streams.on_host(*format));
         self.format = self.formats.first().copied().unwrap_or(Format::H264);
         self.send_features().await?;
         self.send_pace().await?;
