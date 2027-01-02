@@ -35,9 +35,8 @@ __attribute__((constructor)) static void hide(void) {
                   return YES;
                 });
         // macOS slows down a process that shows nothing.
-        static id activity;
-        activity = [NSProcessInfo.processInfo
+        (void)CFBridgingRetain([NSProcessInfo.processInfo
             beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
-                              reason:@"runs a virtual machine"];
+                              reason:@"runs a virtual machine"]);
     }
 }

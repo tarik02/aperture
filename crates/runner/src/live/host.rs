@@ -1,6 +1,6 @@
 //! H.264 from the encoder of the machine whose VM the session runs in. The guest draws its
 //! windows on that machine's GPU, so the encoder there is only told which texture to take:
-//! no pixels pass through the guest. The protocol, APG3, is in `tools/vm-gpu/README.md`.
+//! no pixels pass through the guest. The protocol, APG3, is in `tools/vm-gpu/encode/README.md`.
 
 use std::{collections::VecDeque, time::Duration};
 

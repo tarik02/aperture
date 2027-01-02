@@ -1,5 +1,5 @@
 // What the guest says to the host: markers among the GPU's commands, and requests to the
-// encoder. Both are described in README.md.
+// encoder. Both are described in encode/README.md.
 #pragma once
 #include <math.h>
 #include <stdbool.h>

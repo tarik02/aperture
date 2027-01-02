@@ -5,6 +5,12 @@
 #include <windows.h>
 #include <process.h>
 
+static LRESULT CALLBACK refuse_focus(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HCBT_ACTIVATE || code == HCBT_SETFOCUS)
+        return 1;
+    return CallNextHookEx(NULL, code, wparam, lparam);
+}
+
 static const WCHAR PROCEDURE[] = L"Aperture.WindowProcedure";
 
 static LRESULT CALLBACK stay_hidden(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -20,15 +26,15 @@ static LRESULT CALLBACK stay_hidden(HWND window, UINT message, WPARAM wparam, LP
     return CallWindowProcW(theirs, window, message, wparam, lparam);
 }
 
-static LRESULT CALLBACK watch(int code, WPARAM wparam, LPARAM lparam) {
-    if (code == HCBT_ACTIVATE || code == HCBT_SETFOCUS)
-        return 1;
-    HWND window = (HWND)wparam;
-    WCHAR class[16];
-    if (code == HCBT_CREATEWND && GetClassNameW(window, class, ARRAYSIZE(class)) &&
-        !wcscmp(class, L"SDL_app") && !(((CBT_CREATEWNDW *)lparam)->lpcs->style & WS_CHILD)) {
-        SetPropW(window, PROCEDURE, (HANDLE)GetWindowLongPtrW(window, GWLP_WNDPROC));
-        SetWindowLongPtrW(window, GWLP_WNDPROC, (LONG_PTR)stay_hidden);
+// ShowWindow tells a window that it is about to be shown, and then asks it about its place.
+// Any sooner SDL, which looks at the procedure of a window it has made, would call ours from
+// its own and its own from ours.
+static LRESULT CALLBACK take_over(int code, WPARAM wparam, LPARAM lparam) {
+    const CWPSTRUCT *sent = (const CWPSTRUCT *)lparam;
+    if (code == HC_ACTION && sent->message == WM_SHOWWINDOW && sent->wParam &&
+        !(GetWindowLongPtrW(sent->hwnd, GWL_STYLE) & WS_CHILD) && !GetPropW(sent->hwnd, PROCEDURE)) {
+        SetPropW(sent->hwnd, PROCEDURE, (HANDLE)GetWindowLongPtrW(sent->hwnd, GWLP_WNDPROC));
+        SetWindowLongPtrW(sent->hwnd, GWLP_WNDPROC, (LONG_PTR)stay_hidden);
     }
     return CallNextHookEx(NULL, code, wparam, lparam);
 }
@@ -48,7 +54,8 @@ static void keep_pace(void) {
 BOOL WINAPI DllMain(HINSTANCE library, DWORD reason, void *reserved) {
     (void)library, (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
-        SetWindowsHookExW(WH_CBT, watch, NULL, GetCurrentThreadId());
+        SetWindowsHookExW(WH_CALLWNDPROC, take_over, NULL, GetCurrentThreadId());
+        SetWindowsHookExW(WH_CBT, refuse_focus, NULL, GetCurrentThreadId());
         keep_pace();
     }
     return TRUE;
