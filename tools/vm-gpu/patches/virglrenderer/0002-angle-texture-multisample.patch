@@ -1,0 +1,211 @@
+Origin: Aperture
+License: MIT
+Subject: vrend: support GL_ANGLE_texture_multisample on GLES 3.0
+
+ANGLE on macOS CGL exposes OpenGL ES 3.0 with GL_ANGLE_texture_multisample
+rather than GLES 3.1 core multisample storage. Recognize the extension and
+resolve its entry points via eglGetProcAddress.
+
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -49,6 +49,9 @@
+ #include "vrend_shader.h"
+ 
+ #include "vrend_renderer.h"
++#ifdef HAVE_EPOXY_EGL_H
++#include <epoxy/egl.h>
++#endif
+ #include "vrend_blitter.h"
+ #include "vrend_debug.h"
+ #include "vrend_winsys.h"
+@@ -307,7 +310,7 @@
+    FEAT(occlusion_query_boolean, 33, 30, "GL_EXT_occlusion_query_boolean", "GL_ARB_occlusion_query2"),
+    FEAT(qbo, 44, UNAVAIL, "GL_ARB_query_buffer_object" ),
+    FEAT(robust_buffer_access, 43, UNAVAIL,  "GL_ARB_robust_buffer_access_behavior", "GL_KHR_robust_buffer_access_behavior" ),
+-   FEAT(sample_mask, 32, 31,  "GL_ARB_texture_multisample" ),
++   FEAT(sample_mask, 32, 31,  "GL_ARB_texture_multisample", "GL_ANGLE_texture_multisample" ),
+    FEAT(sample_shading, 40, 32,  "GL_ARB_sample_shading", "GL_OES_sample_shading" ),
+    FEAT(samplers, 33, 30,  "GL_ARB_sampler_objects" ),
+    FEAT(sampler_border_colors, 33, 32,  "GL_ARB_sampler_objects", "GL_EXT_texture_border_clamp", "GL_OES_texture_border_clamp" ),
+@@ -317,7 +320,7 @@
+    FEAT(ssbo_barrier, 43, 31, "GL_ARB_shader_storage_buffer_object"),
+    FEAT(srgb_write_control, 30, UNAVAIL, "GL_EXT_sRGB_write_control"),
+    FEAT(stencil_texturing, 43, 31,  "GL_ARB_stencil_texturing" ),
+-   FEAT(storage_multisample, 43, 31,  "GL_ARB_texture_storage_multisample" ),
++   FEAT(storage_multisample, 43, 31,  "GL_ARB_texture_storage_multisample", "GL_ANGLE_texture_multisample" ),
+    FEAT(tessellation, 40, 32,  "GL_ARB_tessellation_shader", "GL_OES_tessellation_shader", "GL_EXT_tessellation_shader" ),
+    FEAT(texture_array, 30, 30,  "GL_EXT_texture_array" ),
+    FEAT(texture_barrier, 45, UNAVAIL,  "GL_ARB_texture_barrier" ),
+@@ -326,7 +329,7 @@
+    FEAT(texture_mirror_clamp_to_edge, UNAVAIL, UNAVAIL, "GL_ATI_texture_mirror_once", "GL_EXT_texture_mirror_clamp", "GL_ARB_texture_mirror_clamp_to_edge", "GL_EXT_texture_mirror_clamp_to_edge"),
+    FEAT(texture_mirror_clamp, UNAVAIL, UNAVAIL, "GL_ATI_texture_mirror_once", "GL_EXT_texture_mirror_clamp"),
+    FEAT(texture_mirror_clamp_to_border, UNAVAIL, UNAVAIL, "GL_EXT_texture_mirror_clamp"),
+-   FEAT(texture_multisample, 32, 31,  "GL_ARB_texture_multisample" ),
++   FEAT(texture_multisample, 32, 31,  "GL_ARB_texture_multisample", "GL_ANGLE_texture_multisample" ),
+    FEAT(texture_query_lod, 40, UNAVAIL, "GL_ARB_texture_query_lod", "GL_EXT_texture_query_lod"),
+    FEAT(texture_shadow_lod, UNAVAIL, UNAVAIL, "GL_EXT_texture_shadow_lod"),
+    FEAT(texture_srgb_decode, UNAVAIL, UNAVAIL,  "GL_EXT_texture_sRGB_decode" ),
+@@ -1235,6 +1238,70 @@
+    strbuf_free(&logger_buffer);
+ }
+ 
++static PFNGLTEXSTORAGE2DMULTISAMPLEPROC vrend_angle_tex_storage_2d_ms;
++static PFNGLTEXSTORAGE3DMULTISAMPLEPROC vrend_angle_tex_storage_3d_ms;
++static PFNGLGETMULTISAMPLEFVPROC vrend_angle_get_multisamplefv;
++static PFNGLSAMPLEMASKIPROC vrend_angle_sample_maski;
++
++static void vrend_init_angle_multisample(bool gles, int gl_ver)
++{
++   vrend_angle_tex_storage_2d_ms = NULL;
++   vrend_angle_tex_storage_3d_ms = NULL;
++   vrend_angle_get_multisamplefv = NULL;
++   vrend_angle_sample_maski = NULL;
++#ifdef HAVE_EPOXY_EGL_H
++   if (!gles || gl_ver >= 31 || !epoxy_has_gl_extension("GL_ANGLE_texture_multisample"))
++      return;
++   vrend_angle_tex_storage_2d_ms =
++      (PFNGLTEXSTORAGE2DMULTISAMPLEPROC)eglGetProcAddress("glTexStorage2DMultisampleANGLE");
++   vrend_angle_tex_storage_3d_ms =
++      (PFNGLTEXSTORAGE3DMULTISAMPLEPROC)eglGetProcAddress("glTexStorage3DMultisampleANGLE");
++   vrend_angle_get_multisamplefv =
++      (PFNGLGETMULTISAMPLEFVPROC)eglGetProcAddress("glGetMultisamplefvANGLE");
++   vrend_angle_sample_maski =
++      (PFNGLSAMPLEMASKIPROC)eglGetProcAddress("glSampleMaskiANGLE");
++   if (!vrend_angle_tex_storage_2d_ms || !vrend_angle_get_multisamplefv || !vrend_angle_sample_maski) {
++      clear_feature(feat_sample_mask);
++      clear_feature(feat_storage_multisample);
++      clear_feature(feat_texture_multisample);
++      vrend_angle_tex_storage_2d_ms = NULL;
++      vrend_angle_tex_storage_3d_ms = NULL;
++      vrend_angle_get_multisamplefv = NULL;
++      vrend_angle_sample_maski = NULL;
++   }
++#else
++   (void)gles;
++   (void)gl_ver;
++#endif
++}
++
++void vrend_tex_storage_2d_multisample(GLenum target, GLsizei samples, GLenum internalformat,
++                                      GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
++{
++   if (vrend_angle_tex_storage_2d_ms)
++      vrend_angle_tex_storage_2d_ms(target, samples, internalformat, width, height, fixedsamplelocations);
++   else
++      glTexStorage2DMultisample(target, samples, internalformat, width, height, fixedsamplelocations);
++}
++
++void vrend_tex_storage_3d_multisample(GLenum target, GLsizei samples, GLenum internalformat,
++                                      GLsizei width, GLsizei height, GLsizei depth,
++                                      GLboolean fixedsamplelocations)
++{
++   if (vrend_angle_tex_storage_3d_ms)
++      vrend_angle_tex_storage_3d_ms(target, samples, internalformat, width, height, depth, fixedsamplelocations);
++   else
++      glTexStorage3DMultisample(target, samples, internalformat, width, height, depth, fixedsamplelocations);
++}
++
++void vrend_get_multisamplefv(GLenum pname, GLuint index, GLfloat *val)
++{
++   if (vrend_angle_get_multisamplefv)
++      vrend_angle_get_multisamplefv(pname, index, val);
++   else
++      glGetMultisamplefv(pname, index, val);
++}
++
+ static void init_features(int gl_ver, int gles_ver)
+ {
+    for (enum features_id id = 0; id < feat_last; id++) {
+@@ -7663,6 +7730,7 @@
+ 
+    init_features(gles ? 0 : gl_ver,
+                  gles ? gl_ver : 0);
++   vrend_init_angle_multisample(gles, gl_ver);
+ 
+    if (!vrend_winsys_has_gl_colorspace())
+       clear_feature(feat_srgb_write_control) ;
+@@ -8745,15 +8813,15 @@
+       }
+ 
+       if (pr->nr_samples > 1) {
+-         if (format_can_texture_storage) {
++         if (format_can_texture_storage || vrend_angle_tex_storage_2d_ms) {
+             if (gr->target == GL_TEXTURE_2D_MULTISAMPLE) {
+-               glTexStorage2DMultisample(gr->target, pr->nr_samples,
+-                                         internalformat, pr->width0, pr->height0,
+-                                         GL_TRUE);
++               vrend_tex_storage_2d_multisample(gr->target, pr->nr_samples,
++                                                internalformat, pr->width0, pr->height0,
++                                                GL_TRUE);
+             } else {
+-               glTexStorage3DMultisample(gr->target, pr->nr_samples,
+-                                         internalformat, pr->width0, pr->height0, pr->array_size,
+-                                         GL_TRUE);
++               vrend_tex_storage_3d_multisample(gr->target, pr->nr_samples,
++                                                internalformat, pr->width0, pr->height0, pr->array_size,
++                                                GL_TRUE);
+             }
+          } else {
+             if (gr->target == GL_TEXTURE_2D_MULTISAMPLE) {
+@@ -10302,8 +10370,12 @@
+ 
+ void vrend_set_sample_mask(UNUSED struct vrend_context *ctx, unsigned sample_mask)
+ {
+-   if (has_feature(feat_sample_mask))
+-      glSampleMaski(0, sample_mask);
++   if (has_feature(feat_sample_mask)) {
++      if (vrend_angle_sample_maski)
++         vrend_angle_sample_maski(0, sample_mask);
++      else
++         glSampleMaski(0, sample_mask);
++   }
+ }
+ 
+ void vrend_set_min_samples(struct vrend_context *ctx, unsigned min_samples)
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -641,6 +641,13 @@
+ 
+ void vrend_set_apv_callbacks(virgl_apv_marker_cb marker, virgl_apv_forget_cb forget);
+ 
++void vrend_tex_storage_2d_multisample(GLenum target, GLsizei samples, GLenum internalformat,
++                                      GLsizei width, GLsizei height, GLboolean fixedsamplelocations);
++void vrend_tex_storage_3d_multisample(GLenum target, GLsizei samples, GLenum internalformat,
++                                      GLsizei width, GLsizei height, GLsizei depth,
++                                      GLboolean fixedsamplelocations);
++void vrend_get_multisamplefv(GLenum pname, GLuint index, GLfloat *val);
++
+ struct vrend_video_context *vrend_context_get_video_ctx(struct vrend_context *ctx);
+ 
+ int
+--- a/src/vrend/vrend_formats.c
++++ b/src/vrend/vrend_formats.c
+@@ -660,8 +660,8 @@
+          glGenTextures(1, &tex_id);
+          glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex_id);
+          if (table[i].flags & VIRGL_TEXTURE_CAN_TEXTURE_STORAGE) {
+-            glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 2,
+-                                      table[i].internalformat, 32, 32, GL_TRUE);
++            vrend_tex_storage_2d_multisample(GL_TEXTURE_2D_MULTISAMPLE, 2,
++                                             table[i].internalformat, 32, 32, GL_TRUE);
+          } else {
+             glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 2,
+                                     table[i].internalformat, 32, 32, GL_TRUE);
+@@ -724,7 +724,7 @@
+          continue;
+       glGenTextures(1, &tex);
+       glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex);
+-      glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, test_num_samples[i], GL_RGBA32F, 64, 64, GL_TRUE);
++      vrend_tex_storage_2d_multisample(GL_TEXTURE_2D_MULTISAMPLE, test_num_samples[i], GL_RGBA32F, 64, 64, GL_TRUE);
+       status = glGetError();
+       if (status == GL_NO_ERROR) {
+          glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+@@ -737,7 +737,7 @@
+             for (unsigned k = 0; k < test_num_samples[i]; ++k) {
+                float msp[2];
+                uint32_t compressed;
+-               glGetMultisamplefv(GL_SAMPLE_POSITION, k, msp);
++               vrend_get_multisamplefv(GL_SAMPLE_POSITION, k, msp);
+                compressed = ((unsigned)(floor(msp[0] * 16.0f)) & 0xf) << 4;
+                compressed |= ((unsigned)(floor(msp[1] * 16.0f)) & 0xf);
+                caps->sample_locations[out_buf_offsets[i] + (k >> 2)] |= compressed  << (8 * (k & 3));
