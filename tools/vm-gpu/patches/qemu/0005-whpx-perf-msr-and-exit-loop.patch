@@ -1,0 +1,51 @@
+Origin: cmspam/winq-emu-qemu commits 9533e953 and 2dbba5e5, ported to QEMU v11.2.0
+License: GPL-2.0-or-later
+Subject: whpx: cap inner exit loop at 5ms and ignore unimplemented MSRs in-hypervisor
+
+diff --git a/target/i386/whpx/whpx-all.c b/target/i386/whpx/whpx-all.c
+index 1c868a0..c5ffcde 100644
+--- a/target/i386/whpx/whpx-all.c
++++ b/target/i386/whpx/whpx-all.c
+@@ -2296,6 +2296,8 @@ int whpx_vcpu_run(CPUState *cpu)
+     struct whpx_breakpoint *stepped_over_bp = NULL;
+     WhpxStepMode exclusive_step_mode = WHPX_STEP_NONE;
+     int ret;
++    const int64_t loop_deadline_us = 5000;
++    int64_t loop_start_us = g_get_monotonic_time();
+ 
+     g_assert(bql_locked());
+ 
+@@ -2775,6 +2777,12 @@ int whpx_vcpu_run(CPUState *cpu)
+             break;
+         }
+ 
++        if (!ret && exclusive_step_mode == WHPX_STEP_NONE &&
++            (g_get_monotonic_time() - loop_start_us) > loop_deadline_us) {
++            cpu->exception_index = EXCP_INTERRUPT;
++            ret = 1;
++        }
++
+     } while (!ret);
+ 
+     if (stepped_over_bp) {
+@@ -3423,6 +3431,20 @@ int whpx_accel_init(AccelState *as, MachineState *ms)
+         goto error;
+     }
+ 
++    if (whpx->ignore_unknown_msr) {
++        WHV_PARTITION_PROPERTY msr_prop;
++        memset(&msr_prop, 0, sizeof(msr_prop));
++        msr_prop.UnimplementedMsrAction = WHvMsrActionIgnoreWriteReadZero;
++        hr = whp_dispatch.WHvSetPartitionProperty(
++                whpx->partition,
++                WHvPartitionPropertyCodeUnimplementedMsrAction,
++                &msr_prop,
++                sizeof(WHV_PARTITION_PROPERTY));
++        if (FAILED(hr)) {
++            warn_report("WHPX: UnimplementedMsrAction not accepted (hr=%08lx)", hr);
++        }
++    }
++
+     /*
+      * We do not want to intercept any exceptions from the guest,
+      * until we actually start debugging with gdb.

@@ -1,0 +1,102 @@
+Origin: omacom/try-omarchy-windows v1.0.0 (virglrenderer 0004 and 0005), ported to virglrenderer 1.3.0
+License: MIT
+Subject: vrend: upload mutable buffers with batched glBufferSubData on Intel Windows
+
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index ba61681..0b00927 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -394,6 +394,7 @@ struct global_renderer_state {
+    bool use_core_profile : 1;
+    bool use_external_blob : 1;
+    bool use_integer : 1;
++   bool intel_windows_buffer_uploads : 1;
+    /* these appeared broken on at least one driver */
+    bool use_explicit_locations : 1;
+    /* threaded sync */
+@@ -7592,6 +7593,14 @@ static bool vrend_use_gbm_layout_feature(UNUSED uint32_t flags)
+ #endif
+ }
+ 
++#ifdef _WIN32
++static bool vrend_intel_windows_buffer_uploads(void)
++{
++   const char *vendor = (const char *)glGetString(GL_VENDOR);
++   return vendor && strstr(vendor, "Intel");
++}
++#endif
++
+ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
+ {
+    bool gles;
+@@ -7660,6 +7669,9 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
+    }
+ 
+    vrend_state.use_integer = use_integer();
++#ifdef _WIN32
++   vrend_state.intel_windows_buffer_uploads = vrend_intel_windows_buffer_uploads();
++#endif
+ 
+    init_features(gles ? 0 : gl_ver,
+                  gles ? gl_ver : 0);
+@@ -8959,6 +8971,34 @@ static void iov_buffer_upload(void *cookie, uint32_t doff, void *src, int len)
+    glBufferSubData(d->target, d->box->x + doff, len, src);
+ }
+ 
++#ifdef _WIN32
++static bool iov_buffer_upload_once(GLenum target, const struct iovec *iov,
++                                   int num_iovs, size_t offset,
++                                   const struct pipe_box *box)
++{
++   size_t size = box->width;
++   void *staging;
++
++   while (num_iovs > 0 && iov->iov_len <= offset) {
++      offset -= iov->iov_len;
++      iov++;
++      num_iovs--;
++   }
++   if (num_iovs > 0 && iov->iov_len - offset >= size) {
++      glBufferSubData(target, box->x, size, (char *)iov->iov_base + offset);
++      return true;
++   }
++
++   staging = malloc(size);
++   if (!staging)
++      return false;
++   size = vrend_read_from_iovec(iov, num_iovs, offset, staging, size);
++   glBufferSubData(target, box->x, size, staging);
++   free(staging);
++   return true;
++}
++#endif
++
+ static void vrend_scale_depth(void *ptr, int size, float scale_val)
+ {
+    GLuint *ival = ptr;
+@@ -9310,11 +9350,22 @@ static int vrend_renderer_transfer_write_iov(struct vrend_context *ctx,
+       if (!info->synchronized)
+          map_flags |= GL_MAP_UNSYNCHRONIZED_BIT;
+ 
++      bool use_sub_data = false;
++#ifdef _WIN32
++      use_sub_data = vrend_state.intel_windows_buffer_uploads &&
++                     !has_bit(res->storage_bits, VREND_STORAGE_GL_IMMUTABLE);
++#endif
+       glBindBufferARB(res->target, res->gl_id);
+-      data = glMapBufferRange(res->target, info->box->x, info->box->width, map_flags);
++      data = use_sub_data ? NULL :
++         glMapBufferRange(res->target, info->box->x, info->box->width, map_flags);
+       if (data == NULL) {
+-         virgl_error("Map failed for element buffer\n");
+-         vrend_read_from_iovec_cb(iov, num_iovs, info->offset, info->box->width, &iov_buffer_upload, &d);
++         if (!use_sub_data)
++            virgl_error("Map failed for element buffer\n");
++#ifdef _WIN32
++         if (!use_sub_data ||
++             !iov_buffer_upload_once(res->target, iov, num_iovs, info->offset, info->box))
++#endif
++            vrend_read_from_iovec_cb(iov, num_iovs, info->offset, info->box->width, &iov_buffer_upload, &d);
+       } else {
+          vrend_read_from_iovec(iov, num_iovs, info->offset, data, info->box->width);
+          glUnmapBuffer(res->target);

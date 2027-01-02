@@ -1,0 +1,485 @@
+Origin: Aperture
+License: GPL-2.0-or-later
+Subject: ui: add headless WGL display backend for Windows
+
+Add a -display wgl-headless backend that creates a hidden, never-shown 1x1
+Win32 window for WGL context creation without SDL, never calls SwapBuffers,
+opts out of Windows 11 background timer throttling, pumps Win32 messages
+non-blockingly on refresh, and tears down VirGL before releasing the base
+WGL context on exit.
+
+diff --git a/hw/display/virtio-gpu-gl.c b/hw/display/virtio-gpu-gl.c
+index 2b7a41c..41be540 100644
+--- a/hw/display/virtio-gpu-gl.c
++++ b/hw/display/virtio-gpu-gl.c
+@@ -104,6 +104,14 @@ static void virtio_gpu_gl_reset(VirtIODevice *vdev)
+     }
+ }
+ 
++static void virtio_gpu_gl_device_unrealize(DeviceState *qdev);
++
++static void virtio_gpu_gl_pre_display_cleanup(Notifier *n, void *data)
++{
++    VirtIOGPUGL *gl = container_of(n, VirtIOGPUGL, pre_display_cleanup);
++    virtio_gpu_gl_device_unrealize(DEVICE(gl));
++}
++
+ static void virtio_gpu_gl_device_realize(DeviceState *qdev, Error **errp)
+ {
+     ERRP_GUARD();
+@@ -161,6 +169,11 @@ static void virtio_gpu_gl_device_realize(DeviceState *qdev, Error **errp)
+ #endif
+ 
+     virtio_gpu_device_realize(qdev, errp);
++    if (!*errp) {
++        VirtIOGPUGL *gl = VIRTIO_GPU_GL(qdev);
++        gl->pre_display_cleanup.notify = virtio_gpu_gl_pre_display_cleanup;
++        qemu_add_pre_display_cleanup_notifier(&gl->pre_display_cleanup);
++    }
+ }
+ 
+ static const Property virtio_gpu_gl_properties[] = {
+@@ -177,6 +190,11 @@ static void virtio_gpu_gl_device_unrealize(DeviceState *qdev)
+     VirtIOGPU *g = VIRTIO_GPU(qdev);
+     VirtIOGPUGL *gl = VIRTIO_GPU_GL(qdev);
+ 
++    if (gl->pre_display_cleanup.notify) {
++        qemu_remove_pre_display_cleanup_notifier(&gl->pre_display_cleanup);
++        gl->pre_display_cleanup.notify = NULL;
++    }
++
+     if (gl->renderer_state >= RS_INITED) {
+ #if VIRGL_VERSION_MAJOR >= 1
+         qemu_bh_delete(gl->cmdq_resume_bh);
+@@ -195,7 +213,7 @@ static void virtio_gpu_gl_device_unrealize(DeviceState *qdev)
+ 
+     gl->renderer_state = RS_START;
+ 
+-    g_array_unref(g->capset_ids);
++    g_clear_pointer(&g->capset_ids, g_array_unref);
+ 
+     /*
+      * It is not guaranteed that the memory region will be finalized
+diff --git a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
+index 631dfc6..8f359ea 100644
+--- a/include/hw/virtio/virtio-gpu.h
++++ b/include/hw/virtio/virtio-gpu.h
+@@ -266,6 +266,7 @@ struct VirtIOGPUGL {
+ 
+     MemoryRegion hostmem_background;
+     void *hostmem_mmap;
++    Notifier pre_display_cleanup;
+ };
+ 
+ struct VhostUserGPU {
+diff --git a/include/ui/console.h b/include/ui/console.h
+index 3634956..7faf260 100644
+--- a/include/ui/console.h
++++ b/include/ui/console.h
+@@ -439,6 +439,8 @@ typedef struct QemuConsoleEvent {
+ } QemuConsoleEvent;
+ 
+ void qemu_console_add_notifier(Notifier *notifier);
++void qemu_add_pre_display_cleanup_notifier(Notifier *notifier);
++void qemu_remove_pre_display_cleanup_notifier(Notifier *notifier);
+ void qemu_console_remove_notifier(Notifier *notifier);
+ void qemu_console_notify(QemuConsoleEventType type, QemuConsole *con);
+ 
+diff --git a/qapi/ui.json b/qapi/ui.json
+index 9e3e80a..08c9f97 100644
+--- a/qapi/ui.json
++++ b/qapi/ui.json
+@@ -1446,6 +1446,9 @@
+ #     DRI device.  Graphical display need to be paired with VNC or
+ #     Spice.  (Since 3.1)
+ #
++# @wgl-headless: No visible window on Windows; creates an off-screen
++#     WGL context for VirGL.
++#
+ # @curses: Display video output via curses.  For graphics device
+ #     models which support a text mode, QEMU can display this output
+ #     using a curses/ncurses interface.  Nothing is displayed when the
+@@ -1470,6 +1473,7 @@
+     { 'name': 'gtk', 'if': 'CONFIG_GTK' },
+     { 'name': 'sdl', 'if': 'CONFIG_SDL' },
+     { 'name': 'egl-headless', 'if': 'CONFIG_OPENGL' },
++    { 'name': 'wgl-headless', 'if': { 'all': ['CONFIG_OPENGL', 'CONFIG_WIN32'] } },
+     { 'name': 'curses', 'if': 'CONFIG_CURSES' },
+     { 'name': 'cocoa', 'if': 'CONFIG_COCOA' },
+     { 'name': 'spice-app', 'if': 'CONFIG_SPICE' },
+diff --git a/ui/console.c b/ui/console.c
+index c995abc..10808f2 100644
+--- a/ui/console.c
++++ b/ui/console.c
+@@ -1462,10 +1462,25 @@ void qemu_display_init(DisplayState *ds, DisplayOptions *opts)
+     dpys[opts->type]->init(ds, opts);
+ }
+ 
++static NotifierList pre_display_cleanup_notifiers =
++    NOTIFIER_LIST_INITIALIZER(pre_display_cleanup_notifiers);
++
++void qemu_add_pre_display_cleanup_notifier(Notifier *notifier)
++{
++    notifier_list_add(&pre_display_cleanup_notifiers, notifier);
++}
++
++void qemu_remove_pre_display_cleanup_notifier(Notifier *notifier)
++{
++    notifier_remove(notifier);
++}
++
+ void qemu_display_cleanup(void)
+ {
+     int i;
+ 
++    notifier_list_notify(&pre_display_cleanup_notifiers, NULL);
++
+     for (i = 0; i < DISPLAY_TYPE__MAX; i++) {
+         if (dpys[i] && dpys[i]->cleanup) {
+             dpys[i]->cleanup();
+diff --git a/ui/meson.build b/ui/meson.build
+index 39829a2..1a4e612 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -116,6 +116,16 @@ if opengl.found()
+   ui_modules += {'egl-headless' : egl_headless_ss}
+ endif
+ 
++if opengl.found() and host_os == 'windows'
++  wgl_headless_ss = ss.source_set()
++  wgl_headless_ss.add(when: [opengl],
++                      if_true: [files('wgl-headless.c'),
++                                cc.find_library('opengl32'),
++                                cc.find_library('gdi32'),
++                                cc.find_library('user32')])
++  ui_modules += {'wgl-headless' : wgl_headless_ss}
++endif
++
+ dbus_display1 = files()
+ if dbus_display
+   dbus_ss = ss.source_set()
+diff --git a/ui/wgl-headless.c b/ui/wgl-headless.c
+new file mode 100644
+index 0000000..d957a22
+--- /dev/null
++++ b/ui/wgl-headless.c
+@@ -0,0 +1,319 @@
++/*
++ * Headless WGL display backend for Windows.
++ *
++ * Provides a shared OpenGL (WGL) context on a hidden, never-shown Win32 window
++ * so VirGL can render off-screen without SDL or any visible window, and keeps
++ * 1 ms timer resolution active on Windows 11.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qemu/module.h"
++#include "ui/console.h"
++
++#include <windows.h>
++#include <mmsystem.h>
++#include <epoxy/gl.h>
++#include <epoxy/wgl.h>
++
++#ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
++#define PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION 0x4
++#endif
++
++typedef struct WglHeadlessDpy {
++    DisplayChangeListener dcl;
++    DisplayGLCtx dgc;
++} WglHeadlessDpy;
++
++static const WCHAR wgl_class_name[] = L"QemuWglHeadless";
++static HWND wgl_hwnd;
++static HDC wgl_hdc;
++static HGLRC wgl_base_ctx;
++static GPtrArray *wgl_dpys;
++static bool wgl_timer_raised;
++
++static void wgl_enable_high_res_timers(void)
++{
++    PROCESS_POWER_THROTTLING_STATE throttle;
++
++    if (timeBeginPeriod(1) == TIMERR_NOERROR) {
++        wgl_timer_raised = true;
++    }
++
++    memset(&throttle, 0, sizeof(throttle));
++    throttle.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
++    throttle.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
++    throttle.StateMask = 0;
++    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
++                          &throttle, sizeof(throttle));
++}
++
++static bool wgl_init_context(void)
++{
++    WNDCLASSEXW wc;
++    PIXELFORMATDESCRIPTOR pfd;
++    int pf;
++    HGLRC legacy;
++
++    memset(&wc, 0, sizeof(wc));
++    wc.cbSize = sizeof(wc);
++    wc.style = CS_OWNDC;
++    wc.lpfnWndProc = DefWindowProcW;
++    wc.hInstance = GetModuleHandleW(NULL);
++    wc.lpszClassName = wgl_class_name;
++    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
++        error_report("wgl-headless: RegisterClassExW failed (%lu)",
++                     GetLastError());
++        return false;
++    }
++
++    /* Hidden 1x1 popup without WS_VISIBLE; never shown. */
++    wgl_hwnd = CreateWindowExW(0, wgl_class_name, L"", WS_POPUP,
++                               0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
++    if (!wgl_hwnd) {
++        error_report("wgl-headless: CreateWindowExW failed (%lu)",
++                     GetLastError());
++        return false;
++    }
++
++    wgl_hdc = GetDC(wgl_hwnd);
++    if (!wgl_hdc) {
++        error_report("wgl-headless: GetDC failed (%lu)", GetLastError());
++        return false;
++    }
++
++    memset(&pfd, 0, sizeof(pfd));
++    pfd.nSize = sizeof(pfd);
++    pfd.nVersion = 1;
++    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
++    pfd.iPixelType = PFD_TYPE_RGBA;
++    pfd.cColorBits = 32;
++    pfd.cDepthBits = 24;
++    pfd.cStencilBits = 8;
++    pfd.iLayerType = PFD_MAIN_PLANE;
++
++    pf = ChoosePixelFormat(wgl_hdc, &pfd);
++    if (!pf || !SetPixelFormat(wgl_hdc, pf, &pfd)) {
++        error_report("wgl-headless: SetPixelFormat failed (%lu)",
++                     GetLastError());
++        return false;
++    }
++
++    legacy = wglCreateContext(wgl_hdc);
++    if (!legacy || !wglMakeCurrent(wgl_hdc, legacy)) {
++        error_report("wgl-headless: wglCreateContext failed (%lu)",
++                     GetLastError());
++        if (legacy) {
++            wglDeleteContext(legacy);
++        }
++        return false;
++    }
++
++    if (epoxy_has_wgl_extension(wgl_hdc, "WGL_ARB_create_context")) {
++        int attribs[] = {
++            WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
++            WGL_CONTEXT_MINOR_VERSION_ARB, 3,
++            WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
++            0
++        };
++        wgl_base_ctx = wglCreateContextAttribsARB(wgl_hdc, NULL, attribs);
++        if (wgl_base_ctx && wglMakeCurrent(wgl_hdc, wgl_base_ctx)) {
++            wglDeleteContext(legacy);
++            return true;
++        }
++        if (wgl_base_ctx) {
++            wglDeleteContext(wgl_base_ctx);
++            wgl_base_ctx = NULL;
++        }
++    }
++
++    wgl_base_ctx = legacy;
++    return true;
++}
++
++static void wgl_refresh(DisplayChangeListener *dcl)
++{
++    MSG msg;
++
++    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
++        TranslateMessage(&msg);
++        DispatchMessageW(&msg);
++    }
++    qemu_console_hw_update(dcl->con);
++}
++
++static void wgl_gfx_update(DisplayChangeListener *dcl,
++                           int x, int y, int w, int h)
++{
++}
++
++static void wgl_gfx_switch(DisplayChangeListener *dcl,
++                           DisplaySurface *new_surface)
++{
++}
++
++static void wgl_gl_scanout_disable(DisplayChangeListener *dcl)
++{
++}
++
++static void wgl_gl_scanout_texture(DisplayChangeListener *dcl,
++                                   uint32_t backing_id,
++                                   bool backing_y_0_top,
++                                   uint32_t backing_width,
++                                   uint32_t backing_height,
++                                   uint32_t x, uint32_t y,
++                                   uint32_t w, uint32_t h,
++                                   void *d3d_tex2d)
++{
++}
++
++static void wgl_gl_update(DisplayChangeListener *dcl,
++                          uint32_t x, uint32_t y, uint32_t w, uint32_t h)
++{
++}
++
++static QEMUGLContext wgl_create_context(DisplayGLCtx *dgc,
++                                        QEMUGLParams *params)
++{
++    HGLRC prev = wglGetCurrentContext();
++    HGLRC ctx = NULL;
++
++    wglMakeCurrent(wgl_hdc, wgl_base_ctx);
++    if (epoxy_has_wgl_extension(wgl_hdc, "WGL_ARB_create_context")) {
++        int attribs[] = {
++            WGL_CONTEXT_MAJOR_VERSION_ARB, params->major_ver,
++            WGL_CONTEXT_MINOR_VERSION_ARB, params->minor_ver,
++            WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
++            0
++        };
++        ctx = wglCreateContextAttribsARB(wgl_hdc, wgl_base_ctx, attribs);
++    } else {
++        ctx = wglCreateContext(wgl_hdc);
++        if (ctx && !wglShareLists(wgl_base_ctx, ctx)) {
++            wglDeleteContext(ctx);
++            ctx = NULL;
++        }
++    }
++    wglMakeCurrent(wgl_hdc, prev ? prev : wgl_base_ctx);
++    return (QEMUGLContext)ctx;
++}
++
++static void wgl_destroy_context(DisplayGLCtx *dgc, QEMUGLContext ctx)
++{
++    HGLRC hglrc = (HGLRC)ctx;
++
++    if (!hglrc) {
++        return;
++    }
++    if (wglGetCurrentContext() == hglrc) {
++        wglMakeCurrent(NULL, NULL);
++    }
++    wglDeleteContext(hglrc);
++}
++
++static int wgl_make_context_current(DisplayGLCtx *dgc, QEMUGLContext ctx)
++{
++    return wglMakeCurrent(wgl_hdc, (HGLRC)ctx) ? 0 : -1;
++}
++
++static const DisplayChangeListenerOps wgl_ops = {
++    .dpy_name               = "wgl-headless",
++    .dpy_refresh            = wgl_refresh,
++    .dpy_gfx_update         = wgl_gfx_update,
++    .dpy_gfx_switch         = wgl_gfx_switch,
++    .dpy_gl_scanout_disable = wgl_gl_scanout_disable,
++    .dpy_gl_scanout_texture = wgl_gl_scanout_texture,
++    .dpy_gl_update          = wgl_gl_update,
++};
++
++static bool wgl_is_compatible_dcl(DisplayGLCtx *dgc,
++                                  DisplayChangeListener *dcl)
++{
++    return dcl->ops == &wgl_ops || !dcl->ops->dpy_gl_update;
++}
++
++static const DisplayGLCtxOps wgl_ctx_ops = {
++    .dpy_gl_ctx_is_compatible_dcl = wgl_is_compatible_dcl,
++    .dpy_gl_ctx_create            = wgl_create_context,
++    .dpy_gl_ctx_destroy           = wgl_destroy_context,
++    .dpy_gl_ctx_make_current      = wgl_make_context_current,
++};
++
++static void wgl_headless_early_init(DisplayOptions *opts)
++{
++    display_opengl = 1;
++}
++
++static void wgl_headless_init(DisplayState *ds, DisplayOptions *opts)
++{
++    wgl_enable_high_res_timers();
++    if (!wgl_init_context()) {
++        exit(1);
++    }
++
++    wgl_dpys = g_ptr_array_new();
++    for (int idx = 0;; idx++) {
++        QemuConsole *con = qemu_console_lookup_by_index(idx);
++        WglHeadlessDpy *dpy;
++
++        if (!con || !qemu_console_is_graphic(con)) {
++            break;
++        }
++
++        dpy = g_new0(WglHeadlessDpy, 1);
++        dpy->dgc.ops = &wgl_ctx_ops;
++        qemu_console_set_display_gl_ctx(con, &dpy->dgc);
++        qemu_console_register_listener(con, &dpy->dcl, &wgl_ops);
++        g_ptr_array_add(wgl_dpys, dpy);
++    }
++}
++
++static void wgl_headless_cleanup(void)
++{
++    if (wgl_dpys) {
++        for (guint i = 0; i < wgl_dpys->len; i++) {
++            WglHeadlessDpy *dpy = g_ptr_array_index(wgl_dpys, i);
++            qemu_console_unregister_listener(&dpy->dcl);
++            qemu_console_set_display_gl_ctx(dpy->dcl.con, NULL);
++            g_free(dpy);
++        }
++        g_clear_pointer(&wgl_dpys, g_ptr_array_unref);
++    }
++
++    wglMakeCurrent(NULL, NULL);
++    if (wgl_base_ctx) {
++        wglDeleteContext(wgl_base_ctx);
++        wgl_base_ctx = NULL;
++    }
++    if (wgl_hdc && wgl_hwnd) {
++        ReleaseDC(wgl_hwnd, wgl_hdc);
++        wgl_hdc = NULL;
++    }
++    if (wgl_hwnd) {
++        DestroyWindow(wgl_hwnd);
++        wgl_hwnd = NULL;
++    }
++    UnregisterClassW(wgl_class_name, GetModuleHandleW(NULL));
++    if (wgl_timer_raised) {
++        timeEndPeriod(1);
++        wgl_timer_raised = false;
++    }
++}
++
++static QemuDisplay qemu_display_wgl = {
++    .type       = DISPLAY_TYPE_WGL_HEADLESS,
++    .early_init = wgl_headless_early_init,
++    .init       = wgl_headless_init,
++    .cleanup    = wgl_headless_cleanup,
++};
++
++static void register_wgl_headless(void)
++{
++    qemu_display_register(&qemu_display_wgl);
++}
++
++type_init(register_wgl_headless);
++
++module_dep("ui-opengl");

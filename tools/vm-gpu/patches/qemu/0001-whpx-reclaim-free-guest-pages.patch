@@ -1,0 +1,149 @@
+Origin: omacom/try-omarchy-windows v1.0.0 (0015-reclaim-free-guest-pages-on-whpx.patch), ported to QEMU v11.2.0
+License: GPL-2.0-or-later
+Subject: whpx: reclaim free guest pages reported by virtio-balloon
+
+diff --git a/accel/stubs/whpx-stub.c b/accel/stubs/whpx-stub.c
+index 4529dc4..9aa0e59 100644
+--- a/accel/stubs/whpx-stub.c
++++ b/accel/stubs/whpx-stub.c
+@@ -9,5 +9,10 @@
+ #include "qemu/osdep.h"
+ #include "system/whpx.h"
+ 
++void whpx_report_free_pages(hwaddr gpa, void *host, size_t size)
++{
++    g_assert_not_reached();
++}
++
+ bool whpx_allowed;
+ bool whpx_irqchip_in_kernel;
+diff --git a/accel/whpx/whpx-common.c b/accel/whpx/whpx-common.c
+index 20c6846..e2ebad6 100644
+--- a/accel/whpx/whpx-common.c
++++ b/accel/whpx/whpx-common.c
+@@ -27,12 +27,14 @@
+ #include "qapi/qapi-visit-common.h"
+ #include "migration/blocker.h"
+ #include "accel/accel-cpu-target.h"
++#include <windows.h>
+ #include <winerror.h>
+ 
+ #include "system/whpx-internal.h"
+ #include "system/whpx-accel-ops.h"
+ #include "system/whpx-common.h"
+ #include "system/whpx-all.h"
++#include "system/ramblock.h"
+ 
+ #include <winhvplatform.h>
+ #include <winhvplatformdefs.h>
+@@ -286,6 +288,61 @@ void whpx_vcpu_kick(CPUState *cpu)
+  * Memory support.
+  */
+ 
++void whpx_report_free_pages(hwaddr gpa, void *host, size_t size)
++{
++    MemoryRegionSection section;
++    MemoryRegion *mr;
++    RAMBlock *rb;
++    size_t page_size = qemu_real_host_page_size();
++    HRESULT hr;
++    void *committed;
++
++    assert(bql_locked());
++    if (!size || !QEMU_IS_ALIGNED(gpa | (uintptr_t)host | size, page_size)) {
++        return;
++    }
++
++    section = memory_region_find(get_system_memory(), gpa, size);
++    mr = section.mr;
++    if (!mr) {
++        return;
++    }
++    rb = mr->ram_block;
++    if (!memory_region_is_ram(mr) || mr->readonly || mr->rom_device ||
++        memory_region_is_ram_device(mr) || !rb || rb->fd >= 0 ||
++        (rb->flags & (RAM_SHARED | RAM_PREALLOC)) ||
++        memory_region_get_dirty_log_mask(mr) ||
++        int128_get64(section.size) != size ||
++        section.offset_within_address_space != gpa ||
++        memory_region_get_ram_ptr(mr) + section.offset_within_region != host) {
++        memory_region_unref(mr);
++        return;
++    }
++
++    hr = whp_dispatch.WHvUnmapGpaRange(whpx_global.partition, gpa, size);
++    if (FAILED(hr)) {
++        error_report("WHPX free-page unmap failed: %08lx", hr);
++        abort();
++    }
++    if (!VirtualFree(host, size, MEM_DECOMMIT)) {
++        error_report("WHPX free-page decommit failed: %lu", GetLastError());
++        abort();
++    }
++    committed = VirtualAlloc(host, size, MEM_COMMIT, PAGE_READWRITE);
++    if (committed != host) {
++        error_report("WHPX free-page recommit failed: %lu", GetLastError());
++        abort();
++    }
++    hr = whp_dispatch.WHvMapGpaRange(whpx_global.partition, host, gpa, size,
++            WHvMapGpaRangeFlagRead | WHvMapGpaRangeFlagWrite |
++            WHvMapGpaRangeFlagExecute);
++    if (FAILED(hr)) {
++        error_report("WHPX free-page remap failed: %08lx", hr);
++        abort();
++    }
++    memory_region_unref(mr);
++}
++
+ static void whpx_set_phys_mem(MemoryRegionSection *section, bool add)
+ {
+     struct whpx_state *whpx = &whpx_global;
+diff --git a/hw/virtio/virtio-balloon.c b/hw/virtio/virtio-balloon.c
+index e47657a..5bbee43 100644
+--- a/hw/virtio/virtio-balloon.c
++++ b/hw/virtio/virtio-balloon.c
+@@ -23,6 +23,7 @@
+ #include "hw/core/qdev-properties.h"
+ #include "hw/core/boards.h"
+ #include "system/balloon.h"
++#include "system/whpx.h"
+ #include "system/ramblock.h"
+ #include "hw/virtio/virtio-balloon.h"
+ #include "system/address-spaces.h"
+@@ -365,7 +366,13 @@ static void virtio_balloon_handle_report(VirtIODevice *vdev, VirtQueue *vq)
+                 continue;
+             }
+ 
+-            ram_block_discard_range(rb, ram_offset, size);
++            if (whpx_enabled()) {
++                if (vdev->dma_as == &address_space_memory) {
++                    whpx_report_free_pages(elem->in_addr[i], addr, size);
++                }
++            } else {
++                ram_block_discard_range(rb, ram_offset, size);
++            }
+         }
+ 
+ skip_element:
+diff --git a/include/system/whpx.h b/include/system/whpx.h
+index 4217a27..b96909b 100644
+--- a/include/system/whpx.h
++++ b/include/system/whpx.h
+@@ -15,6 +15,8 @@
+ #ifndef QEMU_WHPX_H
+ #define QEMU_WHPX_H
+ 
++#include "exec/hwaddr.h"
++
+ #ifdef COMPILING_PER_TARGET
+ # ifdef CONFIG_WHPX
+ #  define CONFIG_WHPX_IS_POSSIBLE
+@@ -26,6 +28,8 @@
+ #ifdef CONFIG_WHPX_IS_POSSIBLE
+ extern bool whpx_allowed;
+ extern bool whpx_irqchip_in_kernel;
++
++void whpx_report_free_pages(hwaddr gpa, void *host, size_t size);
+ #define whpx_enabled() (whpx_allowed)
+ #define whpx_irqchip_in_kernel() (whpx_irqchip_in_kernel)
+ #else /* !CONFIG_WHPX_IS_POSSIBLE */

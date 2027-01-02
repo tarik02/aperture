@@ -1,0 +1,16 @@
+Origin: omacom/try-omarchy-windows v1.0.0 (0024-raise-windows-fd-setsize-for-slirp.patch)
+License: GPL-2.0-or-later
+Subject: meson: raise FD_SETSIZE to 4096 on Windows for slirp
+
+diff --git a/meson.build b/meson.build
+index 35e10d8..d310b93 100644
+--- a/meson.build
++++ b/meson.build
+@@ -378,6 +378,7 @@ elif host_os == 'sunos'
+ elif host_os == 'haiku'
+   qemu_common_flags += ['-DB_USE_POSITIVE_POSIX_ERRORS', '-D_BSD_SOURCE', '-fPIC']
+ elif host_os == 'windows'
++  qemu_common_flags += '-DFD_SETSIZE=4096'
+   # plugins use delaylib, and clang needs to be used with lld to make it work.
+   if compiler.get_id() == 'clang' and compiler.get_linker_id() != 'ld.lld'
+     error('On windows, you need to use lld with clang - use msys2 clang64/clangarm64 env')
