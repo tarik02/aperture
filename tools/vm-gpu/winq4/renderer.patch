@@ -31,13 +31,14 @@
  #ifdef ENABLE_TRACING
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -290,6 +290,9 @@
+@@ -290,6 +290,10 @@
  libvirglrenderer = library(
     'virglrenderer',
     virglrenderer_sources,
 +   'producer.c',
++   'window.c',
 +   vs_module_defs : 'exports.def',
-+   link_args : ['-lbcrypt', '-ldxguid', '-ld3d11', '-ldxgi', '-lopengl32'],
++   link_args : ['-lbcrypt', '-ldxguid', '-ld3d11', '-ldxgi', '-lopengl32', '-luser32'],
     include_directories: [inc_gallium, inc_configuration],
     dependencies : [virgl_depends, libvirgl_dep, drm_uapi_dep],
     version : binary_age.to_string() + '.'

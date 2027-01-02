@@ -25,7 +25,7 @@ DXMT = OPT / 'virglrenderer/libexec/dxmt/lib/libdxmt-native.dylib'
 BRIDGE = Path('bridge')
 GPU_QEMU = BRIDGE / QEMU.name
 GPU_RENDERER = BRIDGE / 'renderer.dylib'
-SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'metal.m', 'rings.c', 'server.c']
+SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'metal.m', 'rings.c', 'server.c', 'window.m']
 
 
 def install_bottle(item: tuple[str, dict[str, str]]) -> None:
@@ -46,7 +46,7 @@ def build_bridge(reclaim: bool) -> None:
         '-I', ROOT, '-I../opt/libepoxy-angle/include', '-I../opt/libangle/include',
         *(SRC / source for source in SOURCES),
         '-L../opt/libangle/lib', '-lEGL', '-lGLESv2',
-        '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'CoreVideo',
+        '-framework', 'Cocoa', '-framework', 'Metal', '-framework', 'CoreVideo',
         '-framework', 'CoreMedia', '-framework', 'CoreFoundation', '-framework', 'VideoToolbox',
         f'-Wl,-reexport_library,../{EPOXY}', '-Wl,-headerpad_max_install_names',
         '-o', 'bridge.dylib', cwd=BRIDGE,
