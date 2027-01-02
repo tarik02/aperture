@@ -40,8 +40,7 @@ use windows_sys::{
 };
 
 pub const PREFERRED_PORT: u16 = 29768;
-/// Reports free memory in pieces of 128 KiB and more.
-pub const KERNEL: &str = "console=ttyS0 page_reporting.page_reporting_order=5";
+pub const KERNEL: &str = "console=ttyS0 numa=off";
 pub const CPUS_SERVING: u32 = 4;
 
 pub struct Host {
@@ -180,6 +179,24 @@ impl Job {
         done(unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process) })?;
         Ok(child)
     }
+}
+
+/// This QEMU pins every region of 256 MiB or more, and then all of it is resident from the
+/// start. Smaller ones come and go with their use. Only NUMA nodes divide the memory, which
+/// the guest is told to ignore.
+pub fn memory(mib: u32) -> Vec<String> {
+    const REGION: u32 = 192;
+    let mut options = Vec::new();
+    for (node, start) in (0..mib).step_by(REGION as usize).enumerate() {
+        let size = REGION.min(mib - start);
+        options.extend([
+            "-object".to_owned(),
+            format!("memory-backend-ram,id=ram{node},size={size}M"),
+            "-numa".to_owned(),
+            format!("node,memdev=ram{node}"),
+        ]);
+    }
+    options
 }
 
 /// Gives the directory and all in it to its owner alone, whatever the one it is in allows.

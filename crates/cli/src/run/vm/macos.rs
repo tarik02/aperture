@@ -90,6 +90,11 @@ impl Host {
     pub async fn stop(&mut self) {}
 }
 
+/// What QEMU is told about the memory beside its size.
+pub fn memory(_mib: u32) -> Vec<String> {
+    Vec::new()
+}
+
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     DirBuilder::new().mode(0o700).create(path)
 }

@@ -58,7 +58,7 @@ pub struct Run {
     #[arg(long, conflicts_with_all = ["demo", "no_open"])]
     vm_serve: bool,
     /// The VM's memory in MiB. 2048 by default, and 4096 with `--vm-serve`.
-    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=32768))]
+    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=16384))]
     vm_memory: Option<u32>,
     /// The VM's virtual processors.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]

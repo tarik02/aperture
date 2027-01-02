@@ -84,8 +84,7 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
         () = &mut interrupt => Ok(()),
         result = vm.attend(run) => result.map_err(|err| vm.with_log(err)),
     };
-    let _ = vm.qemu.kill().await;
-    vm.host.stop().await;
+    vm.stop().await;
     result.map(|()| ExitCode::SUCCESS)
 }
 
@@ -186,6 +185,16 @@ impl Vm {
         Err(ended(self.qemu.wait().await?))
     }
 
+    async fn stop(&mut self) {
+        match self.qemu.try_wait() {
+            Ok(Some(status)) => warn!("QEMU had ended by itself: {status}"),
+            _ => {
+                let _ = self.qemu.kill().await;
+            }
+        }
+        self.host.stop().await;
+    }
+
     fn with_log(&self, err: anyhow::Error) -> anyhow::Error {
         let log = fs::read(self.files.path("guest.log")).unwrap_or_default();
         let log = String::from_utf8_lossy(&log);
@@ -266,6 +275,7 @@ fn configure(
     } else {
         (2048, 2)
     };
+    let memory = run.vm_memory.unwrap_or(memory);
     command
         // The kit's libraries and firmware are found from here.
         .current_dir(kit)
@@ -276,7 +286,8 @@ fn configure(
         .args(["-cpu", "host", "-smp"])
         .arg(run.vm_cpus.unwrap_or(cpus).to_string())
         .arg("-m")
-        .arg(run.vm_memory.unwrap_or(memory).to_string())
+        .arg(memory.to_string())
+        .args(host::memory(memory))
         .arg("-kernel")
         .arg(guest.boot.join("kernel"))
         .arg("-initrd")
