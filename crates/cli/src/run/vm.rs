@@ -3,7 +3,7 @@
 
 use std::{
     fs::{self, File, TryLockError},
-    io::{IsTerminal, Write},
+    io::Write,
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
     process::{ExitCode, ExitStatus, Stdio},
@@ -20,7 +20,7 @@ use tokio::{
 use tracing::warn;
 
 use self::{executor::Executor, host::Host};
-use super::Run;
+use super::runtime;
 
 mod executor;
 #[cfg_attr(windows, path = "vm/windows.rs")]
@@ -57,15 +57,47 @@ impl Guest {
     }
 }
 
-pub(super) fn validate(run: &Run) -> anyhow::Result<()> {
-    ensure!(
-        !run.vm_serve || !std::io::stdout().is_terminal(),
-        "--vm-serve prints a credential: give it a private pipe, not a terminal"
-    );
-    Ok(())
+pub(super) enum Source {
+    Local(PathBuf),
+    Release { version: Option<String> },
 }
 
-pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<ExitCode> {
+pub(super) enum Mode {
+    Session { open_browser: bool },
+    Serve,
+}
+
+pub(super) struct Options {
+    pub source: Source,
+    pub mode: Mode,
+    pub memory_mib: Option<u32>,
+    pub cpus: Option<u32>,
+}
+
+impl Options {
+    fn serves(&self) -> bool {
+        matches!(self.mode, Mode::Serve)
+    }
+}
+
+pub(super) async fn launch(options: Options) -> anyhow::Result<ExitCode> {
+    let (kit, guest) = match &options.source {
+        Source::Local(dir) => (dir.clone(), Guest::local(dir)),
+        Source::Release { version } => {
+            let asked = version.as_deref().unwrap_or(aperture_release::VERSION);
+            match tokio::select! {
+                result = runtime::install(asked) => Some(result?),
+                () = super::interrupted() => None,
+            } {
+                Some(installed) => installed,
+                None => return Ok(ExitCode::SUCCESS),
+            }
+        }
+    };
+    run(&kit, &guest, &options).await
+}
+
+pub(super) async fn run(kit: &Path, guest: &Guest, options: &Options) -> anyhow::Result<ExitCode> {
     ensure!(
         cfg!(any(
             all(windows, target_arch = "x86_64"),
@@ -79,12 +111,12 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
     let mut vm = tokio::select! {
         biased;
         () = &mut interrupt => return Ok(ExitCode::SUCCESS),
-        vm = Vm::start(&kit, guest, run) => vm?,
+        vm = Vm::start(&kit, guest, options) => vm?,
     };
     let result = tokio::select! {
         biased;
         () = &mut interrupt => Ok(()),
-        result = vm.attend(run) => result.map_err(|err| vm.with_log(err)),
+        result = vm.attend(options) => result.map_err(|err| vm.with_log(err)),
     };
     if let (Ok(()), Ok(Some(status))) = (&result, vm.qemu.try_wait()) {
         warn!("QEMU had ended by itself: {status}");
@@ -115,7 +147,7 @@ struct Vm {
 }
 
 impl Vm {
-    async fn start(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<Self> {
+    async fn start(kit: &Path, guest: &Guest, options: &Options) -> anyhow::Result<Self> {
         let files = RunDir::create()?;
         let host = Host::start(kit).await?;
         let config = Config {
@@ -129,7 +161,7 @@ impl Vm {
             .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))?;
         let port = reserved.local_addr()?.port();
         let mut command = host.machine(kit);
-        configure(&mut command, kit, guest, &files, run, port)?;
+        configure(&mut command, kit, guest, &files, options, port)?;
         drop(reserved);
         Ok(Self {
             qemu: host.spawn(command).context("failed to start QEMU")?,
@@ -140,26 +172,30 @@ impl Vm {
     }
 
     /// Returns when the VM is no longer wanted, and fails if it ends before.
-    async fn attend(&mut self, run: &Run) -> anyhow::Result<()> {
+    async fn attend(&mut self, options: &Options) -> anyhow::Result<()> {
         timeout(START_WITHIN, self.ready())
             .await
             .context("the VM did not start in time")??;
         let url = &self.executor.url;
         let token = self.executor.token.expose();
-        if run.vm_serve {
-            print(&json!({"url": url, "token": token}).to_string())?;
-            return tokio::select! {
-                result = self.ended() => result,
-                () = input_closed() => Ok(()),
-            };
+        match options.mode {
+            Mode::Serve => {
+                print(&json!({"url": url, "token": token}).to_string())?;
+                tokio::select! {
+                    result = self.ended() => result,
+                    () = input_closed() => Ok(()),
+                }
+            }
+            Mode::Session { open_browser } => {
+                let id = self.executor.create_session().await?;
+                let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab=1&token={token}");
+                print(&workbench)?;
+                if open_browser {
+                    super::open(&workbench);
+                }
+                self.ended().await
+            }
         }
-        let id = self.executor.create_session().await?;
-        let workbench = format!("{url}/sessions/{id}/?pixels=frames&tab=1&token={token}");
-        print(&workbench)?;
-        if !run.no_open {
-            super::open(&workbench);
-        }
-        self.ended().await
     }
 
     async fn ready(&mut self) -> anyhow::Result<()> {
@@ -303,15 +339,15 @@ fn configure(
     kit: &Path,
     guest: &Guest,
     files: &RunDir,
-    run: &Run,
+    options: &Options,
     port: u16,
 ) -> anyhow::Result<()> {
-    let (memory, cpus) = if run.vm_serve {
+    let (memory, cpus) = if options.serves() {
         (3072, host::CPUS_SERVING)
     } else {
         (2048, 2)
     };
-    let memory = run.vm_memory.unwrap_or(memory);
+    let memory = options.memory_mib.unwrap_or(memory);
     command
         // The kit's libraries and firmware are found from here.
         .current_dir(kit)
@@ -320,7 +356,7 @@ fn configure(
         .kill_on_drop(true)
         .args(["-name", "Aperture-GPU", "-no-reboot", "-nodefaults"])
         .args(["-cpu", "host", "-smp"])
-        .arg(run.vm_cpus.unwrap_or(cpus).to_string())
+        .arg(options.cpus.unwrap_or(cpus).to_string())
         .arg("-m")
         .arg(memory.to_string())
         .args(host::memory(memory))

@@ -1,20 +1,23 @@
 # Sessions in a local GPU VM
 
-Experimental. `aperture run --gpu` starts one Linux VM with one [executor](../../CONTEXT.md) in it. The host's GPU draws its sessions and, where it can, encodes their video. Windows x64 needs WHPX, and encodes on the host with NVENC or with Media Foundation. Apple Silicon needs macOS 27 or later.
+Experimental. `aperture run --vm` starts one Linux VM with one [executor](../../CONTEXT.md) in it. The host GPU draws its sessions and, where supported, encodes their video. Windows x64 needs WHPX and encodes with NVENC or Media Foundation. Apple Silicon needs macOS 27 or later.
 
 ```sh
-aperture run --gpu          # one session, opened in your browser
+aperture run --vm                # one session, opened in your browser
+aperture run --vm --vm-serve     # serve the executor
+aperture run --vm --vm-files DIR # use local VM files
 ```
 
-No public release has the VM's files yet. [Build a private release](README.md#build-a-private-release) and set `APERTURE_GPU_RELEASES` to its trusted base URL first, or name a local kit with `--vm DIR`. Without either, plain `--gpu` uses a container, as `--container --gpu` always does.
+No public release has VM files yet. [Build a private release](README.md#build-a-private-release) and set `APERTURE_VM_RELEASES` to its trusted base URL first, or pass `--vm-files DIR`. Plain `--gpu` always uses a container GPU, as before.
 
 | Option | |
 | --- | --- |
-| `--vm DIR` | Use the kit in this directory. It runs programs from there: use only one you trust |
-| `--vm-memory MIB` | The VM's memory. 2048, and 3072 with `--vm-serve` |
-| `--vm-cpus N` | The VM's processors. 2, and 4 with `--vm-serve` on Windows |
-| `--vm-serve` | Serve the executor instead of one session |
-| `--no-open` | Only print the workbench's address, and open no browser. The address holds the session's token |
+| `--vm` | Run in a local GPU VM (Windows x64 and Apple Silicon) |
+| `--vm-files DIR` | Use local VM files from this directory. Runs programs from there: use only a directory you trust |
+| `--vm-memory MIB` | VM memory in MiB (default: 2048, or 3072 with `--vm-serve`) |
+| `--vm-cpus N` | VM virtual CPUs (default: 2, or 4 with `--vm-serve` on Windows) |
+| `--vm-serve` | Serve the executor instead of starting one session |
+| `--no-open` | Print the workbench URL with its token without opening a browser |
 
 The browser is always Chromium, and its profile is temporary. Container, tunnel, engine and profile options do not go with a VM.
 

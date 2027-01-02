@@ -3,7 +3,6 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    process::ExitCode,
     time::Duration,
 };
 
@@ -11,50 +10,34 @@ use anyhow::{Context, bail, ensure};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use super::{Run, vm};
-use crate::Engine;
+use super::vm;
 
-pub(super) async fn launch(run: Run) -> anyhow::Result<ExitCode> {
-    ensure!(
-        matches!(run.engine, None | Some(Engine::Chromium))
-            && !run.tunnel
-            && run.routes.routes.is_empty()
-            && run.features.is_empty()
-            && run.data.is_none(),
-        "the GPU VM uses Chromium with a temporary profile and fixed features; use --container for custom session options"
-    );
+pub(super) async fn install(asked: &str) -> anyhow::Result<(PathBuf, vm::Guest)> {
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => "windows-amd64",
         ("macos", "aarch64") => {
-            let version = tokio::process::Command::new("/usr/bin/sw_vers")
+            let output = tokio::process::Command::new("/usr/bin/sw_vers")
                 .arg("-productVersion")
                 .output()
-                .await?;
-            let major = std::str::from_utf8(&version.stdout)?
-                .trim()
+                .await
+                .context("cannot determine macOS version")?;
+            let version = std::str::from_utf8(&output.stdout)?.trim();
+            let major = version
                 .split('.')
                 .next()
                 .and_then(|v| v.parse::<u32>().ok());
             ensure!(
-                version.status.success() && major.is_some_and(|v| v >= 27),
-                "the Apple GPU runtime requires macOS 27 or later"
+                output.status.success() && major.is_some_and(|v| v >= 27),
+                "--vm on Apple Silicon requires macOS 27 or later (this Mac is running macOS {version})"
             );
             "darwin-arm64"
         }
-        _ => bail!("the GPU VM requires Windows x64 or Apple Silicon"),
+        ("linux", _) => bail!(
+            "--vm downloads a VM runtime only on Windows x64 and Apple Silicon; on Linux, use `aperture run` (or `aperture run --gpu` for a container), or pass --vm-files DIR for local VM files"
+        ),
+        _ => bail!("--vm requires Windows x64 or Apple Silicon (macOS 27 or later)"),
     };
-    let asked = run
-        .runner_version
-        .as_deref()
-        .unwrap_or(aperture_release::VERSION);
-    let (kit, guest) = tokio::select! {
-        result = install(platform, asked) => result?,
-        () = super::interrupted() => return Ok(ExitCode::SUCCESS),
-    };
-    vm::run(&kit, &guest, &run).await
-}
 
-async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Guest)> {
     let mut cache = dirs::cache_dir()
         .context("no user cache directory")?
         .join("aperture/gpu");
@@ -62,8 +45,10 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(120))
         .user_agent(concat!("aperture/", env!("CARGO_PKG_VERSION")));
-    let releases = if let Some(value) = std::env::var_os("APERTURE_GPU_RELEASES") {
-        let mirror = Url::parse(value.to_str().context("invalid GPU release URL")?)?;
+    let from_mirror = std::env::var_os("APERTURE_VM_RELEASES");
+    let is_mirror = from_mirror.is_some();
+    let releases = if let Some(value) = from_mirror {
+        let mirror = Url::parse(value.to_str().context("invalid APERTURE_VM_RELEASES URL")?)?;
         let local = matches!(mirror.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback());
         ensure!(
             mirror.host().is_some()
@@ -72,11 +57,11 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
                 && mirror.password().is_none()
                 && mirror.query().is_none()
                 && mirror.fragment().is_none(),
-            "APERTURE_GPU_RELEASES must be a trusted HTTPS URL or a loopback HTTP URL without credentials, query, or fragment"
+            "APERTURE_VM_RELEASES must be an HTTPS URL or a loopback HTTP URL without credentials, query, or fragment"
         );
         ensure!(
             asked != "nightly",
-            "specify an exact --runner-version with APERTURE_GPU_RELEASES"
+            "specify an exact --runner-version with APERTURE_VM_RELEASES"
         );
         if local {
             client = client
@@ -111,9 +96,17 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
     let (sums, cached) = match fs::read_to_string(&index) {
         Ok(sums) => (sums, true),
         Err(err) if err.kind() == ErrorKind::NotFound => {
-            let sums = aperture_release::checksums(&client, &base).await.context(
-                "cannot fetch GPU release; use a trusted APERTURE_GPU_RELEASES mirror or a local --vm kit",
-            )?;
+            let sums = aperture_release::checksums(&client, &base)
+                .await
+                .with_context(|| {
+                    if is_mirror {
+                        format!("cannot fetch VM release v{version} from {base}")
+                    } else {
+                        format!(
+                            "release v{version} has no VM files yet; set APERTURE_VM_RELEASES to a mirror URL or pass --vm-files DIR"
+                        )
+                    }
+                })?;
             (sums, false)
         }
         Err(err) => return Err(err).with_context(|| format!("cannot read {}", index.display())),
@@ -122,8 +115,15 @@ async fn install(platform: &str, asked: &str) -> anyhow::Result<(PathBuf, vm::Gu
     let objects = root.join("objects");
     let layer = |component: &str, target: &str| -> anyhow::Result<_> {
         let name = format!("aperture-vm-{component}-{version}-{target}.tar.zst");
-        let digest = aperture_release::checksum(&sums, &name)
-            .context("use a release with GPU runtime files or a local --vm kit")?;
+        let digest = aperture_release::checksum(&sums, &name).with_context(|| {
+            if is_mirror {
+                format!("VM release v{version} at {base} is missing {name}")
+            } else {
+                format!(
+                    "release v{version} has no VM files yet; set APERTURE_VM_RELEASES to a mirror URL or pass --vm-files DIR"
+                )
+            }
+        })?;
         Ok((name, digest))
     };
     let host = layer("host", platform)?;

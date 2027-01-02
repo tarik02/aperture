@@ -1,10 +1,10 @@
-//! A session on this machine: on Linux the release's runner, which this downloads, and
-//! which downloads its own browser; a container; or a local QEMU kit.
+//! Runs a session on this machine: directly on Linux, in a container, or in a local VM.
 
 mod runtime;
 mod vm;
 
 use std::{
+    io::IsTerminal,
     path::{Path, PathBuf},
     process::ExitCode,
     time::Duration,
@@ -20,12 +20,27 @@ use crate::{
 };
 
 const IMAGE: &str = "ghcr.io/tarik02/aperture-session";
-/// The container runtimes looked for, in this order.
 const RUNTIMES: &[&str] = &["podman", "docker", "container"];
 
 /// Runs a session on this machine and opens it, until interrupted.
 #[derive(clap::Args)]
 pub struct Run {
+    #[command(flatten)]
+    session: SessionArgs,
+    /// The release that runs the session, or `nightly`. This program's own by default.
+    #[arg(long, value_name = "VERSION")]
+    runner_version: Option<String>,
+    #[command(flatten)]
+    vm: VmArgs,
+    #[command(flatten)]
+    container: ContainerArgs,
+    /// Print the workbench's address, with its token, and open no browser.
+    #[arg(long)]
+    no_open: bool,
+}
+
+#[derive(clap::Args)]
+struct SessionArgs {
     /// Browser to use. Defaults to Chromium.
     #[arg(long, env = "APERTURE_ENGINE", value_enum)]
     engine: Option<Engine>,
@@ -44,26 +59,21 @@ pub struct Run {
     /// name or a directory. Kept separately for each browser by default.
     #[arg(long)]
     data: Option<String>,
-    /// The release that runs the session, or `nightly`. This program's own by default.
-    #[arg(long, value_name = "VERSION")]
-    runner_version: Option<String>,
-    /// Start a disposable Linux VM from a trusted local QEMU kit (experimental).
-    #[arg(long, value_name = "DIR", conflicts_with_all = [
-        "engine", "tunnel", "routes", "features", "data", "runner_version", "container",
-        "runtime", "image", "gpu", "devices", "shared_proc",
-    ])]
-    vm: Option<PathBuf>,
-    /// Serve the VM's executor instead of one session: prints its address and token as one
-    /// line of JSON, and runs until its input closes. Takes a pipe, not a terminal.
-    #[arg(long, conflicts_with = "no_open")]
-    vm_serve: bool,
-    /// The VM's memory in MiB. 2048 by default, and 3072 with `--vm-serve`.
-    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=16384))]
-    vm_memory: Option<u32>,
-    /// The VM's virtual processors.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
-    vm_cpus: Option<u32>,
-    /// Run the session in a container where it could run here as well. The default on
+}
+
+impl SessionArgs {
+    fn custom_for_vm(&self) -> bool {
+        !matches!(self.engine, None | Some(Engine::Chromium))
+            || self.tunnel
+            || !self.routes.routes.is_empty()
+            || !self.features.is_empty()
+            || self.data.is_some()
+    }
+}
+
+#[derive(clap::Args)]
+struct ContainerArgs {
+    /// Run the session in a container where it could run here as well. Always so on
     /// macOS and Windows.
     #[arg(long)]
     container: bool,
@@ -74,8 +84,9 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
-    /// Use a container GPU, or an experimental Windows x64 / Apple Silicon VM when
-    /// APERTURE_GPU_RELEASES is set or VM options are supplied.
+    /// Draw the session on this machine's GPU, in a container: NVIDIA's GPUs where the
+    /// container runtime is told of them (CDI), Intel's and AMD's through `/dev/dri`
+    /// otherwise.
     #[arg(long)]
     gpu: bool,
     /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
@@ -89,24 +100,148 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address, with its token, and open no browser.
-    #[arg(long)]
-    no_open: bool,
 }
 
-impl Run {
-    fn requests_container(&self) -> bool {
+impl ContainerArgs {
+    fn requested(&self) -> bool {
         self.container
             || self.runtime.is_some()
             || self.image.is_some()
+            || self.gpu
             || !self.devices.is_empty()
             || self.shared_proc
+    }
+}
+
+#[derive(clap::Args)]
+struct VmArgs {
+    /// Run in a local GPU-backed Linux VM (Windows x64 and Apple Silicon).
+    #[arg(long)]
+    vm: bool,
+    /// Use local VM files from this directory instead of downloading a release.
+    #[arg(long, value_name = "DIR", requires = "vm")]
+    vm_files: Option<PathBuf>,
+    /// Serve the VM's executor instead of one session: prints JSON with its URL and token,
+    /// and runs until stdin closes. Takes a pipe, not a terminal.
+    #[arg(long, requires = "vm")]
+    vm_serve: bool,
+    /// The VM's memory in MiB. 2048 by default, and 3072 with `--vm-serve`.
+    #[arg(long, value_name = "MIB", requires = "vm", value_parser = clap::value_parser!(u32).range(512..=16384))]
+    vm_memory: Option<u32>,
+    /// The VM's virtual processors.
+    #[arg(long, value_name = "N", requires = "vm", value_parser = clap::value_parser!(u32).range(1..=32))]
+    vm_cpus: Option<u32>,
+}
+
+struct SessionConfig {
+    engine: Option<Engine>,
+    tunnel: bool,
+    routes: Routes,
+    features: Vec<String>,
+    data: Option<String>,
+}
+
+impl SessionConfig {
+    fn from_args(args: SessionArgs) -> Self {
+        let tunnel = args.tunnel || !args.routes.routes.is_empty();
+        let mut features = args.features;
+        if tunnel && !features.iter().any(|feature| feature == "tunnel") {
+            features.push("tunnel".to_owned());
+        }
+        Self {
+            engine: args.engine,
+            tunnel,
+            routes: args.routes,
+            features,
+            data: args.data,
+        }
     }
 
     fn session_name(&self) -> String {
         match self.engine {
             None | Some(Engine::Chromium) => "session".to_owned(),
             Some(engine) => format!("session-{}", engine.name()),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct LocalRun {
+    session: SessionConfig,
+    runner_version: Option<String>,
+    open_browser: bool,
+}
+
+struct ContainerRun {
+    session: SessionConfig,
+    container: ContainerArgs,
+    runner_version: Option<String>,
+    open_browser: bool,
+}
+
+enum Placement {
+    #[cfg(target_os = "linux")]
+    Local(LocalRun),
+    Container(ContainerRun),
+    Vm(vm::Options),
+}
+
+impl Placement {
+    fn from_run(run: Run, stdout_is_terminal: bool) -> anyhow::Result<Self> {
+        if run.vm.vm {
+            anyhow::ensure!(
+                !run.container.requested(),
+                "--vm cannot be used with container options (--container, --runtime, --image, --gpu, --device, --shared-proc)"
+            );
+            anyhow::ensure!(
+                !run.session.custom_for_vm(),
+                "--vm runs Chromium with a temporary profile and fixed features; it cannot be used with --engine, --tunnel, --route, --feature or --data"
+            );
+            let source = match (run.vm.vm_files, run.runner_version) {
+                (Some(_), Some(_)) => {
+                    anyhow::bail!("--vm-files cannot be combined with --runner-version");
+                }
+                (Some(dir), None) => vm::Source::Local(dir),
+                (None, version) => vm::Source::Release { version },
+            };
+            let mode = match (run.vm.vm_serve, run.no_open) {
+                (true, true) => anyhow::bail!("--vm-serve cannot be combined with --no-open"),
+                (true, false) => {
+                    anyhow::ensure!(
+                        !stdout_is_terminal,
+                        "--vm-serve prints a credential: give it a private pipe, not a terminal"
+                    );
+                    vm::Mode::Serve
+                }
+                (false, no_open) => vm::Mode::Session {
+                    open_browser: !no_open,
+                },
+            };
+            return Ok(Self::Vm(vm::Options {
+                source,
+                mode,
+                memory_mib: run.vm.vm_memory,
+                cpus: run.vm.vm_cpus,
+            }));
+        }
+
+        let session = SessionConfig::from_args(run.session);
+        let open_browser = !run.no_open;
+        // The downloaded runner takes no GPU: its drivers would come from the host against a different libc.
+        let in_container = !cfg!(target_os = "linux") || run.container.requested();
+        match in_container {
+            #[cfg(target_os = "linux")]
+            false => Ok(Self::Local(LocalRun {
+                session,
+                runner_version: run.runner_version,
+                open_browser,
+            })),
+            _ => Ok(Self::Container(ContainerRun {
+                session,
+                container: run.container,
+                runner_version: run.runner_version,
+                open_browser,
+            })),
         }
     }
 }
@@ -180,38 +315,19 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
-    vm::validate(&run)?;
-    if let Some(kit) = &run.vm {
-        return vm::run(kit, &vm::Guest::local(kit), &run).await;
-    }
-    let vm_options = run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_serve;
-    if run.gpu
-        && cfg!(any(windows, target_os = "macos"))
-        && !run.requests_container()
-        && (vm_options || std::env::var_os("APERTURE_GPU_RELEASES").is_some())
-    {
-        return runtime::launch(run).await;
-    }
-    anyhow::ensure!(
-        !vm_options,
-        "--vm-memory, --vm-cpus and --vm-serve require --vm or the Windows or Apple Silicon GPU runtime"
-    );
-    let mut features = run.features.clone();
-    let tunnel = run.tunnel || !run.routes.routes.is_empty();
-    if tunnel && !features.iter().any(|feature| feature == "tunnel") {
-        features.push("tunnel".to_owned());
-    }
-    // The runner downloaded here takes no GPU: its drivers would be the machine's, built
-    // against another C library than its own.
-    let in_container = run.gpu || run.requests_container();
-    let mut started = match in_container {
-        #[cfg(target_os = "linux")]
-        false => match local(&run, &features).await? {
-            Some(started) => started,
-            None => return Ok(ExitCode::SUCCESS),
-        },
-        _ => container(&run, &features).await?,
-    };
+    let (session, open_browser, mut started) =
+        match Placement::from_run(run, std::io::stdout().is_terminal())? {
+            Placement::Vm(options) => return vm::launch(options).await,
+            #[cfg(target_os = "linux")]
+            Placement::Local(run) => match local(&run).await? {
+                Some(started) => (run.session, run.open_browser, started),
+                None => return Ok(ExitCode::SUCCESS),
+            },
+            Placement::Container(run) => {
+                let started = container(&run).await?;
+                (run.session, run.open_browser, started)
+            }
+        };
     let url = format!("http://{}", started.address);
 
     let ready = tokio::select! {
@@ -225,7 +341,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     let workbench = format!("{url}/?token={}", started.token);
     info!("the session is up");
     println!("{workbench}");
-    if !run.no_open {
+    if open_browser {
         open(&workbench);
     }
 
@@ -234,8 +350,8 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
         token: started.token.clone(),
     };
     let attached = async {
-        match tunnel {
-            true => tunnel::attach(&target, &run.routes.routes, std::future::pending()).await,
+        match session.tunnel {
+            true => tunnel::attach(&target, &session.routes.routes, std::future::pending()).await,
             false => std::future::pending().await,
         }
     };
@@ -294,7 +410,7 @@ async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> 
 /// The release's runner, downloaded into the cache, serving a session at a port the
 /// system chooses.
 #[cfg(target_os = "linux")]
-async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>> {
+async fn local(run: &LocalRun) -> anyhow::Result<Option<Started>> {
     let client = aperture_release::client()?;
     let asked = run
         .runner_version
@@ -314,9 +430,9 @@ async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>
         () = interrupted() => return Ok(None),
     }
 
-    let data = match &run.data {
+    let data = match &run.session.data {
         Some(data) => std::path::absolute(data)?,
-        None => data_dir()?.join(run.session_name()),
+        None => data_dir()?.join(run.session.session_name()),
     };
     std::fs::create_dir_all(&data).with_context(|| format!("failed to make {}", data.display()))?;
     let address_file = data.join("address");
@@ -347,10 +463,10 @@ async fn local(run: &Run, features: &[String]) -> anyhow::Result<Option<Started>
         .arg("--data")
         .arg(&data)
         .args(["--listen", "127.0.0.1:0"]);
-    if let Some(engine) = run.engine {
+    if let Some(engine) = run.session.engine {
         command.args(["--engine", engine.name()]);
     }
-    for feature in features {
+    for feature in &run.session.features {
         command.arg("--feature").arg(feature);
     }
     // Interrupted, this asks the session to stop, which takes it a moment.
@@ -404,13 +520,13 @@ fn image_tag(version: &str) -> String {
 }
 
 /// The session's image in a container, published on this machine's loopback.
-async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
-    let runtime = match &run.runtime {
+async fn container(run: &ContainerRun) -> anyhow::Result<Started> {
+    let runtime = match &run.container.runtime {
         Some(runtime) => runtime.clone(),
         None => found_runtime().await?,
     };
     let kind = runtime_kind(&runtime);
-    let image = match (&run.image, run.runner_version.as_deref()) {
+    let image = match (&run.container.image, run.runner_version.as_deref()) {
         (Some(image), _) => image.clone(),
         (None, None) => format!("{IMAGE}:{}", image_tag(env!("CARGO_PKG_VERSION"))),
         (None, Some(version)) => format!("{IMAGE}:{}", image_tag(version)),
@@ -452,12 +568,12 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         .local_addr()?
         .port();
     let name = format!("aperture-session-{port}");
-    let data = match run.data.as_deref() {
+    let data = match run.session.data.as_deref() {
         Some(data) if data.contains(['/', '\\']) => {
             std::path::absolute(data)?.display().to_string()
         }
         Some(volume) => volume.to_owned(),
-        None => format!("aperture-{}", run.session_name()),
+        None => format!("aperture-{}", run.session.session_name()),
     };
     let mut command = Command::new(&runtime);
     command.args(["run", "--rm", "--name", &name]);
@@ -488,26 +604,27 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         .args(["--env", "APERTURE_TOKEN_FILE=/secrets/token"])
         .arg("--publish")
         .arg(format!("127.0.0.1:{port}:7900"));
-    if !features.is_empty() {
-        command
-            .arg("--env")
-            .arg(format!("APERTURE_FEATURES={}", features.join(",")));
+    if !run.session.features.is_empty() {
+        command.arg("--env").arg(format!(
+            "APERTURE_FEATURES={}",
+            run.session.features.join(",")
+        ));
     }
-    if run.shared_proc {
+    if run.container.shared_proc {
         command.args(["--env", "APERTURE_SHARED_PROC=1"]);
     }
-    if run.gpu || !run.devices.is_empty() {
+    if run.container.gpu || !run.container.devices.is_empty() {
         if kind == "container" {
             anyhow::bail!("Apple's `container` gives a session no GPU: run it in podman or Docker");
         }
-        let devices = match run.devices.is_empty() {
+        let devices = match run.container.devices.is_empty() {
             true => vec![default_gpu().to_owned()],
-            false => run.devices.clone(),
+            false => run.container.devices.clone(),
         };
         for device in &devices {
             command.arg("--device").arg(device);
         }
-        if !run.shared_proc
+        if !run.container.shared_proc
             && devices.iter().any(|device| !device.starts_with('/'))
             && let Some(spec) = cdi_over_proc()
         {
@@ -529,7 +646,7 @@ async fn container(run: &Run, features: &[String]) -> anyhow::Result<Started> {
         info!(?devices, "the session draws on the GPU");
     }
     command.arg(&image);
-    if let Some(engine) = run.engine {
+    if let Some(engine) = run.session.engine {
         command.args(["--engine", engine.name()]);
     }
     let child = command
@@ -644,5 +761,86 @@ fn open(url: &str) {
     }
     if let Some(err) = last {
         warn!("failed to open a browser: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::*;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        run: Run,
+    }
+
+    fn parse(args: &[&str]) -> Result<Run, clap::Error> {
+        Cli::try_parse_from(std::iter::once("run").chain(args.iter().copied())).map(|cli| cli.run)
+    }
+
+    #[test]
+    fn gpu_always_selects_container() {
+        let run = parse(&["--gpu"]).expect("parses");
+        let placement = Placement::from_run(run, false).expect("valid");
+        assert!(matches!(placement, Placement::Container(c) if c.container.gpu));
+    }
+
+    #[test]
+    fn vm_options_require_vm_flag() {
+        for flag in [
+            &["--vm-serve"][..],
+            &["--vm-files", "/tmp/kit"][..],
+            &["--vm-memory", "2048"][..],
+            &["--vm-cpus", "4"][..],
+        ] {
+            assert!(parse(flag).is_err(), "{flag:?} must require --vm");
+        }
+    }
+
+    #[test]
+    fn vm_rejects_incompatible_options() {
+        for args in [
+            &["--vm", "--gpu"][..],
+            &["--vm", "--container"][..],
+            &["--vm", "--engine", "firefox"][..],
+            &["--vm", "--data", "/tmp/d"][..],
+            &["--vm", "--vm-files", "/tmp/k", "--runner-version", "1.0.0"][..],
+            &["--vm", "--vm-serve", "--no-open"][..],
+        ] {
+            let run = parse(args).expect("clap parses");
+            assert!(
+                Placement::from_run(run, false).is_err(),
+                "{args:?} must be rejected"
+            );
+        }
+        let serve = parse(&["--vm", "--vm-serve"]).expect("parses");
+        assert!(Placement::from_run(serve, true).is_err());
+    }
+
+    #[test]
+    fn vm_modes_and_sources() {
+        let release = parse(&["--vm", "--runner-version", "1.0.0", "--no-open"]).expect("parses");
+        assert!(matches!(
+            Placement::from_run(release, false).expect("valid"),
+            Placement::Vm(vm::Options {
+                source: vm::Source::Release { version: Some(v) },
+                mode: vm::Mode::Session {
+                    open_browser: false
+                },
+                ..
+            }) if v == "1.0.0"
+        ));
+
+        let local_serve = parse(&["--vm", "--vm-files", "/tmp/kit", "--vm-serve"]).expect("parses");
+        assert!(matches!(
+            Placement::from_run(local_serve, false).expect("valid"),
+            Placement::Vm(vm::Options {
+                source: vm::Source::Local(p),
+                mode: vm::Mode::Serve,
+                ..
+            }) if p == Path::new("/tmp/kit")
+        ));
     }
 }
