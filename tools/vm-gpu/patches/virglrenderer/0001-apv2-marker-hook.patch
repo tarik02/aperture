@@ -1,0 +1,133 @@
+Origin: Aperture
+License: MIT
+Upstream-Base: virglrenderer-1.3.0 (ca50e008863837e094747a69974dde3ae148aeaa)
+Subject: vrend: add callback hook for APV2 framebuffer markers
+
+Intercept GL debug string markers prefixed with "APV2:" before any debug
+logging or host GL forwarding (so embedded texture keys are never logged),
+and invoke a bridge-registered callback with the bound framebuffer and
+dimensions. Also notify the bridge when a sub-context is destroyed (with
+owner = sub) and when vrend tears down (with owner = NULL).
+
+diff --git a/src/virglrenderer.c b/src/virglrenderer.c
+index 79717fc..2dbe231 100644
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -1614,3 +1614,9 @@ int virgl_renderer_get_dev_fd(int ctx_id)
+ 
+    return ctx->get_device_fd(ctx);
+ }
++
++void virgl_renderer_set_apv_callbacks(virgl_apv_marker_cb marker,
++                                      virgl_apv_forget_cb forget)
++{
++   vrend_set_apv_callbacks(marker, forget);
++}
+diff --git a/src/virglrenderer.h b/src/virglrenderer.h
+index 0bcafef..3880bd2 100644
+--- a/src/virglrenderer.h
++++ b/src/virglrenderer.h
+@@ -30,6 +30,7 @@
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <stdarg.h>
++#include <stddef.h>
+ 
+ #include "virgl-version.h"
+ 
+@@ -472,6 +473,15 @@ VIRGL_EXPORT int virgl_renderer_context_get_poll_fd(uint32_t ctx_id);
+ VIRGL_EXPORT int
+ virgl_renderer_resource_map_fixed(uint32_t res_handle, void *addr);
+ 
++typedef void (*virgl_apv_marker_cb)(const void *owner, const char *message,
++                                    size_t length, uint32_t framebuffer,
++                                    unsigned width, unsigned height);
++typedef void (*virgl_apv_forget_cb)(const void *owner);
++
++VIRGL_EXPORT void
++virgl_renderer_set_apv_callbacks(virgl_apv_marker_cb marker,
++                                 virgl_apv_forget_cb forget);
++
+ /*
+  * These are unstable APIs for development only. Use these for development/testing purposes
+  * only, not in production
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 4bf88e0..ba61681 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -60,6 +60,9 @@
+ #include "virgl_resource.h"
+ #include "virglrenderer.h"
+ #include "virgl_protocol.h"
++
++static virgl_apv_marker_cb vrend_apv_marker;
++static virgl_apv_forget_cb vrend_apv_forget;
+ #include "virgl_fence.h"
+ #include "virtgpu_drm.h"
+ 
+@@ -7792,6 +7795,9 @@ vrend_renderer_fini(void)
+    vrend_video_fini();
+ #endif
+ 
++   if (vrend_apv_forget)
++      vrend_apv_forget(NULL);
++
+    vrend_destroy_context(vrend_state.ctx0);
+ 
+    vrend_state.current_ctx = NULL;
+@@ -7803,6 +7809,8 @@ vrend_renderer_fini(void)
+ static void vrend_destroy_sub_context(struct vrend_sub_context *sub)
+ {
+    vrend_clicbs->make_current(sub->gl_context);
++   if (vrend_apv_forget)
++      vrend_apv_forget(sub);
+ 
+    if (has_feature(feat_images)) {
+       for (int shader_type = PIPE_SHADER_VERTEX;
+@@ -13657,8 +13665,25 @@ static uint32_t vrend_renderer_get_video_memory(void)
+    return video_memory;
+ }
+ 
++void vrend_set_apv_callbacks(virgl_apv_marker_cb marker,
++                             virgl_apv_forget_cb forget)
++{
++   vrend_apv_marker = marker;
++   vrend_apv_forget = forget;
++}
++
+ void vrend_context_emit_string_marker(struct vrend_context *ctx, GLsizei length, const char * message)
+ {
++    if (length >= 5 && !memcmp(message, "APV2:", 5)) {
++       if (vrend_apv_marker && ctx->sub && ctx->sub->nr_cbufs == 1) {
++          struct vrend_surface *s = ctx->sub->surf[0];
++          if (s && s->texture)
++             vrend_apv_marker(ctx->sub, message, (size_t)length, ctx->sub->fb_id,
++                              u_minify(s->texture->base.width0, s->level),
++                              ctx->sub->fb_height);
++       }
++       return;
++    }
+     VREND_DEBUG(dbg_khr, ctx, "MARKER: '%.*s'\n", length, message);
+ 
+ #ifdef ENABLE_TRACING
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index adb1213..ab7c0ef 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -29,6 +29,7 @@
+ #include "util/list.h"
+ #include "util/u_inlines.h"
+ #include "virgl_protocol.h"
++#include "virglrenderer.h"
+ #include "vrend_debug.h"
+ #include "vrend_tweaks.h"
+ #include "vrend_iov.h"
+@@ -638,6 +639,8 @@ void vrend_renderer_get_meminfo(struct vrend_context *ctx, uint32_t res_handle);
+ 
+ void vrend_context_emit_string_marker(struct vrend_context *ctx, GLsizei length, const char * message);
+ 
++void vrend_set_apv_callbacks(virgl_apv_marker_cb marker, virgl_apv_forget_cb forget);
++
+ struct vrend_video_context *vrend_context_get_video_ctx(struct vrend_context *ctx);
+ 
+ int
