@@ -92,17 +92,16 @@ install -m 700 tools/vm-gpu/macos-qemu/start-gpu.command "$kit/start-gpu.command
 
 ### Linux guest
 
-Build the Linux arm64 session from the same checkout (see the [Linux packaging steps](../windows/README.md) for unpacking the Nix container; use an arm64 builder). Alternatively, for a runner-only update with matching Nix dependencies:
+Build the session's image on an arm64 Linux machine from the same checkout, and unpack it into `root/` of an empty scratch directory as in the [Linux packaging steps](../windows/README.md#guest-on-x86_64-linux). Then, in that directory:
 
-1. In an empty Linux scratch directory, unpack the `linux/arm64` image `ghcr.io/tarik02/aperture-session@sha256:11c8cd79a6e187a38fb37ff3abac11d56bee525577bf594c8e322aa4df5d76ed` (1.0.0-beta.22) into `root/`, preserving symlinks. `root/bin/aperture-runner` should point into `/nix/store`.
-2. Extract Debian arm64 `busybox-static` (trixie) and `linux-base-7.3.8+deb13-arm64`, `linux-binary-7.3.8+deb13-arm64`, `linux-modules-7.3.8+deb13-arm64` (trixie-backports) with `dpkg-deb -x FILE.deb packages`. The host packaging tools are Python 3.9+ with `lzma`, `kmod`, GNU `cpio`, `gzip`, `squashfs-tools` and GNU coreutils. This step works on x86_64. The pinned QEMU advertises `blob-alignment=on`: Venus needs Linux 7.2+ and Mesa 26.2.4+ to align guest allocations to the Mac's 16 KiB pages.
-3. Fetch the signed guest graphics closure with `nix copy --from https://cache.nixos.org --to "local?root=$PWD/graphics" /nix/store/wdx1npjfcx030xp7qn67xw4v92s40k18-mesa-26.2.5`. If using another machine, transfer `graphics/nix/store` preserving symlinks. The packer includes only paths missing from `root/nix/store`.
-4. From that scratch directory, run:
+1. Extract Debian arm64 `busybox-static` (trixie) and `linux-base-7.3.8+deb13-arm64`, `linux-binary-7.3.8+deb13-arm64`, `linux-modules-7.3.8+deb13-arm64` (trixie-backports) with `dpkg-deb -x FILE.deb packages`. The host packaging tools are Python 3.9+ with `lzma`, `kmod`, GNU `cpio`, `gzip`, `squashfs-tools` and GNU coreutils. This step works on x86_64. The pinned QEMU advertises `blob-alignment=on`: Venus needs Linux 7.2+ and Mesa 26.2.4+ to align guest allocations to the Mac's 16 KiB pages.
+2. Fetch the signed guest graphics closure with `nix copy --from https://cache.nixos.org --to "local?root=$PWD/graphics" /nix/store/wdx1npjfcx030xp7qn67xw4v92s40k18-mesa-26.2.5`. If using another machine, transfer `graphics/nix/store` preserving symlinks. The packer includes only paths missing from `root/nix/store`.
+3. Run:
 
    ```sh
-   python3 /path/to/tools/vm-gpu/build.py from-oci macos --runner /path/to/compatible-linux-arm64-aperture-runner
+   python3 /path/to/tools/vm-gpu/build.py from-oci macos
    ```
 
-   Omit `--runner PATH` only if the unpacked image already has a matching runner. The pinned stock image needs the replacement, installed in the ephemeral overlay to preserve the Nix wrapper. Copy `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and `guest.sha256` to the kit. No host filesystems are shared.
+   Copy `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and `guest.sha256` to the kit. No host filesystems are shared.
 
 Run `./start-gpu.command` in the kit. Add `--no-open` for automation. With a session open, the guest's log says `encoding on the host`, and standard error `APG3 VideoToolbox H.264`. The client chooses the viewport and frame rate.

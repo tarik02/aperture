@@ -43,8 +43,6 @@ sha256sum --check guest.sha256
 
 Build the image from this checkout so the runner, compositor, Workbench, Nix wrapper and runtime libraries match. Use a Debian snapshot if the kernel package has rotated out; the packer expects one kernel and its matching xz-compressed modules.
 
-For runner-only updates, build `nix build .#aperture-unwrapped` from the repository root and pass the absolute path to `result/bin/aperture-runner` with `--runner` on the `from-oci windows` command above. The initrd installs this binary in tmpfs at boot, leaving the wrapper intact. Only reuse a base image when it contains the exact Nix dependencies of the new binary. The original run used `ghcr.io/tarik02/aperture-session@sha256:08f104a0feb2b07f09c697ed7e8b3fa114d2ae968a1f82611c7198d5dd5014bc` (amd64 `1.0.0-beta.22`) with a replacement runner; that stock image alone cannot use the host's encoder.
-
 The second read-only disk supplies Mesa 26.3.3 with VirGL, which the image's slim Mesa lacks. Use the signed closure above, not the build machine's graphics drivers. The guest uses `VIRGL_DEBUG=nocoherent` for pixel transfer and `switch_root` so bubblewrap can create its user namespace.
 
 ## Assemble and start
