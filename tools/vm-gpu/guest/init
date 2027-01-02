@@ -30,8 +30,7 @@ mount_layers() {
 }
 
 prepare_root() {
-  mkdir -p demo dev sys proc usr/lib
-  cp /demo.html demo/index.html
+  mkdir -p dev sys proc usr/lib
   cp /start start
   cp /bin/busybox bin/busybox
   ln -sf busybox bin/sh

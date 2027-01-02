@@ -4,7 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from build_support import ROOT, run, write_checksums
+from build_support import ROOT, run
 from guest import boot, copy_store, mesa, squash, store_paths
 
 LAYERS = ('boot', 'session', 'mesa', 'runner')
@@ -60,17 +60,3 @@ def build(arch: str, dest: Path) -> None:
         packages = work / 'packages'
         boot.unpack_debian(arch, packages, dest / 'boot')
         boot.build(arch, packages, dest / 'boot')
-
-
-def from_oci(arch: str) -> None:
-    root = Path.cwd()
-    session = root / 'root'
-    if not (session / 'bin/aperture-executor').is_symlink():
-        raise ValueError('Expected an unpacked OCI session in root/')
-    packages = root / 'packages'
-    graphics = root / 'graphics'
-    boot.build(arch, packages, root)
-    mesa.from_oci(arch, graphics, session, root)
-    squash(session.resolve(), root / 'session.sqfs')
-    files = [root / name for name in ('kernel', 'initrd', 'session.sqfs', 'mesa.sqfs')]
-    write_checksums(root, files, root / 'guest.sha256')
