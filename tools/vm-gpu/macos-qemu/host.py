@@ -25,7 +25,7 @@ DXMT = OPT / 'virglrenderer/libexec/dxmt/lib/libdxmt-native.dylib'
 BRIDGE = Path('bridge')
 GPU_QEMU = BRIDGE / QEMU.name
 GPU_RENDERER = BRIDGE / 'renderer.dylib'
-SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'listen.c', 'metal.m', 'rings.c', 'server.c', 'sps.c', 'window.m']
+SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'listen.c', 'metal.m', 'rings.c', 'server.c', 'window.m']
 
 
 def install_bottle(item: tuple[str, dict[str, str]]) -> None:
@@ -175,7 +175,7 @@ def package_sources(reclaim: bool) -> None:
 
     copy_files(KIT / 'LICENSES/aperture', ROOT.parents[1] / 'LICENSE')
     provenance = KIT / 'provenance/aperture'
-    sources = ['bottles.json', 'host.py', *SOURCES, 'encoder.h', 'rings.h', 'server.h', 'sps.h']
+    sources = ['bottles.json', 'host.py', *SOURCES, 'encoder.h', 'rings.h', 'server.h']
     if reclaim:
         sources.extend(['qemu-hvf.patch', 'reclaim.py', 'reclaim.json'])
     copy_files(provenance, ROOT / 'build_support.py', ROOT / 'protocol.h', *(SRC / name for name in sources))

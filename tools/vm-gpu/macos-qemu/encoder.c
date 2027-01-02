@@ -1,5 +1,4 @@
 #include "encoder.h"
-#include "sps.h"
 #include <CoreMedia/CoreMedia.h>
 #include <VideoToolbox/VideoToolbox.h>
 #include <dispatch/dispatch.h>
@@ -179,19 +178,12 @@ static const unsigned char START[4] = {0, 0, 0, 1};
 // cannot be had.
 static size_t parameter_sets(const Kind *kind, CMFormatDescriptionRef format, unsigned char *into) {
     size_t count = 1, size = 0;
-    uint8_t sps[LONGEST_SPS];
     for (size_t i = 0; i < count; ++i) {
         const uint8_t *set;
         size_t length;
         int header;
         if (kind->parameter_set(format, i, &set, &length, &count, &header) || header != sizeof START)
             return 0;
-        if (kind->type == kCMVideoCodecType_H264 && i == 0) {
-            length = sps_in_order(set, length, sps);
-            set = sps;
-            if (!length)
-                return 0;
-        }
         if (into) {
             memcpy(into + size, START, sizeof START);
             memcpy(into + size + sizeof START, set, length);

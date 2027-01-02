@@ -12,7 +12,6 @@ Chromium and Aperture run in the Linux VM. Chromium uses ANGLE GLES and Wayland 
 | `capture.c` | Blits a framebuffer the guest marked into an IOSurface, and waits for the GPU to finish it. |
 | `rings.c` | Keeps the last two surfaces of each source, for up to 16 sources. |
 | `metal.m`, `encoder.c` | Convert BGRA to BT.709 NV12 in Metal and compress it with hardware VideoToolbox. |
-| `sps.c` | Tells decoders that H.264 comes in the order it is shown in, which VideoToolbox leaves out. They hold several frames back otherwise. |
 | `server.c` | Serves APG4, with a thread and a VideoToolbox session for each connection. |
 | `window.m` | Keeps QEMU's window off the screen. |
 | `listen.c` | Lets more than one connection wait on a port that QEMU forwards. |
