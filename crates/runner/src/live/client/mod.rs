@@ -688,7 +688,7 @@ impl Client {
                 viewport.width,
                 viewport.height,
                 viewport.scale,
-                false,
+                Some(self.phone),
             );
         }
     }

@@ -138,12 +138,12 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
         yield* page.evaluate(`void apertureSession.select(${opened}.tab)`);
         yield* page.until(`${title} === "tall"`, "30 seconds");
         yield* page.until(`!!document.querySelector("[data-aperture-drawn]")`, "30 seconds");
-        // A tab is made as large as the window of whoever watches it from a phone, and its
-        // picture is another's until then: the finger is put on it once it is that large
-        // and at rest, as it is by the time anyone has seen it.
-        // It is sized more than once as the window's bar comes over it, and what turns
-        // under a finger while it is sized turns nothing: it has the size of what shows it,
-        // and had it when last looked at.
+        // Watching the automation's tab leaves it a desktop's. Take it before scrolling
+        // so the picture doesn't change size under the finger.
+        yield* pictureKeepsUp(page);
+        expect(yield* page.evaluate(`${opened}.mobile`)).toBe(false);
+        const take = page.evaluate("apertureSession.lease('take')");
+        yield* take;
         const fitted = `(() => {
           const stage = document.querySelector("[data-aperture-stage]").getBoundingClientRect();
           const tab = ${opened};
@@ -161,9 +161,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
         );
         // And it is the picture of the tab at that size: one of the size before is drawn
         // smaller in the middle of what shows it, and a finger put beside it is on no page.
-        // The first tab's picture has the shape of a phone's as well, and is shown until
-        // this one's comes, which may come first at the size the tab had before it was a
-        // phone's: the picture is this tab's once it has its colour.
+        // The picture is this tab's once it has its colour.
         yield* page.until(
           `(() => {
             const video = document.querySelector("[data-aperture-surface=video]");
@@ -556,6 +554,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
         yield* settled;
         yield* openPage("[data-phone-menu-page=view]", "View");
         yield* still(pageOf("View"));
+        yield* take;
         yield* turn(844, 390);
         yield* page.until(`${lay} === "right" && ${sheet}.height === innerHeight`);
         yield* settled;
@@ -699,6 +698,7 @@ suite(needs)("the console and a session on a phone, behind the proxy", (it) => {
 
         // Held upright again it has the bar across the foot, and the page a phone's
         // shape.
+        yield* take;
         yield* turn(390, 844);
         yield* page.until(`${lay} === "foot" && ${watched}.width === innerWidth`, "20 seconds");
         yield* still(phone);

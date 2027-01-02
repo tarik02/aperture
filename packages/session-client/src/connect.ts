@@ -73,8 +73,8 @@ export interface Session {
   readonly setAutoClose: (tab: number, after: number | undefined) => void;
   /**
    * `fit` has the watched target's viewport follow the attached stage's size. With
-   * `whenFree` the fitting waits until the tab is this member's to size: until it holds the
-   * tab, or nobody holds it and nobody else watches it.
+   * `whenFree`, phones and narrow stages fit only while this member holds the tab.
+   * A wide desktop can also fit a free tab that nobody else watches.
    */
   readonly setViewport: (viewport: ViewportSize | "fit", options?: FitOptions) => void;
   /** Gives the watched target another scale and leaves its size, fitted or not, as it is. */
