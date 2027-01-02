@@ -1,0 +1,934 @@
+diff --git a/src/gallium/include/pipe/p_video_enums.h b/src/gallium/include/pipe/p_video_enums.h
+index f785352..50fad43 100644
+--- a/src/gallium/include/pipe/p_video_enums.h
++++ b/src/gallium/include/pipe/p_video_enums.h
+@@ -51,8 +51,6 @@ enum pipe_video_profile
+    PIPE_VIDEO_PROFILE_MPEG1,
+    PIPE_VIDEO_PROFILE_MPEG2_SIMPLE,
+    PIPE_VIDEO_PROFILE_MPEG2_MAIN,
+-   PIPE_VIDEO_PROFILE_MPEG4_SIMPLE,
+-   PIPE_VIDEO_PROFILE_MPEG4_ADVANCED_SIMPLE,
+    PIPE_VIDEO_PROFILE_VC1_SIMPLE,
+    PIPE_VIDEO_PROFILE_VC1_MAIN,
+    PIPE_VIDEO_PROFILE_VC1_ADVANCED,
+@@ -68,11 +66,15 @@ enum pipe_video_profile
+    PIPE_VIDEO_PROFILE_HEVC_MAIN_10,
+    PIPE_VIDEO_PROFILE_HEVC_MAIN_STILL,
+    PIPE_VIDEO_PROFILE_HEVC_MAIN_12,
++   PIPE_VIDEO_PROFILE_HEVC_MAIN10_444,
++   PIPE_VIDEO_PROFILE_HEVC_MAIN_422,
++   PIPE_VIDEO_PROFILE_HEVC_MAIN10_422,
+    PIPE_VIDEO_PROFILE_HEVC_MAIN_444,
+    PIPE_VIDEO_PROFILE_JPEG_BASELINE,
+    PIPE_VIDEO_PROFILE_VP9_PROFILE0,
+    PIPE_VIDEO_PROFILE_VP9_PROFILE2,
+    PIPE_VIDEO_PROFILE_AV1_MAIN,
++   PIPE_VIDEO_PROFILE_AV1_PROFILE2,
+    PIPE_VIDEO_PROFILE_MAX
+ };
+ 
+diff --git a/src/vrend/virgl_video.c b/src/vrend/virgl_video.c
+index dc1e8cd..ffc3b78 100644
+--- a/src/vrend/virgl_video.c
++++ b/src/vrend/virgl_video.c
+@@ -113,6 +113,12 @@ struct virgl_video_codec {
+    struct virgl_video_buffer *ref_pic_list[32]; /* Enc: reference pictures */
+    VABufferID  va_coded_buf;                    /* Enc: VACodedBuffer */
+    void *opaque;                                /* User opaque data */
++   uint32_t rc_mode;                            /* iHD: of va_cfg */
++   uint32_t rc_bits, rc_rate;                   /* iHD: what the encoder was told last */
++   VASurfaceID recon[2];                        /* iHD: this picture and the one before */
++   VABufferID slots[VIRGL_VIDEO_SLOTS];         /* iHD: coded buffers, of which one is va_coded_buf */
++   unsigned coded, in_gop;
++   int init_qp;
+ };
+ 
+ struct virgl_video_supported_entry {
+@@ -121,6 +127,7 @@ struct virgl_video_supported_entry {
+ };
+ 
+ static VADisplay va_dpy;
++static bool iris_media; /* Intel's driver, which needs every parameter that Mesa's ignores */
+ 
+ static struct virgl_video_callbacks *callbacks = NULL;
+ 
+@@ -131,10 +138,6 @@ static enum pipe_video_profile pipe_profile_from_va(VAProfile profile)
+       return PIPE_VIDEO_PROFILE_MPEG2_SIMPLE;
+    case VAProfileMPEG2Main:
+       return PIPE_VIDEO_PROFILE_MPEG2_MAIN;
+-   case VAProfileMPEG4Simple:
+-      return PIPE_VIDEO_PROFILE_MPEG4_SIMPLE;
+-   case VAProfileMPEG4AdvancedSimple:
+-      return PIPE_VIDEO_PROFILE_MPEG4_ADVANCED_SIMPLE;
+    case VAProfileVC1Simple:
+       return PIPE_VIDEO_PROFILE_VC1_SIMPLE;
+    case VAProfileVC1Main:
+@@ -142,7 +145,7 @@ static enum pipe_video_profile pipe_profile_from_va(VAProfile profile)
+    case VAProfileVC1Advanced:
+       return PIPE_VIDEO_PROFILE_VC1_ADVANCED;
+    case VAProfileH264ConstrainedBaseline:
+-      return PIPE_VIDEO_PROFILE_MPEG4_AVC_BASELINE;
++      return PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE;
+    case VAProfileH264Main:
+       return PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN;
+    case VAProfileH264High:
+@@ -224,10 +227,6 @@ static VAProfile va_profile_from_pipe(enum pipe_video_profile profile)
+       return VAProfileMPEG2Simple;
+    case PIPE_VIDEO_PROFILE_MPEG2_MAIN:
+       return VAProfileMPEG2Main;
+-   case PIPE_VIDEO_PROFILE_MPEG4_SIMPLE:
+-      return VAProfileMPEG4Simple;
+-   case PIPE_VIDEO_PROFILE_MPEG4_ADVANCED_SIMPLE:
+-      return VAProfileMPEG4AdvancedSimple;
+    case PIPE_VIDEO_PROFILE_VC1_SIMPLE:
+       return VAProfileVC1Simple;
+    case PIPE_VIDEO_PROFILE_VC1_MAIN:
+@@ -235,6 +234,7 @@ static VAProfile va_profile_from_pipe(enum pipe_video_profile profile)
+    case PIPE_VIDEO_PROFILE_VC1_ADVANCED:
+       return VAProfileVC1Advanced;
+    case PIPE_VIDEO_PROFILE_MPEG4_AVC_BASELINE:
++   case PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE:
+       return VAProfileH264ConstrainedBaseline;
+    case PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN:
+       return VAProfileH264Main;
+@@ -256,7 +256,6 @@ static VAProfile va_profile_from_pipe(enum pipe_video_profile profile)
+    case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH10:
+    case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH422:
+    case PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH444:
+-   case PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE:
+    case PIPE_VIDEO_PROFILE_HEVC_MAIN_12:
+    case PIPE_VIDEO_PROFILE_HEVC_MAIN_STILL:
+    case PIPE_VIDEO_PROFILE_HEVC_MAIN_444:
+@@ -573,7 +572,8 @@ int virgl_video_init(int drm_fd,
+     driver = vaQueryVendorString(va_dpy);
+     virgl_info("Driver version: %s\n", driver ? driver : "<unknown>");
+ 
+-    if (!driver || !strstr(driver, "Mesa Gallium")) {
++    iris_media = driver && strstr(driver, "iHD");
++    if (!driver || (!iris_media && !strstr(driver, "Mesa Gallium"))) {
+         virgl_error("only supports mesa va drivers now\n");
+         virgl_video_destroy();
+         return -1;
+@@ -759,6 +759,17 @@ struct virgl_video_codec *virgl_video_create_codec(
+     if (!codec)
+         return NULL;
+ 
++    if (iris_media && entrypoint == VAEntrypointEncSlice) {
++        codec->profile = args->profile;
++        codec->level = args->level;
++        codec->entrypoint = args->entrypoint;
++        codec->chroma_format = args->chroma_format;
++        codec->width = args->width;
++        codec->height = args->height;
++        codec->opaque = args->opaque;
++        return codec;
++    }
++
+     attr.type = VAConfigAttribRTFormat;
+     vaGetConfigAttributes(va_dpy, profile, entrypoint, &attr, 1);
+     if (!(attr.value & format)) {
+@@ -818,8 +829,16 @@ void virgl_video_destroy_codec(struct virgl_video_codec *codec)
+     if (codec->va_cfg)
+         vaDestroyConfig(va_dpy, codec->va_cfg);
+ 
+-    if (codec->va_coded_buf)
++    if (iris_media) {
++        for (unsigned i = 0; i < VIRGL_VIDEO_SLOTS; i++)
++            if (codec->slots[i])
++                vaDestroyBuffer(va_dpy, codec->slots[i]);
++    } else if (codec->va_coded_buf) {
+         vaDestroyBuffer(va_dpy, codec->va_coded_buf);
++    }
++
++    if (codec->recon[0])
++        vaDestroySurfaces(va_dpy, codec->recon, 2);
+ 
+     for (i = 0; i < ARRAY_SIZE(codec->ref_pic_list); i++) {
+         if (codec->ref_pic_list[i])
+@@ -913,6 +932,8 @@ int virgl_video_begin_frame(struct virgl_video_codec *codec,
+         encode_upload_picture(codec, target);
+ 
+     codec->buffer = target;
++    if (iris_media && codec->entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE)
++        return 0;
+     va_stat = vaBeginPicture(va_dpy, codec->va_ctx, target->va_sfc);
+     if (VA_STATUS_SUCCESS != va_stat) {
+         virgl_error("begin picture failed, err = 0x%x\n", va_stat);
+@@ -1566,11 +1587,286 @@ static int h264_encode_render_slice(
+     return 0;
+ }
+ 
++static void ihd_param(struct virgl_video_codec *codec, VABufferType type, void *data, unsigned size)
++{
++    VABufferID buf;
++    VAStatus stat = vaCreateBuffer(va_dpy, codec->va_ctx, type, size, 1, data, &buf);
++
++    if (stat == VA_STATUS_SUCCESS) {
++        stat = vaRenderPicture(va_dpy, codec->va_ctx, &buf, 1);
++        vaDestroyBuffer(va_dpy, buf);
++    }
++    if (stat != VA_STATUS_SUCCESS)
++        virgl_error("iHD: parameter %d: 0x%x\n", type, stat);
++}
++
++static void ihd_misc(struct virgl_video_codec *codec, VAEncMiscParameterType type, const void *data, unsigned size)
++{
++    char raw[256] = {0};
++    VAEncMiscParameterBuffer *misc = (VAEncMiscParameterBuffer *)raw;
++
++    misc->type = type;
++    memcpy(misc->data, data, size);
++    ihd_param(codec, VAEncMiscParameterBufferType, raw, sizeof(*misc) + size);
++}
++
++struct bits {
++    uint8_t data[128];
++    unsigned count;
++};
++
++static void put(struct bits *b, uint32_t value, unsigned n)
++{
++    while (n--) {
++        if (value >> n & 1)
++            b->data[b->count / 8] |= 0x80 >> b->count % 8;
++        b->count++;
++    }
++}
++
++static void put_ue(struct bits *b, uint32_t value)
++{
++    unsigned n = 32 - __builtin_clz(value + 1);
++    put(b, 0, n - 1);
++    put(b, value + 1, n);
++}
++
++static void put_se(struct bits *b, int value)
++{
++    put_ue(b, value > 0 ? 2 * value - 1 : -2 * value);
++}
++
++static void ihd_header(struct virgl_video_codec *codec, uint32_t type, struct bits *b)
++{
++    VAEncPackedHeaderParameterBuffer param = {.type = type, .has_emulation_bytes = 0};
++    put(b, 1, 1);
++    while (b->count % 8)
++        put(b, 0, 1);
++    param.bit_length = b->count;
++    ihd_param(codec, VAEncPackedHeaderParameterBufferType, &param, sizeof(param));
++    ihd_param(codec, VAEncPackedHeaderDataBufferType, b->data, b->count / 8);
++}
++
++/* The protocol does not carry the guest's own headers, and iHD writes none unasked. */
++static void ihd_h264_headers(struct virgl_video_codec *codec, const VAEncSequenceParameterBufferH264 *seq, int qp)
++{
++    struct bits sps = {0}, pps = {0};
++
++    put(&sps, 1, 32);
++    put(&sps, 0x67, 8);
++    put(&sps, 66, 8);   /* constrained baseline */
++    put(&sps, 0xc0, 8);
++    put(&sps, seq->level_idc, 8);
++    put_ue(&sps, 0);
++    put_ue(&sps, seq->seq_fields.bits.log2_max_frame_num_minus4);
++    put_ue(&sps, seq->seq_fields.bits.pic_order_cnt_type);
++    put_ue(&sps, seq->max_num_ref_frames);
++    put(&sps, 0, 1);
++    put_ue(&sps, seq->picture_width_in_mbs - 1);
++    put_ue(&sps, seq->picture_height_in_mbs - 1);
++    put(&sps, 1, 1);    /* frame_mbs_only */
++    put(&sps, 1, 1);    /* direct_8x8_inference */
++    put(&sps, seq->frame_cropping_flag, 1);
++    if (seq->frame_cropping_flag) {
++        put_ue(&sps, seq->frame_crop_left_offset);
++        put_ue(&sps, seq->frame_crop_right_offset);
++        put_ue(&sps, seq->frame_crop_top_offset);
++        put_ue(&sps, seq->frame_crop_bottom_offset);
++    }
++    put(&sps, 1, 1);    /* vui: nothing but that no picture is reordered */
++    put(&sps, 0, 8);
++    put(&sps, 1, 1);
++    put(&sps, 1, 1);
++    put_ue(&sps, 0);
++    put_ue(&sps, 0);
++    put_ue(&sps, 15);
++    put_ue(&sps, 15);
++    put_ue(&sps, 0);
++    put_ue(&sps, 1);
++    ihd_header(codec, VAEncPackedHeaderSequence, &sps);
++
++    put(&pps, 1, 32);
++    put(&pps, 0x68, 8);
++    put_ue(&pps, 0);
++    put_ue(&pps, 0);
++    put(&pps, 0, 2);
++    put_ue(&pps, 0);
++    put_ue(&pps, 0);
++    put_ue(&pps, 0);
++    put(&pps, 0, 3);
++    put_se(&pps, qp - 26);
++    put_se(&pps, 0);
++    put_se(&pps, 0);
++    put(&pps, 1, 1);    /* deblocking_filter_control_present */
++    put(&pps, 0, 2);
++    ihd_header(codec, VAEncPackedHeaderPicture, &pps);
++}
++
++static int ihd_context(struct virgl_video_codec *codec, uint32_t rc_mode)
++{
++    VAProfile profile = va_profile_from_pipe(codec->profile);
++    VAEntrypoint entry = getenv("POC_VIDEO_LP") ? VAEntrypointEncSliceLP : VAEntrypointEncSlice;
++    VAConfigAttrib attrs[] = {
++        {VAConfigAttribRTFormat, VA_RT_FORMAT_YUV420}, {VAConfigAttribRateControl, rc_mode},
++        {VAConfigAttribEncPackedHeaders, VA_ENC_PACKED_HEADER_SEQUENCE | VA_ENC_PACKED_HEADER_PICTURE}};
++    VAStatus stat;
++
++    if (codec->va_ctx && codec->rc_mode == rc_mode)
++        return 0;
++    if (codec->va_ctx)
++        vaDestroyContext(va_dpy, codec->va_ctx);
++    if (codec->va_cfg)
++        vaDestroyConfig(va_dpy, codec->va_cfg);
++    for (unsigned i = 0; i < VIRGL_VIDEO_SLOTS; i++)
++        if (codec->slots[i])
++            vaDestroyBuffer(va_dpy, codec->slots[i]);
++    if (!codec->recon[0] &&
++        (stat = vaCreateSurfaces(va_dpy, VA_RT_FORMAT_YUV420, codec->width, codec->height,
++                                 codec->recon, 2, NULL, 0)) != VA_STATUS_SUCCESS)
++        goto fail;
++    if ((stat = vaCreateConfig(va_dpy, profile, entry, attrs, 3, &codec->va_cfg)) != VA_STATUS_SUCCESS)
++        goto fail;
++    if ((stat = vaCreateContext(va_dpy, codec->va_cfg, codec->width, codec->height, VA_PROGRESSIVE,
++                                codec->recon, 2, &codec->va_ctx)) != VA_STATUS_SUCCESS)
++        goto fail;
++    for (unsigned i = 0; i < VIRGL_VIDEO_SLOTS; i++)
++        if ((stat = vaCreateBuffer(va_dpy, codec->va_ctx, VAEncCodedBufferType,
++                                   CODED_BUF_DEFAULT_SIZE(codec->width, codec->height), 1, NULL,
++                                   &codec->slots[i])) != VA_STATUS_SUCCESS)
++            goto fail;
++    codec->rc_mode = rc_mode;
++    codec->coded = 0;
++    virgl_info("iHD: %ux%u, rate control 0x%x, entrypoint %d\n", codec->width, codec->height, rc_mode, entry);
++    return 0;
++fail:
++    virgl_error("iHD: no encoder, 0x%x\n", stat);
++    codec->va_ctx = 0;
++    return -1;
++}
++
++/* One reference, no B-frames: the host's encoder writes its own headers, so the guest's lists of
++ * references do not matter. */
++static int ihd_h264_encode(struct virgl_video_codec *codec, struct virgl_video_buffer *source,
++                           const struct virgl_h264_enc_picture_desc *desc)
++{
++    const struct virgl_h264_enc_rate_control *rc = &desc->rate_ctrl[0];
++    bool cbr = rc->rate_ctrl_method == PIPE_H2645_ENC_RATE_CONTROL_METHOD_CONSTANT ||
++               rc->rate_ctrl_method == PIPE_H2645_ENC_RATE_CONTROL_METHOD_CONSTANT_SKIP;
++    uint32_t rate = rc->frame_rate_den ? rc->frame_rate_num / rc->frame_rate_den : 60;
++    unsigned mbw = (codec->width + 15) / 16, mbh = (codec->height + 15) / 16;
++    VASurfaceID recon, before;
++    VAStatus stat;
++    bool idr;
++
++    if (ihd_context(codec, cbr ? VA_RC_CBR : VA_RC_CQP))
++        return -1;
++    idr = desc->picture_type == PIPE_H2645_ENC_PICTURE_TYPE_IDR || !codec->coded;
++    if (idr)
++        codec->in_gop = 0;
++    recon = codec->recon[codec->coded % 2];
++    before = codec->recon[(codec->coded + 1) % 2];
++
++    stat = vaBeginPicture(va_dpy, codec->va_ctx, source->va_sfc);
++    if (stat != VA_STATUS_SUCCESS) {
++        virgl_error("iHD: begin picture 0x%x\n", stat);
++        return -1;
++    }
++    if (idr) {
++        VAEncSequenceParameterBufferH264 seq = {0};
++        seq.level_idc = codec->level ? codec->level : 51;
++        seq.intra_period = seq.intra_idr_period = 1 << 16;
++        seq.ip_period = 1;
++        seq.bits_per_second = cbr ? rc->peak_bitrate : 0;
++        seq.max_num_ref_frames = 1;
++        seq.picture_width_in_mbs = mbw;
++        seq.picture_height_in_mbs = mbh;
++        seq.seq_fields.bits.chroma_format_idc = 1;
++        seq.seq_fields.bits.frame_mbs_only_flag = 1;
++        seq.seq_fields.bits.direct_8x8_inference_flag = 1;
++        seq.seq_fields.bits.log2_max_frame_num_minus4 = 12;
++        seq.seq_fields.bits.pic_order_cnt_type = 2;
++        if (desc->seq.enc_frame_cropping_flag) {
++            seq.frame_cropping_flag = 1;
++            seq.frame_crop_right_offset = desc->seq.enc_frame_crop_right_offset;
++            seq.frame_crop_bottom_offset = desc->seq.enc_frame_crop_bottom_offset;
++        }
++        ihd_param(codec, VAEncSequenceParameterBufferType, &seq, sizeof(seq));
++        ihd_h264_headers(codec, &seq, cbr || !desc->quant_i_frames ? 26 : desc->quant_i_frames);
++    }
++    if (cbr && (idr || codec->rc_bits != rc->peak_bitrate || codec->rc_rate != rate)) {
++        VAEncMiscParameterRateControl control = {0};
++        VAEncMiscParameterHRD hrd = {0};
++        VAEncMiscParameterFrameRate frames = {0};
++        control.bits_per_second = rc->peak_bitrate;
++        control.target_percentage = 100;
++        control.window_size = 1000;
++        control.rc_flags.bits.disable_frame_skip = 1;
++        control.rc_flags.bits.disable_bit_stuffing = !rc->fill_data_enable;
++        hrd.buffer_size = rc->vbv_buffer_size ? rc->vbv_buffer_size : rc->peak_bitrate;
++        hrd.initial_buffer_fullness = hrd.buffer_size / 2;
++        frames.framerate = rate;
++        ihd_misc(codec, VAEncMiscParameterTypeRateControl, &control, sizeof(control));
++        ihd_misc(codec, VAEncMiscParameterTypeHRD, &hrd, sizeof(hrd));
++        ihd_misc(codec, VAEncMiscParameterTypeFrameRate, &frames, sizeof(frames));
++        codec->rc_bits = rc->peak_bitrate;
++        codec->rc_rate = rate;
++    }
++    {
++        VAEncMiscParameterBufferQualityLevel speed = {.quality_level = 7};
++        ihd_misc(codec, VAEncMiscParameterTypeQualityLevel, &speed, sizeof(speed));
++    }
++    VAEncPictureParameterBufferH264 pic = {0};
++    if (idr)
++        codec->init_qp = cbr || !desc->quant_i_frames ? 26 : desc->quant_i_frames;
++    pic.CurrPic.picture_id = recon;
++    pic.CurrPic.frame_idx = codec->in_gop;
++    pic.CurrPic.flags = VA_PICTURE_H264_SHORT_TERM_REFERENCE;
++    pic.CurrPic.TopFieldOrderCnt = pic.CurrPic.BottomFieldOrderCnt = codec->in_gop * 2;
++    for (unsigned i = 0; i < ARRAY_SIZE(pic.ReferenceFrames); i++)
++        h264_init_picture(&pic.ReferenceFrames[i]);
++    if (!idr) {
++        pic.ReferenceFrames[0] = pic.CurrPic;
++        pic.ReferenceFrames[0].picture_id = before;
++        pic.ReferenceFrames[0].frame_idx = codec->in_gop - 1;
++        pic.ReferenceFrames[0].TopFieldOrderCnt = pic.ReferenceFrames[0].BottomFieldOrderCnt = codec->in_gop * 2 - 2;
++    }
++    codec->va_coded_buf = codec->slots[codec->coded % VIRGL_VIDEO_SLOTS];
++    pic.coded_buf = codec->va_coded_buf;
++    pic.frame_num = codec->in_gop;
++    pic.pic_init_qp = codec->init_qp;
++    pic.pic_fields.bits.idr_pic_flag = idr;
++    pic.pic_fields.bits.reference_pic_flag = 1;
++    pic.pic_fields.bits.entropy_coding_mode_flag = desc->pic_ctrl.enc_cabac_enable;
++    pic.pic_fields.bits.deblocking_filter_control_present_flag = 1;
++    ihd_param(codec, VAEncPictureParameterBufferType, &pic, sizeof(pic));
++
++    VAEncSliceParameterBufferH264 slice = {0};
++    slice.num_macroblocks = mbw * mbh;
++    slice.macroblock_info = VA_INVALID_ID;
++    slice.slice_type = idr ? 2 : 0;
++    slice.idr_pic_id = desc->idr_pic_id & 1;
++    if (!idr && !cbr && desc->quant_p_frames)
++        slice.slice_qp_delta = (int)desc->quant_p_frames - codec->init_qp;
++    for (unsigned i = 0; i < 32; i++) {
++        h264_init_picture(&slice.RefPicList0[i]);
++        h264_init_picture(&slice.RefPicList1[i]);
++    }
++    if (!idr)
++        slice.RefPicList0[0] = pic.ReferenceFrames[0];
++    ihd_param(codec, VAEncSliceParameterBufferType, &slice, sizeof(slice));
++    codec->coded++;
++    codec->in_gop++;
++    return 0;
++}
++
+ static int h264_encode_bitstream(
+                             struct virgl_video_codec *codec,
+                             struct virgl_video_buffer *source,
+                             const struct virgl_h264_enc_picture_desc *desc)
+ {
++    if (iris_media)
++        return ihd_h264_encode(codec, source, desc);
++
+     if (desc->picture_type == PIPE_H2645_ENC_PICTURE_TYPE_IDR) {
+         h264_encode_render_sequence(codec, source, desc);
+     }
+@@ -3205,3 +3501,31 @@ int virgl_video_end_frame(struct virgl_video_codec *codec,
+     return 0;
+ }
+ 
++
++int virgl_video_submit(struct virgl_video_codec *codec)
++{
++    VAStatus stat;
++
++    if (!iris_media || !codec || codec->entrypoint != PIPE_VIDEO_ENTRYPOINT_ENCODE || !codec->coded)
++        return -1;
++    stat = vaEndPicture(va_dpy, codec->va_ctx);
++    if (stat != VA_STATUS_SUCCESS)
++        virgl_error("iHD: end picture 0x%x\n", stat);
++    return (codec->coded - 1) % VIRGL_VIDEO_SLOTS;
++}
++
++int virgl_video_collect(struct virgl_video_codec *codec, int slot,
++                        void (*take)(void *arg, const void *data, unsigned size), void *arg)
++{
++    VACodedBufferSegment *part;
++    VAStatus stat = vaMapBuffer(va_dpy, codec->slots[slot], (void **)&part);
++
++    if (stat != VA_STATUS_SUCCESS) {
++        virgl_error("iHD: map coded buffer 0x%x\n", stat);
++        return -1;
++    }
++    for (; part; part = part->next)
++        take(arg, part->buf, part->size);
++    vaUnmapBuffer(va_dpy, codec->slots[slot]);
++    return 0;
++}
+diff --git a/src/vrend/virgl_video.h b/src/vrend/virgl_video.h
+index e954559..3cafd34 100644
+--- a/src/vrend/virgl_video.h
++++ b/src/vrend/virgl_video.h
+@@ -93,7 +93,7 @@ struct virgl_video_dma_buf {
+         uint32_t drm_format;
+         int fd;
+         uint32_t size;
+-        int modifier;
++        uint64_t modifier;
+         uint32_t offset;
+         uint32_t pitch;
+     } planes[4];
+@@ -159,5 +159,12 @@ int virgl_video_encode_bitstream(struct virgl_video_codec *codec,
+ int virgl_video_end_frame(struct virgl_video_codec *codec,
+                           struct virgl_video_buffer *target);
+ 
++/* For encoders that can be waited for on another thread: ends the picture, and tells by which slot
++ * to collect it. -1 if this codec is none of them. */
++#define VIRGL_VIDEO_SLOTS 4
++int virgl_video_submit(struct virgl_video_codec *codec);
++int virgl_video_collect(struct virgl_video_codec *codec, int slot,
++                        void (*take)(void *arg, const void *data, unsigned size), void *arg);
++
+ #endif /* VIRGL_VIDEO_H */
+ 
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 4bf88e0..7175dc8 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -102,6 +102,7 @@ struct vrend_fence {
+    struct vrend_context *ctx;
+    uint32_t flags;
+    uint64_t fence_id;
++   uint64_t encodes; /* that were submitted before it */
+ 
+    union {
+       GLsync glsyncobj;
+@@ -7368,6 +7369,12 @@ static void wait_sync(struct vrend_fence *fence)
+       mtx_unlock(&vrend_state.poll_mutex);
+ }
+ 
++void vrend_renderer_kick_sync(void)
++{
++   if (vrend_state.sync_thread)
++      cnd_signal(&vrend_state.fence_cond);
++}
++
+ static int thread_sync(UNUSED void *arg)
+ {
+    virgl_gl_context gl_context = vrend_state.sync_context;
+@@ -7384,14 +7391,36 @@ static int thread_sync(UNUSED void *arg)
+          break;
+       }
+ 
++      bool waits = false;
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_wait_list, fences) {
+          if (vrend_state.stop_sync_thread)
+             break;
++#ifdef ENABLE_VIDEO
++         /* Fences of ctx0 are one timeline, which signals in order. Each context has its own. */
++         bool is_global = fence->ctx == vrend_state.ctx0;
++         if (fence->ctx && vrend_video_pending(is_global ? NULL : fence->ctx, fence->encodes)) {
++            waits = true;
++            if (is_global)
++               break;
++            continue;
++         }
++#endif
+          list_del(&fence->fences);
+          vrend_state.fence_waiting = fence;
+          mtx_unlock(&vrend_state.fence_mutex);
+          wait_sync(fence);
+          mtx_lock(&vrend_state.fence_mutex);
++         /* The list may have changed, and with it what follows this one. */
++         waits = false;
++         break;
++      }
++      if (waits && !vrend_state.stop_sync_thread) {
++         struct timespec ts;
++         timespec_get(&ts, TIME_UTC);
++         ts.tv_nsec += 2000000; /* a kick between the look and the wait is lost */
++         if (ts.tv_nsec >= 1000000000)
++            ts.tv_sec++, ts.tv_nsec -= 1000000000;
++         cnd_timedwait(&vrend_state.fence_cond, &vrend_state.fence_mutex, &ts);
+       }
+    }
+ 
+@@ -9975,6 +10004,17 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+    return 0;
+ }
+ 
++static void count_transfer(struct vrend_resource *res, const struct vrend_transfer_info *info, bool to_host)
++{
++#ifdef ENABLE_VIDEO
++   vrend_video_count(res->target != GL_NONE && !has_bit(res->storage_bits, VREND_STORAGE_GL_BUFFER) &&
++                     res->base.target != PIPE_BUFFER, to_host,
++                     (uint64_t)info->box->width * info->box->height * info->box->depth *
++                     util_format_get_blocksize(res->base.format) /
++                     (util_format_get_blockwidth(res->base.format) * util_format_get_blockheight(res->base.format)));
++#endif
++}
++
+ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+                                             struct vrend_resource *res,
+                                             const struct vrend_transfer_info *info,
+@@ -9985,6 +10025,7 @@ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+ 
+    if (!info->box)
+       return EINVAL;
++   count_transfer(res, info, transfer_mode == VIRGL_TRANSFER_TO_HOST);
+ 
+    if (!vrend_hw_switch_context(ctx, true))
+       return EINVAL;
+@@ -10080,6 +10121,7 @@ int vrend_transfer_inline_write(struct vrend_context *ctx,
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, dst_handle);
+       return EINVAL;
+    }
++   count_transfer(res, info, true);
+ 
+    if (!resource_contains_box(res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+@@ -10118,6 +10160,7 @@ int vrend_renderer_copy_transfer3d(struct vrend_context *ctx,
+       return EINVAL;
+    }
+ 
++   count_transfer(dst_res, info, true);
+    if (!check_iov_bounds(dst_res, info, src_res->iov, src_res->num_iovs)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+       return EINVAL;
+@@ -10175,6 +10218,7 @@ int vrend_renderer_copy_transfer3d_from_host(struct vrend_context *ctx,
+       return EINVAL;
+    }
+ 
++   count_transfer(src_res, info, false);
+    if (!check_iov_bounds(src_res, info, dst_res->iov, dst_res->num_iovs)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+       return EINVAL;
+@@ -11345,6 +11389,9 @@ int vrend_renderer_create_fence(struct vrend_context *ctx,
+    fence->ctx = ctx;
+    fence->flags = flags;
+    fence->fence_id = fence_id;
++#ifdef ENABLE_VIDEO
++   fence->encodes = vrend_video_submitted();
++#endif
+ 
+ #ifdef HAVE_EPOXY_EGL_H
+    if (vrend_state.use_egl_fence) {
+diff --git a/src/vrend/vrend_shader.c b/src/vrend/vrend_shader.c
+index 6a26fdf..6874dc2 100644
+--- a/src/vrend/vrend_shader.c
++++ b/src/vrend/vrend_shader.c
+@@ -4927,12 +4927,12 @@ get_source_info(struct dump_ctx *ctx,
+          if (ctx->info.indirect_files & (1 << TGSI_FILE_SAMPLER)) {
+             int basearrayidx = lookup_sampler_array(ctx, src->Register.Index);
+             if (src->Register.Indirect) {
+-               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]%s", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx);
+             } else {
+-               strbuf_fmt(src_buf, "%ssamp%d[%d]%s", cname, basearrayidx, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[%d]", cname, basearrayidx, src->Register.Index - basearrayidx);
+             }
+          } else {
+-            strbuf_fmt(src_buf, "%ssamp%d%s", cname, src->Register.Index, swizzle);
++            strbuf_fmt(src_buf, "%ssamp%d", cname, src->Register.Index);
+          }
+          sinfo->sreg_index = src->Register.Index;
+       } break;
+diff --git a/src/vrend/vrend_video.c b/src/vrend/vrend_video.c
+index 57341d8..2c63827 100644
+--- a/src/vrend/vrend_video.c
++++ b/src/vrend/vrend_video.c
+@@ -76,13 +76,45 @@
+ 
+ struct vrend_context;
+ 
++/* How long encoding holds vrend's thread, printed once every 300 pictures. */
++#include <time.h>
++static double held[4];
++static uint64_t moved[2][2];
++
++void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes)
++{
++    moved[is_pixels][to_host] += bytes;
++}
++
++static double ms(void)
++{
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
++}
++static void held_add(int what, double since)
++{
++    held[what] += ms() - since;
++    if (what == 2 && ++held[3] == 300) {
++        fprintf(stderr, "vrend held: upload %.2f ms, submit %.2f ms, end %.2f ms a picture; "
++                "transfers a picture: pixels up %.0f down %.0f, buffers up %.0f down %.0f bytes\n",
++                held[0] / 300, held[1] / 300, held[2] / 300, moved[1][1] / 300., moved[1][0] / 300.,
++                moved[0][1] / 300., moved[0][0] / 300.);
++        memset(moved, 0, sizeof(moved));
++        memset(held, 0, sizeof(held));
++    }
++}
++
+ struct vrend_video_context {
+     struct vrend_context *ctx;
+     struct list_head codecs;
+     struct list_head buffers;
+ };
+ 
++#include <pthread.h>
+ struct vrend_video_codec {
++    pthread_t waiter;
++    bool has_waiter, stop;
+     struct virgl_video_codec *codec;
+     uint32_t handle;
+     struct vrend_resource *feed_res;    /* encoding feedback */
+@@ -166,13 +198,15 @@ static int sync_dmabuf_to_video_buffer(struct vrend_video_buffer *buf,
+ 
+         /* dmabuf -> eglimage */
+         if (EGL_NO_IMAGE_KHR == plane->egl_image) {
+-            EGLint img_attrs[16] = {
++            EGLint img_attrs[20] = {
+                 EGL_LINUX_DRM_FOURCC_EXT,       dmabuf->planes[i].drm_format,
+                 EGL_WIDTH,                      dmabuf->width / (i + 1),
+                 EGL_HEIGHT,                     dmabuf->height / (i + 1),
+                 EGL_DMA_BUF_PLANE0_FD_EXT,      dmabuf->planes[i].fd,
+                 EGL_DMA_BUF_PLANE0_OFFSET_EXT,  dmabuf->planes[i].offset,
+                 EGL_DMA_BUF_PLANE0_PITCH_EXT,   dmabuf->planes[i].pitch,
++                EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint)dmabuf->planes[i].modifier,
++                EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint)(dmabuf->planes[i].modifier >> 32),
+                 EGL_NONE
+             };
+ 
+@@ -227,13 +261,15 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
+ 
+         /* dmabuf -> eglimage */
+         if (EGL_NO_IMAGE_KHR == plane->egl_image) {
+-            EGLint img_attrs[16] = {
++            EGLint img_attrs[20] = {
+                 EGL_LINUX_DRM_FOURCC_EXT,       dmabuf->planes[i].drm_format,
+                 EGL_WIDTH,                      dmabuf->width / (i + 1),
+                 EGL_HEIGHT,                     dmabuf->height / (i + 1),
+                 EGL_DMA_BUF_PLANE0_FD_EXT,      dmabuf->planes[i].fd,
+                 EGL_DMA_BUF_PLANE0_OFFSET_EXT,  dmabuf->planes[i].offset,
+                 EGL_DMA_BUF_PLANE0_PITCH_EXT,   dmabuf->planes[i].pitch,
++                EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint)dmabuf->planes[i].modifier,
++                EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint)(dmabuf->planes[i].modifier >> 32),
+                 EGL_NONE
+             };
+ 
+@@ -266,6 +302,9 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
+     glBindTexture(GL_TEXTURE_2D, 0);
+     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+ 
++    /* The encoder waits for what was submitted only. */
++    glFlush();
++
+     return 0;
+ }
+ 
+@@ -352,6 +391,128 @@ static struct virgl_video_callbacks video_callbacks = {
+     .encode_completed           = vrend_video_encode_completed,
+ };
+ 
++struct encode_job {
++    struct list_head head;      /* in jobs, until it is done */
++    struct vrend_context *ctx;
++    struct vrend_video_codec *cdc;
++    uint64_t seq;
++    int slot;
++    bool taken;
++    const struct iovec *dest, *feed;
++    unsigned dest_parts, feed_parts, room, feed_room, size;
++};
++static pthread_mutex_t jobs_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t jobs_cond = PTHREAD_COND_INITIALIZER;
++static struct list_head jobs = {&jobs, &jobs};
++static uint64_t jobs_seq;
++
++uint64_t vrend_video_submitted(void)
++{
++    return jobs_seq;
++}
++
++bool vrend_video_pending(struct vrend_context *ctx, uint64_t until)
++{
++    bool found = false;
++    pthread_mutex_lock(&jobs_lock);
++    list_for_each_entry(struct encode_job, job, &jobs, head)
++        found |= job->seq <= until && (!ctx || job->ctx == ctx);
++    pthread_mutex_unlock(&jobs_lock);
++    return found;
++}
++
++static void job_take(void *arg, const void *data, unsigned size)
++{
++    struct encode_job *job = arg;
++    size = MIN2(size, job->room - job->size);
++    vrend_write_to_iovec(job->dest, job->dest_parts, job->size, data, size);
++    job->size += size;
++}
++
++/* One a codec, so that its pictures come out in order. */
++static void *encode_waiter(void *arg)
++{
++    struct vrend_video_codec *cdc = arg;
++
++    pthread_mutex_lock(&jobs_lock);
++    for (;;) {
++        struct encode_job *job = NULL;
++        list_for_each_entry(struct encode_job, one, &jobs, head)
++            if (one->cdc == cdc) {
++                job = one;
++                break;
++            }
++        if (!job) {
++            if (cdc->stop)
++                break;
++            pthread_cond_wait(&jobs_cond, &jobs_lock);
++            continue;
++        }
++        pthread_mutex_unlock(&jobs_lock);
++
++        struct virgl_video_encode_feedback feedback = {.stat = VIRGL_VIDEO_ENCODE_STAT_SUCCESS};
++        if (virgl_video_collect(cdc->codec, job->slot, job_take, job))
++            feedback.stat = VIRGL_VIDEO_ENCODE_STAT_FAILURE;
++        feedback.coded_size = job->size;
++        vrend_write_to_iovec(job->feed, job->feed_parts, 0, (char *)&feedback,
++                             MIN2(job->feed_room, sizeof(feedback)));
++
++        pthread_mutex_lock(&jobs_lock);
++        list_del(&job->head);
++        free(job);
++        pthread_cond_broadcast(&jobs_cond);
++        pthread_mutex_unlock(&jobs_lock);
++        vrend_renderer_kick_sync();
++        pthread_mutex_lock(&jobs_lock);
++    }
++    pthread_mutex_unlock(&jobs_lock);
++    return NULL;
++}
++
++static bool encode_async(struct vrend_video_codec *cdc)
++{
++    static int wanted = -1;
++    struct encode_job *job;
++    int slot, mine;
++
++    if (wanted < 0)
++        wanted = getenv("POC_VIDEO_ASYNC") != NULL;
++    if (!wanted || !cdc->dest_res || !cdc->feed_res)
++        return false;
++    pthread_mutex_lock(&jobs_lock);
++    do {
++        mine = 0;
++        list_for_each_entry(struct encode_job, one, &jobs, head)
++            mine += one->cdc == cdc;
++        if (mine >= VIRGL_VIDEO_SLOTS - 1)
++            pthread_cond_wait(&jobs_cond, &jobs_lock);
++    } while (mine >= VIRGL_VIDEO_SLOTS - 1);
++    pthread_mutex_unlock(&jobs_lock);
++
++    slot = virgl_video_submit(cdc->codec);
++    if (slot < 0)
++        return false;
++    job = calloc(1, sizeof(*job));
++    job->ctx = cdc->ctx->ctx;
++    job->cdc = cdc;
++    job->slot = slot;
++    job->dest = cdc->dest_res->iov;
++    job->dest_parts = cdc->dest_res->num_iovs;
++    job->room = cdc->dest_res->base.width0;
++    job->feed = cdc->feed_res->iov;
++    job->feed_parts = cdc->feed_res->num_iovs;
++    job->feed_room = cdc->feed_res->base.width0;
++    cdc->dest_res = cdc->feed_res = NULL;
++    pthread_mutex_lock(&jobs_lock);
++    job->seq = ++jobs_seq;
++    list_addtail(&job->head, &jobs);
++    pthread_cond_broadcast(&jobs_cond);
++    pthread_mutex_unlock(&jobs_lock);
++    if (!cdc->has_waiter)
++        cdc->has_waiter = !pthread_create(&cdc->waiter, NULL, encode_waiter, cdc);
++    return true;
++}
++
+ int vrend_video_init(int drm_fd)
+ {
+     if (drm_fd < 0)
+@@ -431,6 +592,13 @@ static void destroy_video_codec(struct vrend_video_codec *cdc)
+ {
+     if (cdc) {
+         list_del(&cdc->head);
++        if (cdc->has_waiter) {
++            pthread_mutex_lock(&jobs_lock);
++            cdc->stop = true;
++            pthread_cond_broadcast(&jobs_cond);
++            pthread_mutex_unlock(&jobs_lock);
++            pthread_join(cdc->waiter, NULL);
++        }
+         virgl_video_destroy_codec(cdc->codec);
+         free(cdc);
+     }
+@@ -578,7 +746,10 @@ int vrend_video_begin_frame(struct vrend_video_context *ctx,
+     if (!cdc || !tgt)
+         return -1;
+ 
+-    return virgl_video_begin_frame(cdc->codec, tgt->buffer);
++    double since = ms();
++    int ret = virgl_video_begin_frame(cdc->codec, tgt->buffer);
++    held_add(0, since);
++    return ret;
+ }
+ 
+ static void modify_h264_picture_desc(struct vrend_video_codec *cdc,
+@@ -840,7 +1011,10 @@ int vrend_video_encode_bitstream(struct vrend_video_context *ctx,
+     cdc->feed_res = feed_res;
+     cdc->dest_res = dest_res;
+ 
+-    return virgl_video_encode_bitstream(cdc->codec, src->buffer, &desc);
++    double since = ms();
++    int ret = virgl_video_encode_bitstream(cdc->codec, src->buffer, &desc);
++    held_add(1, since);
++    return ret;
+ }
+ 
+ int vrend_video_end_frame(struct vrend_video_context *ctx,
+@@ -853,6 +1027,9 @@ int vrend_video_end_frame(struct vrend_video_context *ctx,
+     if (!cdc || !tgt)
+         return -1;
+ 
+-    return virgl_video_end_frame(cdc->codec, tgt->buffer);
++    double since = ms();
++    int ret = encode_async(cdc) ? 0 : virgl_video_end_frame(cdc->codec, tgt->buffer);
++    held_add(2, since);
++    return ret;
+ }
+ 
+diff --git a/src/vrend/vrend_video.h b/src/vrend/vrend_video.h
+index 7b61db1..bd0fdfb 100644
+--- a/src/vrend/vrend_video.h
++++ b/src/vrend/vrend_video.h
+@@ -44,6 +44,14 @@ struct vrend_video_context;
+ int vrend_video_init(int drm_fd);
+ void vrend_video_fini(void);
+ 
++/* Encodes that are waited for on threads of their own. A fence goes by those submitted before it:
++ * all of them on the global timeline (ctx NULL), or those of its context. */
++uint64_t vrend_video_submitted(void);
++bool vrend_video_pending(struct vrend_context *ctx, uint64_t until);
++void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes);
++/* vrend_renderer.c: an encode came to its end. */
++void vrend_renderer_kick_sync(void);
++
+ int vrend_video_fill_caps(union virgl_caps *caps);
+ 
+ struct vrend_video_context *vrend_video_create_context(struct vrend_context *ctx);

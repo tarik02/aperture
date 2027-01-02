@@ -1,0 +1,91 @@
+diff --git a/src/gallium/auxiliary/vl/vl_compositor_gfx.c b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
+index 46dd515..dce279e 100644
+--- a/src/gallium/auxiliary/vl/vl_compositor_gfx.c
++++ b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
+@@ -741,7 +741,12 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
+    c->pipe->bind_vs_state(c->pipe, c->vs);
+    c->pipe->bind_vertex_elements_state(c->pipe, c->vertex_elems_state);
+    c->pipe->set_vertex_buffers(c->pipe, 1, &c->vertex_buf);
+-   pipe_set_constant_buffer(c->pipe, MESA_SHADER_FRAGMENT, 0, s->shader_params);
++   /* virglrenderer takes the first constants inline only, not from a buffer. */
++   struct pipe_constant_buffer params = {
++      .user_buffer = &s->csc_matrix,
++      .buffer_size = sizeof(vl_csc_matrix),
++   };
++   c->pipe->set_constant_buffer(c->pipe, MESA_SHADER_FRAGMENT, 0, &params);
+    c->pipe->bind_rasterizer_state(c->pipe, c->rast);
+ 
+    draw_layers(c, s, dirty_area);
+diff --git a/src/gallium/auxiliary/vl/vl_compositor_proc.c b/src/gallium/auxiliary/vl/vl_compositor_proc.c
+index 7de461e..c3fa527 100644
+--- a/src/gallium/auxiliary/vl/vl_compositor_proc.c
++++ b/src/gallium/auxiliary/vl/vl_compositor_proc.c
+@@ -93,6 +93,7 @@ compositor_proc_process_frame(struct pipe_video_codec *codec,
+       /* RGB to YUV */
+       vl_csc_get_rgbyuv_matrix(param->out_matrix_coefficients, src->buffer_format, dst->buffer_format,
+                                param->in_color_range, param->out_color_range, &proc->cstate.rgb2yuv);
++      memcpy(&proc->cstate.csc_matrix, &proc->cstate.rgb2yuv, sizeof(vl_csc_matrix));
+    }
+ 
+    vl_csc_get_primaries_matrix(param->in_color_primaries, param->out_color_primaries,
+diff --git a/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c b/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c
+index 9258a4d..c784255 100644
+--- a/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c
++++ b/src/gallium/winsys/virgl/drm/virgl_drm_winsys.c
+@@ -951,6 +951,13 @@ virgl_drm_fence_create_legacy(struct virgl_winsys *vws)
+    return (struct pipe_fence_handle *)fence;
+ }
+ 
++/* Fences of this context alone, in place of the device's one timeline, on which a fence signals only
++ * after all before it, also those of other processes. */
++static bool own_timeline(void)
++{
++   return getenv("POC_VIRGL_TIMELINE") != NULL;
++}
++
+ static int virgl_drm_winsys_submit_cmd(struct virgl_winsys *qws,
+                                        struct virgl_cmd_buf *_cbuf,
+                                        struct pipe_fence_handle **fence)
+@@ -982,6 +989,11 @@ static int virgl_drm_winsys_submit_cmd(struct virgl_winsys *qws,
+       assert(cbuf->in_fence_fd < 0);
+    }
+ 
++   if (own_timeline()) {
++      eb.flags |= VIRTGPU_EXECBUF_RING_IDX;
++      eb.ring_idx = 0;
++   }
++
+    ret = drmIoctl(qdws->fd, DRM_IOCTL_VIRTGPU_EXECBUFFER, &eb);
+    if (ret == -1)
+       _debug_printf("got error from kernel - expect bad rendering %d\n", errno);
+@@ -1177,7 +1189,7 @@ static int virgl_init_context(int drmFD)
+ {
+    int ret;
+    struct drm_virtgpu_context_init init = { 0 };
+-   struct drm_virtgpu_context_set_param ctx_set_param = { 0 };
++   struct drm_virtgpu_context_set_param ctx_set_param[2] = { 0 };
+    uint64_t supports_capset_virgl, supports_capset_virgl2;
+    supports_capset_virgl = supports_capset_virgl2 = 0;
+ 
+@@ -1192,13 +1204,18 @@ static int virgl_init_context(int drmFD)
+       return -EINVAL;
+    }
+ 
+-   ctx_set_param.param = VIRTGPU_CONTEXT_PARAM_CAPSET_ID;
+-   ctx_set_param.value = (supports_capset_virgl2) ?
++   ctx_set_param[0].param = VIRTGPU_CONTEXT_PARAM_CAPSET_ID;
++   ctx_set_param[0].value = (supports_capset_virgl2) ?
+                          VIRTGPU_DRM_CAPSET_VIRGL2 :
+                          VIRTGPU_DRM_CAPSET_VIRGL;
+ 
+-   init.ctx_set_params = (unsigned long)(void *)&ctx_set_param;
++   init.ctx_set_params = (unsigned long)(void *)ctx_set_param;
+    init.num_params = 1;
++   if (own_timeline()) {
++      ctx_set_param[1].param = VIRTGPU_CONTEXT_PARAM_NUM_RINGS;
++      ctx_set_param[1].value = 1;
++      init.num_params = 2;
++   }
+ 
+    ret = drmIoctl(drmFD, DRM_IOCTL_VIRTGPU_CONTEXT_INIT, &init);
+    /*
