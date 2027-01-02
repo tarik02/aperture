@@ -53,24 +53,16 @@ pub struct Run {
         "runtime", "image", "gpu", "devices", "shared_proc",
     ])]
     vm: Option<PathBuf>,
-    /// Manage up to N trusted sessions in one GPU VM over private stdin/stdout pipes.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=3), requires = "no_open", conflicts_with_all = ["demo", "shared_frames"])]
-    vm_pool: Option<u8>,
-    /// Guest RAM in MiB (pool: maximum RAM, in 512 MiB increments).
+    /// Serve the VM's executor instead of one session: prints its address and token as one
+    /// line of JSON, and runs until its input closes. Takes a pipe, not a terminal.
+    #[arg(long, conflicts_with_all = ["demo", "no_open"])]
+    vm_serve: bool,
+    /// The VM's memory in MiB. 2048 by default, and 4096 with `--vm-serve`.
     #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=32768))]
     vm_memory: Option<u32>,
-    /// Virtual CPUs for a Linux VM.
+    /// The VM's virtual processors.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
     vm_cpus: Option<u32>,
-    /// Start the kit's hardware video encoder on the host.
-    #[arg(long, requires = "vm")]
-    host_encode: bool,
-    /// Share a frame buffer with the VM via a virtual NVDIMM (Apple Silicon only).
-    #[arg(long, requires = "host_encode")]
-    shared_frames: bool,
-    /// Encode rendered GPU textures without reading pixels back into the guest (experimental).
-    #[arg(long, requires = "host_encode", conflicts_with = "shared_frames")]
-    gpu_frames: bool,
     /// Open the kit's WebGL demo inside the session.
     #[arg(long)]
     demo: bool,
@@ -100,7 +92,7 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address (without a token for --vm) and open no browser.
+    /// Print the workbench's address (without a token for a VM) and open no browser.
     #[arg(long)]
     no_open: bool,
 }
@@ -195,8 +187,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     if let Some(kit) = &run.vm {
         return vm::run(kit, &vm::Guest::local(kit), &run).await;
     }
-    let vm_options =
-        run.demo || run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_pool.is_some();
+    let vm_options = run.demo || run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_serve;
     if run.gpu
         && cfg!(any(windows, target_os = "macos"))
         && !run.requests_container()
@@ -206,7 +197,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     }
     anyhow::ensure!(
         !vm_options,
-        "--demo, --vm-memory, --vm-pool and --vm-cpus require --vm or the Windows or Apple Silicon GPU runtime"
+        "--demo, --vm-memory, --vm-cpus and --vm-serve require --vm or the Windows or Apple Silicon GPU runtime"
     );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
@@ -227,7 +218,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     let url = format!("http://{}", started.address);
 
     let ready = tokio::select! {
-        ready = ready(&mut started.child, &url, &started.token, Duration::from_secs(5), Duration::from_secs(1)) => ready,
+        ready = ready(&mut started.child, &url, &started.token) => ready,
         () = interrupted() => return Ok(code(started.stop().await?)),
     };
     if let Err(err) = ready {
@@ -274,17 +265,9 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 }
 
 /// Waits until the session answers, for as long as it runs.
-async fn ready(
-    child: &mut Child,
-    url: &str,
-    token: &str,
-    probe_timeout: Duration,
-    retry: Duration,
-) -> anyhow::Result<()> {
+async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(probe_timeout)
+        .timeout(Duration::from_secs(5))
         .build()?;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -306,7 +289,7 @@ async fn ready(
                 anyhow::bail!("the session refused its token: {status}");
             }
         }
-        tokio::time::sleep(retry).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 

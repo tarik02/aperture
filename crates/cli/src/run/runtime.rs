@@ -14,7 +14,7 @@ use url::Url;
 use super::{Run, vm};
 use crate::Engine;
 
-pub(super) async fn launch(mut run: Run) -> anyhow::Result<ExitCode> {
+pub(super) async fn launch(run: Run) -> anyhow::Result<ExitCode> {
     ensure!(
         matches!(run.engine, None | Some(Engine::Chromium))
             && !run.tunnel
@@ -51,8 +51,6 @@ pub(super) async fn launch(mut run: Run) -> anyhow::Result<ExitCode> {
         result = install(platform, asked) => result?,
         () = super::interrupted() => return Ok(ExitCode::SUCCESS),
     };
-    run.host_encode = true;
-    run.gpu_frames = true;
     vm::run(&kit, &guest, &run).await
 }
 
