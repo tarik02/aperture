@@ -1,0 +1,86 @@
+What run.py printed for the proofs and the killed encoders, and the renderer's lines about those, 2027-01-02.
+
+== proof-sync2
+   2.82 guest is up
+   5.33 bridge proof 0 [308.54] [8.05]
+   5.33    {'missed': 0, 'mbit_before': 19.19, 'mbit_after': 7.51, 'mbit': 13.35, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+   7.11    /tmp/proof-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+   9.61 vaapi proof 0 [128.12] [17.88]
+   9.61    {'missed': 0, 'mbit_before': 18.66, 'mbit_after': 7.11, 'mbit': 12.89, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+  10.69    /tmp/proof-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  13.47 bridge proof4k 0 [120.49] [14.56]
+  13.47    {'missed': 0, 'mbit': 115.97, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  17.21    /tmp/proof4k-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  21.97 vaapi proof4k 0 [67.47] [29.43]
+  21.97    {'missed': 0, 'mbit': 91.37, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  25.75    /tmp/proof4k-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  26.30 QEMU exit 0x0
+  26.31 encoder exit 0x0
+
+== proof-timelines
+   2.80 guest is up
+   5.09 bridge proof 0 [349.77] [3.47]
+   5.09    {'missed': 0, 'mbit_before': 19.19, 'mbit_after': 7.51, 'mbit': 13.35, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+   6.42    /tmp/proof-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+   7.74 vaapi proof 0 [282.98] [4.54]
+   7.74    {'missed': 0, 'mbit_before': 18.66, 'mbit_after': 7.11, 'mbit': 12.89, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+   8.72    /tmp/proof-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  11.33 bridge proof4k 0 [129.54] [11.37]
+  11.33    {'missed': 0, 'mbit': 115.97, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  15.19    /tmp/proof4k-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  19.99 vaapi proof4k 0 [86.65] [15.44]
+  19.99    {'missed': 0, 'mbit': 91.37, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  23.89    /tmp/proof4k-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  56.16 killed .................... QEMU goes on
+  57.27 bridge proof 0 [360.75] [4.27]
+  57.27    {'missed': 0, 'mbit_before': 19.19, 'mbit_after': 7.51, 'mbit': 13.35, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+  58.47    /tmp/proof-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  60.24 vaapi proof 0 [221.02] [6.23]
+  60.24    {'missed': 0, 'mbit_before': 18.66, 'mbit_after': 7.11, 'mbit': 12.89, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+  61.31    /tmp/proof-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  64.76 bridge proof4k 0 [94.1] [23.38]
+  64.76    {'missed': 0, 'mbit': 115.97, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  68.79    /tmp/proof4k-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  73.90 vaapi proof4k 0 [83.64] [22.42]
+  73.90    {'missed': 0, 'mbit': 91.37, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  77.57    /tmp/proof4k-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  77.97 QEMU exit 0x0
+  77.97 encoder exit 0x0
+
+== proof-devices
+   2.80 guest is up
+   5.58 bridge proof 0 [222.55] [16.75]
+   5.58    {'missed': 0, 'mbit_before': 19.19, 'mbit_after': 7.51, 'mbit': 13.35, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+   6.66    /tmp/proof-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+   8.35 vaapi proof 0 [262.67] [5.28]
+   8.35    {'missed': 0, 'mbit_before': 18.66, 'mbit_after': 7.11, 'mbit': 12.89, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+   9.47    /tmp/proof-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  12.98 bridge proof4k 0 [89.97] [23.05]
+  12.98    {'missed': 0, 'mbit': 115.97, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  16.93    /tmp/proof4k-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  19.81 vaapi proof4k 0 [117.14] [14.79]
+  19.81    {'missed': 0, 'mbit': 91.37, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  23.41    /tmp/proof4k-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  56.06 killed .................... QEMU goes on
+  57.26 bridge proof 0 [341.71] [5.71]
+  57.26    {'missed': 0, 'mbit_before': 19.19, 'mbit_after': 7.51, 'mbit': 13.35, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+  58.70    /tmp/proof-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  60.27 vaapi proof 0 [223.63] [11.35]
+  60.27    {'missed': 0, 'mbit_before': 18.66, 'mbit_after': 7.11, 'mbit': 12.89, 'keys': {'asked': 8, 'given': 8, 'unasked': 0}}
+  61.52    /tmp/proof-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  64.02 bridge proof4k 0 [135.43] [8.92]
+  64.02    {'missed': 0, 'mbit': 115.97, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  67.94    /tmp/proof4k-bridge.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  70.95 vaapi proof4k 0 [109.72] [12.52]
+  70.95    {'missed': 0, 'mbit': 91.37, 'keys': {'asked': 4, 'given': 4, 'unasked': 0}}
+  74.90    /tmp/proof4k-vaapi.h264: 300 pictures, 300 as numbered, 0 repeated, 0 backwards, 0 skips, wrong: []
+  75.28 QEMU exit 0x0
+  75.29 encoder exit 0x0
+
+== proof-timelines, renderer
+     12 virgl video: 1 pictures went with their context
+      1 virgl video: the guest let go of a buffer before its picture was there
+
+== proof-devices, renderer
+      9 virgl video: 1 pictures went with their context
+      2 virgl video: the guest let go of a buffer before its picture was there
