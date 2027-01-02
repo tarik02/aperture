@@ -2,9 +2,9 @@ Origin: Aperture
 License: GPL-2.0-or-later
 Subject: hw/virtio/virtio-balloon: reclaim reported free pages on Apple HVF
 
-Always compile x-hvf-reclaim when CONFIG_HVF is enabled, detaching reported
-free guest pages from HVF and remapping fresh anonymous memory before
-acknowledging the virtio-balloon free-page report.
+Always compile x-hvf-reclaim on macOS, detaching reported free guest pages
+from HVF and remapping fresh anonymous memory before acknowledging the
+virtio-balloon free-page report.
 
 --- a/include/hw/virtio/virtio-balloon.h
 +++ b/include/hw/virtio/virtio-balloon.h
@@ -22,7 +22,7 @@ acknowledging the virtio-balloon free-page report.
  #include "hw/virtio/virtio-bus.h"
  #include "hw/virtio/virtio-access.h"
  #include "qemu/aio-wait.h"
-+#ifdef CONFIG_HVF
++#ifdef __APPLE__
 +#include "qemu/main-loop.h"
 +#include "system/hvf.h"
 +#include <Hypervisor/Hypervisor.h>
@@ -34,7 +34,7 @@ acknowledging the virtio-balloon free-page report.
      balloon_stats_change_timer(s, 0);
  }
  
-+#ifdef CONFIG_HVF
++#ifdef __APPLE__
 +/* Private Apple arm64 virt kit: one fixed anonymous main RAM mapping. */
 +static void hvf_reclaim_report(RAMBlock *rb, ram_addr_t off, void *addr,
 +                               size_t len)
@@ -100,7 +100,7 @@ acknowledging the virtio-balloon free-page report.
                  continue;
              }
  
-+#ifdef CONFIG_HVF
++#ifdef __APPLE__
 +            if (dev->hvf_reclaim) {
 +                hvf_reclaim_report(rb, ram_offset, addr, size);
 +                continue;
@@ -113,7 +113,7 @@ acknowledging the virtio-balloon free-page report.
      VirtIOBalloon *s = VIRTIO_BALLOON(dev);
      int ret;
  
-+#ifdef CONFIG_HVF
++#ifdef __APPLE__
 +    if (s->hvf_reclaim &&
 +        (!hvf_enabled() || s->iothread || current_machine->ram_slots ||
 +         current_machine->ram_size != current_machine->maxram_size ||
@@ -129,7 +129,7 @@ acknowledging the virtio-balloon free-page report.
  };
  
  static const Property virtio_balloon_properties[] = {
-+#ifdef CONFIG_HVF
++#ifdef __APPLE__
 +    DEFINE_PROP_BOOL("x-hvf-reclaim", VirtIOBalloon, hvf_reclaim, false),
 +#endif
      DEFINE_PROP_BIT("deflate-on-oom", VirtIOBalloon, host_features,
