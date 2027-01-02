@@ -901,10 +901,10 @@ index 7b61db1..29dfbff 100644
  struct vrend_video_context *vrend_video_create_context(struct vrend_context *ctx);
 diff --git a/src/vrend/vrend_video_async.h b/src/vrend/vrend_video_async.h
 new file mode 100644
-index 0000000..62f1ca3
+index 0000000..ed11259
 --- /dev/null
 +++ b/src/vrend/vrend_video_async.h
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,174 @@
 +/* Encodes that VirGL's thread does not wait for. Included by vrend_video.c alone.
 + *
 + * The encoder's thread keeps a picture in memory of ours. VirGL's thread copies it into the
@@ -997,6 +997,8 @@ index 0000000..62f1ca3
 +    struct vrend_resource *feed = vrend_renderer_ctx_res_lookup(job->ctx, job->feed_handle);
 +    struct virgl_video_encode_feedback feedback = {.stat = VIRGL_VIDEO_ENCODE_STAT_FAILURE};
 +
++    if (!dest || dest != job->dest || !feed || feed != job->feed)
++        fprintf(stderr, "virgl video: the guest let go of a buffer before its picture was there\n");
 +    if (job->good && dest && dest == job->dest && dest->iov && job->size <= dest->base.width0) {
 +        WRITE_IOVEC(dest->iov, dest->num_iovs, 0, (const char *)job->data, job->size);
 +        feedback.stat = VIRGL_VIDEO_ENCODE_STAT_SUCCESS;
@@ -1036,12 +1038,18 @@ index 0000000..62f1ca3
 +/* Once the context's encoders are gone, so that all its jobs are done. */
 +static void drop_jobs(const struct vrend_context *ctx)
 +{
++    unsigned dropped = 0;
++
 +    call_once(&async.once, async_init);
 +    mtx_lock(&async.lock);
 +    list_for_each_entry_safe(struct encode_job, job, &async.jobs, head)
-+        if (job->ctx == ctx)
++        if (job->ctx == ctx) {
 +            free_job(job);
++            dropped++;
++        }
 +    mtx_unlock(&async.lock);
++    if (dropped)
++        fprintf(stderr, "virgl video: %u pictures went with their context\n", dropped);
 +}
 +
 +static bool encode_async(struct vrend_video_codec *cdc)

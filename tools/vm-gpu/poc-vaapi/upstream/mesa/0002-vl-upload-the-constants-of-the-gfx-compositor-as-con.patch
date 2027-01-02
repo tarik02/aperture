@@ -1,0 +1,88 @@
+From c0560bf11dfcd0e4618a7c8aaa773a810f245ac8 Mon Sep 17 00:00:00 2001
+From: tarik02 <taras.fomin@gmail.com>
+Date: Sat, 2 Jan 2027 12:43:21 +0000
+Subject: [PATCH 2/2] vl: upload the constants of the gfx compositor as
+ constant buffer 0
+
+The compositor bound a resource of its own to slot 0 of the fragment
+shader. virgl forwards that as a uniform buffer, while virglrenderer
+declares the constants of slot 0 as plain uniforms, which are only set by
+constants sent inline. The matrix never arrived, and every picture that
+passes through create_frag_shader_csc() came out black, or green as YUV.
+
+Use pipe_upload_constant_buffer0(), which passes a user pointer, and makes
+a real buffer for the drivers that prefer one. The luma range that was
+written behind the matrix was not read by any of the gfx shaders.
+
+Reproduce in a guest with virgl, after the previous commit:
+
+  gst-launch-1.0 videotestsrc num-buffers=1 pattern=white ! \
+    video/x-raw,format=RGBA,width=640,height=480 ! vapostproc ! \
+    video/x-raw,format=NV12 ! filesink location=white.nv12
+
+White has to be Y 235, U 128, V 128 in limited range.
+---
+ src/gallium/auxiliary/vl/vl_compositor_gfx.c | 32 ++++++--------------
+ 1 file changed, 9 insertions(+), 23 deletions(-)
+
+diff --git a/src/gallium/auxiliary/vl/vl_compositor_gfx.c b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
+index bb45835..871e036 100644
+--- a/src/gallium/auxiliary/vl/vl_compositor_gfx.c
++++ b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
+@@ -645,27 +645,6 @@ gen_vertex_data(struct vl_compositor *c, struct vl_compositor_state *s, struct u
+    u_upload_unmap(c->pipe->stream_uploader);
+ }
+ 
+-static void
+-set_csc_matrix(struct vl_compositor_state *s)
+-{
+-   struct pipe_transfer *buf_transfer;
+-
+-   float *ptr = pipe_buffer_map(s->pipe, s->shader_params,
+-                                PIPE_MAP_WRITE | PIPE_MAP_DISCARD_WHOLE_RESOURCE,
+-                                &buf_transfer);
+-
+-   if (!ptr)
+-     return;
+-
+-   memcpy(ptr, &s->csc_matrix, sizeof(vl_csc_matrix));
+-
+-   ptr += sizeof(vl_csc_matrix) / sizeof(float);
+-   *ptr++ = 0.0f; /* luma_min */
+-   *ptr++ = 1.0f; /* luma_max */
+-
+-   pipe_buffer_unmap(s->pipe, buf_transfer);
+-}
+-
+ static void
+ draw_layers(struct vl_compositor *c, struct vl_compositor_state *s, struct u_rect *dirty)
+ {
+@@ -726,7 +705,6 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
+ 
+    struct pipe_resource *releasebuf = NULL;
+    gen_vertex_data(c, s, dirty_area, &releasebuf);
+-   set_csc_matrix(s);
+ 
+    if (clear_dirty && dirty_area &&
+        (dirty_area->x0 < dirty_area->x1 || dirty_area->y0 < dirty_area->y1)) {
+@@ -741,11 +719,19 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
+    c->pipe->bind_vs_state(c->pipe, c->vs);
+    c->pipe->bind_vertex_elements_state(c->pipe, c->vertex_elems_state);
+    c->pipe->set_vertex_buffers(c->pipe, 1, &c->vertex_buf);
+-   pipe_set_constant_buffer(c->pipe, MESA_SHADER_FRAGMENT, 0, s->shader_params);
++
++   struct pipe_constant_buffer csc = {
++      .user_buffer = &s->csc_matrix,
++      .buffer_size = sizeof(s->csc_matrix),
++   };
++   struct pipe_resource *csc_releasebuf = NULL;
++   pipe_upload_constant_buffer0(c->pipe, MESA_SHADER_FRAGMENT, &csc, &csc_releasebuf);
++
+    c->pipe->bind_rasterizer_state(c->pipe, c->rast);
+ 
+    draw_layers(c, s, dirty_area);
+    c->pipe->bind_vs_state(c->pipe, NULL);
+    c->pipe->bind_fs_state(c->pipe, NULL);
+    pipe_resource_release(c->pipe, releasebuf);
++   pipe_resource_release(c->pipe, csc_releasebuf);
+ }

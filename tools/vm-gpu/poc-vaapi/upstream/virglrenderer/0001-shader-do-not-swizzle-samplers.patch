@@ -1,0 +1,37 @@
+From 340fb82e6d868a592e31d4be8f36acc85b40b46e Mon Sep 17 00:00:00 2001
+From: tarik02 <taras.fomin@gmail.com>
+Date: Sat, 2 Jan 2027 12:45:56 +0000
+Subject: [PATCH] shader: do not swizzle samplers
+
+TGSI allows a swizzle on a sampler operand, which means nothing. Mesa's
+video compositor writes one in create_frag_shader_yuv():
+
+  TEX TEMP[0].w, IN[0], SAMP[0].wwww, 2D
+
+get_source_info() copied it into the name of the sampler. The result is
+texture(fssamp0.wwww, ...), which no GLSL compiler takes, so the shader is
+refused and every later draw of the context is dropped.
+---
+ src/vrend/vrend_shader.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/vrend/vrend_shader.c b/src/vrend/vrend_shader.c
+index 0bb26a3..6d9bb3f 100644
+--- a/src/vrend/vrend_shader.c
++++ b/src/vrend/vrend_shader.c
+@@ -4997,12 +4997,12 @@ get_source_info(struct dump_ctx *ctx,
+          if (ctx->info.indirect_files & (1 << TGSI_FILE_SAMPLER)) {
+             int basearrayidx = lookup_sampler_array(ctx, src->Register.Index);
+             if (src->Register.Indirect) {
+-               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]%s", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx);
+             } else {
+-               strbuf_fmt(src_buf, "%ssamp%d[%d]%s", cname, basearrayidx, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[%d]", cname, basearrayidx, src->Register.Index - basearrayidx);
+             }
+          } else {
+-            strbuf_fmt(src_buf, "%ssamp%d%s", cname, src->Register.Index, swizzle);
++            strbuf_fmt(src_buf, "%ssamp%d", cname, src->Register.Index);
+          }
+          sinfo->sreg_index = src->Register.Index;
+       } break;

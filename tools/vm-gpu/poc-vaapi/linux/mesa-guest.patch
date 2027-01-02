@@ -1,30 +1,72 @@
 diff --git a/src/gallium/auxiliary/vl/vl_compositor_gfx.c b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
-index 46dd515..dce279e 100644
+index 46dd515..ae16b8b 100644
 --- a/src/gallium/auxiliary/vl/vl_compositor_gfx.c
 +++ b/src/gallium/auxiliary/vl/vl_compositor_gfx.c
-@@ -741,7 +741,12 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
+@@ -645,27 +645,6 @@ gen_vertex_data(struct vl_compositor *c, struct vl_compositor_state *s, struct u
+    u_upload_unmap(c->pipe->stream_uploader);
+ }
+ 
+-static void
+-set_csc_matrix(struct vl_compositor_state *s)
+-{
+-   struct pipe_transfer *buf_transfer;
+-
+-   float *ptr = pipe_buffer_map(s->pipe, s->shader_params,
+-                                PIPE_MAP_WRITE | PIPE_MAP_DISCARD_WHOLE_RESOURCE,
+-                                &buf_transfer);
+-
+-   if (!ptr)
+-     return;
+-
+-   memcpy(ptr, &s->csc_matrix, sizeof(vl_csc_matrix));
+-
+-   ptr += sizeof(vl_csc_matrix) / sizeof(float);
+-   *ptr++ = 0.0f; /* luma_min */
+-   *ptr++ = 1.0f; /* luma_max */
+-
+-   pipe_buffer_unmap(s->pipe, buf_transfer);
+-}
+-
+ static void
+ draw_layers(struct vl_compositor *c, struct vl_compositor_state *s, struct u_rect *dirty)
+ {
+@@ -726,7 +705,6 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
+ 
+    struct pipe_resource *releasebuf = NULL;
+    gen_vertex_data(c, s, dirty_area, &releasebuf);
+-   set_csc_matrix(s);
+ 
+    if (clear_dirty && dirty_area &&
+        (dirty_area->x0 < dirty_area->x1 || dirty_area->y0 < dirty_area->y1)) {
+@@ -741,9 +719,17 @@ vl_compositor_gfx_render(struct vl_compositor_state *s,
     c->pipe->bind_vs_state(c->pipe, c->vs);
     c->pipe->bind_vertex_elements_state(c->pipe, c->vertex_elems_state);
     c->pipe->set_vertex_buffers(c->pipe, 1, &c->vertex_buf);
 -   pipe_set_constant_buffer(c->pipe, MESA_SHADER_FRAGMENT, 0, s->shader_params);
-+   /* virglrenderer takes the first constants inline only, not from a buffer. */
-+   struct pipe_constant_buffer params = {
++
++   struct pipe_constant_buffer csc = {
 +      .user_buffer = &s->csc_matrix,
-+      .buffer_size = sizeof(vl_csc_matrix),
++      .buffer_size = sizeof(s->csc_matrix),
 +   };
-+   c->pipe->set_constant_buffer(c->pipe, MESA_SHADER_FRAGMENT, 0, &params);
++   struct pipe_resource *csc_releasebuf = NULL;
++   pipe_upload_constant_buffer0(c->pipe, MESA_SHADER_FRAGMENT, &csc, &csc_releasebuf);
++
     c->pipe->bind_rasterizer_state(c->pipe, c->rast);
  
     draw_layers(c, s, dirty_area);
+    pipe_resource_release(c->pipe, releasebuf);
++   pipe_resource_release(c->pipe, csc_releasebuf);
+ }
 diff --git a/src/gallium/auxiliary/vl/vl_compositor_proc.c b/src/gallium/auxiliary/vl/vl_compositor_proc.c
-index 7de461e..c3fa527 100644
+index 7de461e..ef2c59b 100644
 --- a/src/gallium/auxiliary/vl/vl_compositor_proc.c
 +++ b/src/gallium/auxiliary/vl/vl_compositor_proc.c
-@@ -93,6 +93,7 @@ compositor_proc_process_frame(struct pipe_video_codec *codec,
+@@ -93,6 +93,8 @@ compositor_proc_process_frame(struct pipe_video_codec *codec,
        /* RGB to YUV */
        vl_csc_get_rgbyuv_matrix(param->out_matrix_coefficients, src->buffer_format, dst->buffer_format,
                                 param->in_color_range, param->out_color_range, &proc->cstate.rgb2yuv);
-+      memcpy(&proc->cstate.csc_matrix, &proc->cstate.rgb2yuv, sizeof(vl_csc_matrix));
++      vl_csc_get_rgbyuv_matrix(param->out_matrix_coefficients, src->buffer_format, dst->buffer_format,
++                               param->in_color_range, param->out_color_range, &proc->cstate.csc_matrix);
     }
  
     vl_csc_get_primaries_matrix(param->in_color_primaries, param->out_color_primaries,

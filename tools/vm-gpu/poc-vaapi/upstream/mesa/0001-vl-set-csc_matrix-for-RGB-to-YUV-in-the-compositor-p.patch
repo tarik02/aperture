@@ -1,0 +1,37 @@
+From f7d98a45efdc81ef8ec701a7b699dfa1bfa152d3 Mon Sep 17 00:00:00 2001
+From: tarik02 <taras.fomin@gmail.com>
+Date: Sat, 2 Jan 2027 12:43:21 +0000
+Subject: [PATCH 1/2] vl: set csc_matrix for RGB to YUV in the compositor proc
+
+The gfx compositor converts with csc_matrix, the compute one with yuv2rgb
+and rgb2yuv. compositor_proc_process_frame() fills both for RGB to RGB and
+for YUV to RGB, but only rgb2yuv for RGB to YUV. Drivers without a compute
+compositor, such as virgl, then convert with whatever matrix was set
+before: at first BT.709 YUV to RGB, from vl_compositor_init_state().
+
+Reproduce in a guest with virgl:
+
+  gst-launch-1.0 videotestsrc num-buffers=1 pattern=white ! \
+    video/x-raw,format=RGBA,width=640,height=480 ! vapostproc ! \
+    video/x-raw,format=NV12 ! filesink location=white.nv12
+
+White has to be Y 235, U 128, V 128 in limited range.
+
+Fixes: f5eb8ab7151 ("vl: Add pipe_video_codec proc using vl_compositor")
+---
+ src/gallium/auxiliary/vl/vl_compositor_proc.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/gallium/auxiliary/vl/vl_compositor_proc.c b/src/gallium/auxiliary/vl/vl_compositor_proc.c
+index ec6e601..f7c79c0 100644
+--- a/src/gallium/auxiliary/vl/vl_compositor_proc.c
++++ b/src/gallium/auxiliary/vl/vl_compositor_proc.c
+@@ -97,6 +97,8 @@ compositor_proc_process_frame(struct pipe_video_codec *codec,
+       /* RGB to YUV */
+       vl_csc_get_rgbyuv_matrix(param->out_matrix_coefficients, src->buffer_format, dst->buffer_format,
+                                param->in_color_range, param->out_color_range, &proc->cstate.rgb2yuv);
++      vl_csc_get_rgbyuv_matrix(param->out_matrix_coefficients, src->buffer_format, dst->buffer_format,
++                               param->in_color_range, param->out_color_range, &proc->cstate.csc_matrix);
+    }
+ 
+    vl_csc_get_primaries_matrix(param->in_color_primaries, param->out_color_primaries,

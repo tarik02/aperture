@@ -62,11 +62,12 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 
 ## Open before it is more than this
 
-- The asynchronous path kept pointers to the guest's memory while it encoded, so a guest that freed the buffer meanwhile made the host write into freed memory. On macOS and Windows that is changed: the encoder writes into memory of its own, and VirGL's thread copies it over after it has looked the guest's buffer up again (`vrend_video_async.h`). **Not tested yet**, and the Mac's figures above are from before. `linux/virglrenderer-ihd.patch` still has the old code: there a thread of its own retires the fences, which this does not cover.
+- **Linux still has the unsafe asynchronous path.** It keeps pointers to the guest's memory while it encodes, so a guest that frees the buffer meanwhile makes the host write into freed memory. On macOS and Windows the encoder writes into memory of its own, and VirGL's thread copies it over after it has looked the guest's buffer up again (`vrend_video_async.h`). On Linux QEMU another thread retires the fences, which this does not cover.
+  Tested on the M6 with `macos/killed.sh`: 120 encoders at 4K were killed at work, 83 of them with pictures on their way, and in 4 cases the buffer was gone when its picture was there. QEMU went on, and the stream after that was right in all 360 pictures. The Mac's figures above are from before this change and have to be measured again: the day it was made the Mac was too busy.
 - H.264 constrained baseline alone. Other profiles get wrong headers on Intel.
 - VideoToolbox has no constant quantizer; the average bitrate of Aperture's bridge stands in.
 - The colour matrix is marked as BT.709 whatever the guest converted with. Small windows were not checked.
-- The patches are upstream's to take; until then each is ours to carry.
+- The patches are upstream's to take; until then each is ours to carry. Those for the three bugs of Mesa and the shader translator are ready in [upstream](upstream/README.md).
 
 ## Run it
 
@@ -74,7 +75,7 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 
 **macOS:**
 
-1. Copy a kit that can be moved, and run `macos/build-renderer.sh` on the copy.
+1. Copy a kit that can be moved (`otool -L` of its QEMU names `@loader_path`, or the copy loads the renderer of the original), and run `macos/build-renderer.sh` on the copy.
 2. Make the disk with `macos/guest-disk.sh` and the initrd with `initrd.py` on Linux. Put `arm.ext4`, `initrd`, `kernel`, `key`, `vm.sh` and `runner.sh` beside `kit/`.
 3. `./vm.sh start`, unpack `linux/` into `/root/src` of the guest and `macos/env.sh` into `/root`, and there `nix build path:.#mesa path:.#guest-tools -o /root/result`.
 4. `./measure.py out.jsonl`, or for Aperture's own session `./runner.sh prepare KIT`, `./vm.sh stop`, and `POC_ENV=POC_VIDEO_ASYNC=1 TIMELINE=1 ./runner.sh start`.
