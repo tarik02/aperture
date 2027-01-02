@@ -25,7 +25,7 @@ DXMT = OPT / 'virglrenderer/libexec/dxmt/lib/libdxmt-native.dylib'
 BRIDGE = Path('bridge')
 GPU_QEMU = BRIDGE / QEMU.name
 GPU_RENDERER = BRIDGE / 'renderer.dylib'
-SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'metal.m', 'rings.c', 'server.c', 'window.m']
+SOURCES = ['angle.c', 'capture.c', 'encoder.c', 'listen.c', 'metal.m', 'rings.c', 'server.c', 'window.m']
 
 
 def install_bottle(item: tuple[str, dict[str, str]]) -> None:

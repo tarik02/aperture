@@ -14,6 +14,7 @@ Chromium and Aperture run in the Linux VM. Chromium uses ANGLE GLES and Wayland 
 | `metal.m`, `encoder.c` | Convert BGRA to BT.709 NV12 in Metal and compress it with hardware VideoToolbox. |
 | `server.c` | Serves APG3, with a thread and a VideoToolbox session for each connection. |
 | `window.m` | Keeps QEMU's window off the screen. |
+| `listen.c` | Lets more than one connection wait on a port that QEMU forwards. |
 
 No CPU pixel mapping is needed for video. It still involves GPU copies and synchronization, and capture runs on the thread that draws for every session.
 
