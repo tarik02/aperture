@@ -24,6 +24,10 @@ QEMU draws through WGL, for which SDL makes it a window. With `OMARCHY_SDL_HOLD_
 
 The window must not be shown and then covered, cloaked or given an empty region: Windows 11 rounds the timers of a process that shows nothing up to 15 ms, and VirGL waits for the GPU with timers of 1 ms.
 
+## When the guest powers itself off
+
+QEMU then crashes in NVIDIA's driver (`nvoglv64.dll`) as it exits, with WINQ's own library as well. Nothing is lost by it, but Windows writes a crash report. End the VM from the host instead.
+
 ## Build on Linux
 
 `python3 tools/vm-gpu/build.py host DIR` builds the whole kit. For the library and the encoder alone, on x86_64 with CPython 3.12–3.14, curl, GNU tar, gzip, patch, pkgconf, zstd and [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) UCRT on PATH:
