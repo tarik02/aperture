@@ -2,7 +2,7 @@
 //! only in the guest's memory.
 
 use std::{
-    fs,
+    fs::{self, File, TryLockError},
     io::{IsTerminal, Write},
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
@@ -32,6 +32,8 @@ const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 0, 2, 2);
 const START_WITHIN: Duration = Duration::from_secs(60);
 /// How much of the guest's log an error tells.
 const LOG_LINES: usize = 30;
+/// A run locks this file in its directory.
+const IN_USE: &str = "in-use";
 
 /// WINQ can exceed MAX_PATH if it appends a relative cache path to the host directory.
 pub(super) struct Guest {
@@ -84,6 +86,9 @@ pub(super) async fn run(kit: &Path, guest: &Guest, run: &Run) -> anyhow::Result<
         () = &mut interrupt => Ok(()),
         result = vm.attend(run) => result.map_err(|err| vm.with_log(err)),
     };
+    if let (Ok(()), Ok(Some(status))) = (&result, vm.qemu.try_wait()) {
+        warn!("QEMU had ended by itself: {status}");
+    }
     vm.stop().await;
     result.map(|()| ExitCode::SUCCESS)
 }
@@ -179,24 +184,28 @@ impl Vm {
         tokio::select! {
             status = self.qemu.wait() => return Err(ended(status?)),
             status = self.host.encoder_ended() => {
-                warn!("the host encoder ended ({status}); the guest encodes");
+                warn!(
+                    "the host encoder ended ({status}): the picture is slower from now on, \
+                     until you restart this command"
+                );
             }
         }
         Err(ended(self.qemu.wait().await?))
     }
 
     async fn stop(&mut self) {
-        match self.qemu.try_wait() {
-            Ok(Some(status)) => warn!("QEMU had ended by itself: {status}"),
-            _ => {
-                let _ = self.qemu.kill().await;
-            }
-        }
+        let _ = self.qemu.kill().await;
         self.host.stop().await;
     }
 
     fn with_log(&self, err: anyhow::Error) -> anyhow::Error {
         let log = fs::read(self.files.path("guest.log")).unwrap_or_default();
+        if log.is_empty() {
+            return err.context(
+                "the VM did not start. QEMU says why above. If it got no memory, close other \
+                 programs or ask for less with --vm-memory",
+            );
+        }
         let log = String::from_utf8_lossy(&log);
         let lines: Vec<&str> = log.lines().collect();
         let last = lines[lines.len().saturating_sub(LOG_LINES)..].join("\n");
@@ -229,7 +238,11 @@ fn secret() -> Secret {
 }
 
 /// What one run keeps on disk, for its user alone.
-struct RunDir(PathBuf);
+struct RunDir {
+    path: PathBuf,
+    /// Held for as long as the run lasts, however it ends.
+    _in_use: File,
+}
 
 impl RunDir {
     fn create() -> anyhow::Result<Self> {
@@ -237,14 +250,39 @@ impl RunDir {
             .context("no user cache directory")?
             .join("aperture/gpu/runs");
         fs::create_dir_all(&runs)?;
+        // One at a time: a directory is made a moment before it is in use.
+        let making = File::create(runs.join(".lock"))?;
+        making.lock()?;
+        Self::remove_abandoned(&runs)?;
         let path = runs.join(uuid::Uuid::new_v4().simple().to_string());
         host::create_private_dir(&path)
             .with_context(|| format!("failed to make {}", path.display()))?;
-        Ok(Self(path))
+        let in_use = File::create(path.join(IN_USE))?;
+        in_use.lock()?;
+        Ok(Self {
+            path,
+            _in_use: in_use,
+        })
+    }
+
+    /// Removes what runs that were killed left, with the keys of their VMs.
+    fn remove_abandoned(runs: &Path) -> std::io::Result<()> {
+        for entry in fs::read_dir(runs)? {
+            let path = entry?.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let in_use = File::open(path.join(IN_USE))
+                .is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)));
+            if !in_use && let Err(err) = fs::remove_dir_all(&path) {
+                warn!(path = %path.display(), "a run that was killed left this: {err}");
+            }
+        }
+        Ok(())
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
+        self.path.join(name)
     }
 
     fn write(&self, name: &str, content: &[u8]) -> anyhow::Result<()> {
@@ -255,8 +293,8 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        if let Err(err) = fs::remove_dir_all(&self.0) {
-            warn!(path = %self.0.display(), "remove this private directory manually: {err}");
+        if let Err(err) = fs::remove_dir_all(&self.path) {
+            warn!(path = %self.path.display(), "remove this private directory manually: {err}");
         }
     }
 }
@@ -271,7 +309,7 @@ fn configure(
     port: u16,
 ) -> anyhow::Result<()> {
     let (memory, cpus) = if run.vm_serve {
-        (4096, host::CPUS_SERVING)
+        (3072, host::CPUS_SERVING)
     } else {
         (2048, 2)
     };
