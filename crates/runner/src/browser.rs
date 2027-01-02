@@ -103,6 +103,7 @@ const GPU_VARIABLES: &[&str] = &[
     "__EGL_VENDOR_LIBRARY_FILENAMES",
     "LIBVA_DRIVERS_PATH",
     "LIBVA_DRIVER_NAME",
+    "VIRGL_DEBUG",
 ];
 
 /// Where the libraries are that a GPU's drivers load by their names alone, for the

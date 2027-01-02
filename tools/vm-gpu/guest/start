@@ -36,25 +36,26 @@ setup_cgroups() {
 }
 
 setup_devices() {
-  chown nobody /dev/vdc /dev/dri/renderD128
+  chown nobody /dev/vdc
   chmod 400 /dev/vdc
+  if [ -e /dev/dri/renderD128 ]; then
+    chown nobody /dev/dri/renderD128
+  fi
 }
 
 setup_graphics() {
-  local mesa wrapper
+  local mesa
   mesa=$(echo /nix/store/*-mesa-26.*)
   export __EGL_VENDOR_LIBRARY_FILENAMES=$mesa/share/glvnd/egl_vendor.d/50_mesa.json
   export GBM_BACKENDS_PATH=$mesa/lib/gbm
   export VIRGL_DEBUG=nocoherent
-  for wrapper in /nix/store/*aperture-chromium*/bin/chromium; do
-    if [ "$(uname -m)" = aarch64 ]; then
-      sed -i '2iset -- "$@" --use-gl=angle --disable-software-rasterizer --disable-gpu-rasterization' "$wrapper"
-    fi
-    sed -i '2iexport VIRGL_DEBUG=nocoherent' "$wrapper"
-  done
 }
 
 start_executor() {
+  local browser_args=""
+  if [ "$(uname -m)" = aarch64 ]; then
+    browser_args="--browser-arg=--use-gl=angle --browser-arg=--disable-software-rasterizer --browser-arg=--disable-gpu-rasterization"
+  fi
   export HOME=/tmp APERTURE_DATA_DIR=/data APERTURE_RUNTIME_DIR=/tmp/run
   export APERTURE_LISTEN=10.0.2.15:7900
   export APERTURE_FEATURES=uploads,downloads,recordings,mcp,cdp,devtools,clipboard
@@ -62,7 +63,7 @@ start_executor() {
   export APERTURE_SESSION_MEMORY=2G APERTURE_SESSION_SWAP=1G APERTURE_SESSION_TASKS=1024
   (
     echo 0 >"$delegated/cgroup.procs"
-    exec su -p -s /bin/sh nobody -c 'cd /tmp; exec aperture-executor --vm-config /dev/vdc'
+    exec su -p -s /bin/sh nobody -c "cd /tmp; exec aperture-executor --vm-config /dev/vdc $browser_args"
   ) &
   executor=$!
 }
