@@ -8,9 +8,11 @@ on:
       - tools/vm-gpu/**
       - crates/cli/src/run/**
       - crates/cli/src/run.rs
+      - crates/compositor/**
+      - crates/executor/**
       - crates/release/**
-      - crates/runner/src/live/host.rs
-      - crates/runner/src/live/encoders.rs
+      - crates/runner/**
+      - crates/vm/**
       - flake.nix
       - flake.lock
 

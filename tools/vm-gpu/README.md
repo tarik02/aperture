@@ -1,13 +1,12 @@
 # GPU-backed Linux VMs
 
-Chromium and Aperture run in a disposable Linux guest. The host supplies the GPU and encodes the video. For runtime flags, authentication and the session pool, see the [CLI guide](CLI.md).
+Chromium and Aperture run in a disposable Linux guest. The host supplies the GPU and encodes the video. For how to run it, see the [CLI guide](CLI.md).
 
 ```text
 build.py host     → QEMU + graphics bridge + encoder
 build.py guest    → boot + session + Mesa + runner
                          ↓
-aperture run      → guest/init → one runner
-                               → guest/pool → guest/tenant per slot
+aperture run      → guest/init → guest/start → one executor → a runner per session
 ```
 
 | To change… | Start here |
@@ -16,7 +15,8 @@ aperture run      → guest/init → one runner
 | Windows graphics and NVENC | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
 | Apple graphics and VideoToolbox | [Host build](macos-qemu/host.py) · [Optional HVF build](macos-qemu/reclaim.py) |
 | Linux kernel, drivers or disk contents | [Boot](guest/boot.py) · [Mesa](guest/mesa.py) · [Session and runner](guest/image.py) |
-| What runs at boot | [Init](guest/init) · [Pool supervisor](guest/pool) · [Session setup](guest/tenant) |
+| What runs at boot | [Init](guest/init) · [Start](guest/start) |
+| What the launcher tells the guest | [Configuration](../../crates/vm/src/lib.rs) |
 
 ## Build a private release
 
