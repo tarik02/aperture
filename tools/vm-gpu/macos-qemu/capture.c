@@ -6,6 +6,12 @@
 #include <GLES3/gl31.h>
 #include <GLES2/gl2ext.h>
 
+// What GL kept from VirGL's own commands. Bounded, as a lost context may answer without end.
+static void forget_errors(void) {
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {
+    }
+}
+
 static int copy(EGLDisplay d, CVPixelBufferRef pixels, GLuint source, int width, int height) {
     EGLConfig config;
     EGLint count, bind;
@@ -34,6 +40,7 @@ static int copy(EGLDisplay d, CVPixelBufferRef pixels, GLuint source, int width,
                                                           CVPixelBufferGetIOSurface(pixels), config, params);
     if (!surface)
         return 0;
+    forget_errors();
     GLint saved, read;
     glGetIntegerv(binding, &saved);
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
