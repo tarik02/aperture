@@ -16,35 +16,6 @@ The destination must not exist. The script verifies and unpacks WINQ-EMU alpha10
 
 **Do not publish this kit as-is.** QEMU is GPLv2. Preserve notices and arrange equivalent access to the complete corresponding sources alongside any binary download. The [WINQ source ZIP](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-source.zip) contains QEMU, firmware sources, VirGL and build recipes, but not the [MSYS2 DLL sources](https://repo.msys2.org/mingw/sources/). Check versions in `provenance/msys2-packages.txt`, include the required source packages and audit the guest separately. Links and hashes alone are not a source distribution.
 
-## Guest on x86_64 Linux
-
-Use a clean checkout, Nix with flakes and a fresh scratch directory on a Linux filesystem. The commands below assume Debian trixie amd64 with Bash, Python 3.9+, GNU coreutils, grep, kmod, xz-utils, cpio, gzip, squashfs-tools, skopeo and umoci installed. Start at the repository root:
-
-```bash
-set -euo pipefail
-src=$PWD/tools/vm-gpu
-work=$(mktemp -d)
-nix build .#container --out-link "$work/stream-session"
-cd "$work"
-
-./stream-session > session.tar
-skopeo copy docker-archive:session.tar oci:image:session
-umoci unpack --rootless --image image:session bundle
-mv bundle/rootfs root
-
-nix copy --from https://cache.nixos.org --to "local?root=$PWD/graphics" \
-  /nix/store/1q1p6fz6s8988rgymvxx5m4hsimwz4hc-mesa-26.3.3
-
-apt download busybox-static linux-image-6.12.117+deb13-amd64
-for deb in *.deb; do dpkg-deb -x "$deb" packages; done
-python3 "$src/build.py" from-oci windows
-sha256sum --check guest.sha256
-```
-
-Build the image from this checkout so the runner, compositor, Workbench, Nix wrapper and runtime libraries match. Use a Debian snapshot if the kernel package has rotated out; the packer expects one kernel and its matching xz-compressed modules.
-
-The second read-only disk supplies Mesa 26.3.3 with VirGL, which the image's slim Mesa lacks. Use the signed closure above, not the build machine's graphics drivers. The guest uses `VIRGL_DEBUG=nocoherent` for pixel transfer and `switch_root` so bubblewrap can create its user namespace.
-
 ## Assemble and start
 
 1. Copy the prepared host directory to Windows, or start with an empty private directory for manual assembly. On Windows, build the CLI from the repository root with stable Rust, the x64 MSVC build tools and Windows SDK:
@@ -53,13 +24,13 @@ The second read-only disk supplies Mesa 26.3.3 with VirGL, which the image's sli
    cargo build --locked --release --package aperture-cli --target x86_64-pc-windows-msvc
    ```
 
-   Copy `target\x86_64-pc-windows-msvc\release\aperture.exe` into the private directory, along with `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and `guest.sha256` from the Linux scratch directory.
+   Copy `target\x86_64-pc-windows-msvc\release\aperture.exe` into the private directory, along with the built guest layers (`kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and `runner.sqfs`).
 2. **Manual assembly only:** Download [WINQ-EMU alpha10 portable](https://github.com/omacom/try-omarchy-windows/releases/download/v1.0.0/winq-emu-alpha10-portable.zip) from `omacom/try-omarchy-windows` v1.0.0. Check `Get-FileHash -Algorithm SHA256` against `c8207fc496b50cfeebd8eaa242d09672fe4e0436f7a5af9f619443eb1d5710cc` **before** extracting. Keep the archive's README, licenses, provenance, DLLs and firmware together. The kit should now contain `bin/qemu-system-x86_64.exe` and `bin/share`. The CLI uses SDL with OpenGL, whose window [stays hidden](../winq4/README.md#no-window); this build crashed with EGL headless.
 3. **Manual assembly only:** For host encoding, [build and install the matching VirGL library and encoder](../winq4/README.md) together.
 4. In the kit directory run:
 
    ```powershell
-   .\aperture.exe run --vm . --demo
+   .\aperture.exe run --vm .
    ```
 
-   The optional `start-gpu.cmd` runs that command from the kit. For guest-only encoding, keep the original WINQ runtime. In the guest demo, click **Shift palette** to check input and look for the hardware renderer rather than SwiftShader. Stop with Ctrl+C; see [CLI usage and cleanup](../CLI.md).
+   For guest-only encoding, keep the original WINQ runtime. Stop with Ctrl+C; see [CLI usage and cleanup](../CLI.md).

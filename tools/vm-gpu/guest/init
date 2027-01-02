@@ -1,5 +1,5 @@
 #!/bin/sh
-# Assembles the guest's root from its disks, then goes on there with `start`.
+# Mounts the guest overlay root from its SquashFS disks and switches into /start.
 export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t devtmpfs dev /dev
@@ -30,8 +30,7 @@ mount_layers() {
 }
 
 prepare_root() {
-  mkdir -p demo dev sys proc usr/lib
-  cp /demo.html demo/index.html
+  mkdir -p dev sys proc usr/lib
   cp /start start
   cp /bin/busybox bin/busybox
   ln -sf busybox bin/sh

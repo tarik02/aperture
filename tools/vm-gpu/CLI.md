@@ -1,67 +1,68 @@
-# Sessions in a local GPU VM
+# Local GPU VM
 
-Experimental. `aperture run --gpu` starts one Linux VM with one [executor](../../CONTEXT.md) in it. The host's GPU draws its sessions and, where it can, encodes their video. Windows x64 needs WHPX, and encodes on the host with NVENC or with Media Foundation. Apple Silicon needs macOS 27 or later.
+Experimental. `aperture run --vm` runs a disposable Linux VM with one [executor](../../CONTEXT.md) inside. The host GPU renders sessions and, when supported, encodes video. Windows x64 requires WHPX and encodes with NVENC or Media Foundation. Apple Silicon requires macOS 27 or later.
 
 ```sh
-aperture run --gpu          # one session, opened in your browser
-aperture run --gpu --demo   # with a WebGL demo in a second tab
+aperture run --vm                # start one session and open it in the browser
+aperture run --vm --vm-serve     # serve the executor instead of starting a session
+aperture run --vm --vm-files DIR # run from a local directory instead of a release
 ```
 
-No public release has the VM's files yet. [Build a private release](README.md#build-a-private-release) and set `APERTURE_GPU_RELEASES` to its trusted base URL first, or name a local kit with `--vm DIR`. Without either, plain `--gpu` uses a container, as `--container --gpu` always does.
+Public releases do not include VM files yet. [Build a private release](README.md#build-a-private-release) and set `APERTURE_VM_RELEASES` to its trusted base URL, or pass `--vm-files DIR`. Plain `--gpu` always uses a container GPU.
 
-| Option | |
+| Option | Description |
 | --- | --- |
-| `--vm DIR` | Use the kit in this directory. It runs programs from there: use only one you trust |
-| `--vm-memory MIB` | The VM's memory. 2048, and 3072 with `--vm-serve` |
-| `--vm-cpus N` | The VM's processors. 2, and 4 with `--vm-serve` on Windows |
-| `--vm-serve` | Serve the executor instead of one session |
-| `--demo` | Open the demo |
-| `--no-open` | Only print the workbench's address, and open no browser. The address holds the session's token |
+| `--vm` | Run in a local GPU VM (Windows x64 and Apple Silicon) |
+| `--vm-files DIR` | Use local VM files from `DIR` instead of downloading a release. Executes binaries from `DIR`: use only a directory you trust |
+| `--vm-memory MIB` | VM RAM in MiB (default: 2048, or 3072 with `--vm-serve`) |
+| `--vm-cpus N` | VM virtual CPUs (default: 2, or 4 with `--vm-serve` on Windows) |
+| `--vm-serve` | Serve the executor instead of creating one session |
+| `--no-open` | Print the workbench URL (including token) without opening a browser |
 
-The browser is always Chromium, and its profile is temporary. Container, tunnel, engine and profile options do not go with a VM.
+The VM always runs Chromium with a temporary profile and fixed features. Container, tunnel, engine, feature, and `--data` options cannot be combined with `--vm`.
 
-## Several sessions
+## Multiple sessions
 
-`--vm-serve` starts no session. Once the executor answers, it prints one line of JSON:
+`--vm-serve` starts no initial session. Once the executor is ready, it prints one line of JSON to stdout:
 
 ```json
 {"url":"http://127.0.0.1:29768","token":"…"}
 ```
 
-Create, list, suspend and delete sessions with the executor's [Connect API](../../proto/aperture/executor/v1/executor.proto), with the token as `Authorization: Bearer`. Each session's workbench is at `/sessions/<id>/`. The VM runs until the program's input closes, or until Ctrl+C.
+Manage sessions through the executor's [Connect API](../../proto/aperture/executor/v1/executor.proto) using `Authorization: Bearer <token>`. Each session's workbench is served at `/sessions/<id>/`. The VM runs until stdin closes or Ctrl+C.
 
-The line holds a credential that opens every session, so the program refuses to print it to a terminal. Start it from the program that uses it, over private pipes, and do not log its output.
+Because stdout carries a bearer token that grants access to all sessions, `--vm-serve` refuses to run when stdout is a terminal. Launch it from a parent process over private pipes and do not log its stdout.
 
-Sessions share the VM's kernel, GPU, user and network, so they are for one trusted owner. Each has a control group of its own. Unless its `limits` say otherwise it may use 2 GiB of memory, 1 GiB of swap, which is compressed memory, and 1024 tasks. The session of a plain `aperture run` may use all of the VM's memory.
+Sessions share the VM kernel, GPU, user, and network, so use a VM only for one trusted owner. Each session runs in its own cgroup v2 directory with default limits of 2 GiB memory, 1 GiB compressed zram swap, and 1024 tasks unless overridden in `limits`. A single session created by plain `aperture run --vm` is allowed to use all VM memory.
 
-## Lifetime and files
+## Lifecycle and files
 
-Everything in the VM is temporary: nothing of a session outlives it. Ctrl+C stops QEMU and the encoder. They also end when the program is killed.
+All session state lives in guest memory and disappears when the VM stops. Ctrl+C stops QEMU and the host encoder; they also terminate if the CLI process is killed.
 
-Each run has a private directory below `aperture/gpu/runs` in the user's cache directory, with the VM's credentials and `guest.log`. It is removed when the run ends, or by the next run if the program was killed. When a VM fails, the error has the end of the guest's log.
+Each run creates a private directory under `aperture/gpu/runs` in the user cache directory containing `config.raw` (credentials) and `guest.log`. It is removed on normal exit, or swept by the next run if the previous process was killed. On VM startup failure, the error includes the tail of `guest.log`.
 
-The executor is served on the host's loopback alone: port 29768 on Windows and 39785 on a Mac, or a free one if that is taken. The VM has network access. No host directory is shared with it.
+The executor is exposed on host loopback only (port 29768 on Windows, 39785 on macOS, or an ephemeral port if taken). The VM has outbound network access and shares no host directories.
 
 ## Memory
 
-The VM's memory is fixed. The host gives it out as the guest touches it. On Windows, and on a Mac with the [optional QEMU build](macos-qemu/README.md#return-free-pages-to-macos), the guest reports the pages it frees and the host takes them back. After the last session ends, the guest drops its page cache as well.
+Guest RAM is fixed in size and allocated on demand by the host. When free page reporting is enabled, the guest returns freed pages to the host, and drops its page cache shortly after the last session exits.
 
-## Installed files
+## Installed releases
 
-The first run downloads the release's `SHA256SUMS` and five archives into `aperture/gpu` in the user's cache directory, and checks each. A release that is installed starts offline. An upgrade downloads only the archives that changed.
+The first run downloads `SHA256SUMS` and five `.tar.zst` archives into `aperture/gpu` in the user cache directory, verifying every SHA-256 before unpacking. An installed release starts offline. Upgrades download only archives whose digest changed.
 
 | Archive | Contents |
 | --- | --- |
-| `host` | QEMU, the GPU bridge and the encoder |
+| `host` | QEMU, VirGL bridge, and host encoder |
 | `boot` | Linux kernel and initramfs |
-| `session` | Chromium, fonts, sandbox, media tools and libraries |
-| `mesa` | The guest's graphics drivers |
-| `runner` | Executor and runner |
+| `session` | Chromium, fonts, sandbox, media tools, and runtime libraries |
+| `mesa` | Guest Mesa graphics drivers |
+| `runner` | `aperture-executor` and `aperture-runner` |
 
-Stop all VMs before you remove that directory.
+Stop all running VMs before deleting the cache directory.
 
-## Local kit
+## Local VM directory
 
-A kit is the unpacked `host` archive with `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs` and, where the session disk has no executor, `runner.sqfs`. All are from one checkout. Keep relative symlinks when you move a Mac kit, and keep the directory private.
+A local directory passed to `--vm-files` contains the unpacked `host` kit together with `kernel`, `initrd`, `session.sqfs`, `mesa.sqfs`, and (when separate from `session.sqfs`) `runner.sqfs`, or the layered directory layout produced by `tools/vm-gpu/build.py guest`. Build all layers from the same checkout. Preserve relative symlinks on macOS and keep the directory private.
 
-On Windows a kit without `host-encoder.exe` has no bridge, and the guest encodes.
+On Windows, omitting `host-encoder.exe` disables host encoding and falls back to encoding inside the guest.

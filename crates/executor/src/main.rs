@@ -103,8 +103,7 @@ struct Arguments {
     /// The token requests carry. Generated into the data directory by default.
     #[arg(long, env = "APERTURE_TOKEN_FILE")]
     token_file: Option<PathBuf>,
-    /// What a local VM's launcher tells its guest, a file or a disk: the token, in place of
-    /// a token file's, and the encoder of the VM's host.
+    /// JSON VM configuration file or block device supplying the bearer token and optional host encoder.
     #[arg(long, env = "APERTURE_VM_CONFIG", conflicts_with_all = ["token_file", "ticket_key"])]
     vm_config: Option<PathBuf>,
     /// The public key tickets are signed with: Ed25519, as PEM. A ticket lets one person
@@ -120,9 +119,7 @@ struct Arguments {
     /// executor runs under: its user's, or the system's for root.
     #[arg(long, env = "APERTURE_SESSION_SCOPES")]
     session_scopes: bool,
-    /// Run each session in a control group of its own, as with `--session-scopes`, where
-    /// there is no systemd: below this directory of a cgroup v2, which is delegated to
-    /// the executor's user and which the executor is started in.
+    /// Run each session in a cgroup v2 directory under this delegated parent instead of systemd scopes.
     #[arg(
         long,
         env = "APERTURE_SESSION_CGROUPS",

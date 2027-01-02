@@ -1,4 +1,4 @@
-"""Linux guest disk tools shared by the Nix and manual OCI builders."""
+"""Linux guest disk tools."""
 
 from __future__ import annotations
 

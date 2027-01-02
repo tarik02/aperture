@@ -1341,9 +1341,7 @@ impl Sessions {
         futures_util::future::join_all(swept).await;
     }
 
-    /// Ends what is left of the session while no runner holds its runtime directory: a
-    /// runner an earlier executor started that holds a directory that is gone, and then
-    /// the session's control group.
+    /// Stops any leftover runner from a previous executor and removes the session's cgroup.
     async fn end_leftovers(&self, id: &str) {
         let root = &self.config.runtime_root;
         let left = runners(root)

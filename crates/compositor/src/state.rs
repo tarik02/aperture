@@ -130,7 +130,6 @@ struct Watched {
     frames: watch::Sender<Option<Arc<Frame>>>,
     /// Held by those who need the frames in memory, see [`Pixels`].
     pixels: Arc<()>,
-    /// Held by those who have the frames encoded on the VM's host, see [`HostTextures`].
     source: Weak<Source>,
 }
 
@@ -646,7 +645,7 @@ impl State {
         let window = self.window(id)?;
         let watched = self.watched.entry(id).or_insert_with(Watched::new);
         let pixels = Pixels(watched.pixels.clone());
-        // The next frame is whole then, and comes without the window changing.
+        // Force a full redraw so the new taker receives a frame without waiting for damage.
         self.draw_again(&window, id);
         Ok(pixels)
     }
@@ -678,8 +677,7 @@ impl State {
         }
     }
 
-    /// Draws a window its watchers have as it is, for it to go elsewhere too. What changed
-    /// is not counted: most of the time nothing did.
+    /// Redraws a window for a new output target without counting the pixels as a content change.
     fn draw_again(&mut self, window: &Window, id: WindowId) {
         let time = self.start.elapsed();
         let scale = self.viewport_of(window).scale;

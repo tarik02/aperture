@@ -22,7 +22,7 @@ use tokio::{
 };
 use windows_sys::{
     Win32::{
-        Foundation::LocalFree,
+        Foundation::{INVALID_HANDLE_VALUE, LocalFree},
         Security::{
             Authorization::{
                 ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -30,10 +30,17 @@ use windows_sys::{
             PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
         },
         Storage::FileSystem::CreateDirectoryW,
-        System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-            SetInformationJobObject,
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First,
+                Thread32Next,
+            },
+            JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+                SetInformationJobObject,
+            },
+            Threading::{CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME},
         },
     },
     w,
@@ -171,14 +178,66 @@ impl Job {
     }
 
     fn spawn(&self, mut command: Command) -> io::Result<Child> {
-        let child = command.spawn()?;
-        let process = child
-            .raw_handle()
-            .ok_or_else(|| io::Error::other("the process ended at once"))?;
-        // Safety: both handles are open.
-        done(unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process) })?;
+        // Start suspended so no code runs or spawns grandchildren before the process joins the job.
+        command.creation_flags(CREATE_SUSPENDED);
+        command.kill_on_drop(true);
+        let mut child = command.spawn()?;
+        let attached = (|| -> io::Result<()> {
+            let pid = child
+                .id()
+                .ok_or_else(|| io::Error::other("the process ended at once"))?;
+            let process = child
+                .raw_handle()
+                .ok_or_else(|| io::Error::other("the process ended at once"))?;
+            // Safety: both handles are open while `self` and `child` live.
+            done(unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process) })?;
+            resume_process(pid)
+        })();
+        if let Err(err) = attached {
+            let _ = child.start_kill();
+            return Err(err);
+        }
         Ok(child)
     }
+}
+
+fn resume_process(pid: u32) -> io::Result<()> {
+    // Safety: snapshot handle is checked against INVALID_HANDLE_VALUE and owned until drop.
+    let snapshot = unsafe {
+        let handle = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        OwnedHandle::from_raw_handle(handle)
+    };
+    let mut entry = THREADENTRY32 {
+        dwSize: size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    let mut resumed = false;
+    // Safety: entry.dwSize is initialized and snapshot is a valid handle.
+    let mut has_next = unsafe { Thread32First(snapshot.as_raw_handle(), &raw mut entry) } != 0;
+    while has_next {
+        if entry.th32OwnerProcessID == pid {
+            // Safety: OpenThread and ResumeThread operate on our suspended child's thread.
+            let thread = unsafe {
+                let handle = OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID);
+                if handle.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                OwnedHandle::from_raw_handle(handle)
+            };
+            if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+                return Err(io::Error::last_os_error());
+            }
+            resumed = true;
+        }
+        has_next = unsafe { Thread32Next(snapshot.as_raw_handle(), &raw mut entry) } != 0;
+    }
+    if !resumed {
+        return Err(io::Error::other("suspended child has no thread to resume"));
+    }
+    Ok(())
 }
 
 /// This QEMU pins every region of 256 MiB or more, and then all of it is resident from the

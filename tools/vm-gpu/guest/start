@@ -1,5 +1,6 @@
 #!/bin/sh
-# The guest's first process: starts one executor as nobody, and stops the VM with it.
+# Guest PID 1: sets up networking, cgroups, and graphics, runs aperture-executor as nobody,
+# and powers off the VM when the executor exits.
 export PATH=/bin
 /bin/busybox --install -s /bin
 trap 'echo "guest stopped"; poweroff -f' EXIT
@@ -36,42 +37,39 @@ setup_cgroups() {
 }
 
 setup_devices() {
-  chown nobody /dev/vdc /dev/dri/renderD128
+  chown nobody /dev/vdc
   chmod 400 /dev/vdc
+  if [ -e /dev/dri/renderD128 ]; then
+    chown nobody /dev/dri/renderD128
+  fi
 }
 
 setup_graphics() {
-  local mesa wrapper
+  local mesa
   mesa=$(echo /nix/store/*-mesa-26.*)
   export __EGL_VENDOR_LIBRARY_FILENAMES=$mesa/share/glvnd/egl_vendor.d/50_mesa.json
   export GBM_BACKENDS_PATH=$mesa/lib/gbm
   export VIRGL_DEBUG=nocoherent
-  for wrapper in /nix/store/*aperture-chromium*/bin/chromium; do
-    if [ "$(uname -m)" = aarch64 ]; then
-      sed -i '2iset -- "$@" --use-gl=angle --disable-software-rasterizer --disable-gpu-rasterization' "$wrapper"
-    fi
-    sed -i '2iexport VIRGL_DEBUG=nocoherent' "$wrapper"
-  done
-}
-
-start_demo() {
-  su -s /bin/sh nobody -c 'httpd -h /demo -p 127.0.0.2:8081'
 }
 
 start_executor() {
+  local browser_args=""
+  if [ "$(uname -m)" = aarch64 ]; then
+    browser_args="--browser-arg=--use-gl=angle --browser-arg=--disable-software-rasterizer --browser-arg=--disable-gpu-rasterization"
+  fi
   export HOME=/tmp APERTURE_DATA_DIR=/data APERTURE_RUNTIME_DIR=/tmp/run
-  export APERTURE_EGRESS_ALLOW=127.0.0.2 APERTURE_LISTEN=10.0.2.15:7900
+  export APERTURE_LISTEN=10.0.2.15:7900
   export APERTURE_FEATURES=uploads,downloads,recordings,mcp,cdp,devtools,clipboard
   export APERTURE_SESSION_CGROUPS=$delegated
   export APERTURE_SESSION_MEMORY=2G APERTURE_SESSION_SWAP=1G APERTURE_SESSION_TASKS=1024
   (
     echo 0 >"$delegated/cgroup.procs"
-    exec su -p -s /bin/sh nobody -c 'cd /tmp; exec aperture-executor --vm-config /dev/vdc'
+    exec su -p -s /bin/sh nobody -c "cd /tmp; exec aperture-executor --vm-config /dev/vdc $browser_args"
   ) &
   executor=$!
 }
 
-# What the page cache holds goes back to the host once the last session is gone.
+# Drop the page cache after the last session exits so free pages return to the host.
 trim_when_idle() {
   if grep -qs '^populated 1' "$delegated/sessions/cgroup.events"; then
     trim_in=2
@@ -88,7 +86,6 @@ setup_memory
 setup_cgroups
 setup_devices
 setup_graphics
-start_demo
 start_executor
 trim_in=0
 while sleep 1 && kill -0 "$executor" 2>/dev/null; do

@@ -1,14 +1,13 @@
-//! What a local VM's launcher tells its guest. It is on a read-only disk of its own.
+//! Typed configuration passed from the VM host launcher to the guest on a dedicated read-only disk.
 
 use std::{fmt, io::Read, net::SocketAddrV4};
 
 use anyhow::ensure;
 use serde::{Deserialize, Serialize};
 
-/// The size of the disk, which is padded with zeros.
 pub const DISK_BYTES: usize = 4096;
 
-/// A credential. Its value is left out of debug output.
+/// Credential redacted from `Debug` output.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(String);
@@ -32,21 +31,15 @@ impl fmt::Debug for Secret {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// The executor's bearer token.
     pub token: Secret,
-    /// Without it the guest encodes its video itself.
     pub host_video: Option<HostVideo>,
 }
 
-/// The host's encoder, which takes frames as textures the guest drew on the host's GPU.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostVideo {
-    /// Where the guest reaches the encoder.
     pub address: SocketAddrV4,
-    /// Opens a connection to the encoder.
     pub encoder_key: Secret,
-    /// Marks a texture as one of the compositor's.
     pub texture_key: Secret,
 }
 
@@ -55,7 +48,7 @@ impl Config {
         let mut disk = serde_json::to_vec(self)?;
         ensure!(
             disk.len() <= DISK_BYTES,
-            "the VM's configuration is too large"
+            "the VM configuration exceeds {DISK_BYTES} bytes"
         );
         disk.resize(DISK_BYTES, 0);
         Ok(disk)

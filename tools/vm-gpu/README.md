@@ -1,28 +1,28 @@
 # GPU-backed Linux VMs
 
-Chromium and Aperture run in a disposable Linux guest. The host supplies the GPU and encodes the video. For how to run it, see the [CLI guide](CLI.md).
+Chromium and Aperture run in a disposable Linux guest. The host provides the GPU and encodes video. See [CLI.md](CLI.md) for usage.
 
 ```text
 build.py host     → QEMU + graphics bridge + encoder
 build.py guest    → boot + session + Mesa + runner
                          ↓
-aperture run      → guest/init → guest/start → one executor → a runner per session
+aperture run --vm → guest/init → guest/start → aperture-executor → aperture-runner per session
 ```
 
-| To change… | Start here |
+| Area | Entry points |
 | --- | --- |
-| What gets downloaded and launched | [Runtime installer](../../crates/cli/src/run/runtime.rs) · [VM launcher](../../crates/cli/src/run/vm.rs) |
-| Windows graphics and encoders | [Host build](windows_host.py) · [VirGL bridge](winq4/README.md) |
-| Apple graphics and VideoToolbox | [Host build](macos-qemu/host.py) · [Optional HVF build](macos-qemu/reclaim.py) |
-| Linux kernel, drivers or disk contents | [Boot](guest/boot.py) · [Mesa](guest/mesa.py) · [Session and runner](guest/image.py) |
-| What runs at boot | [Init](guest/init) · [Start](guest/start) |
-| What the launcher tells the guest | [Configuration](../../crates/vm/src/lib.rs) |
+| Release installer and VM launcher | [runtime.rs](../../crates/cli/src/run/runtime.rs) · [vm.rs](../../crates/cli/src/run/vm.rs) · [linux.rs](../../crates/cli/src/run/vm/linux.rs) |
+| Windows host build and bridge | [windows_host.py](windows_host.py) · [winq4/README.md](winq4/README.md) |
+| macOS host build and encoder | [macos-qemu/host.py](macos-qemu/host.py) |
+| Guest kernel, Mesa, and SquashFS disks | [guest/boot.py](guest/boot.py) · [guest/mesa.py](guest/mesa.py) · [guest/image.py](guest/image.py) |
+| Guest boot scripts | [guest/init](guest/init) · [guest/start](guest/start) |
+| Host-to-guest config disk | [crates/vm/src/lib.rs](../../crates/vm/src/lib.rs) |
 
 ## Build a private release
 
-Build from the same checkout on each builder. [build.py](build.py) uses the Python 3.9+ standard library. The Windows cross-build also needs Python 3.12–3.14 for the pinned build tools. The builder chooses the target from the machine it runs on. Python is not needed to run a kit.
+Build all targets from the same checkout. [build.py](build.py) uses the Python 3.9+ standard library (the Windows cross-build also requires Python 3.12–3.14 for its pinned build tools). Target selection is automatic based on the builder host. Python is not required at runtime.
 
-| Builder | Host | Guest |
+| Builder | Host target | Guest target |
 | --- | --- | --- |
 | x86_64 Linux | Windows x64 | Linux amd64 |
 | Apple Silicon | macOS arm64 | — |
@@ -33,12 +33,16 @@ python3 tools/vm-gpu/build.py host --archive files
 python3 tools/vm-gpu/build.py guest --archive files
 ```
 
-Use the applicable command on each builder. Omit `--archive` to produce an unpacked kit or guest layers in a new directory. See the CI workflows for the [host](../../.github/workflows/vm-host.yml) and the [guest](../../.github/workflows/vm.yml) for dependencies and the [Windows](windows/README.md) and [Mac](macos-qemu/README.md) guides for manual assembly from an OCI image.
+Omit `--archive` to write an unpacked host kit or guest layer directories. See [.github/workflows/vm-host.yml](../../.github/workflows/vm-host.yml) and [.github/workflows/vm.yml](../../.github/workflows/vm.yml) for build dependencies.
 
-The guest build combines the Chromium-only Nix closure, Mesa and the verified Debian [boot packages](guest/packages.txt). For repeated builds, run `python3 tools/vm-gpu/build.py mesa DIR` once per architecture and set `APERTURE_VM_MESA_DIR` to that trusted directory. Keep both `mesa.sqfs` and `complete-paths`. CI caches them by architecture and graphics recipe.
+The guest build combines the Chromium-only Nix closure, Mesa, and pinned Debian [boot packages](guest/packages.txt). To reuse the Mesa layer across builds, run `python3 tools/vm-gpu/build.py mesa DIR` once per architecture and point `APERTURE_VM_MESA_DIR` at that directory (keeping both `mesa.sqfs` and `complete-paths`). CI caches this layer by architecture and recipe hash.
 
-Reuse an unchanged archive **byte for byte** under its new filename (`aperture-vm-<part>-<version>-<target>.tar.zst`). Repacking the same files can change metadata and therefore the digest. For a runner-only change, keep the previous host, boot, session and Mesa archives after checking that the runtime dependencies and protocols still match.
+Reuse unchanged archives **byte for byte** under the new versioned filename (`aperture-vm-<part>-<version>-<target>.tar.zst`) so digests remain identical and existing caches avoid re-downloading them.
 
-Collect the archives under `files/v<VERSION>/`, **regenerate** `SHA256SUMS` there with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS` and serve the `files/` directory over HTTPS. This is the same flat asset layout as GitHub Releases. Set `APERTURE_GPU_RELEASES` to the trusted base URL **without** the version directory. Use an exact version (the CLI's version by default). For local verification only, HTTP on 127.0.0.1 is accepted. A mirror is a source of executable code; checksums from the same server cannot protect against a malicious mirror. No credentials in the URL.
+Collect the archives under `files/v<VERSION>/`, regenerate `SHA256SUMS` with `sha256sum aperture-vm-*.tar.zst > SHA256SUMS`, and serve `files/` over HTTPS. Point `APERTURE_VM_RELEASES` at the base URL **without** the `v<VERSION>` suffix, and use an exact version (the CLI's version by default). Plain HTTP is accepted only on `127.0.0.1` for local testing. URLs must not contain credentials, queries, or fragments. Because a mirror serves executable code, use only a mirror you trust.
 
-Keep kits private. The CI workflow checks the archives but does not publish binaries. Redistribution requires the corresponding sources and notices.
+Keep kits private. CI verifies builds without publishing binaries; redistribution requires corresponding sources and license notices.
+
+## Linux CI host
+
+`crates/cli/src/run/vm/linux.rs` implements a minimal Linux KVM host backend so CI can boot and test the Linux guest image via `aperture run --vm --vm-files` (using `egl-headless` when a render node and QEMU GL display are available, or `-display none` otherwise). It is for CI and local guest testing; on Linux, use `aperture run` or `aperture run --gpu` directly.

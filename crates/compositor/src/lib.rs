@@ -50,8 +50,7 @@ pub struct Config {
     /// The layouts (DRM format modifiers) of RGBA buffers that whoever takes frames takes
     /// on the GPU: frames are drawn into such, where the GPU does, and stay there.
     pub frame_layouts: Vec<u64>,
-    /// In a VM whose host encodes video: what marks the textures of windows that someone
-    /// takes as [`HostTextures`].
+    /// Marks window textures for a VM host encoder while [`HostTextures`] is held.
     pub texture_key: Option<Secret>,
 }
 
@@ -120,13 +119,12 @@ pub struct Frame {
     /// Whether the window has drawn at the size it was given. A window that was given
     /// another size since it last drew still has the one before, until it draws again.
     pub sized: bool,
-    /// Tightly packed premultiplied RGBA. Empty for a frame that stayed on the GPU, as one
-    /// that is taken there does unless someone asked for the window's [`Pixels`].
+    /// Tightly packed premultiplied RGBA; empty when the frame stays on the GPU.
     pub rgba: Vec<u8>,
     /// The frame where it was drawn, when that is on the GPU and in a layout its takers
     /// take.
     pub buffer: Option<GpuBuffer>,
-    /// The frame on the VM's host, while someone holds the window's [`HostTextures`].
+    /// Texture ID on the VM host while [`HostTextures`] is held.
     pub texture: Option<HostTexture>,
     /// On the compositor's clock, which starts with it.
     pub time: Duration,
@@ -175,17 +173,13 @@ impl GpuBuffer {
 /// held.
 pub struct Pixels(#[allow(dead_code)] Arc<()>);
 
-/// A frame as a texture on the GPU of the VM's host, which is where the guest drew it. The
-/// host keeps the last few of each source.
+/// Identifies a rendered window texture on the VM host's GPU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostTexture {
-    /// The window, for as long as its [`HostTextures`] are held by anyone.
     pub source: u64,
-    /// Counted up from one.
     pub generation: u64,
 }
 
-/// What names a window's textures on the VM's host.
 pub(crate) struct Source {
     id: u64,
     published: AtomicU64,
@@ -194,7 +188,7 @@ pub(crate) struct Source {
 impl Source {
     fn new() -> Self {
         Self {
-            // Never zero: the version is among these bits.
+            // UUID v4 version bits guarantee a non-zero source ID.
             id: uuid::Uuid::new_v4().as_u64_pair().0,
             published: AtomicU64::new(0),
         }
@@ -208,8 +202,7 @@ impl Source {
     }
 }
 
-/// Held by one who has a window encoded on the VM's host; its frames are published there
-/// while it is held.
+/// Guard that keeps a window's frames published as textures to the VM host while held.
 pub struct HostTextures(#[allow(dead_code)] Arc<Source>);
 
 /// A window's frames: the latest one, replaced as the window changes, `None` until the window
@@ -473,14 +466,13 @@ impl Handle {
         self.call(move |state| state.read_back(window)).await?
     }
 
-    /// See [`HostTextures`]. The window's next frame comes at once, published, unless the
-    /// last one was. None where no host takes them.
+    /// Starts publishing window textures to the VM host and returns a guard, or `None` if
+    /// host texture publishing is disabled.
     pub async fn host_textures(&self, window: WindowId) -> Result<Option<HostTextures>, Error> {
         self.call(move |state| state.publish(window)).await?
     }
 
-    /// Publishes the window's latest frame again, as the host no longer has `lost`. Nothing
-    /// is done when there is a later frame than that.
+    /// Re-publishes the latest frame if `lost` is still the newest texture for `window`.
     pub fn republish(&self, window: WindowId, lost: HostTexture) {
         self.submit(move |state| state.republish(window, lost));
     }

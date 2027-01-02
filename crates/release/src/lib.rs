@@ -99,8 +99,8 @@ async fn nightly(client: &Client) -> anyhow::Result<String> {
     newest.context("no nightly release found")
 }
 
-/// A private staging directory beside the final installation. Never reuse leftovers
-/// from a terminated installer, even if the OS has recycled its PID.
+/// Staging directory beside the final destination; creates a fresh directory to avoid
+/// reusing leftovers even after PID recycling.
 struct Staging(PathBuf);
 
 impl Staging {
@@ -136,7 +136,6 @@ pub async fn unpack(client: &Client, version: &str, name: &str, into: &Path) -> 
     unpack_verified(client, &base, name, &digest, into).await
 }
 
-/// Fetch a release's manifest once for all files installed together.
 pub async fn checksums(client: &Client, base: &str) -> anyhow::Result<String> {
     let response = client
         .get(format!("{base}/SHA256SUMS"))
@@ -152,7 +151,7 @@ pub async fn checksums(client: &Client, base: &str) -> anyhow::Result<String> {
     Ok(response.text().await?)
 }
 
-/// The canonical digest can also serve as a directory name in a shared cache.
+/// Returns the lowercase 64-character SHA-256 digest for `name` from a `SHA256SUMS` manifest.
 pub fn checksum(sums: &str, name: &str) -> anyhow::Result<String> {
     let mut entries = sums.lines().filter_map(|line| {
         let (sum, file) = line.split_once(char::is_whitespace)?;
@@ -170,7 +169,7 @@ pub fn checksum(sums: &str, name: &str) -> anyhow::Result<String> {
     Ok(digest.to_ascii_lowercase())
 }
 
-/// Install a .tar.zst only after verifying its bytes against a trusted manifest.
+/// Downloads and unpacks a `.tar.zst` archive into `into` only after verifying its SHA-256.
 pub async fn unpack_verified(
     client: &Client,
     base: &str,
