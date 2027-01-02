@@ -22,6 +22,7 @@ use tracing::warn;
 use super::{
     backend::{self, Encoder, Outcome},
     encode::{Format, PipelinePool, Quality, VideoEncoder},
+    host::Codec,
 };
 
 /// Access units kept for a taker that falls behind; one that falls further misses some and
@@ -198,12 +199,12 @@ impl Streams {
     ) -> Result<(Frames, Option<Encoder>), aperture_compositor::Error> {
         let compositor = self.compositor.clone();
         let pool = self.pool.clone();
-        if key.format == Format::H264
+        if let Some(codec) = Codec::of(key.format)
             && let Some(host) = self.host.clone()
             && let Ok(Some(textures)) = compositor.host_textures(key.window).await
         {
             let frames = compositor.frames(key.window).await?;
-            let encoder = Encoder::on_host(host, compositor, key, pool, textures);
+            let encoder = Encoder::on_host(host, codec, compositor, key, pool, textures);
             return Ok((frames, Some(encoder)));
         }
         let encoder = VideoEncoder::try_new(key.format, key.quality, key.fps(), pool.clone())

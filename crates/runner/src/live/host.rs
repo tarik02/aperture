@@ -1,6 +1,6 @@
-//! H.264 from the encoder of the machine whose VM the session runs in. The guest draws its
+//! Video from the encoder of the machine whose VM the session runs in. The guest draws its
 //! windows on that machine's GPU, so the encoder there is only told which texture to take:
-//! no pixels pass through the guest. The protocol, APG3, is in `tools/vm-gpu/encode/README.md`.
+//! no pixels pass through the guest. The protocol, APG4, is in `tools/vm-gpu/encode/README.md`.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -19,7 +19,7 @@ use tokio::{
 };
 use tracing::info;
 
-use super::{backend::Outcome, stream::Key};
+use super::{backend::Outcome, encode::Format, stream::Key};
 
 /// The requests that may wait for their answers at once.
 pub(super) const OUTSTANDING: usize = 2;
@@ -29,8 +29,55 @@ const LARGEST_FRAME: usize = 16 << 20;
 /// A texture can be gone before the encoder gets to it. This many in a row are not coming.
 const MISSED_AT_MOST: usize = 8;
 
+/// The formats that the host encodes, by the numbers it has for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub(super) enum Codec {
+    H264 = 1,
+    H265 = 2,
+}
+
+impl Codec {
+    /// None for a format that only this machine encodes.
+    pub(super) fn of(format: Format) -> Option<Self> {
+        match format {
+            Format::H264 => Some(Self::H264),
+            Format::H265 => Some(Self::H265),
+            Format::FullChroma | Format::Vp9 | Format::Vp9FullChroma | Format::Av1 => None,
+        }
+    }
+
+    /// Whether decoding can start at the unit that begins with this byte; none for a unit that
+    /// is no part of a picture.
+    fn starts_decoding(self, header: u8) -> Option<bool> {
+        match self {
+            Self::H264 => match header & 31 {
+                5 => Some(true),
+                1..=4 => Some(false),
+                _ => None,
+            },
+            Self::H265 => match (header >> 1) & 63 {
+                16..=21 => Some(true),
+                0..=9 => Some(false),
+                _ => None,
+            },
+        }
+    }
+
+    /// Whether an Annex B access unit is a keyframe, which its first slice tells.
+    fn is_keyframe(self, data: &[u8]) -> anyhow::Result<bool> {
+        data.windows(4)
+            .find_map(|unit| match *unit {
+                [0, 0, 1, header] => self.starts_decoding(header),
+                _ => None,
+            })
+            .context("the host's frame has no picture")
+    }
+}
+
 pub(super) struct HostEncoder {
     host: HostVideo,
+    codec: Codec,
     compositor: Handle,
     key: Key,
     _textures: HostTextures,
@@ -44,12 +91,14 @@ pub(super) struct HostEncoder {
 impl HostEncoder {
     pub(super) fn new(
         host: HostVideo,
+        codec: Codec,
         compositor: Handle,
         key: Key,
         textures: HostTextures,
     ) -> Self {
         Self {
             host,
+            codec,
             compositor,
             key,
             _textures: textures,
@@ -78,6 +127,7 @@ impl HostEncoder {
             }
         };
         let request = Request {
+            codec: self.codec,
             size,
             fps: self.key.fps(),
             kbps: self.key.quality.bitrate_at(size).unwrap_or(0),
@@ -87,7 +137,7 @@ impl HostEncoder {
         connection.send(request).await?;
         if self.size != size {
             self.size = size;
-            info!(?size, quality = ?self.key.quality, "encoding on the host");
+            info!(codec = ?self.codec, ?size, quality = ?self.key.quality, "encoding on the host");
         }
         Ok(())
     }
@@ -106,7 +156,7 @@ impl HostEncoder {
             return Ok(Outcome::Missed);
         }
         self.missed = 0;
-        let keyframe = is_keyframe(&data)?;
+        let keyframe = self.codec.is_keyframe(&data)?;
         Ok(Outcome::Encoded { data, keyframe })
     }
 
@@ -118,6 +168,7 @@ impl HostEncoder {
 }
 
 struct Request {
+    codec: Codec,
     size: (u32, u32),
     fps: u32,
     /// None bounds the best quality: zero.
@@ -127,19 +178,21 @@ struct Request {
 }
 
 impl Request {
-    const LENGTH: usize = 36;
+    const LENGTH: usize = 40;
 
     fn to_bytes(&self) -> [u8; Self::LENGTH] {
         let mut bytes = [0; Self::LENGTH];
-        let (numbers, texture) = bytes.split_at_mut(20);
+        let (numbers, texture) = bytes.split_at_mut(24);
         let (width, height) = self.size;
         let keyframe = u32::from(self.keyframe);
-        for (field, number) in numbers
-            .as_chunks_mut()
-            .0
-            .iter_mut()
-            .zip([width, height, self.fps, self.kbps, keyframe])
-        {
+        for (field, number) in numbers.as_chunks_mut().0.iter_mut().zip([
+            self.codec as u32,
+            width,
+            height,
+            self.fps,
+            self.kbps,
+            keyframe,
+        ]) {
             *field = number.to_be_bytes();
         }
         for (field, number) in texture
@@ -172,7 +225,7 @@ impl Connection {
             .await?;
         let mut protocol = [0; 4];
         socket.read_exact(&mut protocol).await?;
-        ensure!(&protocol == b"APG3", "it speaks another protocol");
+        ensure!(&protocol == b"APG4", "it speaks another protocol");
         let (read, requests) = socket.into_split();
         let (sender, answers) = mpsc::channel(OUTSTANDING);
         let mut reader = JoinSet::new();
@@ -224,18 +277,4 @@ async fn read_answer(socket: &mut OwnedReadHalf) -> anyhow::Result<Vec<u8>> {
     let mut data = vec![0; length];
     socket.read_exact(&mut data).await.context(gone)?;
     Ok(data)
-}
-
-/// Whether the first slice of an Annex B access unit is one that decoding can start at.
-fn is_keyframe(data: &[u8]) -> anyhow::Result<bool> {
-    data.windows(4)
-        .find_map(|unit| match unit {
-            [0, 0, 1, header] => match header & 31 {
-                5 => Some(true),
-                1..=4 => Some(false),
-                _ => None,
-            },
-            _ => None,
-        })
-        .context("the host's frame has no picture")
 }
