@@ -77,7 +77,6 @@ def arguments() -> argparse.Namespace:
             command.add_argument('--archive', action='store_true', help='Write versioned tar.zst files')
     manual = commands.add_parser('from-oci', help='Pack a manually extracted session in this directory')
     manual.add_argument('platform', choices=['windows', 'macos'])
-    manual.add_argument('--runner', type=Path, help='Override the Linux runner at boot')
     return parser.parse_args()
 
 
@@ -86,7 +85,7 @@ def main() -> None:
     os.environ.update(LC_ALL='C', COPYFILE_DISABLE='1')
     os.umask(0o022)
     if args.command == 'from-oci':
-        image.from_oci('amd64' if args.platform == 'windows' else 'arm64', args.runner)
+        image.from_oci('amd64' if args.platform == 'windows' else 'arm64')
         return
 
     machine = platform.system(), platform.machine()

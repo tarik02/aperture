@@ -1050,10 +1050,10 @@
             pkgs.runCommand "aperture-vm-runner-${version}" { nativeBuildInputs = [ pkgs.makeWrapper ]; }
               ''
                 mkdir -p $out/bin $out/libexec
-                cp ${apertureUnwrapped}/bin/aperture-{runner,browser-shim,native-host} $out/libexec/
+                cp ${apertureUnwrapped}/bin/aperture-{executor,runner,browser-shim,native-host} $out/libexec/
                 ${wrapSession {
                   bin = "$out/libexec";
-                  program = "aperture-runner";
+                  program = "aperture-executor";
                   vm = true;
                 }}
               '';

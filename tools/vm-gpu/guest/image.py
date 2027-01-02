@@ -16,14 +16,9 @@ def nix_build(name: str, work: Path) -> Path:
     return link.resolve(strict=True)
 
 
-def check_runner(binary: Path) -> None:
-    run('grep', '-aq', 'APERTURE_BRIDGE_KEY', binary)
-
-
 def build_session(arch: str, graphics: Path, work: Path, dest: Path) -> None:
     session = nix_build('session', work)
     runner = nix_build('runner', work)
-    check_runner(runner / 'libexec/aperture-runner')
 
     root = work / 'root'
     for name in ('bin', 'data', 'tmp', 'run', 'nix/store'):
@@ -43,7 +38,7 @@ def build_session(arch: str, graphics: Path, work: Path, dest: Path) -> None:
 
     overlay = work / 'overlay'
     (overlay / 'bin').mkdir(parents=True)
-    (overlay / 'bin/aperture-runner').symlink_to(runner / 'bin/aperture-runner')
+    (overlay / 'bin/aperture-executor').symlink_to(runner / 'bin/aperture-executor')
     copy_store(overlay / 'nix/store', runner)
     squash(overlay, dest / 'runner/runner.sqfs')
 
@@ -67,19 +62,14 @@ def build(arch: str, dest: Path) -> None:
         boot.build(arch, packages, dest / 'boot')
 
 
-def from_oci(arch: str, runner: Path | None) -> None:
+def from_oci(arch: str) -> None:
     root = Path.cwd()
     session = root / 'root'
-    if not (session / 'bin/aperture-runner').is_symlink():
+    if not (session / 'bin/aperture-executor').is_symlink():
         raise ValueError('Expected an unpacked OCI session in root/')
-    if runner is None:
-        runner_binary, = session.glob('nix/store/*-aperture-unwrapped-*/bin/aperture-runner')
-    else:
-        runner_binary = runner
-    check_runner(runner_binary)
     packages = root / 'packages'
     graphics = root / 'graphics'
-    boot.build(arch, packages, root, runner)
+    boot.build(arch, packages, root)
     mesa.from_oci(arch, graphics, session, root)
     squash(session.resolve(), root / 'session.sqfs')
     files = [root / name for name in ('kernel', 'initrd', 'session.sqfs', 'mesa.sqfs')]

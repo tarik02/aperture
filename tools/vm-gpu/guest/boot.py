@@ -10,11 +10,10 @@ from pathlib import Path
 from build_support import ROOT, fetch, run
 
 GUEST = ROOT / 'guest'
-COMMON_MODULES = ['virtio_blk', 'virtio_net', 'virtio_gpu', 'squashfs', 'overlay', 'tun']
-MODULES = {
-    'amd64': [*COMMON_MODULES, 'zram'],
-    'arm64': ['virtio_pci', *COMMON_MODULES, 'of_pmem', 'nd_pmem', 'virtio_balloon', 'zram'],
-}
+MODULES = [
+    'virtio_pci', 'virtio_blk', 'virtio_net', 'virtio_gpu', 'virtio_balloon',
+    'squashfs', 'overlay', 'tun', 'zram',
+]
 
 
 def unpack_debian(arch: str, packages: Path, dest: Path) -> None:
@@ -34,13 +33,13 @@ def unpack_debian(arch: str, packages: Path, dest: Path) -> None:
             link.unlink()
 
 
-def install_modules(arch: str, packages: Path, kernel: str, dest: Path) -> None:
+def install_modules(packages: Path, kernel: str, dest: Path) -> None:
     if not (packages / 'lib').is_symlink():
         (packages / 'lib').symlink_to('usr/lib')
     run('depmod', '-b', packages, kernel)
     # init loads these by filename, so keep modprobe's dependency order.
     modules: dict[Path, None] = {}
-    for name in MODULES[arch]:
+    for name in MODULES:
         dependencies = subprocess.check_output(
             ['modprobe', '-d', packages, '-S', kernel, '--show-depends', name], text=True
         )
@@ -66,7 +65,7 @@ def pack_initrd(root: Path, dest: Path) -> None:
         run('gzip', '-n', '-9', stdin=archive, stdout=output)
 
 
-def build(arch: str, packages: Path, dest: Path, runner: Path | None = None) -> None:
+def build(arch: str, packages: Path, dest: Path) -> None:
     kernel, = (packages / 'usr/lib/modules').iterdir()
     image = packages / f'boot/vmlinuz-{kernel.name}' if arch == 'amd64' else kernel / 'vmlinuz'
     shutil.copyfile(image, dest / 'kernel')
@@ -78,8 +77,6 @@ def build(arch: str, packages: Path, dest: Path, runner: Path | None = None) -> 
         run('install', '-m755', packages / 'usr/bin/busybox', root / 'bin/busybox')
         (root / 'bin/sh').symlink_to('busybox')
         run('install', '-m755', GUEST / 'init', root / 'init')
-        run('install', '-m644', GUEST / 'pool', GUEST / 'tenant', GUEST / 'demo.html', root)
-        if runner:
-            run('install', '-m755', runner, root / 'new-runner')
-        install_modules(arch, packages, kernel.name, root / 'mods')
+        run('install', '-m644', GUEST / 'start', GUEST / 'demo.html', root)
+        install_modules(packages, kernel.name, root / 'mods')
         pack_initrd(root, dest / 'initrd')

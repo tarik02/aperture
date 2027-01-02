@@ -1,4 +1,5 @@
 #!/bin/sh
+# Assembles the guest's root from its disks, then goes on there with `start`.
 export PATH=/bin
 /bin/busybox --install -s /bin
 mount -t devtmpfs dev /dev
@@ -8,28 +9,11 @@ mount -t sysfs sys /sys
 trap 'echo "guest stopped"; poweroff -f' EXIT
 set -e
 
-read_options() {
-  arch=$(uname -m)
-  case $arch in
-    x86_64) console=ttyS0 ;;
-    aarch64) console=ttyAMA0 ;;
-    *) exit 1 ;;
-  esac
-
-  pool=
-  for opt in $(cat /proc/cmdline); do
-    case $opt in
-      pool=[123]) pool=${opt#pool=} ;;
-      pool=*) exit 1 ;;
-    esac
+load_modules() {
+  local module
+  for module in /mods/*.ko; do
+    insmod "$module"
   done
-}
-
-setup_network() {
-  ip link set lo up
-  ip link set eth0 up
-  ip addr add 10.0.2.15/24 dev eth0
-  ip route add default via 10.0.2.2
 }
 
 mount_layers() {
@@ -46,143 +30,23 @@ mount_layers() {
 }
 
 prepare_root() {
-  if [ -f /new-runner ]; then
-    for bin in nix/store/*-aperture-unwrapped-*/bin/aperture-runner; do
-      cp -f /new-runner "$bin"
-      chmod 755 "$bin"
-    done
-  fi
-
   mkdir -p demo dev sys proc usr/lib
   cp /demo.html demo/index.html
+  cp /start start
+  cp /bin/busybox bin/busybox
+  ln -sf busybox bin/sh
   mount --bind /dev dev
   mount --bind /sys sys
   mount -t proc proc proc
   mkdir -p dev/shm dev/pts
-  mount -t tmpfs tmpfs dev/shm
   mount -t devpts devpts dev/pts
-  mount -t tmpfs tmpfs data
-  mount -t tmpfs tmpfs tmp
-  chmod 1777 tmp dev/shm
-
-  cp /bin/busybox bin/busybox
-  ln -sf busybox bin/sh
-  echo 'nameserver 10.0.2.3' >etc/resolv.conf
+  mount -t tmpfs -o mode=1777 tmpfs dev/shm
+  mount -t tmpfs -o mode=1777 tmpfs tmp
+  mount -t tmpfs -o mode=700,uid=65534,gid=65534 tmpfs data
 }
 
-setup_pool() {
-  cp /pool /tenant .
-  chmod 600 /dev/vdc
-  chmod 666 /dev/dri/renderD128
-  if [ "$arch" = aarch64 ]; then
-    export APERTURE_VM_HZ=60
-  fi
-}
-
-read_field() {
-  dd if=/dev/vdc bs=1 skip="$1" count="$2" 2>/dev/null
-}
-
-read_encoder() {
-  local port bridge
-  port=$(read_field 64 5)
-  case $port in
-    00000) return 0 ;;
-    [0-9][0-9][0-9][0-9][0-9]) [ "$port" -le 65535 ] ;;
-    *) exit 1 ;;
-  esac
-
-  APERTURE_ENCODER_KEY=$(read_field 69 64 | tr -cd '0-9a-fA-F')
-  [ "${#APERTURE_ENCODER_KEY}" = 64 ]
-  export APERTURE_HOST_ENCODER=$port APERTURE_ENCODER_KEY
-  bridge=$(read_field 133 64 | tr -cd '0-9a-f')
-  if [ "${#bridge}" = 64 ]; then
-    export APERTURE_BRIDGE_KEY=$bridge
-  fi
-}
-
-setup_arm_frames() {
-  if [ -n "$APERTURE_BRIDGE_KEY" ]; then
-    export APERTURE_VM_HZ=60
-  elif [ -b /dev/pmem0 ]; then
-    chown 65534:65534 /dev/pmem0
-    export APERTURE_FRAME_DEVICE=/dev/pmem0 APERTURE_VM_PIXMAN=1
-    export APERTURE_VM_HZ=180 APERTURE_ENCODER_APM2=1
-  fi
-}
-
-setup_single_session() {
-  head -c 64 /dev/vdc | tr -cd '0-9a-fA-F' >data/token
-  [ "$(wc -c <data/token)" -eq 64 ]
-  if [ "$arch" = aarch64 ]; then
-    unset APERTURE_BRIDGE_KEY
-  fi
-  read_encoder
-  if [ "$arch" = aarch64 ]; then
-    setup_arm_frames
-  fi
-  chmod 600 data/token
-  chown 65534:65534 data data/token /dev/dri/renderD128
-}
-
-configure_arm_chromium() {
-  local wrapper=$1
-  if [ -n "$pool" ] || [ -n "$APERTURE_BRIDGE_KEY" ]; then
-    sed -i '2iset -- "$@" --use-gl=angle --disable-software-rasterizer --disable-gpu-rasterization' "$wrapper"
-  else
-    sed -i '2iset -- "${@/--use-angle=gles-egl/--use-angle=vulkan}" --disable-software-rasterizer --disable-vulkan-surface --disable-angle-features=supportsIncrementalPresent' "$wrapper"
-  fi
-  sed -i "2iexport VIRGL_DEBUG=nocoherent VK_DRIVER_FILES=$VK_DRIVER_FILES VK_ICD_FILENAMES=$VK_DRIVER_FILES" "$wrapper"
-}
-
-setup_graphics() {
-  local mesa wrapper
-  mesa=$(echo /graphics/nix/store/*-mesa-26.* | cut -d/ -f3-)
-  export __EGL_VENDOR_LIBRARY_FILENAMES=/$mesa/share/glvnd/egl_vendor.d/50_mesa.json
-  export GBM_BACKENDS_PATH=/$mesa/lib/gbm
-  export VIRGL_DEBUG=nocoherent
-  if [ "$arch" = aarch64 ]; then
-    export VK_DRIVER_FILES=/$mesa/share/vulkan/icd.d/virtio_icd.aarch64.json
-  fi
-  for wrapper in nix/store/*aperture-chromium*/bin/chromium; do
-    case $arch in
-      x86_64) sed -i '2iexport VIRGL_DEBUG=nocoherent' "$wrapper" ;;
-      aarch64) configure_arm_chromium "$wrapper" ;;
-    esac
-  done
-}
-
-start_guest() {
-  export HOME=/tmp APERTURE_DATA=/data APERTURE_RUNTIME_DIR=/tmp/run
-  export APERTURE_EGRESS_ALLOW=127.0.0.2 APERTURE_LISTEN=10.0.2.15:7900
-  export APERTURE_FEATURES=uploads,downloads,recordings,mcp,cdp,devtools,clipboard
-  if [ -n "$pool" ]; then
-    exec switch_root /guest /bin/sh /pool "$pool" "$console"
-  fi
-
-  ls -l /dev/dri
-  echo "Starting Aperture with $__EGL_VENDOR_LIBRARY_FILENAMES"
-  exec switch_root /guest /bin/busybox su -p -s /bin/sh nobody -c '
-    cd /tmp
-    /bin/busybox httpd -h /demo -p 127.0.0.2:8081
-    exec /bin/aperture-runner serve
-  '
-}
-
-for module in /mods/*.ko; do
-  insmod "$module"
-done
-read_options
-if [ -z "$pool" ]; then
-  setup_network
-fi
+load_modules
 mount_layers
 cd /guest
 prepare_root
-if [ -n "$pool" ]; then
-  setup_pool
-else
-  setup_single_session
-fi
-setup_graphics
-start_guest
+exec switch_root /guest /bin/sh /start
