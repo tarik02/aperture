@@ -1,4 +1,5 @@
 #pragma once
+#include "header.h"
 #include "protocol.h"
 #include <CoreVideo/CoreVideo.h>
 
@@ -16,10 +17,8 @@ bool encoder_submit(Encoder *encoder, CVPixelBufferRef surface, bool keyframe);
 // it. False when the encoder failed.
 bool encoder_take(Encoder *encoder, const unsigned char **data, uint32_t *length, bool *keyframe);
 
-// Writes a sequence parameter set that says that no frame is reordered. 0 when it is not one that
-// this knows.
-enum { HEADER_MOST = 128 };
-size_t header_without_reordering(const uint8_t *sps, size_t length, uint8_t to[HEADER_MOST]);
-
 // BGRA to BT.709 NV12 on the GPU.
 int apv_convert(CVPixelBufferRef from, CVPixelBufferRef to);
+
+// Keeps macOS from throttling a headless process.
+void apv_keep_awake(void);

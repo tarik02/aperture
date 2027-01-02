@@ -1,7 +1,5 @@
 name: GPU host
 
-# Apart from the guest's, for changes of the VM's own files alone: the Mac's kit is made of a
-# release of somebody else's, which fails the build when it changes.
 on:
   workflow_dispatch:
   pull_request:
@@ -16,29 +14,100 @@ concurrency:
   group: vm-host-${{ github.ref }}
   cancel-in-progress: true
 
-# Build and check the archives, which are not handed out: QEMU needs its sources beside it.
+# Build and verify host kits. Any short-lived test artifact bundles the corresponding
+# upstream sources and Aperture patches alongside the archive.
 jobs:
-  host:
-    name: GPU host (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-amd64
-            runner: ubuntu-24.04
-          - platform: darwin-arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+  windows:
+    name: GPU host (windows-amd64)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Install Windows cross-build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip patch pkgconf python3-venv xz-utils zstd
-      - name: Install zstd if missing
-        if: runner.os == 'macOS'
-        run: command -v zstd || brew install zstd
       - name: Build QEMU and encoder kit
         run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"
+
+  macos-bridge-tests:
+    name: macOS bridge C tests (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Run header.c and protocol.h unit tests
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I tools/vm-gpu \
+            tools/vm-gpu/macos-qemu/header.c tools/vm-gpu/macos-qemu/test_header.c \
+            -lm -o "$RUNNER_TEMP/test_header"
+          "$RUNNER_TEMP/test_header"
+
+  macos:
+    name: GPU host (darwin-arm64)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install build tools
+        run: |
+          for tool in meson ninja pkgconf zstd; do
+            command -v "$tool" >/dev/null || MISSING="$MISSING $tool"
+          done
+          if [ -n "${MISSING:-}" ]; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install $MISSING
+          fi
+      - name: Record toolchain key
+        id: toolchain
+        run: |
+          id="$(xcrun --show-sdk-version)-$(xcrun clang --version | head -1 | shasum -a 256 | cut -c1-12)"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "toolchain=$id"
+      - uses: actions/cache@v6.1.0
+        id: angle-cache
+        with:
+          path: ${{ runner.temp }}/angle
+          key: vm-host-angle-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/macos-qemu/host.py') }}
+      - name: Build ANGLE from pinned commits
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          PYTHONPATH=tools/vm-gpu python3 -B tools/vm-gpu/macos-qemu/host.py \
+            --stage angle "$RUNNER_TEMP/angle"
+      - uses: actions/cache@v6.1.0
+        id: qemu-cache
+        with:
+          path: |
+            ${{ runner.temp }}/qemu
+            ${{ runner.temp }}/sources
+          key: vm-host-qemu-darwin-arm64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('tools/vm-gpu/sources.json', 'tools/vm-gpu/patches/qemu/001*.patch', 'tools/vm-gpu/patches/virglrenderer/*.patch', 'tools/vm-gpu/patches/libslirp/*.patch', 'tools/vm-gpu/macos-qemu/host.py') }}
+      - name: Build QEMU, virglrenderer, and dependencies from pinned sources
+        if: steps.qemu-cache.outputs.cache-hit != 'true'
+        env:
+          APERTURE_MACOS_ANGLE_DIR: ${{ runner.temp }}/angle
+          APERTURE_MACOS_SOURCES_DIR: ${{ runner.temp }}/sources
+        run: |
+          PYTHONPATH=tools/vm-gpu python3 -B tools/vm-gpu/macos-qemu/host.py \
+            --stage qemu "$RUNNER_TEMP/qemu"
+      - name: Build bridge and assemble verified host kit
+        env:
+          APERTURE_MACOS_ANGLE_DIR: ${{ runner.temp }}/angle
+          APERTURE_MACOS_QEMU_DIR: ${{ runner.temp }}/qemu
+        run: |
+          python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"
+          ls -lh "$RUNNER_TEMP/files"/v*/*
+      - name: Stage corresponding sources alongside test artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact/sources/aperture"
+          cp "$RUNNER_TEMP/files"/v*/aperture-vm-host-*.tar.zst "$RUNNER_TEMP/artifact/"
+          cp "$RUNNER_TEMP/files"/v*/SHA256SUMS "$RUNNER_TEMP/artifact/"
+          cp -r "$RUNNER_TEMP/sources"/* "$RUNNER_TEMP/artifact/sources/"
+          cp tools/vm-gpu/sources.json tools/vm-gpu/build_support.py tools/vm-gpu/protocol.h \
+            "$RUNNER_TEMP/artifact/sources/aperture/"
+          cp -r tools/vm-gpu/patches tools/vm-gpu/macos-qemu "$RUNNER_TEMP/artifact/sources/aperture/"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vm-host-darwin-arm64
+          path: ${{ runner.temp }}/artifact
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
