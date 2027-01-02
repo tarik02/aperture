@@ -1,32 +1,29 @@
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
-@@ -714,6 +714,7 @@
-    struct list_head head;
+@@ -61,6 +61,7 @@
+ #include "virgl_resource.h"
+ #include "virglrenderer.h"
+ #include "virgl_protocol.h"
++#include "producer.h"
 
-    virgl_gl_context gl_context;
-+   struct apv_gpu *apv;
+ #include "util/os_file.h"
 
-    int sub_ctx_id;
-
-@@ -8040,6 +8041,9 @@
+@@ -8040,6 +8041,7 @@
  static void vrend_destroy_sub_context(struct vrend_sub_context *sub)
  {
     vrend_clicbs->make_current(sub->gl_context);
-+   extern void apv_destroy(struct apv_gpu *);
-+   if (sub->apv)
-+      apv_destroy(sub->apv);
++   apv_forget(sub);
 
     if (has_feature(feat_images)) {
        for (int shader_type = PIPE_SHADER_VERTEX;
-@@ -14080,6 +14084,13 @@
+@@ -14080,6 +14082,12 @@
 
  void vrend_context_emit_string_marker(struct vrend_context *ctx, GLsizei length, const char * message)
  {
-+    if (length >= 5 && !memcmp(message, "APV1:", 5)) {
-+        extern void apv_marker(struct apv_gpu **, const char *, GLuint, unsigned, unsigned);
++    if (length >= 5 && !memcmp(message, "APV2:", 5)) {
 +        struct vrend_surface *s = ctx->sub ? ctx->sub->surf[0] : NULL;
-+        if (length == 86 && s && s->texture && ctx->sub->nr_cbufs == 1)
-+            apv_marker(&ctx->sub->apv, message, ctx->sub->fb_id, u_minify(s->texture->base.width0, s->level), ctx->sub->fb_height);
++        if (s && s->texture && ctx->sub->nr_cbufs == 1)
++            apv_marker(ctx->sub, message, length, ctx->sub->fb_id, u_minify(s->texture->base.width0, s->level), ctx->sub->fb_height);
 +        return;
 +    }
      VREND_DEBUG(dbg_khr, ctx, "MARKER: '%.*s'\n", length, message);

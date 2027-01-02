@@ -1,4 +1,4 @@
-"""Cross-build the APG1 bridge and assemble a private WINQ Windows host kit."""
+"""Cross-build the graphics bridge and encoder, and assemble a private WINQ host kit for Windows."""
 
 from __future__ import annotations
 
@@ -13,7 +13,9 @@ from build_support import ROOT, checksum, copy_files, fetch, run, write_checksum
 
 WINDOWS = ROOT / 'windows'
 WINQ4 = ROOT / 'winq4'
-ENCODER = (ROOT / 'encode/windows.c', ROOT / 'encode/server.c')
+ENCODER = ROOT / 'encode'
+PROTOCOL = ROOT / 'protocol.h'
+BRIDGE = ('producer.c', 'producer.h', 'bridge.h', 'exports.def')
 WINQ = 'try-omarchy-windows-1.0.0'
 DLL = 'libvirglrenderer-1.dll'
 HELPER = 'host-encoder.exe'
@@ -26,18 +28,10 @@ def download(group: str, dest: Path) -> None:
 
 
 def build_helper(dest: Path, env: dict[str, str]) -> None:
-    encode = dest / 'encode'
-    copy_files(encode, *ENCODER)
-    run('patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', WINQ4 / 'helper.patch', cwd=encode)
-    if (
-        '"APG1"' not in (encode / 'server.c').read_text()
-        or 'copy_generation' not in (encode / 'windows.c').read_text()
-    ):
-        raise ValueError('Missing APG1 encoder changes')
     run(
-        'x86_64-w64-mingw32-clang', '-O3', '-Wall', '-Iencode', '-I', WINQ4,
-        'encode/windows.c', 'encode/server.c', '-lbcrypt', '-ld3d11', '-ldxgi', '-ldxguid', '-lws2_32',
-        '-o', HELPER, cwd=dest, env=env,
+        'x86_64-w64-mingw32-clang', '-O3', '-Wall', '-Wno-missing-braces', '-Iencode', '-I', ROOT, '-I', WINQ4,
+        *sorted(ENCODER.glob('*.c')), '-lbcrypt', '-ld3d11', '-ldxgi', '-ldxguid', '-lws2_32', '-lwinmm',
+        '-lmfplat', '-lmfuuid', '-lstrmiids', '-lole32', '-o', HELPER, cwd=dest, env=env,
     )
 
 
@@ -56,7 +50,7 @@ def prepare_renderer(dest: Path) -> None:
     patches = sorted((dest / 'virglrenderer').glob('*.patch'))
     for patch in [*patches, WINQ4 / 'renderer.patch']:
         run('patch', '--batch', '--forward', '-p1', '-i', patch, cwd=src)
-    copy_files(src / 'src', WINQ4 / 'producer.c', WINQ4 / 'bridge.h', WINQ4 / 'exports.def')
+    copy_files(src / 'src', PROTOCOL, *(WINQ4 / name for name in BRIDGE))
 
 
 def build_renderer(dest: Path, env: dict[str, str]) -> None:
@@ -112,13 +106,12 @@ def licenses(kit: Path, out: Path, llvm: Path) -> None:
 
 def provenance(kit: Path) -> None:
     dest = kit / 'provenance/aperture'
-    copy_files(dest, WINDOWS / 'SOURCES.txt', ROOT / 'windows_host.py', ROOT / 'build_support.py')
-    copy_files(dest / 'windows', WINDOWS / 'inputs.json')
-    copy_files(dest / 'encode', *ENCODER)
-    sources = (
-        'bridge.h', 'consumer.h', 'producer.c', 'helper.patch', 'renderer.patch',
-        'exports.def', 'cross', 'requirements.txt',
+    copy_files(
+        dest, WINDOWS / 'SOURCES.txt', PROTOCOL, ROOT / 'windows_host.py', ROOT / 'build_support.py',
     )
+    copy_files(dest / 'windows', WINDOWS / 'inputs.json')
+    copy_files(dest / 'encode', *ENCODER.iterdir())
+    sources = (*BRIDGE, 'renderer.patch', 'cross', 'requirements.txt')
     copy_files(dest / 'winq4', *(WINQ4 / name for name in sources))
     write_checksums(kit, [kit / 'bin' / DLL, kit / HELPER], dest / 'SHA256SUMS')
 
