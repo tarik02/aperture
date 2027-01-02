@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.26](https://github.com/tarik02/aperture/compare/v1.0.0-beta.25...v1.0.0-beta.26) (2027-01-02)
+
+
+### Bug Fixes
+
+* **runner:** show NVENC's frames without delay ([#403](https://github.com/tarik02/aperture/issues/403)) ([9ae32b8](https://github.com/tarik02/aperture/commit/9ae32b8e83e8a592e3cf9860ef2bbcb67c9c059d))
+
 ## [1.0.0-beta.25](https://github.com/tarik02/aperture/compare/v1.0.0-beta.24...v1.0.0-beta.25) (2027-01-01)
 
 
