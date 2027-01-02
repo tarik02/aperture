@@ -1,0 +1,1711 @@
+diff --git a/src/meson.build b/src/meson.build
+index 4e0bf7b..83c8f4c 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -157,7 +157,7 @@ proxy_sources = [
+ 
+ if host_machine.system() == 'windows'
+   video_sources = [
+-     'vrend/virgl_video_win32.c',
++     'vrend/virgl_video_nvenc.c',
+      'vrend/vrend_video.c',
+   ]
+ else
+diff --git a/src/producer.c b/src/producer.c
+index fd5211a..5fa51b8 100644
+--- a/src/producer.c
++++ b/src/producer.c
+@@ -298,7 +298,21 @@ void apv_marker(const void *owner, const char *message, size_t length, GLuint fr
+     Ring *ring = &gpu.bridge.shared->rings[n];
+     if ((LONG64)texture.generation <= ring->latest)
+         return;
++    static double sum, longest;
++    static int count;
++    LARGE_INTEGER rate, began, ended;
++    QueryPerformanceFrequency(&rate);
++    QueryPerformanceCounter(&began);
+     publish(n, framebuffer, width, height, (LONG64)texture.generation);
++    QueryPerformanceCounter(&ended);
++    double took = (ended.QuadPart - began.QuadPart) * 1e3 / rate.QuadPart;
++    sum += took;
++    longest = took > longest ? took : longest;
++    if (++count == 300) {
++        fprintf(stderr, "APV2 held: %.2f ms a picture, longest %.2f ms\n", sum / count, longest);
++        fflush(stderr);
++        sum = longest = count = 0;
++    }
+     // Also when it was lost, for nobody to wait for it.
+     InterlockedExchange64(&ring->latest, (LONG64)texture.generation);
+ }
+diff --git a/src/vrend/virgl_video.h b/src/vrend/virgl_video.h
+index 2e11d79..54616a9 100644
+--- a/src/vrend/virgl_video.h
++++ b/src/vrend/virgl_video.h
+@@ -145,39 +145,6 @@ void virgl_video_destroy_buffer(struct virgl_video_buffer *buffer);
+ uint32_t virgl_video_buffer_id(const struct virgl_video_buffer *buffer);
+ void *virgl_video_buffer_opaque_data(struct virgl_video_buffer *buffer);
+ 
+-/*
+- * Windows D3D11-backed readback helper. On backends that cannot export a
+- * dmabuf (like the Windows D3D11 Video Decoder) the decode_completed callback
+- * delivers a virgl_video_dma_buf with plane fds set to -1. The caller is
+- * expected to obtain the actual CPU-visible pixel data through this helper.
+- *
+- * On success:
+- *  - planes_out[i]   receives a pointer to plane i's pixel data (valid until
+- *                    the next begin_frame/end_frame/decode_bitstream call on
+- *                    this buffer).
+- *  - pitches_out[i]  receives the row stride in bytes for plane i.
+- *  - returns the number of valid planes (typically 2 for NV12).
+- *
+- * Returns 0 when the underlying backend does not support CPU readback (e.g.,
+- * the libva implementation on Linux). That lets a single vrend_video.c file
+- * be written to gracefully fall back to the dmabuf path.
+- */
+-unsigned virgl_video_buffer_cpu_readback(struct virgl_video_buffer *buffer,
+-                                         void *planes_out[4],
+-                                         uint32_t pitches_out[4]);
+-
+-/*
+- * Called by the encode upload path on Windows: vrend_video.c hands in
+- * NV12-laid-out CPU bytes (Y plane followed by interleaved UV) for the
+- * given buffer; the backend latches them for the next encoder submission.
+- *
+- * Returns 0 on success, -1 on failure. On POSIX (libva) the backend uses a
+- * DMA-BUF path instead and ignores this call, returning 0 unconditionally.
+- */
+-int virgl_video_buffer_cpu_writeback(struct virgl_video_buffer *buf,
+-                                     const void *nv12_data,
+-                                     uint32_t nv12_size);
+-
+ int virgl_video_begin_frame(struct virgl_video_codec *codec,
+                             struct virgl_video_buffer *target);
+ int virgl_video_decode_bitstream(struct virgl_video_codec *codec,
+@@ -192,5 +159,14 @@ int virgl_video_encode_bitstream(struct virgl_video_codec *codec,
+ int virgl_video_end_frame(struct virgl_video_codec *codec,
+                           struct virgl_video_buffer *target);
+ 
++#define VIRGL_VIDEO_SLOTS 4
++typedef void (*virgl_video_take)(void *arg, const void *data, unsigned size);
++typedef void (*virgl_video_done)(void *arg, bool good);
++/* Ends the picture, and tells on a thread of its own what came of it. */
++int virgl_video_submit_to(struct virgl_video_codec *codec, virgl_video_take take, virgl_video_done done, void *arg);
++/* GL's textures for the planes of the next picture, between these two. */
++bool virgl_video_lock_planes(struct virgl_video_codec *codec, unsigned names[2]);
++void virgl_video_unlock_planes(struct virgl_video_codec *codec, bool drawn);
++
+ #endif /* VIRGL_VIDEO_H */
+ 
+diff --git a/src/vrend/virgl_video_nvenc.c b/src/vrend/virgl_video_nvenc.c
+new file mode 100644
+index 0000000..46c0296
+--- /dev/null
++++ b/src/vrend/virgl_video_nvenc.c
+@@ -0,0 +1,711 @@
++/* NVENC for virgl_video.h: H.264 from the guest's planes without their pixels passing through
++ * the CPU. vrend_video.c copies each plane into a texture that GL shares with D3D11; two draws
++ * join them to the NV12 that NVENC reads. A proof of concept: constrained baseline, no decoding. */
++#define COBJMACROS
++#include <winsock2.h>
++#include <windows.h>
++#include <d3d11_4.h>
++#include <d3dcompiler.h>
++#include <dxgi1_2.h>
++#include <epoxy/gl.h>
++#include <epoxy/wgl.h>
++#include <process.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include "nvEncodeAPI.h"
++
++#include "pipe/p_video_state.h"
++#include "virgl_hw.h"
++#include "virgl_util.h"
++#include "virgl_video.h"
++#include "virgl_video_hw.h"
++
++struct virgl_video_buffer {
++    void *opaque;
++};
++
++struct settings {
++    unsigned width, height, fps, kbps;
++    unsigned qp_i, qp_p; /* without a bitrate */
++};
++
++/* A picture on its way: from VirGL's thread to the encoder's, and back to the pool. */
++struct slot {
++    ID3D11Texture2D *nv12;
++    ID3D11RenderTargetView *views[2];
++    NV_ENC_REGISTERED_PTR registered;
++    struct settings settings;
++    bool idr, busy;
++    virgl_video_take take;
++    virgl_video_done done;
++    void *arg;
++};
++
++struct virgl_video_codec {
++    enum pipe_video_profile profile;
++    unsigned width, height;
++    void *opaque;
++    struct settings settings;
++    bool idr, uploaded;
++
++    /* What GL copies the guest's planes into: luma and chroma. */
++    ID3D11Texture2D *planes[2];
++    ID3D11ShaderResourceView *sources[2];
++    HANDLE objects[2];
++    GLuint names[2];
++    bool locked;
++
++    /* Of the encoder's thread while it runs. */
++    void *session;
++    NV_ENC_OUTPUT_PTR output;
++    NV_ENC_CONFIG config;
++    NV_ENC_INITIALIZE_PARAMS parameters;
++    struct settings running;
++    uint64_t index;
++
++    struct slot slots[VIRGL_VIDEO_SLOTS];
++    unsigned next, taken;
++    HANDLE thread;
++    CRITICAL_SECTION lock;
++    CONDITION_VARIABLE changed;
++    unsigned waiting;
++    bool stop;
++};
++
++static struct {
++    struct virgl_video_callbacks *callbacks;
++    ID3D11Device *device;
++    ID3D11DeviceContext *context;
++    ID3D11VertexShader *triangle;
++    ID3D11PixelShader *copies[2];
++    HANDLE interop;
++    PFNWGLDXOPENDEVICENVPROC open;
++    PFNWGLDXCLOSEDEVICENVPROC close;
++    PFNWGLDXREGISTEROBJECTNVPROC attach;
++    PFNWGLDXUNREGISTEROBJECTNVPROC detach;
++    PFNWGLDXLOCKOBJECTSNVPROC lock;
++    PFNWGLDXUNLOCKOBJECTSNVPROC unlock;
++    NV_ENCODE_API_FUNCTION_LIST api;
++} gpu;
++
++static bool failed(const char *what, unsigned long code)
++{
++    fprintf(stderr, "virgl NVENC: %s failed: %lx\n", what, code);
++    return false;
++}
++
++#define TRY(call)                          \
++    do {                                   \
++        HRESULT status_ = (call);          \
++        if (FAILED(status_))               \
++            return failed(#call, status_); \
++    } while (0)
++
++#define TRY_NV(call)                       \
++    do {                                   \
++        NVENCSTATUS status_ = (call);      \
++        if (status_ != NV_ENC_SUCCESS)     \
++            return failed(#call, status_); \
++    } while (0)
++
++static bool load_interop(void)
++{
++#define LOAD(field, name) ((gpu.field = (__typeof__(gpu.field))wglGetProcAddress(name)) != NULL)
++    return LOAD(open, "wglDXOpenDeviceNV") && LOAD(close, "wglDXCloseDeviceNV") &&
++           LOAD(attach, "wglDXRegisterObjectNV") && LOAD(detach, "wglDXUnregisterObjectNV") &&
++           LOAD(lock, "wglDXLockObjectsNV") && LOAD(unlock, "wglDXUnlockObjectsNV");
++#undef LOAD
++}
++
++static bool load_nvenc(void)
++{
++    HMODULE library = LoadLibraryExW(L"nvEncodeAPI64.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++    typedef NVENCSTATUS(NVENCAPI * Create)(NV_ENCODE_API_FUNCTION_LIST *);
++    Create create = library ? (Create)(void *)GetProcAddress(library, "NvEncodeAPICreateInstance") : NULL;
++
++    gpu.api.version = NV_ENCODE_API_FUNCTION_LIST_VER;
++    return create && create(&gpu.api) == NV_ENC_SUCCESS;
++}
++
++/* The adapter that GL draws on, which need not be the first nor the one with the display. */
++static bool make_device(void)
++{
++    PFNGLGETUNSIGNEDBYTEVEXTPROC get = (PFNGLGETUNSIGNEDBYTEVEXTPROC)(void *)wglGetProcAddress("glGetUnsignedBytevEXT");
++    IDXGIFactory1 *factory;
++    IDXGIAdapter1 *adapter;
++    LUID wanted;
++
++    if (!get || !epoxy_has_gl_extension("GL_EXT_memory_object_win32"))
++        return failed("looking for the adapter of GL", 0);
++    get(GL_DEVICE_LUID_EXT, (GLubyte *)&wanted);
++    TRY(CreateDXGIFactory1(&IID_IDXGIFactory1, (void **)&factory));
++    for (UINT i = 0; !gpu.device && IDXGIFactory1_EnumAdapters1(factory, i, &adapter) == S_OK; i++) {
++        DXGI_ADAPTER_DESC1 description;
++        if (SUCCEEDED(IDXGIAdapter1_GetDesc1(adapter, &description)) &&
++            !memcmp(&description.AdapterLuid, &wanted, sizeof(wanted)) &&
++            SUCCEEDED(D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0,
++                                        D3D11_SDK_VERSION, &gpu.device, NULL, &gpu.context)))
++            fprintf(stderr, "virgl NVENC: on %ls\n", description.Description);
++        IDXGIAdapter1_Release(adapter);
++    }
++    IDXGIFactory1_Release(factory);
++    if (!gpu.device)
++        return failed("making a device on the adapter of GL", 0);
++
++    /* NVENC uses the same device on threads of its own. */
++    ID3D11Multithread *threads;
++    TRY(ID3D11DeviceContext_QueryInterface(gpu.context, &IID_ID3D11Multithread, (void **)&threads));
++    ID3D11Multithread_SetMultithreadProtected(threads, TRUE);
++    ID3D11Multithread_Release(threads);
++    return true;
++}
++
++static bool make_shaders(void)
++{
++    static const char source[] =
++        "Texture2D<float4> plane : register(t0);\n"
++        "float4 triangle_(uint n : SV_VertexID) : SV_Position {\n"
++        "    return float4(float2(n << 1 & 2, n & 2) * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
++        "float luma(float4 at : SV_Position) : SV_Target { return plane.Load(int3(at.xy, 0)).r; }\n"
++        "float2 chroma(float4 at : SV_Position) : SV_Target { return plane.Load(int3(at.xy, 0)).rg; }\n";
++    static const char *const names[] = {"triangle_", "luma", "chroma"};
++    HMODULE library = LoadLibraryExW(L"d3dcompiler_47.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++    pD3DCompile compile = library ? (pD3DCompile)(void *)GetProcAddress(library, "D3DCompile") : NULL;
++    ID3DBlob *code[3];
++
++    if (!compile)
++        return failed("loading d3dcompiler_47.dll", GetLastError());
++    for (int i = 0; i < 3; i++)
++        TRY(compile(source, sizeof(source) - 1, NULL, NULL, NULL, names[i], i ? "ps_5_0" : "vs_5_0", 0, 0, &code[i], NULL));
++    TRY(ID3D11Device_CreateVertexShader(gpu.device, ID3D10Blob_GetBufferPointer(code[0]),
++                                        ID3D10Blob_GetBufferSize(code[0]), NULL, &gpu.triangle));
++    for (int i = 0; i < 2; i++)
++        TRY(ID3D11Device_CreatePixelShader(gpu.device, ID3D10Blob_GetBufferPointer(code[i + 1]),
++                                           ID3D10Blob_GetBufferSize(code[i + 1]), NULL, &gpu.copies[i]));
++    for (int i = 0; i < 3; i++)
++        ID3D10Blob_Release(code[i]);
++    return true;
++}
++
++int virgl_video_init(int drm_fd, struct virgl_video_callbacks *cbs, unsigned int flags)
++{
++    (void)drm_fd;
++    (void)flags;
++    if (!load_interop()) {
++        failed("looking for WGL_NV_DX_interop2", GetLastError());
++        return -1;
++    }
++    if (!load_nvenc() || !make_device() || !make_shaders())
++        return -1;
++    gpu.interop = gpu.open(gpu.device);
++    if (!gpu.interop) {
++        failed("wglDXOpenDeviceNV", GetLastError());
++        return -1;
++    }
++    gpu.callbacks = cbs;
++    return 0;
++}
++
++/* QEMU ends with the process, and GL's context may be gone by now: nothing is given back. */
++void virgl_video_destroy(void)
++{
++    gpu.callbacks = NULL;
++}
++
++int virgl_video_fill_caps(union virgl_caps *caps)
++{
++    static const enum pipe_video_profile profiles[] = {
++        PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE, PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN};
++
++    caps->v2.num_video_caps = 0;
++    for (unsigned i = 0; gpu.callbacks && i < ARRAY_SIZE(profiles); i++) {
++        struct virgl_video_caps *one = &caps->v2.video_caps[caps->v2.num_video_caps++];
++        memset(one, 0, sizeof(*one));
++        one->profile = profiles[i];
++        one->entrypoint = PIPE_VIDEO_ENTRYPOINT_ENCODE;
++        one->max_width = one->max_height = 4096;
++        one->prefered_format = PIPE_FORMAT_NV12;
++        one->max_macroblocks = 1;
++        one->npot_texture = 1;
++        one->supports_progressive = 1;
++    }
++    return 0;
++}
++
++static void release_textures(struct virgl_video_codec *codec)
++{
++    for (int i = 0; i < 2; i++) {
++        if (codec->objects[i])
++            gpu.detach(gpu.interop, codec->objects[i]);
++        if (codec->names[i])
++            glDeleteTextures(1, &codec->names[i]);
++        if (codec->sources[i])
++            ID3D11ShaderResourceView_Release(codec->sources[i]);
++        if (codec->planes[i])
++            ID3D11Texture2D_Release(codec->planes[i]);
++        codec->objects[i] = NULL;
++        codec->names[i] = 0;
++        codec->sources[i] = NULL;
++        codec->planes[i] = NULL;
++    }
++    for (int n = 0; n < VIRGL_VIDEO_SLOTS; n++) {
++        struct slot *slot = &codec->slots[n];
++        for (int i = 0; i < 2; i++)
++            if (slot->views[i])
++                ID3D11RenderTargetView_Release(slot->views[i]);
++        if (slot->nv12)
++            ID3D11Texture2D_Release(slot->nv12);
++        *slot = (struct slot){0};
++    }
++}
++
++static bool make_textures(struct virgl_video_codec *codec, unsigned w, unsigned h)
++{
++    static const DXGI_FORMAT formats[] = {DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8_UNORM};
++    D3D11_TEXTURE2D_DESC wanted = {.MipLevels = 1, .ArraySize = 1, .SampleDesc.Count = 1,
++                                   .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE};
++
++    for (int i = 0; i < 2; i++) {
++        wanted.Width = w >> i;
++        wanted.Height = h >> i;
++        wanted.Format = formats[i];
++        TRY(ID3D11Device_CreateTexture2D(gpu.device, &wanted, NULL, &codec->planes[i]));
++        TRY(ID3D11Device_CreateShaderResourceView(gpu.device, (ID3D11Resource *)codec->planes[i], NULL, &codec->sources[i]));
++        glGenTextures(1, &codec->names[i]);
++        codec->objects[i] = gpu.attach(gpu.interop, codec->planes[i], codec->names[i], GL_TEXTURE_2D,
++                                       WGL_ACCESS_WRITE_DISCARD_NV);
++        if (!codec->objects[i])
++            return failed("wglDXRegisterObjectNV", GetLastError());
++    }
++    wanted.Width = w;
++    wanted.Height = h;
++    wanted.Format = DXGI_FORMAT_NV12;
++    wanted.BindFlags = D3D11_BIND_RENDER_TARGET;
++    for (int n = 0; n < VIRGL_VIDEO_SLOTS; n++) {
++        struct slot *slot = &codec->slots[n];
++        TRY(ID3D11Device_CreateTexture2D(gpu.device, &wanted, NULL, &slot->nv12));
++        for (int i = 0; i < 2; i++) {
++            D3D11_RENDER_TARGET_VIEW_DESC view = {.Format = formats[i], .ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D};
++            TRY(ID3D11Device_CreateRenderTargetView(gpu.device, (ID3D11Resource *)slot->nv12, &view, &slot->views[i]));
++        }
++    }
++    return true;
++}
++
++static void set_rate(NV_ENC_CONFIG *config, const struct settings *settings)
++{
++    NV_ENC_RC_PARAMS *rate = &config->rcParams;
++
++    rate->enableLookahead = 0;
++    rate->zeroReorderDelay = 1;
++    if (settings->kbps) {
++        rate->rateControlMode = NV_ENC_PARAMS_RC_CBR;
++        rate->averageBitRate = rate->maxBitRate = settings->kbps * 1000;
++        rate->vbvBufferSize = rate->averageBitRate / settings->fps;
++    } else {
++        rate->rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
++        rate->constQP = (NV_ENC_QP){.qpIntra = settings->qp_i, .qpInterP = settings->qp_p, .qpInterB = settings->qp_p};
++    }
++}
++
++/* As Aperture's own encoder sets it up, see ../../encode/nvenc.c. */
++static bool open_session(struct virgl_video_codec *codec, const struct settings *settings)
++{
++    NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS open = {
++        .version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER,
++        .apiVersion = NVENCAPI_VERSION,
++        .device = gpu.device,
++        .deviceType = NV_ENC_DEVICE_TYPE_DIRECTX,
++    };
++    NV_ENC_PRESET_CONFIG preset = {.version = NV_ENC_PRESET_CONFIG_VER, .presetCfg.version = NV_ENC_CONFIG_VER};
++    NV_ENC_CREATE_BITSTREAM_BUFFER output = {.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER};
++
++    TRY_NV(gpu.api.nvEncOpenEncodeSessionEx(&open, &codec->session));
++    codec->parameters = (NV_ENC_INITIALIZE_PARAMS){
++        .version = NV_ENC_INITIALIZE_PARAMS_VER,
++        .encodeGUID = NV_ENC_CODEC_H264_GUID,
++        .presetGUID = NV_ENC_PRESET_P1_GUID,
++        .tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
++        .enablePTD = 1,
++        .encodeWidth = settings->width,
++        .encodeHeight = settings->height,
++        .darWidth = settings->width,
++        .darHeight = settings->height,
++        .frameRateNum = settings->fps,
++        .frameRateDen = 1,
++        .encodeConfig = &codec->config,
++    };
++    TRY_NV(gpu.api.nvEncGetEncodePresetConfigEx(codec->session, codec->parameters.encodeGUID,
++                                                codec->parameters.presetGUID, codec->parameters.tuningInfo, &preset));
++    codec->config = preset.presetCfg;
++    codec->config.profileGUID = NV_ENC_H264_PROFILE_BASELINE_GUID;
++    codec->config.gopLength = NVENC_INFINITE_GOPLENGTH;
++    codec->config.frameIntervalP = 1;
++    NV_ENC_CONFIG_H264 *h264 = &codec->config.encodeCodecConfig.h264Config;
++    h264->idrPeriod = NVENC_INFINITE_GOPLENGTH;
++    h264->repeatSPSPPS = 1;
++    h264->entropyCodingMode = NV_ENC_H264_ENTROPY_CODING_MODE_CAVLC;
++    h264->h264VUIParameters = (NV_ENC_CONFIG_H264_VUI_PARAMETERS){
++        .videoSignalTypePresentFlag = 1,
++        .videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED,
++        .colourDescriptionPresentFlag = 1,
++        .colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709,
++        .transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709,
++        .colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709,
++    };
++    set_rate(&codec->config, settings);
++    TRY_NV(gpu.api.nvEncInitializeEncoder(codec->session, &codec->parameters));
++    TRY_NV(gpu.api.nvEncCreateBitstreamBuffer(codec->session, &output));
++    codec->output = output.bitstreamBuffer;
++    codec->running = *settings;
++    fprintf(stderr, "virgl NVENC: H.264 %ux%u %u fps %u kbps\n", settings->width, settings->height, settings->fps,
++            settings->kbps);
++    return true;
++}
++
++static void close_session(struct virgl_video_codec *codec)
++{
++    if (!codec->session)
++        return;
++    for (int n = 0; n < VIRGL_VIDEO_SLOTS; n++)
++        if (codec->slots[n].registered) {
++            gpu.api.nvEncUnregisterResource(codec->session, codec->slots[n].registered);
++            codec->slots[n].registered = NULL;
++        }
++    if (codec->output)
++        gpu.api.nvEncDestroyBitstreamBuffer(codec->session, codec->output);
++    gpu.api.nvEncDestroyEncoder(codec->session);
++    codec->session = codec->output = NULL;
++}
++
++/* A change of rate goes on with the same stream: no new keyframe, no new encoder. */
++static bool change_rate(struct virgl_video_codec *codec, const struct settings *settings)
++{
++    if (!memcmp(settings, &codec->running, sizeof(*settings)))
++        return true;
++    set_rate(&codec->config, settings);
++    codec->parameters.frameRateNum = settings->fps;
++    NV_ENC_RECONFIGURE_PARAMS change = {
++        .version = NV_ENC_RECONFIGURE_PARAMS_VER,
++        .reInitEncodeParams = codec->parameters,
++    };
++    TRY_NV(gpu.api.nvEncReconfigureEncoder(codec->session, &change));
++    fprintf(stderr, "virgl NVENC: %u kbps, %u fps from picture %llu on\n", settings->kbps, settings->fps,
++            (unsigned long long)codec->index);
++    codec->running = *settings;
++    return true;
++}
++
++static bool encode(struct virgl_video_codec *codec, struct slot *slot)
++{
++    void *session;
++
++    if (!codec->session && !open_session(codec, &slot->settings))
++        return false;
++    if (!change_rate(codec, &slot->settings))
++        return false;
++    session = codec->session;
++    if (!slot->registered) {
++        NV_ENC_REGISTER_RESOURCE resource = {
++            .version = NV_ENC_REGISTER_RESOURCE_VER,
++            .width = slot->settings.width,
++            .height = slot->settings.height,
++            .resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX,
++            .resourceToRegister = slot->nv12,
++            .bufferFormat = NV_ENC_BUFFER_FORMAT_NV12,
++            .bufferUsage = NV_ENC_INPUT_IMAGE,
++        };
++        TRY_NV(gpu.api.nvEncRegisterResource(session, &resource));
++        slot->registered = resource.registeredResource;
++    }
++    NV_ENC_MAP_INPUT_RESOURCE map = {.version = NV_ENC_MAP_INPUT_RESOURCE_VER, .registeredResource = slot->registered};
++    TRY_NV(gpu.api.nvEncMapInputResource(session, &map));
++    NV_ENC_PIC_PARAMS picture = {
++        .version = NV_ENC_PIC_PARAMS_VER,
++        .inputBuffer = map.mappedResource,
++        .bufferFmt = map.mappedBufferFmt,
++        .inputWidth = slot->settings.width,
++        .inputHeight = slot->settings.height,
++        .inputTimeStamp = codec->index++,
++        .pictureStruct = NV_ENC_PIC_STRUCT_FRAME,
++        .outputBitstream = codec->output,
++        .encodePicFlags = slot->idr ? NV_ENC_PIC_FLAG_FORCEIDR | NV_ENC_PIC_FLAG_OUTPUT_SPSPPS : 0,
++    };
++    NV_ENC_LOCK_BITSTREAM lock = {.version = NV_ENC_LOCK_BITSTREAM_VER, .outputBitstream = codec->output};
++    NVENCSTATUS status = gpu.api.nvEncEncodePicture(session, &picture);
++    if (status == NV_ENC_SUCCESS && (status = gpu.api.nvEncLockBitstream(session, &lock)) == NV_ENC_SUCCESS) {
++        slot->take(slot->arg, lock.bitstreamBufferPtr, lock.bitstreamSizeInBytes);
++        status = gpu.api.nvEncUnlockBitstream(session, codec->output);
++    }
++    gpu.api.nvEncUnmapInputResource(session, map.mappedResource);
++    return status == NV_ENC_SUCCESS || failed("encoding", status);
++}
++
++static unsigned __stdcall encoder_thread(void *arg)
++{
++    struct virgl_video_codec *codec = arg;
++
++    EnterCriticalSection(&codec->lock);
++    for (;;) {
++        while (!codec->waiting && !codec->stop)
++            SleepConditionVariableCS(&codec->changed, &codec->lock, INFINITE);
++        if (!codec->waiting)
++            break;
++        struct slot *slot = &codec->slots[codec->taken++ % VIRGL_VIDEO_SLOTS];
++        codec->waiting--;
++        LeaveCriticalSection(&codec->lock);
++        bool good = encode(codec, slot);
++        /* An encoder that failed once starts anew, with a keyframe. */
++        if (!good)
++            close_session(codec);
++        slot->done(slot->arg, good);
++        EnterCriticalSection(&codec->lock);
++        slot->busy = false;
++        WakeAllConditionVariable(&codec->changed);
++    }
++    LeaveCriticalSection(&codec->lock);
++    close_session(codec);
++    return 0;
++}
++
++static void stop_thread(struct virgl_video_codec *codec)
++{
++    if (!codec->thread)
++        return;
++    EnterCriticalSection(&codec->lock);
++    codec->stop = true;
++    WakeAllConditionVariable(&codec->changed);
++    LeaveCriticalSection(&codec->lock);
++    WaitForSingleObject(codec->thread, INFINITE);
++    CloseHandle(codec->thread);
++    codec->thread = NULL;
++    codec->stop = false;
++    codec->next = codec->taken = codec->waiting = 0;
++}
++
++struct virgl_video_codec *virgl_video_create_codec(const struct virgl_video_create_codec_args *args)
++{
++    struct virgl_video_codec *codec;
++
++    if (!gpu.callbacks || args->entrypoint != PIPE_VIDEO_ENTRYPOINT_ENCODE || !(codec = calloc(1, sizeof(*codec))))
++        return NULL;
++    codec->profile = args->profile;
++    codec->width = args->width;
++    codec->height = args->height;
++    codec->opaque = args->opaque;
++    InitializeCriticalSection(&codec->lock);
++    InitializeConditionVariable(&codec->changed);
++    return codec;
++}
++
++/* All pictures have been told of when this returns. */
++void virgl_video_destroy_codec(struct virgl_video_codec *codec)
++{
++    if (!codec)
++        return;
++    stop_thread(codec);
++    release_textures(codec);
++    DeleteCriticalSection(&codec->lock);
++    free(codec);
++}
++
++enum pipe_video_profile virgl_video_codec_profile(const struct virgl_video_codec *codec)
++{
++    return codec ? codec->profile : PIPE_VIDEO_PROFILE_UNKNOWN;
++}
++
++void *virgl_video_codec_opaque_data(struct virgl_video_codec *codec)
++{
++    return codec ? codec->opaque : NULL;
++}
++
++struct virgl_video_buffer *virgl_video_create_buffer(const struct virgl_video_create_buffer_args *args)
++{
++    struct virgl_video_buffer *buffer = calloc(1, sizeof(*buffer));
++
++    if (buffer)
++        buffer->opaque = args->opaque;
++    return buffer;
++}
++
++void virgl_video_destroy_buffer(struct virgl_video_buffer *buffer)
++{
++    free(buffer);
++}
++
++uint32_t virgl_video_buffer_id(const struct virgl_video_buffer *buffer)
++{
++    (void)buffer;
++    return 0;
++}
++
++void *virgl_video_buffer_opaque_data(struct virgl_video_buffer *buffer)
++{
++    return buffer ? buffer->opaque : NULL;
++}
++
++int virgl_video_begin_frame(struct virgl_video_codec *codec, struct virgl_video_buffer *target)
++{
++    (void)target;
++    codec->uploaded = false;
++    return 0;
++}
++
++int virgl_video_decode_bitstream(struct virgl_video_codec *codec, struct virgl_video_buffer *target,
++                                 const union virgl_picture_desc *desc, unsigned num_buffers,
++                                 const void *const *buffers, const unsigned *sizes)
++{
++    (void)codec; (void)target; (void)desc; (void)num_buffers; (void)buffers; (void)sizes;
++    return -1;
++}
++
++bool virgl_video_lock_planes(struct virgl_video_codec *codec, unsigned names[2])
++{
++    if (!gpu.lock(gpu.interop, 2, codec->objects))
++        return failed("wglDXLockObjectsNV", GetLastError());
++    names[0] = codec->names[0];
++    names[1] = codec->names[1];
++    return true;
++}
++
++void virgl_video_unlock_planes(struct virgl_video_codec *codec, bool drawn)
++{
++    codec->uploaded = gpu.unlock(gpu.interop, 2, codec->objects) ? drawn
++                                                                 : failed("wglDXUnlockObjectsNV", GetLastError());
++}
++
++static void join_planes(struct virgl_video_codec *codec, struct slot *slot)
++{
++    ID3D11DeviceContext *context = gpu.context;
++    ID3D11ShaderResourceView *no_source = NULL;
++    ID3D11RenderTargetView *no_target = NULL;
++
++    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++    ID3D11DeviceContext_VSSetShader(context, gpu.triangle, NULL, 0);
++    for (int i = 0; i < 2; i++) {
++        D3D11_VIEWPORT all = {.Width = codec->settings.width >> i, .Height = codec->settings.height >> i, .MaxDepth = 1};
++        ID3D11DeviceContext_OMSetRenderTargets(context, 1, &slot->views[i], NULL);
++        ID3D11DeviceContext_RSSetViewports(context, 1, &all);
++        ID3D11DeviceContext_PSSetShader(context, gpu.copies[i], NULL, 0);
++        ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &codec->sources[i]);
++        ID3D11DeviceContext_Draw(context, 3, 0);
++    }
++    ID3D11DeviceContext_PSSetShaderResources(context, 0, 1, &no_source);
++    ID3D11DeviceContext_OMSetRenderTargets(context, 1, &no_target, NULL);
++    ID3D11DeviceContext_Flush(context);
++}
++
++int virgl_video_encode_bitstream(struct virgl_video_codec *codec, struct virgl_video_buffer *source,
++                                 const union virgl_picture_desc *desc)
++{
++    const struct virgl_h264_enc_picture_desc *pic = &desc->h264_enc;
++    const struct virgl_h264_enc_rate_control *rc = &pic->rate_ctrl[0];
++    bool cbr = rc->rate_ctrl_method == PIPE_H2645_ENC_RATE_CONTROL_METHOD_CONSTANT ||
++               rc->rate_ctrl_method == PIPE_H2645_ENC_RATE_CONTROL_METHOD_CONSTANT_SKIP;
++    struct settings settings = {
++        .width = codec->width,
++        .height = codec->height,
++        .fps = rc->frame_rate_den ? rc->frame_rate_num / rc->frame_rate_den : 60,
++        .kbps = cbr ? rc->peak_bitrate / 1000 : 0,
++    };
++    struct virgl_video_dma_buf planes = {.buf = source};
++
++    if (!cbr) {
++        settings.qp_i = pic->quant_i_frames ? pic->quant_i_frames : 22;
++        settings.qp_p = pic->quant_p_frames ? pic->quant_p_frames : 24;
++    }
++    if (pic->seq.enc_frame_cropping_flag) {
++        settings.width -= 2 * (pic->seq.enc_frame_crop_left_offset + pic->seq.enc_frame_crop_right_offset);
++        settings.height -= 2 * (pic->seq.enc_frame_crop_top_offset + pic->seq.enc_frame_crop_bottom_offset);
++    }
++    if (settings.width < 2 || settings.height < 2 || settings.width > 4096 || settings.height > 4096)
++        return -1;
++    if (!settings.fps)
++        settings.fps = 60;
++    codec->idr = pic->picture_type == PIPE_H2645_ENC_PICTURE_TYPE_IDR;
++    if (!codec->thread || settings.width != codec->settings.width || settings.height != codec->settings.height) {
++        stop_thread(codec);
++        release_textures(codec);
++        codec->settings = settings;
++        if (!make_textures(codec, settings.width, settings.height)) {
++            release_textures(codec);
++            return -1;
++        }
++        codec->thread = (HANDLE)_beginthreadex(NULL, 0, encoder_thread, codec, 0, NULL);
++        if (!codec->thread)
++            return -1;
++        codec->idr = true;
++    }
++    codec->settings = settings;
++    planes.width = settings.width;
++    planes.height = settings.height;
++    gpu.callbacks->encode_upload_picture(codec, &planes);
++    return codec->uploaded ? 0 : -1;
++}
++
++int virgl_video_submit_to(struct virgl_video_codec *codec, virgl_video_take take, virgl_video_done done, void *arg)
++{
++    struct slot *slot;
++
++    if (!codec->thread || !codec->uploaded)
++        return -1;
++    codec->uploaded = false;
++    slot = &codec->slots[codec->next++ % VIRGL_VIDEO_SLOTS];
++    EnterCriticalSection(&codec->lock);
++    while (slot->busy)
++        SleepConditionVariableCS(&codec->changed, &codec->lock, INFINITE);
++    slot->busy = true;
++    LeaveCriticalSection(&codec->lock);
++
++    join_planes(codec, slot);
++    slot->settings = codec->settings;
++    slot->idr = codec->idr;
++    slot->take = take;
++    slot->done = done;
++    slot->arg = arg;
++    EnterCriticalSection(&codec->lock);
++    codec->waiting++;
++    WakeAllConditionVariable(&codec->changed);
++    LeaveCriticalSection(&codec->lock);
++    return 0;
++}
++
++struct waited {
++    uint8_t *data;
++    unsigned size, room;
++    HANDLE ready;
++};
++
++static void waited_take(void *arg, const void *data, unsigned size)
++{
++    struct waited *w = arg;
++
++    if (w->size + size > w->room)
++        w->data = realloc(w->data, w->room = 2 * (w->size + size));
++    memcpy(w->data + w->size, data, size);
++    w->size += size;
++}
++
++static void waited_done(void *arg, bool good)
++{
++    (void)good;
++    SetEvent(((struct waited *)arg)->ready);
++}
++
++/* As the other backends do it: the caller, VirGL's thread, waits for the picture. */
++int virgl_video_end_frame(struct virgl_video_codec *codec, struct virgl_video_buffer *target)
++{
++    struct waited w = {.ready = CreateEventW(NULL, FALSE, FALSE, NULL)};
++    int ret = virgl_video_submit_to(codec, waited_take, waited_done, &w);
++
++    (void)target;
++    if (!ret) {
++        const void *data;
++        WaitForSingleObject(w.ready, INFINITE);
++        data = w.data;
++        gpu.callbacks->encode_completed(codec, NULL, NULL, 1, &data, &w.size);
++    }
++    free(w.data);
++    CloseHandle(w.ready);
++    return ret;
++}
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 08c69f6..0771548 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -110,6 +110,7 @@ struct vrend_fence {
+    struct vrend_context *ctx;
+    uint32_t flags;
+    uint64_t fence_id;
++   uint64_t encodes; /* that were submitted before it */
+ 
+    union {
+       GLsync glsyncobj;
+@@ -10271,6 +10272,17 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+    return 0;
+ }
+ 
++static void count_transfer(struct vrend_resource *res, const struct vrend_transfer_info *info, bool to_host)
++{
++#ifdef ENABLE_VIDEO
++   vrend_video_count(res->target != GL_NONE && !has_bit(res->storage_bits, VREND_STORAGE_GL_BUFFER) &&
++                     res->base.target != PIPE_BUFFER, to_host,
++                     (uint64_t)info->box->width * info->box->height * info->box->depth *
++                     util_format_get_blocksize(res->base.format) /
++                     (util_format_get_blockwidth(res->base.format) * util_format_get_blockheight(res->base.format)));
++#endif
++}
++
+ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+                                             struct vrend_resource *res,
+                                             const struct vrend_transfer_info *info,
+@@ -10281,6 +10293,7 @@ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+ 
+    if (!info->box)
+       return EINVAL;
++   count_transfer(res, info, transfer_mode == VIRGL_TRANSFER_TO_HOST);
+ 
+    if (!vrend_hw_switch_context(ctx, true))
+       return EINVAL;
+@@ -10409,6 +10422,7 @@ int vrend_renderer_copy_transfer3d(struct vrend_context *ctx,
+                                    struct vrend_resource *src_res,
+                                    const struct vrend_transfer_info *info)
+ {
++   count_transfer(dst_res, info, true);
+    if (!resource_contains_box(dst_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+       return EINVAL;
+@@ -10466,6 +10480,7 @@ int vrend_renderer_copy_transfer3d_from_host(struct vrend_context *ctx,
+                                              struct vrend_resource *src_res,
+                                              const struct vrend_transfer_info *info)
+ {
++   count_transfer(src_res, info, false);
+    if (!resource_contains_box(src_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_RESOURCE_OUT_OF_RANGE, src_handle);
+       return EINVAL;
+@@ -11670,6 +11685,9 @@ int vrend_renderer_create_fence(struct vrend_context *ctx,
+    fence->ctx = ctx;
+    fence->flags = flags;
+    fence->fence_id = fence_id;
++#ifdef ENABLE_VIDEO
++   fence->encodes = vrend_video_submitted();
++#endif
+ 
+ #ifdef HAVE_EPOXY_EGL_H
+    if (vrend_state.use_egl_fence) {
+@@ -11730,6 +11748,11 @@ static bool need_fence_retire_signal_locked(struct vrend_fence *fence,
+    return false;
+ }
+ 
++bool vrend_renderer_has_sync_thread(void)
++{
++   return vrend_state.sync_thread;
++}
++
+ void vrend_renderer_check_fences(void)
+ {
+    struct list_head retired_fences;
+@@ -11760,8 +11783,20 @@ void vrend_renderer_check_fences(void)
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
+       vrend_renderer_force_ctx_0();
++#ifdef ENABLE_VIDEO
++      vrend_video_deliver();
++#endif
+ 
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
++#ifdef ENABLE_VIDEO
++         /* Fences of ctx0 are one timeline, which signals in order. Each context has its own. */
++         bool is_global = fence->ctx == vrend_state.ctx0;
++         if (vrend_video_pending(is_global ? NULL : fence->ctx, fence->encodes)) {
++            if (is_global)
++               break;
++            continue;
++         }
++#endif
+          if (do_wait(fence, /* can_block */ false)) {
+             list_del(&fence->fences);
+             list_addtail(&fence->fences, &retired_fences);
+diff --git a/src/vrend/vrend_shader.c b/src/vrend/vrend_shader.c
+index 904f7e3..5e324df 100644
+--- a/src/vrend/vrend_shader.c
++++ b/src/vrend/vrend_shader.c
+@@ -4927,12 +4927,12 @@ get_source_info(struct dump_ctx *ctx,
+          if (ctx->info.indirect_files & (1 << TGSI_FILE_SAMPLER)) {
+             int basearrayidx = lookup_sampler_array(ctx, src->Register.Index);
+             if (src->Register.Indirect) {
+-               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]%s", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[addr%d+%d]", cname, basearrayidx, src->Indirect.Index, src->Register.Index - basearrayidx);
+             } else {
+-               strbuf_fmt(src_buf, "%ssamp%d[%d]%s", cname, basearrayidx, src->Register.Index - basearrayidx, swizzle);
++               strbuf_fmt(src_buf, "%ssamp%d[%d]", cname, basearrayidx, src->Register.Index - basearrayidx);
+             }
+          } else {
+-            strbuf_fmt(src_buf, "%ssamp%d%s", cname, src->Register.Index, swizzle);
++            strbuf_fmt(src_buf, "%ssamp%d", cname, src->Register.Index);
+          }
+          sinfo->sreg_index = src->Register.Index;
+       } break;
+diff --git a/src/vrend/vrend_video.c b/src/vrend/vrend_video.c
+index 65bd341..7b8e908 100644
+--- a/src/vrend/vrend_video.c
++++ b/src/vrend/vrend_video.c
+@@ -94,6 +94,46 @@
+ 
+ struct vrend_context;
+ 
++/* How long encoding holds VirGL's thread, and what passes between guest and host meanwhile.
++ * Printed once every 300 pictures. */
++#include <time.h>
++static double held[4], held_max;
++static uint64_t moved[2][2];
++
++void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes)
++{
++    moved[is_pixels][to_host] += bytes;
++}
++
++static double ms(void)
++{
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
++}
++
++static void held_add(int what, double since)
++{
++    static double picture;
++    double took = ms() - since;
++
++    held[what] += took;
++    picture = what ? picture + took : took;
++    if (what != 2)
++        return;
++    held_max = MAX2(held_max, picture);
++    if (++held[3] == 300) {
++        fprintf(stderr, "vrend held: upload %.2f ms, submit %.2f ms, end %.2f ms a picture, longest %.2f ms; "
++                "transfers a picture: pixels up %.0f down %.0f, buffers up %.0f down %.0f bytes\n",
++                held[0] / 300, held[1] / 300, held[2] / 300, held_max, moved[1][1] / 300., moved[1][0] / 300.,
++                moved[0][1] / 300., moved[0][0] / 300.);
++        fflush(stderr);
++        memset(moved, 0, sizeof(moved));
++        memset(held, 0, sizeof(held));
++        held_max = 0;
++    }
++}
++
+ struct vrend_video_context {
+     struct vrend_context *ctx;
+     struct list_head codecs;
+@@ -105,6 +145,7 @@ struct vrend_video_codec {
+     uint32_t handle;
+     struct vrend_resource *feed_res;    /* encoding feedback */
+     struct vrend_resource *dest_res;    /* encoding coded buffer */
++    uint32_t dest_handle, feed_handle;
+     struct vrend_video_context *ctx;
+     struct list_head head;
+ };
+@@ -300,256 +341,6 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
+ }
+ #endif /* !VREND_VIDEO_WIN32_CPU_UPLOAD */
+ 
+-#if VREND_VIDEO_WIN32_CPU_UPLOAD
+-/*
+- * Windows CPU path. The D3D11 backend has already copied the NV12 frame into
+- * a CPU-mapped staging texture by the time decode_completed fires; we pull
+- * plane pointers out via virgl_video_buffer_cpu_readback() and push them into
+- * the guest-visible resource textures using glTexSubImage2D.
+- *
+- * NV12 plane 0 is a single-channel 8-bit Y plane at full resolution. Plane 1
+- * is two interleaved 8-bit channels (U,V) at half resolution in each axis.
+- * On the guest side Mesa allocates the resource textures with the matching
+- * internal formats (R8 and RG8), so we can just upload with GL_RED /
+- * GL_RG and GL_UNSIGNED_BYTE.
+- */
+-static int sync_cpu_planes_to_video_buffer(struct vrend_video_buffer *buf,
+-                                           const struct virgl_video_dma_buf *dmabuf)
+-{
+-    void *planes[4] = { NULL };
+-    uint32_t pitches[4] = { 0 };
+-    unsigned n, i;
+-
+-    n = virgl_video_buffer_cpu_readback(buf->buffer, planes, pitches);
+-    if (n == 0) {
+-        virgl_error("%s: backend returned no CPU planes\n", __func__);
+-        return -1;
+-    }
+-
+-    /*
+-     * The D3D11 backend always delivers NV12 (2 planes: Y + interleaved UV).
+-     * The guest may have allocated the surface as NV12 (2 GL planes: R8 Y +
+-     * RG8 UV) or as I420/YV12 (3 GL planes: R8 Y + R8 U + R8 V). Split the
+-     * UV plane if the guest expects three planes. Assumes IYUV/I420 order
+-     * (Y, U, V) which is the common default in Mesa's VA-API frontend.
+-     */
+-    uint8_t *u_scratch = NULL, *v_scratch = NULL;
+-    bool need_split = (buf->num_planes == 3 && n == 2);
+-    if (need_split) {
+-        unsigned uv_w = dmabuf->width / 2;
+-        unsigned uv_h = dmabuf->height / 2;
+-        size_t plane_bytes = (size_t)uv_w * uv_h;
+-        /* Grow (never shrink) the per-buffer cached scratch. Avoids
+-         * allocating ~0.5 MB × 2 per frame at 1080p (AUDIT F23). */
+-        if (plane_bytes > buf->uv_scratch_capacity) {
+-            uint8_t *nu = realloc(buf->u_scratch, plane_bytes);
+-            uint8_t *nv = realloc(buf->v_scratch, plane_bytes);
+-            if (!nu || !nv) {
+-                /* On realloc failure, keep whatever we had — caller path
+-                 * returns -1 below. */
+-                if (nu) buf->u_scratch = nu;
+-                if (nv) buf->v_scratch = nv;
+-                virgl_error("%s: UV split scratch realloc failed\n", __func__);
+-                return -1;
+-            }
+-            buf->u_scratch = nu;
+-            buf->v_scratch = nv;
+-            buf->uv_scratch_capacity = plane_bytes;
+-        }
+-        u_scratch = buf->u_scratch;
+-        v_scratch = buf->v_scratch;
+-        const uint8_t *uv_src = (const uint8_t *)planes[1];
+-        uint32_t src_pitch = pitches[1];
+-        for (unsigned y = 0; y < uv_h; y++) {
+-            const uint8_t *row = uv_src + (size_t)y * src_pitch;
+-            for (unsigned x = 0; x < uv_w; x++) {
+-                u_scratch[y * uv_w + x] = row[2 * x];
+-                v_scratch[y * uv_w + x] = row[2 * x + 1];
+-            }
+-        }
+-    }
+-
+-    /* Drain any prior GL errors so our post-upload check is meaningful. */
+-    while (glGetError() != GL_NO_ERROR) { }
+-
+-    /* One-shot diagnostic: gated on VIRGL_VIDEO_DIAG=1 or WINQ_DIAG=1. */
+-    {
+-        static int diag_cached = -1;
+-        if (diag_cached < 0) {
+-            const char *e = getenv("VIRGL_VIDEO_DIAG");
+-            bool on = (e && *e && *e != '0');
+-            diag_cached = (on || virgl_winq_diag_enabled()) ? 1 : 0;
+-        }
+-        if (diag_cached) {
+-            static bool logged_once = false;
+-            if (!logged_once) {
+-                virgl_warn("vid-diag: num_planes=%u dmabuf %ux%u src_pitches=%u,%u "
+-                           "need_split=%d\n",
+-                           buf->num_planes, dmabuf->width, dmabuf->height,
+-                           pitches[0], pitches[1], need_split ? 1 : 0);
+-                for (unsigned p = 0; p < buf->num_planes; p++) {
+-                    struct vrend_resource *r =
+-                        vrend_renderer_ctx_res_lookup(buf->ctx->ctx,
+-                                                      buf->planes[p].res_handle);
+-                    if (r) {
+-                        virgl_warn("vid-diag:   plane %u res=%u w0=%u h0=%u "
+-                                   "target=0x%x gl_id=%u\n",
+-                                   p, buf->planes[p].res_handle,
+-                                   r->base.width0, r->base.height0,
+-                                   r->target, r->gl_id);
+-                    }
+-                }
+-                logged_once = true;
+-            }
+-        }
+-    }
+-
+-    for (i = 0; i < buf->num_planes; i++) {
+-        struct vrend_video_plane *plane = &buf->planes[i];
+-        struct vrend_resource *res;
+-        GLenum ext_format, gl_target;
+-        GLsizei width, height;
+-        const void *src;
+-        GLint row_stride_elems;     /* UNPACK_ROW_LENGTH value */
+-        GLenum err;
+-
+-        res = vrend_renderer_ctx_res_lookup(buf->ctx->ctx, plane->res_handle);
+-        if (!res) {
+-            virgl_error("%s: res %d not found\n", __func__, plane->res_handle);
+-            continue;
+-        }
+-
+-        gl_target = res->target ? res->target : GL_TEXTURE_2D;
+-        width  = (GLsizei)res->base.width0;
+-        height = (GLsizei)res->base.height0;
+-
+-        if (i == 0) {
+-            /* Y plane: R8 full-res, source is NV12's Y plane. */
+-            ext_format = GL_RED;
+-            src = planes[0];
+-            row_stride_elems = (GLint)pitches[0];   /* 1 byte/element */
+-        } else if (!need_split) {
+-            /* 2-plane NV12 guest buffer: source is the NV12 UV plane. */
+-            ext_format = GL_RG;
+-            src = planes[1];
+-            row_stride_elems = (GLint)(pitches[1] / 2);  /* 2 bytes/element */
+-        } else if (i == 1) {
+-            /* 3-plane I420 guest buffer: U plane from our split. */
+-            ext_format = GL_RED;
+-            src = u_scratch;
+-            row_stride_elems = (GLint)(dmabuf->width / 2);
+-        } else {
+-            /* 3-plane I420 guest buffer: V plane from our split. */
+-            ext_format = GL_RED;
+-            src = v_scratch;
+-            row_stride_elems = (GLint)(dmabuf->width / 2);
+-        }
+-
+-        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_stride_elems);
+-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+-
+-        glBindTexture(gl_target, res->gl_id);
+-        glTexSubImage2D(gl_target, 0, 0, 0, width, height,
+-                        ext_format, GL_UNSIGNED_BYTE, src);
+-
+-        err = glGetError();
+-        if (err != GL_NO_ERROR) {
+-            virgl_warn("%s: plane %u glTexSubImage2D error 0x%x "
+-                       "(target=0x%x w=%d h=%d fmt=0x%x stride=%d)\n",
+-                       __func__, i, err, gl_target, width, height,
+-                       ext_format, row_stride_elems);
+-        }
+-
+-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+-
+-        /* Mirror the same bytes into the guest-side BO (res->iov). Two
+-         * consumers of a pipe_video_buffer plane exist in Mesa's VA
+-         * frontend:
+-         *   1. vaDeriveImage / vaGetImage — calls pipe->texture_map,
+-         *      which on virgl triggers TRANSFER_FROM_HOST to read back
+-         *      the host GL texture. The glTexSubImage2D above is what
+-         *      this path reads. ✓
+-         *   2. vaExportSurfaceHandle — hands the caller a DMA-buf / FD
+-         *      pointing directly at the guest-side virtio-gpu BO (what
+-         *      we access here as res->iov). It does NOT trigger a
+-         *      TRANSFER_FROM_HOST round trip. If we don't also write the
+-         *      bytes into res->iov, Chromium's VaapiVideoDecoder
+-         *      zero-copy EGLImage samples uninitialized guest VRAM —
+-         *      hence "flashes of other applications" reported on Brave.
+-         *
+-         * Copy line-by-line so we can strip any source pitch padding;
+-         * the guest BO is tightly packed at the plane's natural width.
+-         * Each plane is its own vrend_resource with its own iov, so
+-         * we always write starting at offset 0. `vrend_write_to_iovec`
+-         * handles multi-segment iov for us. */
+-        {
+-            /* Log every unique res handle we see, so we can compare
+-             * ffmpeg vs Brave surface allocation patterns. Hash table of
+-             * up to 64 seen handles; beyond that we just stop logging
+-             * to avoid unbounded state. */
+-            static int diag_cached = -1;
+-            if (diag_cached < 0) {
+-                const char *e = getenv("VIRGL_VIDEO_DIAG");
+-                bool on = (e && *e && *e != '0');
+-                diag_cached = (on || virgl_winq_diag_enabled()) ? 1 : 0;
+-            }
+-            if (diag_cached) {
+-                static uint32_t seen_handles[64];
+-                static unsigned seen_count = 0;
+-                uint32_t h = plane->res_handle;
+-                bool already = false;
+-                for (unsigned k = 0; k < seen_count; k++) {
+-                    if (seen_handles[k] == h) { already = true; break; }
+-                }
+-                if (!already && seen_count < 64) {
+-                    seen_handles[seen_count++] = h;
+-                    virgl_warn("vid-iov plane %u res=%u iov=%p num_iovs=%u "
+-                               "storage_bits=0x%x blob_id=%u target=0x%x "
+-                               "guest_dims=%ux%u\n",
+-                               i, h,
+-                               (void *)res->iov, res->num_iovs,
+-                               res->storage_bits, res->blob_id, res->target,
+-                               res->base.width0, res->base.height0);
+-                }
+-            }
+-        }
+-        if (res->iov && res->num_iovs > 0) {
+-            uint32_t bytes_per_row;
+-            uint32_t num_rows;
+-            uint32_t src_byte_pitch;
+-            if (i == 0) {
+-                /* Y plane: 1 byte/pixel, full resolution. */
+-                bytes_per_row   = dmabuf->width;
+-                num_rows        = dmabuf->height;
+-                src_byte_pitch  = pitches[0];
+-            } else if (!need_split) {
+-                /* NV12 UV plane: 2 bytes/pixel-pair, half-height. */
+-                bytes_per_row   = dmabuf->width;  /* W/2 pixels * 2 bytes */
+-                num_rows        = dmabuf->height / 2;
+-                src_byte_pitch  = pitches[1];
+-            } else {
+-                /* I420 U or V plane from our scratch split: 1 byte/pixel,
+-                 * W/2 × H/2, tightly packed in the scratch buffer. */
+-                bytes_per_row   = dmabuf->width / 2;
+-                num_rows        = dmabuf->height / 2;
+-                src_byte_pitch  = dmabuf->width / 2;
+-            }
+-            const char *src_bytes = (const char *)src;
+-            size_t dst_offset = 0;
+-            for (uint32_t row = 0; row < num_rows; row++) {
+-                vrend_write_to_iovec(res->iov, res->num_iovs, dst_offset,
+-                                     src_bytes + (size_t)row * src_byte_pitch,
+-                                     bytes_per_row);
+-                dst_offset += bytes_per_row;
+-            }
+-        }
+-    }
+-
+-    glBindTexture(GL_TEXTURE_2D, 0);
+-    /* u/v_scratch are cached on buf; don't free per-frame. */
+-    return 0;
+-}
+-#endif /* VREND_VIDEO_WIN32_CPU_UPLOAD */
+ 
+ 
+ static void vrend_video_decode_completed(
+@@ -561,7 +352,7 @@ static void vrend_video_decode_completed(
+     (void)codec;
+ 
+ #if VREND_VIDEO_WIN32_CPU_UPLOAD
+-    sync_cpu_planes_to_video_buffer(buf, dmabuf);
++    (void)buf;
+ #else
+     sync_dmabuf_to_video_buffer(buf, dmabuf);
+ #endif
+@@ -569,167 +360,35 @@ static void vrend_video_decode_completed(
+ 
+ 
+ #if VREND_VIDEO_WIN32_CPU_UPLOAD
+-/*
+- * Mirror of sync_cpu_planes_to_video_buffer() for the encode direction. The
+- * Windows backend cannot reach the guest's GL textures directly (no DMA-BUF,
+- * no WGL_NV_DX_interop2 yet), so we pull each plane back to CPU with
+- * glGetTexImage, interleave the chroma if the guest laid it out as I420, and
+- * hand the packed NV12 blob off to the backend via
+- * virgl_video_buffer_cpu_writeback(). The backend then has everything
+- * encoder_build_sample() needs on its next ProcessInput.
+- *
+- * Assumes 4:2:0 chroma subsampling (NV12 or I420/YV12). 4:2:2 / 4:4:4
+- * encoder surfaces are not expected here — Mesa's gallium video frontend
+- * currently hard-codes NV12 / I420 for virgl encode paths, and the MFT input
+- * type is already set to MFVideoFormat_NV12, so any other layout would
+- * mis-encode regardless. If the guest ever sends YV12 (V before U), the
+- * interleave loop below would swap chroma channels; detecting that would
+- * require inspecting the pipe_format on the guest-side resource, which isn't
+- * plumbed through to this layer.
+- */
+-static int sync_video_buffer_to_cpu_slab(struct vrend_video_buffer *buf)
++/* Each of the guest's planes into the texture that the encoder's device shares with GL. */
++static void sync_video_buffer_to_planes(struct virgl_video_codec *codec, struct vrend_video_buffer *buf,
++                                        const struct virgl_video_dma_buf *pic)
+ {
+-    struct vrend_resource *y_res;
+-    unsigned y_w, y_h;
+-    size_t y_size, uv_size, nv12_size;
+-    uint8_t *nv12 = NULL;
+-    uint8_t *y_scratch = NULL;
+-    uint8_t *uv_scratch = NULL;
+-    uint8_t *u_scratch = NULL;
+-    uint8_t *v_scratch = NULL;
+-    int ret = -1;
+-
+-    if (buf->num_planes == 0)
+-        return -1;
+-
+-    /* Size the encode source off the Y-plane resource so we pick up the
+-     * guest's true coded dimensions even if the backend rounded them. */
+-    y_res = vrend_renderer_ctx_res_lookup(buf->ctx->ctx,
+-                                          buf->planes[0].res_handle);
+-    if (!y_res) {
+-        virgl_error("%s: Y plane res %d not found\n",
+-                    __func__, buf->planes[0].res_handle);
+-        return -1;
+-    }
+-    y_w = y_res->base.width0;
+-    y_h = y_res->base.height0;
+-    if (!y_w || !y_h)
+-        return -1;
+-
+-    y_size   = (size_t)y_w * y_h;
+-    uv_size  = y_size / 2;            /* 4:2:0 NV12: UV is half-height, 2BPP */
+-    nv12_size = y_size + uv_size;
+-
+-    nv12 = malloc(nv12_size);
+-    if (!nv12)
+-        return -1;
+-
+-    /* Drain any pre-existing GL errors so our post-read checks are valid. */
+-    while (glGetError() != GL_NO_ERROR) { }
+-
+-    /* Plane 0: Y. Read directly into nv12[0..y_size). */
+-    {
+-        struct vrend_video_plane *plane = &buf->planes[0];
+-        GLenum gl_target = y_res->target ? y_res->target : GL_TEXTURE_2D;
+-        GLenum err;
+-
+-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+-        glBindTexture(gl_target, y_res->gl_id);
+-        glGetTexImage(gl_target, 0, GL_RED, GL_UNSIGNED_BYTE, nv12);
+-        err = glGetError();
+-        if (err != GL_NO_ERROR) {
+-            virgl_warn("%s: Y glGetTexImage error 0x%x (target=0x%x w=%u h=%u "
+-                       "gl_id=%u)\n",
+-                       __func__, err, gl_target, y_w, y_h, y_res->gl_id);
+-            /* Keep going — partially read Y is still better than the
+-             * decode_tex fallback producing solid green. */
+-        }
+-        (void)plane;
+-    }
+-
+-    if (buf->num_planes >= 3) {
+-        /* I420/YV12 guest layout: planes 1 and 2 are single-channel U and V,
+-         * each half-resolution. Read into scratch, then interleave. */
+-        struct vrend_resource *u_res = vrend_renderer_ctx_res_lookup(
+-                buf->ctx->ctx, buf->planes[1].res_handle);
+-        struct vrend_resource *v_res = vrend_renderer_ctx_res_lookup(
+-                buf->ctx->ctx, buf->planes[2].res_handle);
+-        unsigned uv_w = y_w / 2;
+-        unsigned uv_h = y_h / 2;
+-        size_t plane_size = (size_t)uv_w * uv_h;
+-
+-        u_scratch = malloc(plane_size);
+-        v_scratch = malloc(plane_size);
+-        if (!u_scratch || !v_scratch || !u_res || !v_res) {
+-            virgl_error("%s: I420 chroma plane lookup/alloc failed\n",
+-                        __func__);
+-            goto out;
+-        }
++    unsigned names[2];
++    bool drawn = buf->num_planes == 2;
+ 
+-        GLenum u_target = u_res->target ? u_res->target : GL_TEXTURE_2D;
+-        GLenum v_target = v_res->target ? v_res->target : GL_TEXTURE_2D;
+-
+-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+-        glBindTexture(u_target, u_res->gl_id);
+-        glGetTexImage(u_target, 0, GL_RED, GL_UNSIGNED_BYTE, u_scratch);
+-        glBindTexture(v_target, v_res->gl_id);
+-        glGetTexImage(v_target, 0, GL_RED, GL_UNSIGNED_BYTE, v_scratch);
+-
+-        /* Interleave U and V byte-by-byte into the back of the NV12 blob. */
+-        {
+-            uint8_t *uv_dst = nv12 + y_size;
+-            size_t i;
+-            for (i = 0; i < plane_size; i++) {
+-                uv_dst[2 * i + 0] = u_scratch[i];
+-                uv_dst[2 * i + 1] = v_scratch[i];
+-            }
+-        }
+-    } else if (buf->num_planes == 2) {
+-        /* NV12 guest layout: plane 1 is already interleaved UV at half-res
+-         * with 2 bytes per pixel. GL_RG / R8G8 reads straight into the UV
+-         * section of the NV12 blob. */
+-        struct vrend_resource *uv_res = vrend_renderer_ctx_res_lookup(
+-                buf->ctx->ctx, buf->planes[1].res_handle);
+-        if (!uv_res) {
+-            virgl_error("%s: UV plane res %d not found\n",
+-                        __func__, buf->planes[1].res_handle);
+-            goto out;
++    while (glGetError() != GL_NO_ERROR)
++        ;
++    if (!virgl_video_lock_planes(codec, names))
++        return;
++    for (unsigned i = 0; drawn && i < 2; i++) {
++        struct vrend_resource *res = vrend_renderer_ctx_res_lookup(buf->ctx->ctx, buf->planes[i].res_handle);
++        if (!res || (res->base.width0 < pic->width >> i) || (res->base.height0 < pic->height >> i)) {
++            drawn = false;
++            break;
+         }
+-        GLenum uv_target = uv_res->target ? uv_res->target : GL_TEXTURE_2D;
+-
+-        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+-        glBindTexture(uv_target, uv_res->gl_id);
+-        glGetTexImage(uv_target, 0, GL_RG, GL_UNSIGNED_BYTE,
+-                      nv12 + y_size);
+-    } else {
+-        /* Single-plane guest buffer — unexpected for NV12/I420 encode sources.
+-         * Leave the UV section of nv12 zeroed (black chroma) so at least the
+-         * luma makes it through. */
+-        memset(nv12 + y_size, 0x80, uv_size);
++        glCopyImageSubData(res->gl_id, res->target, 0, 0, 0, 0, names[i], GL_TEXTURE_2D, 0, 0, 0, 0,
++                           pic->width >> i, pic->height >> i, 1);
+     }
+-
+-    glBindTexture(GL_TEXTURE_2D, 0);
+-
+-    if (virgl_video_buffer_cpu_writeback(buf->buffer, nv12,
+-                                         (uint32_t)nv12_size) != 0) {
+-        virgl_error("%s: backend writeback failed\n", __func__);
+-        goto out;
++    GLenum error = glGetError();
++    static bool told;
++    if (error != GL_NO_ERROR && !told) {
++        told = true;
++        fprintf(stderr, "virgl NVENC: copying the planes: GL error %x\n", error);
+     }
+-
+-    ret = 0;
+-
+-out:
+-    free(y_scratch);
+-    free(uv_scratch);
+-    free(u_scratch);
+-    free(v_scratch);
+-    free(nv12);
+-    return ret;
++    virgl_video_unlock_planes(codec, drawn && error == GL_NO_ERROR);
+ }
+-#endif /* VREND_VIDEO_WIN32_CPU_UPLOAD */
++#endif
+ 
+ static void vrend_video_enocde_upload_picture(
+                                 struct virgl_video_codec *codec,
+@@ -737,11 +396,8 @@ static void vrend_video_enocde_upload_picture(
+ {
+     struct vrend_video_buffer *buf = vrend_video_buffer(dmabuf->buf);
+ 
+-    (void)codec;
+-
+ #if VREND_VIDEO_WIN32_CPU_UPLOAD
+-    (void)dmabuf;
+-    sync_video_buffer_to_cpu_slab(buf);
++    sync_video_buffer_to_planes(codec, buf, dmabuf);
+ #else
+     sync_video_buffer_to_dmabuf(buf, dmabuf);
+ #endif
+@@ -806,6 +462,9 @@ static struct virgl_video_callbacks video_callbacks = {
+     .encode_completed           = vrend_video_encode_completed,
+ };
+ 
++#define WRITE_IOVEC vrend_write_to_iovec
++#include "vrend_video_async.h"
++
+ int vrend_video_init(int drm_fd)
+ {
+ #ifndef _WIN32
+@@ -1035,6 +694,8 @@ void vrend_video_destroy_context(struct vrend_video_context *ctx)
+    list_for_each_entry_safe(struct vrend_video_codec, vcdc, &ctx->codecs, head)
+       destroy_video_codec(vcdc);
+ 
++   drop_jobs(ctx->ctx);
++
+    list_for_each_entry_safe(struct vrend_video_buffer, vbuf, &ctx->buffers, head)
+       destroy_video_buffer(vbuf);
+ 
+@@ -1051,7 +712,10 @@ int vrend_video_begin_frame(struct vrend_video_context *ctx,
+     if (!cdc || !tgt)
+         return -1;
+ 
+-    return virgl_video_begin_frame(cdc->codec, tgt->buffer);
++    double since = ms();
++    int ret = virgl_video_begin_frame(cdc->codec, tgt->buffer);
++    held_add(0, since);
++    return ret;
+ }
+ 
+ static void modify_h264_picture_desc(struct vrend_video_codec *cdc,
+@@ -1312,8 +976,13 @@ int vrend_video_encode_bitstream(struct vrend_video_context *ctx,
+ 
+     cdc->feed_res = feed_res;
+     cdc->dest_res = dest_res;
++    cdc->feed_handle = feed_handle;
++    cdc->dest_handle = dest_handle;
+ 
+-    return virgl_video_encode_bitstream(cdc->codec, src->buffer, &desc);
++    double since = ms();
++    int ret = virgl_video_encode_bitstream(cdc->codec, src->buffer, &desc);
++    held_add(1, since);
++    return ret;
+ }
+ 
+ int vrend_video_end_frame(struct vrend_video_context *ctx,
+@@ -1326,6 +995,9 @@ int vrend_video_end_frame(struct vrend_video_context *ctx,
+     if (!cdc || !tgt)
+         return -1;
+ 
+-    return virgl_video_end_frame(cdc->codec, tgt->buffer);
++    double since = ms();
++    int ret = encode_async(cdc) ? 0 : virgl_video_end_frame(cdc->codec, tgt->buffer);
++    held_add(2, since);
++    return ret;
+ }
+ 
+diff --git a/src/vrend/vrend_video.h b/src/vrend/vrend_video.h
+index 7b61db1..29dfbff 100644
+--- a/src/vrend/vrend_video.h
++++ b/src/vrend/vrend_video.h
+@@ -44,6 +44,16 @@ struct vrend_video_context;
+ int vrend_video_init(int drm_fd);
+ void vrend_video_fini(void);
+ 
++/* Encodes that VirGL's thread does not wait for. A fence goes by those submitted before it: all of
++ * them on the global timeline (ctx NULL), or those of its context. */
++uint64_t vrend_video_submitted(void);
++bool vrend_video_pending(const struct vrend_context *ctx, uint64_t until);
++/* Gives the guests what came of them. On VirGL's thread. */
++void vrend_video_deliver(void);
++void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes);
++/* vrend_renderer.c */
++bool vrend_renderer_has_sync_thread(void);
++
+ int vrend_video_fill_caps(union virgl_caps *caps);
+ 
+ struct vrend_video_context *vrend_video_create_context(struct vrend_context *ctx);
+diff --git a/src/vrend/vrend_video_async.h b/src/vrend/vrend_video_async.h
+new file mode 100644
+index 0000000..62f1ca3
+--- /dev/null
++++ b/src/vrend/vrend_video_async.h
+@@ -0,0 +1,166 @@
++/* Encodes that VirGL's thread does not wait for. Included by vrend_video.c alone.
++ *
++ * The encoder's thread keeps a picture in memory of ours. VirGL's thread copies it into the
++ * guest's buffers, which only that thread frees, and looks them up again before it does: a guest
++ * may have let go of them meanwhile. A fence that came after an encode is not retired before. */
++#include "c11/threads.h"
++
++#ifndef WRITE_IOVEC
++#define WRITE_IOVEC virgl_write_to_iovec
++#endif
++
++struct encode_job {
++    struct list_head head;
++    struct vrend_context *ctx;
++    uint64_t seq;
++    uint32_t dest_handle, feed_handle;
++    /* Only to compare: whether the handles still mean what they did. */
++    const struct vrend_resource *dest, *feed;
++    uint8_t *data;
++    unsigned size, room, limit;
++    bool good, done;
++};
++
++static struct {
++    once_flag once;
++    mtx_t lock;
++    struct list_head jobs;
++    uint64_t seq;
++} async = {.once = ONCE_FLAG_INIT};
++
++static void async_init(void)
++{
++    mtx_init(&async.lock, mtx_plain);
++    list_inithead(&async.jobs);
++}
++
++uint64_t vrend_video_submitted(void)
++{
++    return async.seq;
++}
++
++bool vrend_video_pending(const struct vrend_context *ctx, uint64_t until)
++{
++    bool found = false;
++
++    call_once(&async.once, async_init);
++    mtx_lock(&async.lock);
++    list_for_each_entry(struct encode_job, job, &async.jobs, head)
++        found |= job->seq <= until && (!ctx || job->ctx == ctx);
++    mtx_unlock(&async.lock);
++    return found;
++}
++
++/* On the encoder's thread, as is job_done. */
++static void job_take(void *arg, const void *data, unsigned size)
++{
++    struct encode_job *job = arg;
++
++    if (size > job->limit - job->size) {
++        job->limit = 0; /* what does not fit is no picture */
++        return;
++    }
++    if (job->size + size > job->room) {
++        unsigned room = 2 * (job->size + size);
++        uint8_t *grown = realloc(job->data, room);
++        if (!grown) {
++            job->limit = 0;
++            return;
++        }
++        job->data = grown;
++        job->room = room;
++    }
++    memcpy(job->data + job->size, data, size);
++    job->size += size;
++}
++
++static void job_done(void *arg, bool good)
++{
++    struct encode_job *job = arg;
++
++    mtx_lock(&async.lock);
++    job->good = good && job->limit;
++    job->done = true;
++    mtx_unlock(&async.lock);
++}
++
++static void deliver(struct encode_job *job)
++{
++    struct vrend_resource *dest = vrend_renderer_ctx_res_lookup(job->ctx, job->dest_handle);
++    struct vrend_resource *feed = vrend_renderer_ctx_res_lookup(job->ctx, job->feed_handle);
++    struct virgl_video_encode_feedback feedback = {.stat = VIRGL_VIDEO_ENCODE_STAT_FAILURE};
++
++    if (job->good && dest && dest == job->dest && dest->iov && job->size <= dest->base.width0) {
++        WRITE_IOVEC(dest->iov, dest->num_iovs, 0, (const char *)job->data, job->size);
++        feedback.stat = VIRGL_VIDEO_ENCODE_STAT_SUCCESS;
++        feedback.coded_size = job->size;
++    }
++    if (feed && feed == job->feed && feed->iov)
++        WRITE_IOVEC(feed->iov, feed->num_iovs, 0, (const char *)&feedback,
++                    MIN2(feed->base.width0, sizeof(feedback)));
++}
++
++static void free_job(struct encode_job *job)
++{
++    list_del(&job->head);
++    free(job->data);
++    free(job);
++}
++
++void vrend_video_deliver(void)
++{
++    struct list_head done;
++
++    call_once(&async.once, async_init);
++    list_inithead(&done);
++    mtx_lock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &async.jobs, head)
++        if (job->done) {
++            list_del(&job->head);
++            list_addtail(&job->head, &done);
++        }
++    mtx_unlock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &done, head) {
++        deliver(job);
++        free_job(job);
++    }
++}
++
++/* Once the context's encoders are gone, so that all its jobs are done. */
++static void drop_jobs(const struct vrend_context *ctx)
++{
++    call_once(&async.once, async_init);
++    mtx_lock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &async.jobs, head)
++        if (job->ctx == ctx)
++            free_job(job);
++    mtx_unlock(&async.lock);
++}
++
++static bool encode_async(struct vrend_video_codec *cdc)
++{
++    static int wanted = -1;
++    struct encode_job *job;
++
++    if (wanted < 0)
++        wanted = getenv("POC_VIDEO_ASYNC") != NULL;
++    /* Where another thread retires fences, nothing calls vrend_video_deliver. */
++    if (!wanted || vrend_renderer_has_sync_thread() || !cdc->dest_res || !cdc->feed_res ||
++        !(job = calloc(1, sizeof(*job))))
++        return false;
++    call_once(&async.once, async_init);
++    job->ctx = cdc->ctx->ctx;
++    job->dest_handle = cdc->dest_handle;
++    job->feed_handle = cdc->feed_handle;
++    job->dest = cdc->dest_res;
++    job->feed = cdc->feed_res;
++    job->limit = cdc->dest_res->base.width0;
++    cdc->dest_res = cdc->feed_res = NULL;
++    job->seq = ++async.seq;
++    mtx_lock(&async.lock);
++    list_addtail(&job->head, &async.jobs);
++    mtx_unlock(&async.lock);
++    if (virgl_video_submit_to(cdc->codec, job_take, job_done, job))
++        job_done(job, false);
++    return true;
++}

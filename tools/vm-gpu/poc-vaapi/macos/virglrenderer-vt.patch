@@ -70,7 +70,7 @@ index 31c1708..8b3897e 100644
  ]
  
 diff --git a/src/vrend/virgl_video.h b/src/vrend/virgl_video.h
-index e954559..35376c2 100644
+index e954559..dbdfefd 100644
 --- a/src/vrend/virgl_video.h
 +++ b/src/vrend/virgl_video.h
 @@ -93,7 +93,7 @@ struct virgl_video_dma_buf {
@@ -82,23 +82,16 @@ index e954559..35376c2 100644
          uint32_t offset;
          uint32_t pitch;
      } planes[4];
-@@ -159,5 +159,19 @@ int virgl_video_encode_bitstream(struct virgl_video_codec *codec,
+@@ -159,5 +159,12 @@ int virgl_video_encode_bitstream(struct virgl_video_codec *codec,
  int virgl_video_end_frame(struct virgl_video_codec *codec,
                            struct virgl_video_buffer *target);
  
-+/* For encoders that can be waited for on another thread: ends the picture, and tells by which slot
-+ * to collect it. -1 if this codec is none of them. */
-+#define VIRGL_VIDEO_SLOTS 4
-+int virgl_video_submit(struct virgl_video_codec *codec);
 +typedef void (*virgl_video_take)(void *arg, const void *data, unsigned size);
 +typedef void (*virgl_video_done)(void *arg, bool good);
 +/* VideoToolbox: ends the picture, and tells on a thread of its own what came of it. */
 +int virgl_video_submit_to(struct virgl_video_codec *codec, virgl_video_take take, virgl_video_done done, void *arg);
 +/* The IOSurface that the picture is to be drawn into. */
 +void *virgl_video_buffer_iosurface(struct virgl_video_buffer *buffer);
-+
-+int virgl_video_collect(struct virgl_video_codec *codec, int slot,
-+                        void (*take)(void *arg, const void *data, unsigned size), void *arg);
 +
  #endif /* VIRGL_VIDEO_H */
  
@@ -512,7 +505,7 @@ index 0000000..39eade6
 +    return ret;
 +}
 diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
-index ea69801..2f2f171 100644
+index ea69801..c16a06a 100644
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
 @@ -103,6 +103,7 @@ struct vrend_fence {
@@ -523,57 +516,7 @@ index ea69801..2f2f171 100644
  
     union {
        GLsync glsyncobj;
-@@ -7369,6 +7370,12 @@ static void wait_sync(struct vrend_fence *fence)
-       mtx_unlock(&vrend_state.poll_mutex);
- }
- 
-+void vrend_renderer_kick_sync(void)
-+{
-+   if (vrend_state.sync_thread)
-+      cnd_signal(&vrend_state.fence_cond);
-+}
-+
- static int thread_sync(UNUSED void *arg)
- {
-    virgl_gl_context gl_context = vrend_state.sync_context;
-@@ -7385,14 +7392,36 @@ static int thread_sync(UNUSED void *arg)
-          break;
-       }
- 
-+      bool waits = false;
-       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_wait_list, fences) {
-          if (vrend_state.stop_sync_thread)
-             break;
-+#ifdef ENABLE_VIDEO
-+         /* Fences of ctx0 are one timeline, which signals in order. Each context has its own. */
-+         bool is_global = fence->ctx == vrend_state.ctx0;
-+         if (fence->ctx && vrend_video_pending(is_global ? NULL : fence->ctx, fence->encodes)) {
-+            waits = true;
-+            if (is_global)
-+               break;
-+            continue;
-+         }
-+#endif
-          list_del(&fence->fences);
-          vrend_state.fence_waiting = fence;
-          mtx_unlock(&vrend_state.fence_mutex);
-          wait_sync(fence);
-          mtx_lock(&vrend_state.fence_mutex);
-+         /* The list may have changed, and with it what follows this one. */
-+         waits = false;
-+         break;
-+      }
-+      if (waits && !vrend_state.stop_sync_thread) {
-+         struct timespec ts;
-+         timespec_get(&ts, TIME_UTC);
-+         ts.tv_nsec += 2000000; /* a kick between the look and the wait is lost */
-+         if (ts.tv_nsec >= 1000000000)
-+            ts.tv_sec++, ts.tv_nsec -= 1000000000;
-+         cnd_timedwait(&vrend_state.fence_cond, &vrend_state.fence_mutex, &ts);
-       }
-    }
- 
-@@ -7763,6 +7792,11 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
+@@ -7763,6 +7764,11 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
     }
  
  #ifdef ENABLE_VIDEO
@@ -585,7 +528,7 @@ index ea69801..2f2f171 100644
     if (flags & VREND_USE_VIDEO) {
          if (vrend_clicbs->get_drm_fd)
              vrend_video_init(vrend_clicbs->get_drm_fd());
-@@ -10032,6 +10066,17 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+@@ -10032,6 +10038,17 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
     return 0;
  }
  
@@ -603,7 +546,7 @@ index ea69801..2f2f171 100644
  static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
                                              struct vrend_resource *res,
                                              const struct vrend_transfer_info *info,
-@@ -10042,6 +10087,7 @@ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
+@@ -10042,6 +10059,7 @@ static int vrend_renderer_transfer_internal(struct vrend_context *ctx,
  
     if (!info->box)
        return EINVAL;
@@ -611,31 +554,23 @@ index ea69801..2f2f171 100644
  
     if (!vrend_hw_switch_context(ctx, true))
        return EINVAL;
-@@ -10138,6 +10184,7 @@ int vrend_transfer_inline_write(struct vrend_context *ctx,
-       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, dst_handle);
-       return EINVAL;
-    }
-+   count_transfer(res, info, true);
- 
-    if (!resource_contains_box(res, info->box, info->level)) {
-       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
-@@ -10176,6 +10223,7 @@ int vrend_renderer_copy_transfer3d(struct vrend_context *ctx,
-       return EINVAL;
-    }
- 
+@@ -10171,6 +10189,7 @@ int vrend_renderer_copy_transfer3d(struct vrend_context *ctx,
+                                    struct vrend_resource *src_res,
+                                    const struct vrend_transfer_info *info)
+ {
 +   count_transfer(dst_res, info, true);
-    if (!check_iov_bounds(dst_res, info, src_res->iov, src_res->num_iovs)) {
+    if (!resource_contains_box(dst_res, info->box, info->level)) {
        vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
        return EINVAL;
-@@ -10233,6 +10281,7 @@ int vrend_renderer_copy_transfer3d_from_host(struct vrend_context *ctx,
-       return EINVAL;
-    }
- 
+@@ -10228,6 +10247,7 @@ int vrend_renderer_copy_transfer3d_from_host(struct vrend_context *ctx,
+                                              struct vrend_resource *src_res,
+                                              const struct vrend_transfer_info *info)
+ {
 +   count_transfer(src_res, info, false);
-    if (!check_iov_bounds(src_res, info, dst_res->iov, dst_res->num_iovs)) {
-       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_CMD_BUFFER, dst_handle);
+    if (!resource_contains_box(src_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_RESOURCE_OUT_OF_RANGE, src_handle);
        return EINVAL;
-@@ -11403,6 +11452,9 @@ int vrend_renderer_create_fence(struct vrend_context *ctx,
+@@ -11403,6 +11423,9 @@ int vrend_renderer_create_fence(struct vrend_context *ctx,
     fence->ctx = ctx;
     fence->flags = flags;
     fence->fence_id = fence_id;
@@ -645,11 +580,29 @@ index ea69801..2f2f171 100644
  
  #ifdef HAVE_EPOXY_EGL_H
     if (vrend_state.use_egl_fence) {
-@@ -11498,6 +11550,14 @@ void vrend_renderer_check_fences(void)
+@@ -11466,6 +11489,11 @@ static bool need_fence_retire_signal_locked(struct vrend_fence *fence,
+    return false;
+ }
+ 
++bool vrend_renderer_has_sync_thread(void)
++{
++   return vrend_state.sync_thread;
++}
++
+ void vrend_renderer_check_fences(void)
+ {
+    struct list_head retired_fences;
+@@ -11496,8 +11524,20 @@ void vrend_renderer_check_fences(void)
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
        vrend_renderer_force_ctx_0();
++#ifdef ENABLE_VIDEO
++      vrend_video_deliver();
++#endif
  
        list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
 +#ifdef ENABLE_VIDEO
++         /* Fences of ctx0 are one timeline, which signals in order. Each context has its own. */
 +         bool is_global = fence->ctx == vrend_state.ctx0;
 +         if (vrend_video_pending(is_global ? NULL : fence->ctx, fence->encodes)) {
 +            if (is_global)
@@ -681,16 +634,17 @@ index 0bb26a3..6d9bb3f 100644
           sinfo->sreg_index = src->Register.Index;
        } break;
 diff --git a/src/vrend/vrend_video.c b/src/vrend/vrend_video.c
-index 49c03b8..1828ee5 100644
+index 49c03b8..26f04eb 100644
 --- a/src/vrend/vrend_video.c
 +++ b/src/vrend/vrend_video.c
-@@ -76,13 +76,45 @@
+@@ -76,6 +76,46 @@
  
  struct vrend_context;
  
-+/* How long encoding holds vrend's thread, printed once every 300 pictures. */
++/* How long encoding holds VirGL's thread, and what passes between guest and host meanwhile.
++ * Printed once every 300 pictures. */
 +#include <time.h>
-+static double held[4];
++static double held[4], held_max;
 +static uint64_t moved[2][2];
 +
 +void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes)
@@ -704,33 +658,41 @@ index 49c03b8..1828ee5 100644
 +    clock_gettime(CLOCK_MONOTONIC, &t);
 +    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 +}
++
 +static void held_add(int what, double since)
 +{
-+    held[what] += ms() - since;
-+    if (what == 2 && ++held[3] == 300) {
-+        fprintf(stderr, "vrend held: upload %.2f ms, submit %.2f ms, end %.2f ms a picture; "
++    static double picture;
++    double took = ms() - since;
++
++    held[what] += took;
++    picture = what ? picture + took : took;
++    if (what != 2)
++        return;
++    held_max = MAX2(held_max, picture);
++    if (++held[3] == 300) {
++        fprintf(stderr, "vrend held: upload %.2f ms, submit %.2f ms, end %.2f ms a picture, longest %.2f ms; "
 +                "transfers a picture: pixels up %.0f down %.0f, buffers up %.0f down %.0f bytes\n",
-+                held[0] / 300, held[1] / 300, held[2] / 300, moved[1][1] / 300., moved[1][0] / 300.,
++                held[0] / 300, held[1] / 300, held[2] / 300, held_max, moved[1][1] / 300., moved[1][0] / 300.,
 +                moved[0][1] / 300., moved[0][0] / 300.);
++        fflush(stderr);
 +        memset(moved, 0, sizeof(moved));
 +        memset(held, 0, sizeof(held));
++        held_max = 0;
 +    }
 +}
 +
  struct vrend_video_context {
      struct vrend_context *ctx;
      struct list_head codecs;
-     struct list_head buffers;
- };
- 
-+#include <pthread.h>
- struct vrend_video_codec {
-+    pthread_t waiter;
-+    bool has_waiter, stop;
-     struct virgl_video_codec *codec;
+@@ -87,6 +127,7 @@ struct vrend_video_codec {
      uint32_t handle;
      struct vrend_resource *feed_res;    /* encoding feedback */
-@@ -146,6 +178,7 @@ static struct vrend_video_buffer *get_video_buffer(
+     struct vrend_resource *dest_res;    /* encoding coded buffer */
++    uint32_t dest_handle, feed_handle;
+     struct vrend_video_context *ctx;
+     struct list_head head;
+ };
+@@ -146,6 +187,7 @@ static struct vrend_video_buffer *get_video_buffer(
  }
  
  
@@ -738,48 +700,7 @@ index 49c03b8..1828ee5 100644
  static int sync_dmabuf_to_video_buffer(struct vrend_video_buffer *buf,
                                         const struct virgl_video_dma_buf *dmabuf)
  {
-@@ -166,13 +199,15 @@ static int sync_dmabuf_to_video_buffer(struct vrend_video_buffer *buf,
- 
-         /* dmabuf -> eglimage */
-         if (EGL_NO_IMAGE_KHR == plane->egl_image) {
--            EGLint img_attrs[16] = {
-+            EGLint img_attrs[20] = {
-                 EGL_LINUX_DRM_FOURCC_EXT,       dmabuf->planes[i].drm_format,
-                 EGL_WIDTH,                      dmabuf->width / (i + 1),
-                 EGL_HEIGHT,                     dmabuf->height / (i + 1),
-                 EGL_DMA_BUF_PLANE0_FD_EXT,      dmabuf->planes[i].fd,
-                 EGL_DMA_BUF_PLANE0_OFFSET_EXT,  dmabuf->planes[i].offset,
-                 EGL_DMA_BUF_PLANE0_PITCH_EXT,   dmabuf->planes[i].pitch,
-+                EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint)dmabuf->planes[i].modifier,
-+                EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint)(dmabuf->planes[i].modifier >> 32),
-                 EGL_NONE
-             };
- 
-@@ -227,13 +262,15 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
- 
-         /* dmabuf -> eglimage */
-         if (EGL_NO_IMAGE_KHR == plane->egl_image) {
--            EGLint img_attrs[16] = {
-+            EGLint img_attrs[20] = {
-                 EGL_LINUX_DRM_FOURCC_EXT,       dmabuf->planes[i].drm_format,
-                 EGL_WIDTH,                      dmabuf->width / (i + 1),
-                 EGL_HEIGHT,                     dmabuf->height / (i + 1),
-                 EGL_DMA_BUF_PLANE0_FD_EXT,      dmabuf->planes[i].fd,
-                 EGL_DMA_BUF_PLANE0_OFFSET_EXT,  dmabuf->planes[i].offset,
-                 EGL_DMA_BUF_PLANE0_PITCH_EXT,   dmabuf->planes[i].pitch,
-+                EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, (EGLint)dmabuf->planes[i].modifier,
-+                EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT, (EGLint)(dmabuf->planes[i].modifier >> 32),
-                 EGL_NONE
-             };
- 
-@@ -266,10 +303,15 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
-     glBindTexture(GL_TEXTURE_2D, 0);
-     glBindFramebuffer(GL_FRAMEBUFFER, 0);
- 
-+    /* The encoder waits for what was submitted only. */
-+    glFlush();
-+
-     return 0;
+@@ -270,6 +312,8 @@ static int sync_video_buffer_to_dmabuf(struct vrend_video_buffer *buf,
  }
  
  
@@ -788,7 +709,7 @@ index 49c03b8..1828ee5 100644
  static void vrend_video_decode_completed(
                                  struct virgl_video_codec *codec,
                                  const struct virgl_video_dma_buf *dmabuf)
-@@ -278,10 +320,92 @@ static void vrend_video_decode_completed(
+@@ -278,9 +322,91 @@ static void vrend_video_decode_completed(
  
      (void)codec;
  
@@ -797,9 +718,9 @@ index 49c03b8..1828ee5 100644
 +#else
 +    (void)buf;
 +#endif
- }
- 
- 
++}
++
++
 +#ifdef __APPLE__
 +#ifndef EGL_IOSURFACE_ANGLE
 +#define EGL_IOSURFACE_ANGLE 0x3454
@@ -875,13 +796,13 @@ index 49c03b8..1828ee5 100644
 +    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 +    glDeleteFramebuffers(2, fbo);
 +    return 0;
-+}
+ }
+-
 +#endif
-+
+ 
  static void vrend_video_enocde_upload_picture(
                                  struct virgl_video_codec *codec,
-                                 const struct virgl_video_dma_buf *dmabuf)
-@@ -290,7 +414,11 @@ static void vrend_video_enocde_upload_picture(
+@@ -290,7 +416,11 @@ static void vrend_video_enocde_upload_picture(
  
      (void)codec;
  
@@ -893,159 +814,13 @@ index 49c03b8..1828ee5 100644
  }
  
  static void vrend_video_encode_completed(
-@@ -352,10 +480,162 @@ static struct virgl_video_callbacks video_callbacks = {
+@@ -352,10 +482,16 @@ static struct virgl_video_callbacks video_callbacks = {
      .encode_completed           = vrend_video_encode_completed,
  };
  
-+struct encode_job {
-+    struct list_head head;      /* in jobs, until it is done */
-+    struct vrend_context *ctx;
-+    struct vrend_video_codec *cdc;
-+    uint64_t seq;
-+    int slot;
-+    bool taken;
-+    const struct iovec *dest, *feed;
-+    unsigned dest_parts, feed_parts, room, feed_room, size;
-+};
-+static pthread_mutex_t jobs_lock = PTHREAD_MUTEX_INITIALIZER;
-+static pthread_cond_t jobs_cond = PTHREAD_COND_INITIALIZER;
-+static struct list_head jobs = {&jobs, &jobs};
-+static uint64_t jobs_seq;
-+
-+uint64_t vrend_video_submitted(void)
-+{
-+    return jobs_seq;
-+}
-+
-+bool vrend_video_pending(struct vrend_context *ctx, uint64_t until)
-+{
-+    bool found = false;
-+    pthread_mutex_lock(&jobs_lock);
-+    list_for_each_entry(struct encode_job, job, &jobs, head)
-+        found |= job->seq <= until && (!ctx || job->ctx == ctx);
-+    pthread_mutex_unlock(&jobs_lock);
-+    return found;
-+}
-+
-+static void job_take(void *arg, const void *data, unsigned size)
-+{
-+    struct encode_job *job = arg;
-+    size = MIN2(size, job->room - job->size);
-+    virgl_write_to_iovec(job->dest, job->dest_parts, job->size, data, size);
-+    job->size += size;
-+}
-+
 +#ifdef __APPLE__
-+static void job_done(void *arg, bool good)
-+{
-+    struct encode_job *job = arg;
-+    struct virgl_video_encode_feedback feedback = {
-+        .stat = good ? VIRGL_VIDEO_ENCODE_STAT_SUCCESS : VIRGL_VIDEO_ENCODE_STAT_FAILURE, .coded_size = job->size};
-+
-+    virgl_write_to_iovec(job->feed, job->feed_parts, 0, (char *)&feedback, MIN2(job->feed_room, sizeof(feedback)));
-+    pthread_mutex_lock(&jobs_lock);
-+    list_del(&job->head);
-+    pthread_mutex_unlock(&jobs_lock);
-+    free(job);
-+    vrend_renderer_kick_sync();
-+}
-+#else
-+/* One a codec, so that its pictures come out in order. */
-+static void *encode_waiter(void *arg)
-+{
-+    struct vrend_video_codec *cdc = arg;
-+
-+    pthread_mutex_lock(&jobs_lock);
-+    for (;;) {
-+        struct encode_job *job = NULL;
-+        list_for_each_entry(struct encode_job, one, &jobs, head)
-+            if (one->cdc == cdc) {
-+                job = one;
-+                break;
-+            }
-+        if (!job) {
-+            if (cdc->stop)
-+                break;
-+            pthread_cond_wait(&jobs_cond, &jobs_lock);
-+            continue;
-+        }
-+        pthread_mutex_unlock(&jobs_lock);
-+
-+        struct virgl_video_encode_feedback feedback = {.stat = VIRGL_VIDEO_ENCODE_STAT_SUCCESS};
-+        if (virgl_video_collect(cdc->codec, job->slot, job_take, job))
-+            feedback.stat = VIRGL_VIDEO_ENCODE_STAT_FAILURE;
-+        feedback.coded_size = job->size;
-+        virgl_write_to_iovec(job->feed, job->feed_parts, 0, (char *)&feedback,
-+                             MIN2(job->feed_room, sizeof(feedback)));
-+
-+        pthread_mutex_lock(&jobs_lock);
-+        list_del(&job->head);
-+        free(job);
-+        pthread_cond_broadcast(&jobs_cond);
-+        pthread_mutex_unlock(&jobs_lock);
-+        vrend_renderer_kick_sync();
-+        pthread_mutex_lock(&jobs_lock);
-+    }
-+    pthread_mutex_unlock(&jobs_lock);
-+    return NULL;
-+}
-+
++#include "vrend_video_async.h"
 +#endif
-+
-+static bool encode_async(struct vrend_video_codec *cdc)
-+{
-+    static int wanted = -1;
-+    struct encode_job *job;
-+#ifdef __APPLE__
-+    int slot = 0;
-+#else
-+    int slot, mine;
-+#endif
-+
-+    if (wanted < 0)
-+        wanted = getenv("POC_VIDEO_ASYNC") != NULL;
-+    if (!wanted || !cdc->dest_res || !cdc->feed_res)
-+        return false;
-+#ifndef __APPLE__
-+    pthread_mutex_lock(&jobs_lock);
-+    do {
-+        mine = 0;
-+        list_for_each_entry(struct encode_job, one, &jobs, head)
-+            mine += one->cdc == cdc;
-+        if (mine >= VIRGL_VIDEO_SLOTS - 1)
-+            pthread_cond_wait(&jobs_cond, &jobs_lock);
-+    } while (mine >= VIRGL_VIDEO_SLOTS - 1);
-+    pthread_mutex_unlock(&jobs_lock);
-+
-+    slot = virgl_video_submit(cdc->codec);
-+    if (slot < 0)
-+        return false;
-+#endif
-+    job = calloc(1, sizeof(*job));
-+    job->ctx = cdc->ctx->ctx;
-+    job->cdc = cdc;
-+    job->slot = slot;
-+    job->dest = cdc->dest_res->iov;
-+    job->dest_parts = cdc->dest_res->num_iovs;
-+    job->room = cdc->dest_res->base.width0;
-+    job->feed = cdc->feed_res->iov;
-+    job->feed_parts = cdc->feed_res->num_iovs;
-+    job->feed_room = cdc->feed_res->base.width0;
-+    cdc->dest_res = cdc->feed_res = NULL;
-+    pthread_mutex_lock(&jobs_lock);
-+    job->seq = ++jobs_seq;
-+    list_addtail(&job->head, &jobs);
-+    pthread_cond_broadcast(&jobs_cond);
-+    pthread_mutex_unlock(&jobs_lock);
-+#ifdef __APPLE__
-+    if (virgl_video_submit_to(cdc->codec, job_take, job_done, job))
-+        job_done(job, false);
-+#else
-+    if (!cdc->has_waiter)
-+        cdc->has_waiter = !pthread_create(&cdc->waiter, NULL, encode_waiter, cdc);
-+#endif
-+    return true;
-+}
 +
  int vrend_video_init(int drm_fd)
  {
@@ -1056,21 +831,16 @@ index 49c03b8..1828ee5 100644
  
      return virgl_video_init(drm_fd, &video_callbacks, 0);
  }
-@@ -431,6 +711,13 @@ static void destroy_video_codec(struct vrend_video_codec *cdc)
- {
-     if (cdc) {
-         list_del(&cdc->head);
-+        if (cdc->has_waiter) {
-+            pthread_mutex_lock(&jobs_lock);
-+            cdc->stop = true;
-+            pthread_cond_broadcast(&jobs_cond);
-+            pthread_mutex_unlock(&jobs_lock);
-+            pthread_join(cdc->waiter, NULL);
-+        }
-         virgl_video_destroy_codec(cdc->codec);
-         free(cdc);
-     }
-@@ -578,7 +865,10 @@ int vrend_video_begin_frame(struct vrend_video_context *ctx,
+@@ -562,6 +698,8 @@ void vrend_video_destroy_context(struct vrend_video_context *ctx)
+    list_for_each_entry_safe(struct vrend_video_codec, vcdc, &ctx->codecs, head)
+       destroy_video_codec(vcdc);
+ 
++   drop_jobs(ctx->ctx);
++
+    list_for_each_entry_safe(struct vrend_video_buffer, vbuf, &ctx->buffers, head)
+       destroy_video_buffer(vbuf);
+ 
+@@ -578,7 +716,10 @@ int vrend_video_begin_frame(struct vrend_video_context *ctx,
      if (!cdc || !tgt)
          return -1;
  
@@ -1082,9 +852,12 @@ index 49c03b8..1828ee5 100644
  }
  
  static void modify_h264_picture_desc(struct vrend_video_codec *cdc,
-@@ -840,7 +1130,10 @@ int vrend_video_encode_bitstream(struct vrend_video_context *ctx,
+@@ -839,8 +980,13 @@ int vrend_video_encode_bitstream(struct vrend_video_context *ctx,
+ 
      cdc->feed_res = feed_res;
      cdc->dest_res = dest_res;
++    cdc->feed_handle = feed_handle;
++    cdc->dest_handle = dest_handle;
  
 -    return virgl_video_encode_bitstream(cdc->codec, src->buffer, &desc);
 +    double since = ms();
@@ -1094,7 +867,7 @@ index 49c03b8..1828ee5 100644
  }
  
  int vrend_video_end_frame(struct vrend_video_context *ctx,
-@@ -853,6 +1146,9 @@ int vrend_video_end_frame(struct vrend_video_context *ctx,
+@@ -853,6 +999,9 @@ int vrend_video_end_frame(struct vrend_video_context *ctx,
      if (!cdc || !tgt)
          return -1;
  
@@ -1106,21 +879,195 @@ index 49c03b8..1828ee5 100644
  }
  
 diff --git a/src/vrend/vrend_video.h b/src/vrend/vrend_video.h
-index 7b61db1..bd0fdfb 100644
+index 7b61db1..29dfbff 100644
 --- a/src/vrend/vrend_video.h
 +++ b/src/vrend/vrend_video.h
-@@ -44,6 +44,14 @@ struct vrend_video_context;
+@@ -44,6 +44,16 @@ struct vrend_video_context;
  int vrend_video_init(int drm_fd);
  void vrend_video_fini(void);
  
-+/* Encodes that are waited for on threads of their own. A fence goes by those submitted before it:
-+ * all of them on the global timeline (ctx NULL), or those of its context. */
++/* Encodes that VirGL's thread does not wait for. A fence goes by those submitted before it: all of
++ * them on the global timeline (ctx NULL), or those of its context. */
 +uint64_t vrend_video_submitted(void);
-+bool vrend_video_pending(struct vrend_context *ctx, uint64_t until);
++bool vrend_video_pending(const struct vrend_context *ctx, uint64_t until);
++/* Gives the guests what came of them. On VirGL's thread. */
++void vrend_video_deliver(void);
 +void vrend_video_count(bool is_pixels, bool to_host, uint64_t bytes);
-+/* vrend_renderer.c: an encode came to its end. */
-+void vrend_renderer_kick_sync(void);
++/* vrend_renderer.c */
++bool vrend_renderer_has_sync_thread(void);
 +
  int vrend_video_fill_caps(union virgl_caps *caps);
  
  struct vrend_video_context *vrend_video_create_context(struct vrend_context *ctx);
+diff --git a/src/vrend/vrend_video_async.h b/src/vrend/vrend_video_async.h
+new file mode 100644
+index 0000000..62f1ca3
+--- /dev/null
++++ b/src/vrend/vrend_video_async.h
+@@ -0,0 +1,166 @@
++/* Encodes that VirGL's thread does not wait for. Included by vrend_video.c alone.
++ *
++ * The encoder's thread keeps a picture in memory of ours. VirGL's thread copies it into the
++ * guest's buffers, which only that thread frees, and looks them up again before it does: a guest
++ * may have let go of them meanwhile. A fence that came after an encode is not retired before. */
++#include "c11/threads.h"
++
++#ifndef WRITE_IOVEC
++#define WRITE_IOVEC virgl_write_to_iovec
++#endif
++
++struct encode_job {
++    struct list_head head;
++    struct vrend_context *ctx;
++    uint64_t seq;
++    uint32_t dest_handle, feed_handle;
++    /* Only to compare: whether the handles still mean what they did. */
++    const struct vrend_resource *dest, *feed;
++    uint8_t *data;
++    unsigned size, room, limit;
++    bool good, done;
++};
++
++static struct {
++    once_flag once;
++    mtx_t lock;
++    struct list_head jobs;
++    uint64_t seq;
++} async = {.once = ONCE_FLAG_INIT};
++
++static void async_init(void)
++{
++    mtx_init(&async.lock, mtx_plain);
++    list_inithead(&async.jobs);
++}
++
++uint64_t vrend_video_submitted(void)
++{
++    return async.seq;
++}
++
++bool vrend_video_pending(const struct vrend_context *ctx, uint64_t until)
++{
++    bool found = false;
++
++    call_once(&async.once, async_init);
++    mtx_lock(&async.lock);
++    list_for_each_entry(struct encode_job, job, &async.jobs, head)
++        found |= job->seq <= until && (!ctx || job->ctx == ctx);
++    mtx_unlock(&async.lock);
++    return found;
++}
++
++/* On the encoder's thread, as is job_done. */
++static void job_take(void *arg, const void *data, unsigned size)
++{
++    struct encode_job *job = arg;
++
++    if (size > job->limit - job->size) {
++        job->limit = 0; /* what does not fit is no picture */
++        return;
++    }
++    if (job->size + size > job->room) {
++        unsigned room = 2 * (job->size + size);
++        uint8_t *grown = realloc(job->data, room);
++        if (!grown) {
++            job->limit = 0;
++            return;
++        }
++        job->data = grown;
++        job->room = room;
++    }
++    memcpy(job->data + job->size, data, size);
++    job->size += size;
++}
++
++static void job_done(void *arg, bool good)
++{
++    struct encode_job *job = arg;
++
++    mtx_lock(&async.lock);
++    job->good = good && job->limit;
++    job->done = true;
++    mtx_unlock(&async.lock);
++}
++
++static void deliver(struct encode_job *job)
++{
++    struct vrend_resource *dest = vrend_renderer_ctx_res_lookup(job->ctx, job->dest_handle);
++    struct vrend_resource *feed = vrend_renderer_ctx_res_lookup(job->ctx, job->feed_handle);
++    struct virgl_video_encode_feedback feedback = {.stat = VIRGL_VIDEO_ENCODE_STAT_FAILURE};
++
++    if (job->good && dest && dest == job->dest && dest->iov && job->size <= dest->base.width0) {
++        WRITE_IOVEC(dest->iov, dest->num_iovs, 0, (const char *)job->data, job->size);
++        feedback.stat = VIRGL_VIDEO_ENCODE_STAT_SUCCESS;
++        feedback.coded_size = job->size;
++    }
++    if (feed && feed == job->feed && feed->iov)
++        WRITE_IOVEC(feed->iov, feed->num_iovs, 0, (const char *)&feedback,
++                    MIN2(feed->base.width0, sizeof(feedback)));
++}
++
++static void free_job(struct encode_job *job)
++{
++    list_del(&job->head);
++    free(job->data);
++    free(job);
++}
++
++void vrend_video_deliver(void)
++{
++    struct list_head done;
++
++    call_once(&async.once, async_init);
++    list_inithead(&done);
++    mtx_lock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &async.jobs, head)
++        if (job->done) {
++            list_del(&job->head);
++            list_addtail(&job->head, &done);
++        }
++    mtx_unlock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &done, head) {
++        deliver(job);
++        free_job(job);
++    }
++}
++
++/* Once the context's encoders are gone, so that all its jobs are done. */
++static void drop_jobs(const struct vrend_context *ctx)
++{
++    call_once(&async.once, async_init);
++    mtx_lock(&async.lock);
++    list_for_each_entry_safe(struct encode_job, job, &async.jobs, head)
++        if (job->ctx == ctx)
++            free_job(job);
++    mtx_unlock(&async.lock);
++}
++
++static bool encode_async(struct vrend_video_codec *cdc)
++{
++    static int wanted = -1;
++    struct encode_job *job;
++
++    if (wanted < 0)
++        wanted = getenv("POC_VIDEO_ASYNC") != NULL;
++    /* Where another thread retires fences, nothing calls vrend_video_deliver. */
++    if (!wanted || vrend_renderer_has_sync_thread() || !cdc->dest_res || !cdc->feed_res ||
++        !(job = calloc(1, sizeof(*job))))
++        return false;
++    call_once(&async.once, async_init);
++    job->ctx = cdc->ctx->ctx;
++    job->dest_handle = cdc->dest_handle;
++    job->feed_handle = cdc->feed_handle;
++    job->dest = cdc->dest_res;
++    job->feed = cdc->feed_res;
++    job->limit = cdc->dest_res->base.width0;
++    cdc->dest_res = cdc->feed_res = NULL;
++    job->seq = ++async.seq;
++    mtx_lock(&async.lock);
++    list_addtail(&job->head, &async.jobs);
++    mtx_unlock(&async.lock);
++    if (virgl_video_submit_to(cdc->codec, job_take, job_done, job))
++        job_done(job, false);
++    return true;
++}

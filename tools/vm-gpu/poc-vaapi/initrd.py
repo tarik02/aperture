@@ -1,4 +1,5 @@
-# initrd.py: in a folder whose x/ holds the unpacked arm64 packages of ../../guest/packages.txt. Writes initrd.
+# initrd.py [ext4|squashfs]: in a folder whose x/ holds the unpacked kernel and busybox packages of one architecture
+# of ../guest/packages.txt. Writes initrd, which mounts /dev/vda, of that type, as the root.
 import lzma, os, re, sys, subprocess, gzip, stat
 from pathlib import Path
 base=next(Path('x/usr/lib/modules').iterdir())
@@ -19,7 +20,8 @@ def add(n):
     for x in dep: add(x)
     data[n]=d; order.append(n)
 done=set()
-for n in 'virtio_pci virtio_blk virtio_net virtio_gpu crc32c_cryptoapi ext4'.split(): add(n)
+fs=sys.argv[1] if len(sys.argv)>1 else 'ext4'
+for n in 'virtio_pci virtio_blk virtio_net virtio_gpu crc32c_cryptoapi'.split()+[fs]: add(n)
 print(order)
 out=bytearray(); ino=0
 def entry(name,mode,content=b'',rdev=(0,0)):
@@ -37,9 +39,9 @@ mount -t devtmpfs dev /dev; exec </dev/console >/dev/console 2>&1
 mount -t proc proc /proc; mount -t sysfs sys /sys
 for m in /mods/*.ko; do insmod $m; done
 i=0; while [ ! -b /dev/vda ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
-mount -t ext4 /dev/vda /root || exec sh
+mount -t FS /dev/vda /root || exec sh
 mount --move /dev /root/dev; umount /proc /sys
 exec switch_root /root /init
-''')
+'''.replace(b'FS',fs.encode()))
 entry('TRAILER!!!',0)
 open('initrd','wb').write(gzip.compress(bytes(out)))

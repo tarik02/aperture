@@ -46,7 +46,7 @@ X
 chmod 755 $W/init
 # store
 mv root/nix $W/nix
-rm -f arm.ext4; truncate -s 24G arm.ext4
+rm -f arm.ext4; truncate -s 3G arm.ext4
 # ownership to root
 nix shell github:NixOS/nixpkgs/c4761e97a7a1219b83355ea42658cecc5f6d9b40#{e2fsprogs,fakeroot} -c fakeroot sh -c "chown -R 0:0 $W && mkfs.ext4 -q -d $W arm.ext4"
 mv $W/nix root/nix

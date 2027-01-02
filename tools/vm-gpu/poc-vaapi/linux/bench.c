@@ -1,9 +1,12 @@
 // Draws numbered frames into GBM buffers with GLES and encodes them as Aperture's runner does:
-// the DMA-BUF into `vapostproc ! <encoder>`, one frame in, one frame out.
+// the DMA-BUF into `vapostproc ! <encoder>`, one frame in, one frame out. With -bridge 1 they go
+// to the host's encoder instead, as Aperture's textures do (../../encode/README.md), for which
+// the environment has BRIDGE=<port>:<encoder key>:<texture key>.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
+#include <arpa/inet.h>
 #include <drm_fourcc.h>
 #include <fcntl.h>
 #include <gbm.h>
@@ -11,6 +14,7 @@
 #include <gst/app/app.h>
 #include <gst/video/video.h>
 #include <math.h>
+#include <netinet/tcp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +25,7 @@
 #define die(...) (fprintf(stderr, __VA_ARGS__), fputc('\n', stderr), exit(1))
 
 static int width = 1920, height = 1080, frames = 600, warmup = 60, kbit, fps, key_every, draw_only, load = 1;
-static int change_at, change_to, linear;
+static int change_at, change_to, linear, buffers = BUFFERS, bridge;
 static double seconds;
 static const char *encoder = "vah264lpenc", *out, *node = "/dev/dri/renderD128", *name = "one";
 
@@ -96,6 +100,65 @@ static void spread(const char *what, double *v, int n) {
            v[n * 95 / 100], v[n * 99 / 100], v[n - 1]);
 }
 
+static int server;
+static uint64_t source;
+static char texture_key[65];
+static unsigned char packet[16 << 20];
+
+static void bridge_io(int reads, void *data, size_t size) {
+    for (char *at = data; size;) {
+        ssize_t n = reads ? recv(server, at, size, 0) : send(server, at, size, 0);
+        if (n <= 0)
+            die("the host's encoder is gone");
+        at += n, size -= n;
+    }
+}
+
+static void bridge_open(void) {
+    char key[65], hello[4];
+    int port, on = 1;
+    if (!getenv("BRIDGE") || sscanf(getenv("BRIDGE"), "%d:%64[0-9a-f]:%64[0-9a-f]", &port, key, texture_key) != 3)
+        die("no BRIDGE");
+    struct sockaddr_in at = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = inet_addr("10.0.2.2")};
+    server = socket(AF_INET, SOCK_STREAM, 0);
+    setsockopt(server, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+    if (connect(server, (struct sockaddr *)&at, sizeof at))
+        die("no host encoder");
+    bridge_io(0, key, 64);
+    bridge_io(1, hello, 4);
+    FILE *random = fopen("/dev/urandom", "rb");
+    if (memcmp(hello, "APG3", 4) || !random || fread(&source, 8, 1, random) != 1)
+        die("not APG3");
+    fclose(random);
+}
+
+static void bridge_mark(uint64_t generation) {
+    static PFNGLDEBUGMESSAGEINSERTKHRPROC insert;
+    char marker[128];
+    if (!insert)
+        insert = (void *)eglGetProcAddress("glDebugMessageInsertKHR");
+    int length = snprintf(marker, sizeof marker, "APV2:%s:%016lx:%016lx", texture_key, (long)source, (long)generation);
+    glDisable(GL_DEBUG_OUTPUT_KHR);
+    insert(GL_DEBUG_SOURCE_APPLICATION_KHR, GL_DEBUG_TYPE_MARKER_KHR, 1, GL_DEBUG_SEVERITY_NOTIFICATION_KHR, length, marker);
+    glFlush();
+}
+
+static void bridge_ask(uint64_t generation, int key) {
+    uint32_t ask[9] = {htonl(width), htonl(height), htonl(fps ? fps : 60), htonl(kbit), htonl(key),
+                       htonl(source >> 32), htonl((uint32_t)source), htonl(generation >> 32), htonl((uint32_t)generation)};
+    bridge_io(0, ask, sizeof ask);
+}
+
+static unsigned bridge_answer(void) {
+    uint32_t size;
+    bridge_io(1, &size, 4);
+    size = ntohl(size);
+    if (size > sizeof packet)
+        die("a picture of %u bytes", size);
+    bridge_io(1, packet, size);
+    return size;
+}
+
 int main(int argc, char **argv) {
     gst_init(&argc, &argv);
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -114,6 +177,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(k, "-load")) load = atoi(v);
         else if (!strcmp(k, "-draw")) draw_only = atoi(v);
         else if (!strcmp(k, "-linear")) linear = atoi(v);
+        else if (!strcmp(k, "-bridge")) bridge = atoi(v);
+        else if (!strcmp(k, "-buffers")) buffers = atoi(v) < BUFFERS ? atoi(v) : BUFFERS;
         else if (!strcmp(k, "-change")) sscanf(v, "%d,%d", &change_at, &change_to);
         else die("unknown %s", k);
     }
@@ -131,7 +196,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "GL: %s\n", glGetString(GL_RENDERER));
 
     uint64_t mods[64];
-    int count = draw_only ? 0 : layouts(mods, 64);
+    int count = draw_only || bridge ? 0 : layouts(mods, 64);
     if (linear)
         mods[0] = 0, count = 1;
     PFNEGLCREATEIMAGEKHRPROC image = (void *)eglGetProcAddress("eglCreateImageKHR");
@@ -188,7 +253,9 @@ int main(int argc, char **argv) {
     GLint ut = glGetUniformLocation(prog, "t"), un = glGetUniformLocation(prog, "n");
 
     GstElement *pipe = NULL, *src = NULL, *sink = NULL, *enc = NULL;
-    if (!draw_only) {
+    if (bridge)
+        bridge_open();
+    else if (!draw_only) {
         char rate[99], text[999], caps[300], format[40];
         if (kbit)
             snprintf(rate, sizeof rate, "rate-control=cbr bitrate=%d", kbit);
@@ -218,7 +285,7 @@ int main(int argc, char **argv) {
     int room = seconds ? 200000 : frames;
     double *draw = calloc(room, 8), *encode = calloc(room, 8), *whole = calloc(room, 8);
     double begin = 0, due = 0, first_half = 0, second_half = 0;
-    int asked = 0, got = 0, unasked = 0, measured = 0, late = 0;
+    int asked = 0, got = 0, unasked = 0, measured = 0, late = 0, missed = 0;
     size_t bytes = 0;
     for (int i = 0;; i++) {
         double t0 = now();
@@ -236,18 +303,40 @@ int main(int argc, char **argv) {
                 late++, due = t0;
             t0 = now();
         }
-        int b = i % BUFFERS;
+        int b = i % buffers;
         glBindFramebuffer(GL_FRAMEBUFFER, fbo[b]);
         glUniform1f(ut, i / 60.f);
         glUniform1i(un, i);
         glDrawArrays(GL_TRIANGLES, 0, 3);
+        if (bridge)
+            bridge_mark(i + 1);
         // The compositor waits for its fence before it hands a frame on.
         GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000);
         glDeleteSync(fence);
         double t1 = now(), t2 = t1;
         int key = key_every && i % key_every == 0;
-        if (!draw_only) {
+        if (bridge) {
+            if (change_at && i == change_at + warmup)
+                kbit = change_to;
+            bridge_ask(i + 1, key || i == 0);
+            unsigned size = bridge_answer();
+            t2 = now();
+            int is = 0;
+            for (unsigned at = 0; at + 4 < size && !is; at++)
+                is = !packet[at] && !packet[at + 1] && packet[at + 2] == 1 && (packet[at + 3] & 31) == 5;
+            missed += !size;
+            if (file)
+                fwrite(packet, 1, size, file);
+            if (i >= warmup) {
+                bytes += size;
+                if (change_at)
+                    *(i < warmup + change_at ? &first_half : &second_half) += size;
+                asked += key;
+                got += key && is;
+                unasked += !key && is;
+            }
+        } else if (!draw_only) {
             GstBuffer *buf = gst_buffer_new();
             gsize offsets[4] = {0};
             gint strides[4] = {0};
@@ -296,7 +385,7 @@ int main(int argc, char **argv) {
             draw[measured] = t1 - t0, encode[measured] = t2 - t1, whole[measured++] = t2 - t0;
     }
     double took = now() - begin;
-    printf("{\"name\":\"%s\",\"size\":\"%dx%d\",\"encoder\":\"%s\",\"kbit\":%d,\"frames\":%d,\"fps\":%.2f,\"late\":%d,", name, width, height, draw_only ? "none" : encoder, kbit, measured, measured / took * 1e3, late);
+    printf("{\"name\":\"%s\",\"size\":\"%dx%d\",\"encoder\":\"%s\",\"kbit\":%d,\"frames\":%d,\"fps\":%.2f,\"late\":%d,\"missed\":%d,", name, width, height, draw_only ? "none" : bridge ? "bridge" : encoder, kbit, measured, measured / took * 1e3, late, missed);
     spread("draw_ms", draw, measured);
     if (!draw_only)
         spread("encode_ms", encode, measured);

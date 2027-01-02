@@ -107,6 +107,7 @@
           paths = [ bench pkgs.libva-utils pkgs.ffmpeg-headless pkgs.perf pkgs.intel-gpu-tools pkgs.python3 ];
         };
         ihd = pkgs.intel-media-driver;
+        guest-tools = (build "x86_64-linux").guest-tools;
       };
       # For the guest on a Mac, built inside it.
       packages.aarch64-linux = {

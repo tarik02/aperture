@@ -1,6 +1,6 @@
 # Proof of concept: VA-API over VirGL in place of the texture bridge
 
-Aperture's unmodified runner, in a Linux guest without the private bridge, finds `vah264enc` by itself and gives it the compositor's DMA-BUF (`input=Gpu { layout: 0 }`). The host encodes the texture with VideoToolbox or Intel's VA-API. **It works only with patches on both sides**; no stock combination got a picture through. Measured on 2027-01-02. Windows was not run.
+Aperture's unmodified runner, in a Linux guest without the private bridge, finds `vah264enc` by itself and gives it the compositor's DMA-BUF (`input=Gpu { layout: 0 }`). The host encodes the texture with VideoToolbox or Intel's VA-API. **It works only with patches on both sides**; no stock combination got a picture through. Measured on 2027-01-02, on Linux and macOS.
 
 ## What had to be patched
 
@@ -62,7 +62,7 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 
 ## Open before it is more than this
 
-- The asynchronous path keeps pointers to the guest's memory while it encodes. A guest that frees the buffer meanwhile makes the host write into freed memory.
+- The asynchronous path kept pointers to the guest's memory while it encoded, so a guest that freed the buffer meanwhile made the host write into freed memory. On macOS and Windows that is changed: the encoder writes into memory of its own, and VirGL's thread copies it over after it has looked the guest's buffer up again (`vrend_video_async.h`). **Not tested yet**, and the Mac's figures above are from before. `linux/virglrenderer-ihd.patch` still has the old code: there a thread of its own retires the fences, which this does not cover.
 - H.264 constrained baseline alone. Other profiles get wrong headers on Intel.
 - VideoToolbox has no constant quantizer; the average bitrate of Aperture's bridge stands in.
 - The colour matrix is marked as BT.709 whatever the guest converted with. Small windows were not checked.
@@ -75,8 +75,14 @@ Forced keyframes: all that were asked for came. Bitrate changes in a running str
 **macOS:**
 
 1. Copy a kit that can be moved, and run `macos/build-renderer.sh` on the copy.
-2. Make the disk with `macos/guest-disk.sh` and the initrd with `macos/initrd.py` on Linux. Put `arm.ext4`, `initrd`, `kernel`, `key`, `vm.sh` and `runner.sh` beside `kit/`.
+2. Make the disk with `macos/guest-disk.sh` and the initrd with `initrd.py` on Linux. Put `arm.ext4`, `initrd`, `kernel`, `key`, `vm.sh` and `runner.sh` beside `kit/`.
 3. `./vm.sh start`, unpack `linux/` into `/root/src` of the guest and `macos/env.sh` into `/root`, and there `nix build path:.#mesa path:.#guest-tools -o /root/result`.
 4. `./measure.py out.jsonl`, or for Aperture's own session `./runner.sh prepare KIT`, `./vm.sh stop`, and `POC_ENV=POC_VIDEO_ASYNC=1 TIMELINE=1 ./runner.sh start`.
 
-**Windows:** `windows/renderer-video.patch` goes on the source that `windows_host.prepare_renderer` makes, built with `-Dvideo=true`. It compiles and was never run. It fixes the sampler, turns video on with `POC_VIDEO=1 WINQ_VAAPI=1`, and prints what the two copies through the CPU cost.
+**Windows**, where nothing of it has run yet. The guest's planes go through `WGL_NV_DX_interop2` into D3D11 textures, two draws join them to NV12, and NVENC encodes that. The same library has the texture bridge of `feat/gpu-vm-next`, so that both take turns in one VM.
+
+1. `windows/build.sh NEXT OUT` on Linux, with a checkout of that branch. Put the library into `bin/` of the Windows kit and `host-encoder.exe` beside it.
+2. `windows/guest-disk.sh KEY.pub linux/` on Linux, and `initrd.py squashfs` with the amd64 packages. Put `root.sqfs`, `initrd`, `kernel` and `key` into the kit.
+3. `python run.py KIT out.jsonl sync 3`, then `async` and `timelines`. It ends QEMU from outside: a guest that powers itself off crashes QEMU in NVIDIA's driver. `proof` and `proof4k` leave streams for `check.py`.
+
+NVENC takes RGBA as well, which would save the two draws. VA-API cannot hand it over as it is: GStreamer's `vah264enc` offered only NV12 on this driver, and the runner puts `vapostproc` before it, so the guest has converted the picture before the host sees it, as two textures (R8 and RG8). It would take a change in the guest.
