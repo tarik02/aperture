@@ -3,7 +3,7 @@ use std::{
     io::Read,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -62,12 +62,12 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::{
-    Config, Cursor, CursorFrame, CursorSprite, Error, Frame, Frames, Pixels, PositionedCursor,
-    Viewport, WindowId, WindowInfo,
+    Config, Cursor, CursorFrame, CursorSprite, Error, Frame, Frames, HostTexture, HostTextures,
+    Pixels, PositionedCursor, Source, Viewport, WindowId, WindowInfo,
     cursor::Theme,
     data::{self, Form, Forms},
     keymap::KeyTable,
-    render::{Change, Renderer, WindowFrame},
+    render::{Change, Renderer, Takers, WindowFrame},
     text::TextInput,
 };
 
@@ -130,6 +130,8 @@ struct Watched {
     frames: watch::Sender<Option<Arc<Frame>>>,
     /// Held by those who need the frames in memory, see [`Pixels`].
     pixels: Arc<()>,
+    /// Held by those who have the frames encoded on the VM's host, see [`HostTextures`].
+    source: Weak<Source>,
 }
 
 impl Watched {
@@ -140,6 +142,7 @@ impl Watched {
             flicker: Flicker::default(),
             frames: watch::Sender::new(None),
             pixels: Arc::new(()),
+            source: Weak::new(),
         }
     }
 }
@@ -326,7 +329,11 @@ impl State {
             .map_err(|err| anyhow::anyhow!("failed to insert the frame timer: {err}"))?;
 
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
-        let (renderer, gpu) = Renderer::new(config.gpu, &config.frame_layouts)?;
+        let (renderer, gpu) = Renderer::new(
+            config.gpu,
+            &config.frame_layouts,
+            config.texture_key.clone(),
+        )?;
         let mut dmabuf_state = DmabufState::new();
         let mut render_node = None;
         if let Some(gpu) = gpu {
@@ -628,7 +635,7 @@ impl State {
             let time = self.start.elapsed();
             let scale = self.viewport_of(&window).scale;
             let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time);
+            self.render_watched(&window, id, scale, sized, time, true);
         } else if frames.borrow().is_some() {
             frames.mark_changed();
         }
@@ -639,15 +646,48 @@ impl State {
         let window = self.window(id)?;
         let watched = self.watched.entry(id).or_insert_with(Watched::new);
         let pixels = Pixels(watched.pixels.clone());
-        // Drawn anew, so the next frame is whole and comes without the window changing.
-        watched.frame = None;
-        if watched.frames.receiver_count() > 0 {
-            let time = self.start.elapsed();
-            let scale = self.viewport_of(&window).scale;
-            let sized = self.sized(&window);
-            self.render_watched(&window, id, scale, sized, time);
-        }
+        // The next frame is whole then, and comes without the window changing.
+        self.draw_again(&window, id);
         Ok(pixels)
+    }
+
+    pub fn publish(&mut self, id: WindowId) -> Result<Option<HostTextures>, Error> {
+        if !self.renderer.publishes() {
+            return Ok(None);
+        }
+        let window = self.window(id)?;
+        let watched = self.watched.entry(id).or_insert_with(Watched::new);
+        if let Some(source) = watched.source.upgrade() {
+            return Ok(Some(HostTextures(source)));
+        }
+        let source = Arc::new(Source::new());
+        watched.source = Arc::downgrade(&source);
+        self.draw_again(&window, id);
+        Ok(Some(HostTextures(source)))
+    }
+
+    pub fn republish(&mut self, id: WindowId, lost: HostTexture) {
+        let latest = self
+            .watched
+            .get(&id)
+            .and_then(|watched| watched.frame.as_ref()?.texture());
+        if latest == Some(lost)
+            && let Ok(window) = self.window(id)
+        {
+            self.draw_again(&window, id);
+        }
+    }
+
+    /// Draws a window its watchers have as it is, for it to go elsewhere too. What changed
+    /// is not counted: most of the time nothing did.
+    fn draw_again(&mut self, window: &Window, id: WindowId) {
+        let time = self.start.elapsed();
+        let scale = self.viewport_of(window).scale;
+        let sized = self.sized(window);
+        if let Some(watched) = self.watched.get_mut(&id) {
+            watched.frame = None;
+        }
+        self.render_watched(window, id, scale, sized, time, false);
     }
 
     fn render_watched(
@@ -657,6 +697,7 @@ impl State {
         scale: f64,
         sized: bool,
         time: Duration,
+        counted: bool,
     ) {
         let Some(watched) = self.watched.get_mut(&id) else {
             return;
@@ -664,13 +705,18 @@ impl State {
         if watched.frames.receiver_count() == 0 {
             return;
         }
+        let source = watched.source.upgrade();
+        let takers = Takers {
+            shared: true,
+            pixels: Arc::strong_count(&watched.pixels) > 1,
+            host: source.as_deref(),
+        };
         let rendered = WindowFrame::render(
             &mut watched.frame,
             &mut self.renderer,
             window,
             scale,
-            true,
-            Arc::strong_count(&watched.pixels) > 1,
+            takers,
         );
         match rendered {
             Ok(None) => {}
@@ -679,7 +725,7 @@ impl State {
                     let (width, height) = frame.size();
                     let whole = u64::from(width) * u64::from(height);
                     // Viewers get a flicker like any change; it only does not count.
-                    if !watched.flicker.is(change, whole, Instant::now()) {
+                    if counted && !watched.flicker.is(change, whole, Instant::now()) {
                         watched.changed += change.pixels;
                     }
                     watched.frames.send_replace(Some(Arc::new(Frame {
@@ -689,6 +735,7 @@ impl State {
                         sized,
                         rgba: frame.pixels().to_vec(),
                         buffer: frame.shared(),
+                        texture: frame.texture(),
                         time,
                         changed: watched.changed,
                     })));
@@ -702,7 +749,12 @@ impl State {
         let window = self.window(id)?;
         let mut frame = None;
         let scale = self.viewport_of(&window).scale;
-        WindowFrame::render(&mut frame, &mut self.renderer, &window, scale, false, true)?;
+        let takers = Takers {
+            shared: false,
+            pixels: true,
+            host: None,
+        };
+        WindowFrame::render(&mut frame, &mut self.renderer, &window, scale, takers)?;
         let frame = frame.ok_or(Error::NoContent(id))?;
         let (width, height) = frame.size();
         Ok(Frame {
@@ -712,6 +764,7 @@ impl State {
             sized: self.sized(&window),
             rgba: frame.pixels().to_vec(),
             buffer: None,
+            texture: None,
             time: self.start.elapsed(),
             changed: 0,
         })
@@ -774,7 +827,7 @@ impl State {
             .collect();
         for (window, id) in &windows {
             let (scale, sized) = scales[id];
-            self.render_watched(window, *id, scale, sized, time);
+            self.render_watched(window, *id, scale, sized, time, true);
         }
 
         self.announce_windows();

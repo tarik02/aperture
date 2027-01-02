@@ -1,5 +1,8 @@
 //! A session on this machine: on Linux the release's runner, which this downloads, and
-//! which downloads its own browser; elsewhere the session's image, in a container.
+//! which downloads its own browser; a container; or a local QEMU kit.
+
+mod runtime;
+mod vm;
 
 use std::{
     path::{Path, PathBuf},
@@ -44,7 +47,26 @@ pub struct Run {
     /// The release that runs the session, or `nightly`. This program's own by default.
     #[arg(long, value_name = "VERSION")]
     runner_version: Option<String>,
-    /// Run the session in a container where it could run here as well. Always so on
+    /// Start a disposable Linux VM from a trusted local QEMU kit (experimental).
+    #[arg(long, value_name = "DIR", conflicts_with_all = [
+        "engine", "tunnel", "routes", "features", "data", "runner_version", "container",
+        "runtime", "image", "gpu", "devices", "shared_proc",
+    ])]
+    vm: Option<PathBuf>,
+    /// Serve the VM's executor instead of one session: prints its address and token as one
+    /// line of JSON, and runs until its input closes. Takes a pipe, not a terminal.
+    #[arg(long, conflicts_with_all = ["demo", "no_open"])]
+    vm_serve: bool,
+    /// The VM's memory in MiB. 2048 by default, and 3072 with `--vm-serve`.
+    #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(512..=16384))]
+    vm_memory: Option<u32>,
+    /// The VM's virtual processors.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
+    vm_cpus: Option<u32>,
+    /// Open the kit's WebGL demo inside the session.
+    #[arg(long)]
+    demo: bool,
+    /// Run the session in a container where it could run here as well. The default on
     /// macOS and Windows.
     #[arg(long)]
     container: bool,
@@ -55,9 +77,8 @@ pub struct Run {
     /// The session's image. `ghcr.io/tarik02/aperture-session` of the release by default.
     #[arg(long)]
     image: Option<String>,
-    /// Draw the session on this machine's GPU, in a container: NVIDIA's GPUs where the
-    /// container runtime is told of them (CDI), Intel's and AMD's through `/dev/dri`
-    /// otherwise.
+    /// Use a container GPU, or an experimental Windows x64 / Apple Silicon VM when
+    /// APERTURE_GPU_RELEASES is set or VM options are supplied.
     #[arg(long)]
     gpu: bool,
     /// The GPU to draw on, as podman's and Docker's `--device` take it, in place of what
@@ -71,12 +92,20 @@ pub struct Run {
     /// browser then sees the container's other processes. Implies a container.
     #[arg(long)]
     shared_proc: bool,
-    /// Print the workbench's address, and open no browser at it.
+    /// Print the workbench's address, with its token, and open no browser.
     #[arg(long)]
     no_open: bool,
 }
 
 impl Run {
+    fn requests_container(&self) -> bool {
+        self.container
+            || self.runtime.is_some()
+            || self.image.is_some()
+            || !self.devices.is_empty()
+            || self.shared_proc
+    }
+
     fn session_name(&self) -> String {
         match self.engine {
             None | Some(Engine::Chromium) => "session".to_owned(),
@@ -154,6 +183,22 @@ async fn stop_group(child: &mut Child) -> anyhow::Result<std::process::ExitStatu
 }
 
 pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
+    vm::validate(&run)?;
+    if let Some(kit) = &run.vm {
+        return vm::run(kit, &vm::Guest::local(kit), &run).await;
+    }
+    let vm_options = run.demo || run.vm_memory.is_some() || run.vm_cpus.is_some() || run.vm_serve;
+    if run.gpu
+        && cfg!(any(windows, target_os = "macos"))
+        && !run.requests_container()
+        && (vm_options || std::env::var_os("APERTURE_GPU_RELEASES").is_some())
+    {
+        return runtime::launch(run).await;
+    }
+    anyhow::ensure!(
+        !vm_options,
+        "--demo, --vm-memory, --vm-cpus and --vm-serve require --vm or the Windows or Apple Silicon GPU runtime"
+    );
     let mut features = run.features.clone();
     let tunnel = run.tunnel || !run.routes.routes.is_empty();
     if tunnel && !features.iter().any(|feature| feature == "tunnel") {
@@ -161,12 +206,7 @@ pub async fn run(run: Run) -> anyhow::Result<ExitCode> {
     }
     // The runner downloaded here takes no GPU: its drivers would be the machine's, built
     // against another C library than its own.
-    let in_container = run.container
-        || run.runtime.is_some()
-        || run.image.is_some()
-        || run.gpu
-        || !run.devices.is_empty()
-        || run.shared_proc;
+    let in_container = run.gpu || run.requests_container();
     let mut started = match in_container {
         #[cfg(target_os = "linux")]
         false => match local(&run, &features).await? {
@@ -227,6 +267,7 @@ fn code(status: std::process::ExitStatus) -> ExitCode {
 /// Waits until the session answers, for as long as it runs.
 async fn ready(child: &mut Child, url: &str, token: &str) -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?;
     loop {

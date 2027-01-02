@@ -22,7 +22,7 @@ use smithay::{
                 AsRenderElements, Kind,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             },
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesRenderer, GlesTexture, ffi},
             pixman::PixmanRenderer,
         },
     },
@@ -32,7 +32,9 @@ use smithay::{
 };
 use tracing::{info, warn};
 
-use crate::{CursorShape, CursorSprite, Error, GpuBuffer, cursor::MAX_SPRITE};
+use aperture_vm::Secret;
+
+use crate::{CursorShape, CursorSprite, Error, GpuBuffer, HostTexture, Source, cursor::MAX_SPRITE};
 
 /// What draws the windows: the GPU, through GLES on a render node, or the CPU, through
 /// pixman, where no GPU works.
@@ -47,6 +49,8 @@ pub struct Gles {
     /// Makes the buffers frames are drawn into for others to take on the GPU, in the
     /// layouts those others take; none when there is no such layout.
     shared: Option<(GbmAllocator<File>, Vec<Modifier>)>,
+    /// What marks a texture as ours to the VM's host; none where there is no such host.
+    texture_key: Option<Secret>,
 }
 
 /// The GPU that draws, for clients to share their buffers with.
@@ -61,10 +65,14 @@ pub struct Gpu {
 impl Renderer {
     /// On the first GPU with a render node when `gpu` is wanted and one works. Frames stay
     /// on it, for others to take, when it draws into one of the `layouts`.
-    pub fn new(gpu: bool, layouts: &[u64]) -> anyhow::Result<(Self, Option<Gpu>)> {
+    pub fn new(
+        gpu: bool,
+        layouts: &[u64],
+        texture_key: Option<Secret>,
+    ) -> anyhow::Result<(Self, Option<Gpu>)> {
         if gpu {
             match gles() {
-                Ok((renderer, gpu)) => {
+                Ok((mut renderer, gpu)) => {
                     let shared = match allocator(&gpu.path, &renderer, layouts) {
                         Ok(shared) => shared,
                         Err(err) => {
@@ -72,12 +80,20 @@ impl Renderer {
                             None
                         }
                     };
+                    let marks = renderer
+                        .with_context(|gl| gl.DebugMessageInsert.is_loaded())
+                        .context("failed to use the GLES context")?;
+                    let gles = Gles {
+                        renderer,
+                        shared,
+                        texture_key: texture_key.filter(|_| marks),
+                    };
                     info!(
                         node = %gpu.path.display(),
-                        frames_stay = shared.is_some(),
+                        frames_stay = gles.shared.is_some(),
+                        host_textures = gles.texture_key.is_some(),
                         "drawing on the GPU"
                     );
-                    let gles = Gles { renderer, shared };
                     return Ok((Self::Gles(Box::new(gles)), Some(gpu)));
                 }
                 Err(err) => warn!("no usable GPU, drawing on the CPU: {err:#}"),
@@ -85,6 +101,11 @@ impl Renderer {
         }
         let renderer = PixmanRenderer::new().context("failed to create the pixman renderer")?;
         Ok((Self::Pixman(renderer), None))
+    }
+
+    /// Whether frames can be published as textures on the VM's host.
+    pub fn publishes(&self) -> bool {
+        matches!(self, Self::Gles(gles) if gles.texture_key.is_some())
     }
 
     /// Takes a client's buffer, which tells whether the GPU can use it.
@@ -341,9 +362,20 @@ impl Pool {
     }
 }
 
+/// Who a frame is drawn for, other than those it is drawn for in any case.
+#[derive(Clone, Copy)]
+pub struct Takers<'a> {
+    /// It stays on the GPU for others to take, where the renderer can do that.
+    pub shared: bool,
+    /// It is read back into memory. It always is where it goes nowhere else.
+    pub pixels: bool,
+    /// The VM's host takes it, where the renderer [publishes](Renderer::publishes) frames.
+    pub host: Option<&'a Source>,
+}
+
 /// A persistent offscreen image of one window, redrawn incrementally. It is read back
-/// into memory after every change when that is asked for, and where it is not drawn
-/// into buffers that are handed on.
+/// into memory after every change when that is asked for, and where nobody takes it on
+/// the GPU.
 pub struct WindowFrame {
     buffer: Buffer,
     tracker: OutputDamageTracker,
@@ -354,6 +386,8 @@ pub struct WindowFrame {
     pixels: Vec<u8>,
     /// The buffer the frame is in.
     shared: Option<GpuBuffer>,
+    /// What the frame was published as.
+    texture: Option<HostTexture>,
 }
 
 impl WindowFrame {
@@ -389,6 +423,7 @@ impl WindowFrame {
             scale,
             pixels: Vec::new(),
             shared: None,
+            texture: None,
         })
     }
 
@@ -406,21 +441,21 @@ impl WindowFrame {
         self.shared.clone()
     }
 
+    /// The frame on the VM's host, where it was published.
+    pub fn texture(&self) -> Option<HostTexture> {
+        self.texture
+    }
+
     /// Renders `window` into `frame` at `scale` pixels to a logical one, reallocating it
     /// when the frame's size or scale changed. Returns what changed, nothing when the window
-    /// looks as it did. A window without content leaves no frame.
-    ///
-    /// With `share` the frame stays on the GPU for others to take, where the renderer can
-    /// do that, and is read back into memory only with `read_back`; it always is
-    /// otherwise. A frame that is not read back counts as changed wherever the window
-    /// says it is.
+    /// looks as it did. A window without content leaves no frame. A frame that is not read
+    /// back counts as changed wherever the window says it is.
     pub fn render(
         frame: &mut Option<Self>,
         renderer: &mut Renderer,
         window: &Window,
         scale: f64,
-        share: bool,
-        read_back: bool,
+        takers: Takers<'_>,
     ) -> Result<Option<Change>, Error> {
         let rect = frame_rect(window);
         let size: Size<i32, Physical> = rect.size.to_physical_precise_round(scale);
@@ -432,7 +467,7 @@ impl WindowFrame {
             .as_ref()
             .is_none_or(|frame| frame.size != size || frame.scale != scale);
         let frame = if resized {
-            frame.insert(Self::new(renderer, size, scale, share)?)
+            frame.insert(Self::new(renderer, size, scale, takers.shared)?)
         } else {
             frame.as_mut().expect("checked above")
         };
@@ -443,22 +478,42 @@ impl WindowFrame {
             tracker,
             pixels,
             shared,
+            texture: published,
             ..
         } = frame;
         let drawn = match (renderer, buffer) {
-            (Renderer::Gles(gles), Buffer::Gles(texture)) => draw(
-                &mut gles.renderer,
-                texture,
-                tracker,
-                age,
-                (window, rect),
-                scale,
-                Some(pixels),
-            )?,
-            (Renderer::Gles(gles), Buffer::Shared(pool)) => {
-                if !read_back {
+            (Renderer::Gles(gles), Buffer::Gles(image)) => {
+                let host = takers.host.zip(gles.texture_key.as_ref());
+                let export = if takers.pixels || host.is_none() {
+                    Export::Pixels(pixels)
+                } else {
                     pixels.clear();
+                    Export::Host
+                };
+                let drawn = draw(
+                    &mut gles.renderer,
+                    image,
+                    tracker,
+                    age,
+                    (window, rect),
+                    scale,
+                    export,
+                )?;
+                if matches!(drawn, Drawn::Changed(_)) {
+                    *published = match host {
+                        Some((source, key)) => Some(publish(&mut gles.renderer, key, source)?),
+                        None => None,
+                    };
                 }
+                drawn
+            }
+            (Renderer::Gles(gles), Buffer::Shared(pool)) => {
+                let export = if takers.pixels {
+                    Export::Pixels(pixels)
+                } else {
+                    pixels.clear();
+                    Export::Buffer
+                };
                 let (at, age) = pool.next(gles, size)?;
                 let mut dmabuf = pool.slots[at].dmabuf.clone();
                 let drawn = draw(
@@ -468,7 +523,7 @@ impl WindowFrame {
                     age,
                     (window, rect),
                     scale,
-                    read_back.then_some(pixels),
+                    export,
                 );
                 match drawn {
                     Ok(Drawn::Nothing) => {}
@@ -494,7 +549,7 @@ impl WindowFrame {
                 age,
                 (window, rect),
                 scale,
-                Some(pixels),
+                Export::Pixels(pixels),
             )?,
             _ => unreachable!("frames are made by the renderer that draws them"),
         };
@@ -505,6 +560,51 @@ impl WindowFrame {
     }
 }
 
+/// Has the host take the frame that was just drawn, whose framebuffer is still bound: its
+/// graphics bridge finds the marker among the commands of the GPU.
+fn publish(
+    renderer: &mut GlesRenderer,
+    key: &Secret,
+    source: &Source,
+) -> Result<HostTexture, Error> {
+    let texture = source.next();
+    let HostTexture { source, generation } = texture;
+    let marker = format!("APV2:{}:{source:016x}:{generation:016x}", key.expose());
+    renderer
+        .with_context(|gl| {
+            // Safety: the context is current, and the marker is read before the call returns.
+            unsafe {
+                // With debug output on, the driver would hand the key to whoever logs it.
+                let debug = gl.IsEnabled(ffi::DEBUG_OUTPUT) != 0;
+                gl.Disable(ffi::DEBUG_OUTPUT);
+                gl.DebugMessageInsert(
+                    ffi::DEBUG_SOURCE_APPLICATION,
+                    ffi::DEBUG_TYPE_MARKER,
+                    1,
+                    ffi::DEBUG_SEVERITY_NOTIFICATION,
+                    marker.len() as i32,
+                    marker.as_ptr().cast(),
+                );
+                gl.Flush();
+                if debug {
+                    gl.Enable(ffi::DEBUG_OUTPUT);
+                }
+            }
+        })
+        .map_err(render_error)?;
+    Ok(texture)
+}
+
+/// Where a frame goes once it is drawn.
+enum Export<'a> {
+    /// Into memory, where what changed is counted from.
+    Pixels(&'a mut Vec<u8>),
+    /// To whoever takes the buffer it is in.
+    Buffer,
+    /// To the VM's host, which takes it in the order of the GPU's commands.
+    Host,
+}
+
 enum Drawn {
     /// The window says nothing of it changed, and nothing was drawn.
     Nothing,
@@ -513,8 +613,7 @@ enum Drawn {
     Changed(Change),
 }
 
-/// Draws the window into `buffer` and reads what changed back into `pixels`, where there
-/// are any to read into.
+/// Draws the window into `buffer`, for it to go where `export` says.
 fn draw<R, T>(
     renderer: &mut R,
     buffer: &mut T,
@@ -522,7 +621,7 @@ fn draw<R, T>(
     age: usize,
     (window, rect): (&Window, Rectangle<i32, Logical>),
     scale: f64,
-    pixels: Option<&mut Vec<u8>>,
+    export: Export<'_>,
 ) -> Result<Drawn, Error>
 where
     R: smithay::backend::renderer::Renderer + ImportAll + Bind<T> + ExportMem,
@@ -554,9 +653,11 @@ where
     let Some(region) = damage.clone().reduce(|a, b| a.merge(b)) else {
         return Ok(Drawn::Same);
     };
-    let Some(pixels) = pixels else {
-        // Whoever takes the buffer reads it once it is drawn.
-        result.sync.wait().map_err(render_error)?;
+    let Export::Pixels(pixels) = export else {
+        if matches!(export, Export::Buffer) {
+            // Whoever takes the buffer reads it once it is drawn.
+            result.sync.wait().map_err(render_error)?;
+        }
         return Ok(Drawn::Changed(Change {
             pixels: damage
                 .map(|damage| damage.size.w as u64 * damage.size.h as u64)

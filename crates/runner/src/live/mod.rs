@@ -4,12 +4,14 @@
 //! an MCP server.
 
 mod adapt;
+mod backend;
 mod client;
 pub mod edit;
 mod encode;
 mod encoders;
 mod fresh;
 pub mod frontend;
+mod host;
 mod http;
 pub mod icons;
 mod mcp;

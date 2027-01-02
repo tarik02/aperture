@@ -34,9 +34,9 @@ use tracing::{info, warn};
 
 use crate::{
     asked::Asked,
+    groups::{Groups, Usage},
     limits::Limits,
     metrics::{self, Event, Start},
-    scopes::{Scopes, Usage},
 };
 
 /// The runner gives up on its own parts sooner than this.
@@ -79,7 +79,7 @@ pub enum Error {
     Options(String),
     #[error(
         "this executor cannot hold a session to limits on what it uses: it runs without \
-        --session-scopes"
+        --session-scopes and --session-cgroups"
     )]
     NoCgroups,
     #[error("session {id} is on node {node}; it is resumed here only as a takeover")]
@@ -112,7 +112,7 @@ pub struct Config {
     /// How often sessions are looked at for having sat idle too long.
     pub idle_check: Duration,
     /// What holds sessions to their limits; without it they are not.
-    pub scopes: Option<Scopes>,
+    pub groups: Option<Groups>,
     /// Where snapshots are kept for more nodes than this one; this node's own store
     /// without it.
     pub snapshots: Option<Remote>,
@@ -376,7 +376,7 @@ impl Sessions {
         let options = (options != Asked::default())
             .then(|| serde_json::to_value(options).expect("options are serializable"));
         limits.check().map_err(Error::Limits)?;
-        if limits.over(Limits::default()).on_resources() && self.config.scopes.is_none() {
+        if limits.over(Limits::default()).on_resources() && self.config.groups.is_none() {
             return Err(Error::NoCgroups);
         }
         let limits = (limits != Limits::default())
@@ -507,7 +507,7 @@ impl Sessions {
     pub async fn set_limits(&self, id: &str, limits: Limits) -> Result<()> {
         self.store.session(id)?;
         limits.check().map_err(Error::Limits)?;
-        if limits.over(Limits::default()).on_resources() && self.config.scopes.is_none() {
+        if limits.over(Limits::default()).on_resources() && self.config.groups.is_none() {
             return Err(Error::NoCgroups);
         }
         let _busy = self.busy(id).await;
@@ -974,8 +974,8 @@ impl Sessions {
             })
             .filter(|activity| activity.present == 0)
             .map(|activity| activity.last_ms);
-        let usage = match (&self.config.scopes, &status) {
-            (Some(scopes), Some(status)) if alive => scopes.usage(&record.id, status.pid),
+        let usage = match (&self.config.groups, &status) {
+            (Some(groups), Some(status)) if alive => groups.usage(&record.id, status.pid),
             _ => None,
         };
         Ok(Session {
@@ -1133,8 +1133,13 @@ impl Sessions {
             self.end_leftovers(id).await;
         }
         let starting = Instant::now();
-        let mut command = match &self.config.scopes {
-            Some(scopes) => scopes.start(id, &limits, &self.config.runner),
+        let mut command = match &self.config.groups {
+            Some(groups) => groups
+                .start(id, &limits, &self.config.runner)
+                .map_err(|err| Error::Start {
+                    id: id.to_owned(),
+                    reason: format!("it got no control group: {err}"),
+                })?,
             None => tokio::process::Command::new(&self.config.runner),
         };
         let child = command
@@ -1238,7 +1243,6 @@ impl Sessions {
         let io = |err| Error::Io(runtime.clone(), err);
         let deadline = Instant::now() + STOP_WITHIN;
         let mut signalled = None;
-        let mut closed_scope = false;
         let mut attempt = 0;
         while is_alive(&runtime).map_err(io)? {
             // The lock is held, so the pid in the status is the runner's. A runner that
@@ -1254,9 +1258,8 @@ impl Sessions {
                 }
                 if signalled.is_none() {
                     if immediate {
-                        if let Some(scopes) = &self.config.scopes {
-                            scopes.close(id).await;
-                            closed_scope = true;
+                        if let Some(groups) = &self.config.groups {
+                            groups.close(id).await;
                         } else {
                             // Safety: immediate termination on delete to the validated runner group.
                             unsafe { libc::kill(-pid, libc::SIGKILL) };
@@ -1292,8 +1295,10 @@ impl Sessions {
                 wait_attempt += 1;
             }
         }
-        if signalled.is_none() && !closed_scope {
-            self.end_leftovers(id).await;
+        match (&self.config.groups, signalled) {
+            (_, None) => self.end_leftovers(id).await,
+            (Some(groups), Some(_)) => groups.ended(id).await,
+            (None, Some(_)) => {}
         }
         self.activity.lock().expect("not poisoned").remove(id);
         if signalled.is_some() && !immediate {
@@ -1313,8 +1318,8 @@ impl Sessions {
             .into_iter()
             .map(|(id, _)| id)
             .collect();
-        if let Some(scopes) = &self.config.scopes {
-            ids.extend(scopes.sessions().await);
+        if let Some(groups) = &self.config.groups {
+            ids.extend(groups.sessions().await);
         }
         let swept = ids.into_iter().map(|id| async move {
             let _busy = self.busy(&id).await;
@@ -1336,14 +1341,10 @@ impl Sessions {
         futures_util::future::join_all(swept).await;
     }
 
-    /// Ends what is left of the session while no runner holds its runtime directory: its
-    /// scope, or, without scopes, a runner an earlier executor started that holds a
-    /// directory that is gone.
+    /// Ends what is left of the session while no runner holds its runtime directory: a
+    /// runner an earlier executor started that holds a directory that is gone, and then
+    /// the session's control group.
     async fn end_leftovers(&self, id: &str) {
-        if let Some(scopes) = &self.config.scopes {
-            scopes.close(id).await;
-            return;
-        }
         let root = &self.config.runtime_root;
         let left = runners(root)
             .into_iter()
@@ -1368,6 +1369,9 @@ impl Sessions {
                 }
                 sleep(POLL).await;
             }
+        }
+        if let Some(groups) = &self.config.groups {
+            groups.close(id).await;
         }
     }
 

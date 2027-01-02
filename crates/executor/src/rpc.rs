@@ -50,7 +50,7 @@ impl ExecutorService for Executor {
                 features: features_message(config.setup.features()),
                 network: MessageField::some(network_message(config.setup.network())),
                 limits: MessageField::some(limits_message(config.limits)),
-                holds_resources: config.scopes.is_some(),
+                holds_resources: config.groups.is_some(),
                 shares_snapshots: config.snapshots.is_some(),
                 ..Default::default()
             }),

@@ -101,6 +101,7 @@ dependencies = [
  "anyhow",
  "aperture-release",
  "aperture-tunnel",
+ "aperture-vm",
  "base64 0.23.1",
  "clap",
  "data-encoding",
@@ -122,6 +123,7 @@ dependencies = [
  "url",
  "uuid",
  "webbrowser",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -129,10 +131,12 @@ name = "aperture-compositor"
 version = "1.0.0-beta.25"
 dependencies = [
  "anyhow",
+ "aperture-vm",
  "smithay",
  "thiserror 2.0.27",
  "tokio",
  "tracing",
+ "uuid",
  "xcursor",
 ]
 
@@ -144,6 +148,7 @@ dependencies = [
  "aperture-gateway",
  "aperture-runner",
  "aperture-store",
+ "aperture-vm",
  "axum",
  "buffa",
  "buffa-types",
@@ -213,6 +218,7 @@ dependencies = [
  "aperture-gateway",
  "aperture-release",
  "aperture-tunnel",
+ "aperture-vm",
  "async-trait",
  "axum",
  "base64 0.23.1",
@@ -295,6 +301,15 @@ dependencies = [
  "tokio-util",
  "tokio-yamux",
  "tracing",
+]
+
+[[package]]
+name = "aperture-vm"
+version = "1.0.0-beta.25"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

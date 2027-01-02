@@ -39,7 +39,7 @@ use prometheus_client::{
 use tracing::{info, warn};
 
 use crate::{
-    scopes::Usage,
+    groups::Usage,
     sessions::{Sessions, State},
 };
 

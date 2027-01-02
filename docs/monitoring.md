@@ -54,7 +54,7 @@ Every name starts with `aperture_`, but for the control plane's `effect_cluster_
 
 #### Per-session resources
 
-With `APERTURE_SESSION_SCOPES`, which runs each session as a systemd scope, the node reads what each running session uses from its scope's cgroup. Each series has the label `session_id` and is there only while the session runs: five for each session that runs. Turn them off on a node with many sessions, with `perSession = false`.
+With `APERTURE_SESSION_SCOPES` or `APERTURE_SESSION_CGROUPS`, which [run each session in a control group](configuration.md#limits), the node reads what each running session uses from its group. Each series has the label `session_id` and is there only while the session runs: five for each session that runs. Turn them off on a node with many sessions, with `perSession = false`.
 
 | Metric | Type | |
 |---|---|---|

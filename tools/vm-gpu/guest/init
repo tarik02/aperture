@@ -1,0 +1,52 @@
+#!/bin/sh
+# Assembles the guest's root from its disks, then goes on there with `start`.
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs dev /dev
+exec </dev/console >/dev/console 2>&1
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+trap 'echo "guest stopped"; poweroff -f' EXIT
+set -e
+
+load_modules() {
+  local module
+  for module in /mods/*.ko; do
+    insmod "$module"
+  done
+}
+
+mount_layers() {
+  local lower=/graphics:/session
+  mount -t squashfs -o ro /dev/vda /session
+  mount -t squashfs -o ro /dev/vdb /graphics
+  mount -t tmpfs tmpfs /rw
+  mkdir /rw/upper /rw/work
+  if [ -b /dev/vdd ]; then
+    mount -t squashfs -o ro /dev/vdd /runner
+    lower=/runner:$lower
+  fi
+  mount -t overlay overlay -o "lowerdir=$lower,upperdir=/rw/upper,workdir=/rw/work" /guest
+}
+
+prepare_root() {
+  mkdir -p demo dev sys proc usr/lib
+  cp /demo.html demo/index.html
+  cp /start start
+  cp /bin/busybox bin/busybox
+  ln -sf busybox bin/sh
+  mount --bind /dev dev
+  mount --bind /sys sys
+  mount -t proc proc proc
+  mkdir -p dev/shm dev/pts
+  mount -t devpts devpts dev/pts
+  mount -t tmpfs -o mode=1777 tmpfs dev/shm
+  mount -t tmpfs -o mode=1777 tmpfs tmp
+  mount -t tmpfs -o mode=700,uid=65534,gid=65534 tmpfs data
+}
+
+load_modules
+mount_layers
+cd /guest
+prepare_root
+exec switch_root /guest /bin/sh /start

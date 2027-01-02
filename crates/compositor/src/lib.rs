@@ -17,11 +17,16 @@ mod text;
 use std::{
     os::fd::BorrowedFd,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
+use aperture_vm::Secret;
 use smithay::{
     backend::allocator::{Buffer as _, dmabuf::Dmabuf},
     reexports::calloop::{EventLoop, channel},
@@ -45,6 +50,9 @@ pub struct Config {
     /// The layouts (DRM format modifiers) of RGBA buffers that whoever takes frames takes
     /// on the GPU: frames are drawn into such, where the GPU does, and stay there.
     pub frame_layouts: Vec<u64>,
+    /// In a VM whose host encodes video: what marks the textures of windows that someone
+    /// takes as [`HostTextures`].
+    pub texture_key: Option<Secret>,
 }
 
 /// The size a window without a parent is given, in logical pixels, and how many pixels it
@@ -112,12 +120,14 @@ pub struct Frame {
     /// Whether the window has drawn at the size it was given. A window that was given
     /// another size since it last drew still has the one before, until it draws again.
     pub sized: bool,
-    /// Tightly packed premultiplied RGBA. Empty for a frame that stayed on the GPU, which
-    /// one does unless someone asked for the window's [`Pixels`].
+    /// Tightly packed premultiplied RGBA. Empty for a frame that stayed on the GPU, as one
+    /// that is taken there does unless someone asked for the window's [`Pixels`].
     pub rgba: Vec<u8>,
     /// The frame where it was drawn, when that is on the GPU and in a layout its takers
     /// take.
     pub buffer: Option<GpuBuffer>,
+    /// The frame on the VM's host, while someone holds the window's [`HostTextures`].
+    pub texture: Option<HostTexture>,
     /// On the compositor's clock, which starts with it.
     pub time: Duration,
     /// How many pixels changed since the window was first watched, counted up from frame
@@ -164,6 +174,43 @@ impl GpuBuffer {
 /// Held by one who needs a window's frames as pixels in memory; they come so while it is
 /// held.
 pub struct Pixels(#[allow(dead_code)] Arc<()>);
+
+/// A frame as a texture on the GPU of the VM's host, which is where the guest drew it. The
+/// host keeps the last few of each source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostTexture {
+    /// The window, for as long as its [`HostTextures`] are held by anyone.
+    pub source: u64,
+    /// Counted up from one.
+    pub generation: u64,
+}
+
+/// What names a window's textures on the VM's host.
+pub(crate) struct Source {
+    id: u64,
+    published: AtomicU64,
+}
+
+impl Source {
+    fn new() -> Self {
+        Self {
+            // Never zero: the version is among these bits.
+            id: uuid::Uuid::new_v4().as_u64_pair().0,
+            published: AtomicU64::new(0),
+        }
+    }
+
+    fn next(&self) -> HostTexture {
+        HostTexture {
+            source: self.id,
+            generation: self.published.fetch_add(1, Ordering::Relaxed) + 1,
+        }
+    }
+}
+
+/// Held by one who has a window encoded on the VM's host; its frames are published there
+/// while it is held.
+pub struct HostTextures(#[allow(dead_code)] Arc<Source>);
 
 /// A window's frames: the latest one, replaced as the window changes, `None` until the window
 /// has content. Closed when the window is.
@@ -424,6 +471,18 @@ impl Handle {
     /// See [`Pixels`]. The window's next frame comes at once, with them.
     pub async fn pixels(&self, window: WindowId) -> Result<Pixels, Error> {
         self.call(move |state| state.read_back(window)).await?
+    }
+
+    /// See [`HostTextures`]. The window's next frame comes at once, published, unless the
+    /// last one was. None where no host takes them.
+    pub async fn host_textures(&self, window: WindowId) -> Result<Option<HostTextures>, Error> {
+        self.call(move |state| state.publish(window)).await?
+    }
+
+    /// Publishes the window's latest frame again, as the host no longer has `lost`. Nothing
+    /// is done when there is a later frame than that.
+    pub fn republish(&self, window: WindowId, lost: HostTexture) {
+        self.submit(move |state| state.republish(window, lost));
     }
 
     pub async fn screenshot(&self, window: WindowId) -> Result<Frame, Error> {

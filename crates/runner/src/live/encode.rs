@@ -76,6 +76,9 @@ pub enum Quality {
     Full,
 }
 
+/// The pixels of the picture that [`Quality::bitrate`] is for, 1280x720.
+const BITRATE_FOR: f64 = 921_600.0;
+
 impl Quality {
     /// What the video of a picture of 1280x720 pixels spends at most, in kbit/s; nothing
     /// bounds the best.
@@ -85,6 +88,14 @@ impl Quality {
             Self::Medium => Some(2500),
             Self::Full => None,
         }
+    }
+
+    /// What the video of a picture of this size spends at most, in kbit/s. A larger one gets
+    /// more, less than in proportion: pictures do not get busier as fast as they get larger.
+    pub(super) fn bitrate_at(self, (width, height): (u32, u32)) -> Option<u32> {
+        let larger = f64::from(width) * f64::from(height) / BITRATE_FOR;
+        let larger = larger.clamp(0.5, 8.0).powf(0.75);
+        self.bitrate().map(|kbit| (f64::from(kbit) * larger) as u32)
     }
 
     /// Frames a second at most, unless a taker asks for another rate: fewer frames leave

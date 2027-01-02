@@ -1,0 +1,44 @@
+name: GPU host
+
+# Apart from the guest's, for changes of the VM's own files alone: the Mac's kit is made of a
+# release of somebody else's, which fails the build when it changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vm-host.yml
+      - tools/vm-gpu/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-host-${{ github.ref }}
+  cancel-in-progress: true
+
+# Build and check the archives, which are not handed out: QEMU needs its sources beside it.
+jobs:
+  host:
+    name: GPU host (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-amd64
+            runner: ubuntu-24.04
+          - platform: darwin-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install Windows cross-build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip patch pkgconf python3-venv xz-utils zstd
+      - name: Install zstd if missing
+        if: runner.os == 'macOS'
+        run: command -v zstd || brew install zstd
+      - name: Build QEMU and encoder kit
+        run: python3 tools/vm-gpu/build.py host --archive "$RUNNER_TEMP/files"

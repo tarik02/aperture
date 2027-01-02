@@ -1,0 +1,72 @@
+name: GPU guest
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vm.yml
+      - tools/vm-gpu/**
+      - crates/cli/src/run/**
+      - crates/cli/src/run.rs
+      - crates/compositor/**
+      - crates/executor/**
+      - crates/release/**
+      - crates/runner/**
+      - crates/vm/**
+      - flake.nix
+      - flake.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+# Build and check the archives. Only the layers of what Aperture publishes anyway are handed
+# out: the kernel and BusyBox need their sources beside them.
+jobs:
+  guest:
+    name: GPU guest (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: cachix/install-nix-action@v32.1.1
+      - uses: cachix/cachix-action@v18.0.0
+        with:
+          name: aperture-browser
+          skipPush: true
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y kmod cpio squashfs-tools xz-utils zstd
+      - uses: actions/cache@v6.1.0
+        id: mesa
+        with:
+          path: ${{ runner.temp }}/mesa
+          key: vm-mesa-${{ matrix.arch }}-${{ hashFiles('tools/vm-gpu/guest/mesa.py', 'tools/vm-gpu/guest/__init__.py') }}
+      - name: Package the pinned graphics runtime
+        if: steps.mesa.outputs.cache-hit != 'true'
+        run: python3 tools/vm-gpu/build.py mesa "$RUNNER_TEMP/mesa"
+      - name: Build Linux guest from this checkout
+        env:
+          APERTURE_VM_MESA_DIR: ${{ runner.temp }}/mesa
+        run: python3 tools/vm-gpu/build.py guest --archive "$RUNNER_TEMP/files"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: vm-layers-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/files/v*/aperture-vm-runner-*.tar.zst
+            ${{ runner.temp }}/files/v*/aperture-vm-session-*.tar.zst
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

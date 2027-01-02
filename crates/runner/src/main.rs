@@ -220,11 +220,15 @@ async fn run(
         },
         cursor_theme: spec.cursor_theme.clone(),
         gpu: spec.gpu,
-        frame_layouts: if spec.gpu {
+        frame_layouts: if spec.gpu && spec.host_video.is_none() {
             live::frame_layouts()
         } else {
             Vec::new()
         },
+        texture_key: spec
+            .host_video
+            .as_ref()
+            .map(|host| host.texture_key.clone()),
     })
     .context("failed to start the compositor")?;
 
@@ -611,7 +615,7 @@ impl Session {
             spec.features.uploads,
         );
 
-        let streams = live::stream::Streams::new(self.compositor.clone());
+        let streams = live::stream::Streams::new(self.compositor.clone(), spec.host_video.clone());
         let recordings = Recordings::new(
             live::record::Sources {
                 streams: streams.clone(),

@@ -10,7 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+aperture-release.workspace = true
 aperture-tunnel.workspace = true
+aperture-vm.workspace = true
 base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 data-encoding.workspace = true
@@ -37,5 +39,5 @@ webbrowser = "1"
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-aperture-release.workspace = true
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }

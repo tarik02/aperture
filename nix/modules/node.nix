@@ -92,7 +92,7 @@ in
       perSession = lib.mkOption {
         type = lib.types.bool;
         default = true;
-        description = "Whether what each running session uses is told, labelled with its id: several series for every session that runs. It is read from the sessions' scopes, so only with `APERTURE_SESSION_SCOPES`.";
+        description = "Whether what each running session uses is told, labelled with its id: several series for every session that runs. It is read from the sessions' control groups, so only with `APERTURE_SESSION_SCOPES` or `APERTURE_SESSION_CGROUPS`.";
       };
     };
     environment = lib.mkOption {
